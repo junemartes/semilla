@@ -1,0 +1,20 @@
+step "With `--enable-fuzzing`, `make check` now also builds `fuzz/json-fuzzer`. It links the tmux objects and `FUZZING_LIBS`, as the other fuzzers do." {
+    file "Makefile.am" changed {
+        replace "fuzz/layout-fuzzer\n" => "fuzz/layout-fuzzer \\\n\tfuzz/json-fuzzer\n"
+        insert "fuzz_json_fuzzer_LDFLAGS = $(FUZZING_LIBS)\nfuzz_json_fuzzer_LDADD = $(LDADD) $(tmux_OBJECTS)\n" after "fuzz_layout_fuzzer_LDADD = $(LDADD) $(tmux_OBJECTS)\n"
+    }
+}
+
+step "A new libFuzzer harness sends fuzzer bytes to the tmux JSON parser. `LLVMFuzzerTestOneInput` skips empty inputs and inputs over 1 MiB. The parser gets a NUL-terminated copy, so it sees nothing after the first NUL byte. `LLVMFuzzerInitialize` sets up global environment, options, libevent and socket path state." {
+    step "After a successful parse, the harness runs `walk_json` and `json_to_string`, then frees the results without comparing the output to the input. `walk_json` calls accessors on the root and looks up keys `V` and `L`. It recurses only into array members, but the parser accepts only an object as root. So the recursion never runs, and no nested node reaches the accessors." {
+        add file "fuzz/json-fuzzer.c"
+    }
+}
+
+step "A new dictionary gives the fuzzer JSON punctuation, sample values, escape sequences and key names such as `V`, `L`, `id` and `error`. It includes `null`, although the parser rejects `null` as a value. The key names have no quote marks of their own." {
+    add file "fuzz/json-fuzzer.dict"
+}
+
+step "A new options file sets `max_len` to 4096 for libFuzzer. This limit is far below the 1 MiB limit in the harness." {
+    add file "fuzz/json-fuzzer.options"
+}

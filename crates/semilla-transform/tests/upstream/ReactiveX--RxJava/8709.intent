@@ -1,0 +1,132 @@
+step "A finished cache or replay consumer must release the recording or connection, but its cleanup still needs their lock. Each recording and connection now has a separate `monitor` object. All code that locked the recording or connection now locks this object, so active consumers behave as before." {
+    step "In `StreamableCache`, `realize` and `onUpstreamResult` switch to the new `Recording.monitor`." {
+        file "src/main/java/io/reactivex/rxjava4/internal/operators/streamable/StreamableCache.java" {
+            in class Recording {
+                add { final Object monitor = new Object(); }
+                rewrite { synchronized (this) { $..b } } => { synchronized (monitor) { $..b } }
+                replace { synchronized (recording) { $..b } } => { synchronized (recording.monitor) { $..b } }
+            }
+        }
+    }
+    step "Each `CacheStreamer` keeps its own reference to the monitor and locks it in `next`, `onCancelled` and `finish`." {
+        file "src/main/java/io/reactivex/rxjava4/internal/operators/streamable/StreamableCache.java" {
+            in class CacheStreamer {
+                add { final Object monitor; } after { final Recording<T> recording; }
+                add { this.monitor = recording.monitor; }
+                rewrite { synchronized (recording) { $..b } } => { synchronized (monitor) { $..b } }
+            }
+        }
+    }
+    step "In `StreamableReplay`, `register`, `realize`, `dispose` and `onUpstreamResult` switch to the new `Connection.monitor`. The unchanged field comments of `Connection` still say `guarded by [this]`." {
+        file "src/main/java/io/reactivex/rxjava4/internal/operators/streamable/StreamableReplay.java" {
+            in class Connection {
+                add { final Object monitor = new Object(); }
+                rewrite { synchronized (this) { $..b } } => { synchronized (monitor) { $..b } }
+                replace { synchronized (conn) { $..b } } => { synchronized (conn.monitor) { $..b } }
+            }
+        }
+    }
+    step "The `ReplayStreamer` constructor copies `connection.monitor` into a final field. `next`, `onCancelled` and `finish` lock that field, which stays usable after `connection` becomes null." {
+        file "src/main/java/io/reactivex/rxjava4/internal/operators/streamable/StreamableReplay.java" {
+            in class ReplayStreamer {
+                add { final Object monitor; } after { final Connection<T> connection; }
+                add { this.monitor = connection.monitor; }
+                rewrite { synchronized (connection) { $..b } } => { synchronized (monitor) { $..b } }
+            }
+        }
+    }
+}
+
+step "Before, a finished consumer that stayed reachable also kept the whole cache or replay buffer reachable. Now the first `finish()` clears the references to the recording or connection, `current`, `cancelHook` and `cancellation`. A repeated `finish()` still returns `FINISHED` at once. After `finish()`, `current()` now returns null instead of the last item, although it is declared `@NonNull`." {
+    step "`CacheStreamer.recording` and `cancellation` are no longer final, so `finish()` can set them to null. Their new docs say so." {
+        file "src/main/java/io/reactivex/rxjava4/internal/operators/streamable/StreamableCache.java" {
+            in class CacheStreamer {
+                replace { final Recording<T> recording; } => {
+                    /// The recording while streaming; null after {@link #finish()}.
+                    Recording<T> recording;
+                }
+                replace { final StreamerCancellation cancellation; } => {
+                    /// The cancellation while streaming; null after {@link #finish()}.
+                    StreamerCancellation cancellation;
+                }
+            }
+        }
+    }
+    step "`CacheStreamer.finish` removes itself from the waiters, then drops the references under the lock. It still removes the hook outside the lock, now from the saved cancellation `c`." {
+        file "src/main/java/io/reactivex/rxjava4/internal/operators/streamable/StreamableCache.java" {
+            in fn finish in class CacheStreamer {
+                add { Disposable hook; StreamerCancellation c; } before { synchronized (recording) { … } }
+                add { recording = null; current = null; hook = cancelHook; cancelHook = null; c = cancellation; cancellation = null; } after { recording.waiters.remove(this); }
+                remove { var hook = cancelHook; }
+                replace { cancellation.delete(hook); } => { c.delete(hook); }
+            }
+        }
+    }
+    step "A `CacheStreamer.onCancelled` call that runs after `finish()` finds `recording` null and skips the waiter removal. `finish()` already set `parked` to null, so the callback completes no future." {
+        file "src/main/java/io/reactivex/rxjava4/internal/operators/streamable/StreamableCache.java" {
+            in fn onCancelled {
+                replace { recording.waiters.remove(this); } => {
+                    var r = recording;
+                    if (r != null) {
+                        r.waiters.remove(this);
+                    }
+                }
+            }
+        }
+    }
+    step "`ReplayStreamer.connection` and `cancellation` are no longer final, so `finish()` can set them to null. Its `onCancelled` already returns early for a finished consumer." {
+        file "src/main/java/io/reactivex/rxjava4/internal/operators/streamable/StreamableReplay.java" {
+            in class ReplayStreamer {
+                replace { final Connection<T> connection; } => {
+                    /// The connection while streaming; null after {@link #finish()}.
+                    Connection<T> connection;
+                }
+                replace { final StreamerCancellation cancellation; } => {
+                    /// The cancellation while streaming; null after {@link #finish()}.
+                    StreamerCancellation cancellation;
+                }
+            }
+        }
+    }
+    step "`ReplayStreamer.finish` saves the connection in the local `conn` and drops the references. It still leaves `consumers` and `waiters`, now through `conn`. It still removes the hook outside the lock, now from the saved cancellation `c`." {
+        file "src/main/java/io/reactivex/rxjava4/internal/operators/streamable/StreamableReplay.java" {
+            in fn finish in class ReplayStreamer {
+                add { Disposable hook; StreamerCancellation c; } before { synchronized (connection) { … } }
+                add { var conn = connection; connection = null; current = null; } after { parked = null; }
+                rewrite { connection.$set.remove(this) } => { conn.$set.remove(this) }
+                add { hook = cancelHook; cancelHook = null; c = cancellation; cancellation = null; } after { connection.waiters.remove(this); }
+                remove { var hook = cancelHook; }
+                replace { cancellation.delete(hook); } => { c.delete(hook); }
+            }
+        }
+    }
+}
+
+step "New tests check that a finished consumer, still reachable, no longer retains the cached or replayed value." {
+    step "The cache test consumes a one-value `cache()` to its end and finishes the streamer. It returns only the streamer and a `WeakReference` to the value. `assertReclaimed` requests garbage collection at most 20 times, 50 ms apart, then asserts that the value is gone." {
+        file "src/test/java/io/reactivex/rxjava4/internal/operators/streamable/StreamableCacheTest.java" {
+            add { import java.lang.ref.Reference; }
+            add { import java.lang.ref.WeakReference; }
+            add fn finishedConsumerDoesNotRetainCachedValue
+            add fn finishedCacheConsumer
+            add class StreamerHolder
+            add fn assertReclaimed
+        }
+    }
+    step "The replay test makes the same check with a connected `replay()`. It has its own copies of `StreamerHolder` and `assertReclaimed`." {
+        file "src/test/java/io/reactivex/rxjava4/internal/operators/streamable/StreamableReplayTest.java" {
+            add { import java.lang.ref.Reference; }
+            add { import java.lang.ref.WeakReference; }
+            add fn finishedConsumerDoesNotRetainReplayBuffer
+            add fn finishedReplayConsumer
+            add class StreamerHolder
+            add fn assertReclaimed
+        }
+    }
+}
+
+step "A new test covers a source that throws from `stream` on the first attempt. The first `connect()` throws that `TestException`. The second `connect()` succeeds, a consumer receives 1 and 2, and the source was realized twice. This retry behavior is not new in this change." {
+    file "src/test/java/io/reactivex/rxjava4/internal/operators/streamable/StreamableReplayTest.java" {
+        add fn replayRealizationFailurePropagatesAndRetries
+    }
+}

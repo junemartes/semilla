@@ -1,0 +1,26 @@
+step "The SSE client now ignores a `retry` value that is not all ASCII digits, as the SSE spec says. Before, `retry: -1` set the interval to -1, so the client reconnected with no wait. Before, `retry: 10s` set it to 10 ms. An empty value or a value too large for `int` still leaves the interval unchanged." {
+    file "httplib.h" {
+        in fn parse_sse_line {
+            wrap {
+                {
+                    int v = 0;
+                    …
+                }
+            } => {
+                if (detail::is_numeric(value)) …
+            }
+            comment "Parse retry interval" => "// Parse retry interval in milliseconds\n// Per the SSE spec, a value that is not all ASCII digits is ignored."
+        }
+    }
+}
+
+step "Two new integration tests check the `retry` field through the real `SSEClient`. In each, the server sends one event and ends the stream. Each test sets a 10000 ms interval first and stops the client after 500 ms." {
+    file "test/test.cc" {
+        step "`NonDigitRetryFieldIgnored` sends `retry: -1` and expects exactly one connection. The old code reconnected with no wait." {
+            add { TEST_F(SSEIntegrationTest, NonDigitRetryFieldIgnored) … } after { TEST_F(SSEIntegrationTest, AutoReconnectAfterDisconnect) … } unlike fn TEST_F: "a new test of the retry field; the reconnect test stays"
+        }
+        step "`DigitRetryFieldApplied` sends `retry: 0` and expects at least two connections. This shows that the client still applies a value of digits." {
+            add { TEST_F(SSEIntegrationTest, DigitRetryFieldApplied) … } before { TEST_F(SSEIntegrationTest, LastEventIdSentOnReconnect) … } unlike fn TEST_F: "a new test of the retry field; the reconnect test stays"
+        }
+    }
+}

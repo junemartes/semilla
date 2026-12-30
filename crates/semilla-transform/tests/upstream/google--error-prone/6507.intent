@@ -1,0 +1,26 @@
+step "`Varifier` no longer suggests `var` for a local variable with a primitive type. Before, it did this for a primitive cast such as `int sign = (int) Math.signum(d);` and for primitive `unused` or `_` variables. That conflicted with the `VarWithPrimitive` check." {
+    step "`matchVariable` now returns `NO_MATCH` when the variable type is primitive or `getType` returns null. Boxed and other reference types go through the same rules as before." {
+        file "core/src/main/java/com/google/errorprone/bugpatterns/Varifier.java" {
+            in fn matchVariable {
+                add { var type = getType(tree); }
+                replace { $before || hasTypeAnnotation(tree) }
+                    => { $before || type == null || type.isPrimitive() || hasTypeAnnotation(tree) }
+            }
+        }
+    }
+    step "A new test expects no change for `int sign = (int) Math.signum(d);`, where the cast type equals the declared type." {
+        file "core/src/test/java/com/google/errorprone/bugpatterns/VarifierTest.java" {
+            add fn castPrimitive
+        }
+    }
+    step "A new test expects no change for `int unused = string.length();`." {
+        file "core/src/test/java/com/google/errorprone/bugpatterns/VarifierTest.java" {
+            add fn varUnusedPrimitive
+        }
+    }
+    step "A new test expects no change for `int _ = string.length();`. It runs only on Java 22 or later." {
+        file "core/src/test/java/com/google/errorprone/bugpatterns/VarifierTest.java" {
+            add fn varUnnamedPrimitive
+        }
+    }
+}

@@ -1,0 +1,26 @@
+step "A Typer app that builds a single command now gives that command the `context_settings` of `typer.Typer(...)`. Before, `get_command` ignored them on this path, so settings such as `help_option_names` had no effect." {
+    file "typer/main.py" {
+        in fn get_command {
+            step "The app value replaces the command value only when the command value is empty and the app value was passed explicitly. Non-empty settings from `@app.command()` win whole, with no merge. An empty dict there counts as not set. `get_command` writes the value into the stored `CommandInfo`, so it stays there after the call." {
+                replace { click_command = get_command_from_info($command) } => {
+                    single_command = $command
+
+                    if not single_command.context_settings and not isinstance(
+                        typer_instance.info.context_settings, DefaultPlaceholder
+                    ):
+                        single_command.context_settings = typer_instance.info.context_settings
+
+                    click_command = get_command_from_info(single_command)
+                }
+            }
+        }
+    }
+}
+
+step "A new test checks that a single-command app accepts `-h` when the app sets `help_option_names` to `-h` and `--help`." {
+    file "tests/test_others.py" {
+        step "It invokes the app with `main -h` and checks only that stdout contains the help line `Show this message and exit.`. The app has no subcommand, so `main` is the value of the `name` argument." {
+            add fn test_context_settings_inheritance_single_command
+        }
+    }
+}

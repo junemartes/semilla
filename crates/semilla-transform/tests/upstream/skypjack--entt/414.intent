@@ -1,0 +1,5 @@
+step "Remove the UTF-8 byte order mark (BOM) from the start of `registry.hpp`. Before, three BOM bytes came before `#ifndef` on the first line. The pull request says that the mark seems to serve no purpose. The code of the header does not change." {
+    file "src/entt/entity/registry.hpp" changed {
+        delete "\u{FEFF}" at start
+    }
+}

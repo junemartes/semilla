@@ -1,0 +1,18 @@
+step "The docs site now uses the VitePress local search instead of Algolia." {
+    file "packages/docs/.vitepress/config/shared.ts" {
+        step "The search provider changes from `algolia` to `local`. The options still spread the unchanged `zhSearch` locales, which keep the Algolia key layout. Local search likely does not read nested keys such as `modal.noResultsScreen.noResultsText`. Thus some Chinese search texts can show the default language." {
+            replace { provider: 'algolia' } => { provider: 'local' }
+        }
+        step "The config drops the Algolia app ID, API key and index name." {
+            remove { appId: '69Y3N7LHI2' }
+            remove { apiKey: '45441f4b65a2f80329fd45c7cb371fea' }
+            remove { indexName: 'pinia' }
+        }
+    }
+}
+
+step "The English and Chinese top navigation get a new `v2.x` menu at the end. Its one item, `v3.x`, links to `https://pinia.vuejs.org`." {
+    file "packages/docs/.vitepress/config/en.ts", "packages/docs/.vitepress/config/zh.ts" {
+        add { { text: 'v2.x', … } }
+    }
+}

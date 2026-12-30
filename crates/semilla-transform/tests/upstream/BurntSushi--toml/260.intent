@@ -1,0 +1,188 @@
+step "Lex a value that starts with '0' on its own path, so that the prefixes '0b', '0o' and '0x' give binary, octal and hexadecimal integers. Before, the lexer ended the integer at the prefix letter and reported an error." {
+    step "The first state sends '0' to the new base state and every other digit to lexNumberOrDate. It drops the branches for '_', 'e', 'E' and '.', because lexValue enters this state only at a digit." {
+        file "lex.go" {
+            in fn lexNumberOrDateStart {
+                replace {
+                    if isDigit(r) {
+                        return lexNumberOrDate
+                    }
+                    switch r {
+                    case '_':
+                        return lexNumber
+                    case 'e', 'E':
+                        return lexFloat
+                    case '.':
+                        return lx.errorf("floats must start with a digit, not '.'")
+                    }
+                    return lx.errorf("expected a digit but got %q", r)
+                } => {
+                    switch r {
+                    case '0':
+                        return lexBaseNumberOrDate
+                    }
+                    if !isDigit(r) {
+                        // The only way to reach this state is if the value starts
+                        // with a digit, so specifically treat anything else as an
+                        // error.
+                        return lx.errorf("expected a digit but got %q", r)
+                    }
+                    return lexNumberOrDate
+                } unlike { return lx . errorf ( "expected a digit but got %q" … ) }: "each of the two start states ends with its own copy of this error"
+            }
+            text "consumes either an integer, a float, or datetime." => "processes the first character of a value which begins\nwith a digit. It exists to catch values starting with '0', so that\nlexBaseNumberOrDate can differentiate base prefixed integers from other\ntypes."
+        }
+    }
+    step "After a '0', a digit continues as a number or datetime, '_' as a decimal number, and '.', 'e' or 'E' as a float. 'b', 'o' and 'x' start the matching integer state. If the next character is not a digit of that base, the state queues a 'not a ... number' error and still returns the integer state. Any other character ends the integer '0', so 'B', 'O' and 'X' stay errors." {
+        file "lex.go" {
+            add fn lexBaseNumberOrDate after { func lexNumberStart(lx *lexer) stateFn { … } } unlike { if isDigit ( r ) { … } }: "a new state has its own digit test" unlike { r : = lx . next }: "each state function reads its own rune"
+        }
+    }
+    step "Each new state reads the digits of its base and '_', then emits an integer. The parser checks where each '_' stands." {
+        file "lex.go" {
+            add fn lexHexInteger after { func lexDatetime(lx *lexer) stateFn { … } } unlike { r : = lx . next }: "each state function reads its own rune"
+            add fn lexOctalInteger unlike { r : = lx . next }: "each state function reads its own rune"
+            add fn lexBinaryInteger unlike { r : = lx . next }: "each state function reads its own rune"
+            add fn isOctal
+            add fn isBinary
+        }
+    }
+}
+
+step "Rename lexNumber to lexDecimalNumber, to say that it reads only decimal numbers. Its behavior stays the same: only the order of two switch cases changes." {
+    file "lex.go" {
+        rename fn lexNumber => lexDecimalNumber
+        in fn lexNumber {
+            replace {
+                switch r {
+                case '_':
+                    return lexNumber
+                case '.', 'e', 'E':
+                    return lexFloat
+                }
+            } => {
+                switch r {
+                case '.', 'e', 'E':
+                    return lexFloat
+                case '_':
+                    return lexDecimalNumber
+                }
+            }
+        }
+        doc fn lexNumber
+    }
+}
+
+step "Reject a sign before a prefixed integer with a clear error. For '+0b', '+0o', '+0x' and the '-' forms, the state after the sign reports 'cannot use sign with non-decimal numbers'. The state handles other input as before. lexValue now writes the sign case as '-', '+', with no effect. The state is renamed from lexNumberStart to lexDecimalNumberStart and now stands below lexDecimalNumber. Its new doc comment starts with the name 'lexDecimalNumber', not 'lexDecimalNumberStart'." {
+    file "lex.go" {
+        rename fn lexNumberStart => lexDecimalNumberStart
+        replace { case '+', '-': } => { case '-', '+': }
+        move { func lexNumberStart(lx *lexer) stateFn { … } } to after { func lexNumber(lx *lexer) stateFn { … } } {
+            replace {
+                // We MUST see a digit. Even floats have to start with a digit.
+                r := lx.next()
+                if !isDigit(r) {
+                    if r == '.' {
+                        return lx.errorf("floats must start with a digit, not '.'")
+                    }
+                    return lx.errorf("expected a digit but got %q", r)
+                }
+                return lexNumber
+            } => {
+                r := lx.next()
+                // special error cases to give users better error messages
+                switch r {
+                case '0':
+                    // possibly surprising element of the spec
+                    p := lx.peek()
+                    switch p {
+                    case 'b', 'o', 'x':
+                        return lx.errorf("cannot use sign with non-decimal numbers: '%s%c'", lx.current(), p)
+                    }
+                case '.':
+                    return lx.errorf("floats must start with a digit, not '.'")
+                }
+                if isDigit(r) {
+                    return lexDecimalNumber
+                }
+                return lx.errorf("expected a digit but got %q", r)
+            } unlike { return lx . errorf ( "expected a digit but got %q" … ) }: "each of the two start states ends with its own copy of this error"
+            text "lexNumberStart consumes either an integer or a float. It assumes that a sign" => "lexDecimalNumber consumes the first digit of a number beginning with a sign."
+            text "has already been read, but that *no* digits have been consumed." => "It assumes the sign has already been consumed. Values which start with a sign"
+            text "lexNumberStart will move to the appropriate integer or float states." => "are only allowed to be decimal integers or floats."
+        }
+    }
+}
+
+step "A ':' that lexNumberOrDate reads now starts a datetime. An input such as '12:30' reaches the datetime check of the parser, which has no time-only format and reports 'Invalid TOML Datetime'. Before, the lexer ended an integer at the ':'. A single '0' before ':' still ends as an integer." {
+    file "lex.go" {
+        in fn lexNumberOrDate { replace { case '-': } => { case '-', ':': } }
+    }
+}
+
+step "Parse integers with base 0, so that strconv.ParseInt reads the base prefix and the '_' separators of the original text. The code no longer removes '_' first." {
+    file "parse.go" {
+        in fn value {
+            in arm { itemInteger } {
+                remove { val := strings.Replace(it.val, "_", "", -1) }
+                replace { strconv.ParseInt(val, 10, 64) } => { strconv.ParseInt(it.val, 0, 64) }
+            }
+        }
+    }
+}
+
+step "Report a leading zero only when a digit follows the first '0', so that '0x1' passes. Bug: '0_10' now passes too, and base 0 reads it as octal, so the result is 8. Bug: '0_9' also passes, strconv.ParseInt rejects it, and p.bug panics, so Decode panics. A float such as '0_1.5' also passes now and gives 1.5. Before, all these inputs gave the leading-zero error. The check for signed numbers does not change." {
+    file "parse.go" {
+        in fn numHasLeadingZero {
+            replace { len(s) > 1 && s[0] == '0' } => { len(s) > 1 && s[0] == '0' && isDigit(rune(s[1])) }
+        }
+        text "allowing for '0'\nand +/- signs." => "allowing for '0',\n+/- signs, and base prefixes."
+        comment "// >1 to allow" => "// >1 to allow \"0\" and isDigit to allow 0x"
+    }
+}
+
+step "Accept '_' only between hexadecimal digits, so that the check rejects '_' after the prefix '0x'. Before, any character except '_' was valid beside it. The function now also returns false when the text does not end with a hexadecimal digit. The same check runs on float parts, so '1e+_5' is now rejected, and '1.5-' reports the underscore error instead of 'Invalid float value'." {
+    file "parse.go" {
+        in fn numUnderscoresOK {
+            remove {
+                accept = false
+                continue
+            }
+            replace { accept = true } => {
+                // isHexadecimal is a superset of all the permissable characters
+                // surrounding an underscore.
+                accept = isHexadecimal(r)
+            }
+        }
+    }
+}
+
+step "Test the new integer forms and the new errors." {
+    step "TestDecodeInts now expects zero in each base, hexadecimal, binary and octal values, and '_' between their digits. TestDecodeFloats now expects 0.1 for '0.1'." {
+        file "decode_test.go" {
+            in fn TestDecodeInts {
+                add { {"0x0", 0}, {"0x00", 0}, {"0o0", 0}, {"0o00", 0}, {"0b0", 0}, {"0b00", 0} } after { {"0", 0} }
+                add { {"0xdead_BEEF", 0xdeadbeef}, {"0b0_1_1_0", 0b0110}, {"0o7_7_7", 0o777}, {"0x12345", 0x12345}, {"0x0987", 0x987}, {"0b1101", 0xd}, {"0o777", 0x1ff} } after { {"1_2_3_4", 1234} }
+            }
+            in fn TestDecodeFloats {
+                add { {"0.1", 0.1} } after { {"-0.01", -0.01} }
+            }
+        }
+    }
+    step "TestDecodeMalformedNumbers now expects errors for '0b0_', '00', a '_' directly after '0x' or '0b', the unknown prefix '0z', a signed prefixed integer and an upper-case prefix. Its failure message now shows 'have' and 'want' on separate lines." {
+        file "decode_test.go" {
+            in fn TestDecodeMalformedNumbers {
+                add { {"0b0_", "surrounded by digits"} } after { {"123_", "surrounded by digits"} }
+                add { {"00", "cannot have leading zeroes"} } after { {"1.e2", "must be followed by one or more digits"} }
+                add { {"0x_d00d", "not a hexidecimal number: '0x_'"}, {"0b_0", "not a binary number: '0b_'"}, {"0z", "but got 'z' instead"}, {"+0x3", "cannot use sign with non-decimal numbers: '+0x'"}, {"-0xf00", "cannot use sign with non-decimal numbers: '-0x'"}, {"0B0", "got 'B' instead"}, {"0X0", "got 'X' instead"}, {"0O0", "got 'O' instead"} } after { {"+01.2", "cannot have leading zeroes"} }
+                text "got %q, want error containing %q" => "\\nhave: %q\\nwant: %q"
+            }
+        }
+    }
+    step "TestParseError now requires the full message with 'cannot have leading zeroes', not only its first part." {
+        file "decode_test.go" {
+            in fn TestParseError {
+                replace { `Invalid integer "001"` } => { want.Message }
+            }
+        }
+    }
+}

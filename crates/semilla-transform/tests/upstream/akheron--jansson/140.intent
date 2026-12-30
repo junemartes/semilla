@@ -1,0 +1,499 @@
+step "The internal UTF-8 helpers take explicit `size_t` lengths. A NUL byte is now ordinary data for them, not the end of the text." {
+    step "`utf8_check_string` no longer accepts `-1` to mean `strlen(string)`. Each caller must pass the byte count, and the function checks all of these bytes." {
+        file "src/utf.c" {
+            in fn utf8_check_string {
+                replace { int length } => { size_t length }
+                replace { int i; } => { size_t i; }
+                remove { if(length == -1) length = strlen(string); }
+                replace { int count = utf8_check_first(string[i]); } => { size_t count = utf8_check_first(string[i]); }
+            }
+        }
+        file "src/utf.h" { replace { int length } => { size_t length } }
+        file "src/value.c" {
+            in fn json_object_set_new { replace { utf8_check_string(key, -1) } => { utf8_check_string(key, strlen(key)) } }
+        }
+    }
+    step "`utf8_iterate` takes the number of bytes that remain. It returns `buffer` unchanged when this number is 0, where it stopped at a NUL byte before. It returns NULL when a multi-byte sequence is longer than the remaining bytes." {
+        file "src/utf.c" {
+            in fn utf8_iterate {
+                add { size_t bufsize }
+                replace { int count; } => { size_t count; }
+                replace { !*buffer } => { !bufsize }
+                replace { !utf8_check_full(buffer, count, &value) } => { count > bufsize || !utf8_check_full(buffer, count, &value) }
+            }
+        }
+        file "src/utf.h" { replace { const char *utf8_iterate(const char *buffer, int32_t *codepoint); } => { const char *utf8_iterate(const char *buffer, size_t size, int32_t *codepoint); } }
+    }
+    step "`utf8_encode`, `utf8_check_first`, and `utf8_check_full` use `size_t` for sizes and byte counts. Their results stay the same." {
+        file "src/utf.c" {
+            in fn utf8_encode { replace { int *size } => { size_t *size } }
+            replace { int utf8_check_first(char byte) { $..b } } => { size_t utf8_check_first(char byte) { $..b } }
+            replace { int utf8_check_full(const char *buffer, int size, int32_t *codepoint) { $..b return 1; } } => { size_t utf8_check_full(const char *buffer, size_t size, int32_t *codepoint) { $..b return 1; } }
+            in fn utf8_check_full { replace { int i; } => { size_t i; } }
+        }
+        file "src/utf.h" {
+            replace { int *size } => { size_t *size }
+            replace { int utf8_check_first(char byte); } => { size_t utf8_check_first(char byte); }
+            replace { int utf8_check_full(const char *buffer, int size, int32_t *codepoint); } => { size_t utf8_check_full(const char *buffer, size_t size, int32_t *codepoint); }
+        }
+    }
+}
+
+step "`jsonp_strndup` gets a definition, so internal code can copy a buffer that contains NUL bytes or has no terminator." {
+    step "`jsonp_strndup` copies exactly `len` bytes and writes a NUL after them. `jsonp_strdup` now calls it with `strlen(str)`." {
+        file "src/memory.c" {
+            in fn jsonp_strdup {
+                move { char *new_str; … return new_str; } => { return jsonp_strndup(str, strlen(str)); } to fn jsonp_strndup {
+                    remove { size_t len; }
+                    remove { len = strlen(str); }
+                    remove { if(len == (size_t)-1) return NULL; }
+                    replace { memcpy(new_str, str, len + 1); } => { memcpy(new_str, str, len); new_str[len] = '\0'; }
+                }
+            }
+        }
+    }
+    step "The private header already declared `jsonp_strndup`, but no file defined it. The change adds a second, equivalent prototype and keeps the first." {
+        file "src/jansson_private.h" { add { char *jsonp_strndup(const char *str, size_t len); } after { char *jsonp_strdup(const char *str); } unlike fn jsonp_strndup: "a second prototype; the old one with the parameter name `length` stays" }
+    }
+    step "`memory.c` undefines `malloc` and `free`, because C89 lets a library define them as macros. The default allocator pointers then refer to the functions." {
+        file "src/memory.c" {
+            add { #undef malloc } before { static json_malloc_t do_malloc = malloc; }
+            add { #undef free } before { static json_malloc_t do_malloc = malloc; }
+        }
+    }
+}
+
+step "A JSON string value stores its byte length, and new public functions create, read, and set strings by length. The change does not add these functions to `src/jansson.def`. Windows DLL builds take their exports from that file, so they do not export the new functions. The `check-exports` test compares the file with the symbols of `libjansson.so`, and the two lists now differ." {
+    step "`json_string_t` gets the field `length`. `string_create` sets it for each new string." {
+        file "src/jansson_private.h" { add { size_t length; } after { char *value; } }
+        file "src/value.c" {
+            replace {
+                json_t *json_string_nocheck(const char *value) {
+                    $decl:stmt
+                    $check:stmt
+                    $alloc:stmt
+                    if(!string) return NULL;
+                    $init:stmt
+                    string->value = jsonp_strdup(value);
+                    if(!string->value) { jsonp_free(string); return NULL; }
+                    return &string->json;
+                }
+            } => {
+                static json_t *string_create(const char *value, size_t len, int own) {
+                    char *v;
+                    $decl
+                    $check
+                    if(own) v = (char *)value;
+                    else { v = jsonp_strndup(value, len); if(!v) return NULL; }
+                    $alloc
+                    if(!string) { if(!own) jsonp_free(v); return NULL; }
+                    $init
+                    string->value = v;
+                    string->length = len;
+                    return &string->json;
+                }
+            }
+            add fn json_string_nocheck after { json_t *json_string_nocheck(const char *value) { … } }
+        }
+    }
+    step "The private `jsonp_stringn_nocheck_own` makes a string from an existing buffer without a copy. It returns NULL when the allocation of the value fails, and the caller then still owns the buffer. The message says that string stealing is in the API, but no public function offers it." {
+        file "src/value.c" { add fn jsonp_stringn_nocheck_own }
+        file "src/jansson_private.h" {
+            add { json_t *jsonp_stringn_nocheck_own(const char *value, size_t len); }
+            add comment "/* Error message formatting */" before { void jsonp_error_init(json_error_t *error, const char *source); }
+        }
+    }
+    step "`json_stringn` and `json_stringn_nocheck` copy `len` bytes, which can include NUL bytes. `json_stringn` returns NULL when the bytes are not valid UTF-8. `json_string` and `json_string_nocheck` keep their behavior and pass `strlen(value)`." {
+        step "`json_string` keeps the NULL check. The UTF-8 check moves to `json_stringn`." {
+            file "src/value.c" {
+                in fn json_string {
+                    move { if(!value || !utf8_check_string(value, -1)) return NULL; return json_string_nocheck(value); } => { if(!value) return NULL; return json_stringn(value, strlen(value)); } to fn json_stringn {
+                        replace { utf8_check_string(value, -1) } => { utf8_check_string(value, len) }
+                        replace { json_string_nocheck(value) } => { json_stringn_nocheck(value, len) }
+                    }
+                }
+                add fn json_stringn_nocheck
+            }
+        }
+        step "The public header declares the two constructors." {
+            file "src/jansson.h" {
+                add { json_t *json_stringn(const char *value, size_t len); }
+                add { json_t *json_stringn_nocheck(const char *value, size_t len); }
+            }
+        }
+    }
+    step "`json_string_length` returns the stored length in bytes, or 0 when the value is NULL or not a string." {
+        file "src/value.c" { add fn json_string_length }
+        file "src/jansson.h" { add { size_t json_string_length(const json_t *string); } }
+    }
+    step "`json_string_setn` and `json_string_setn_nocheck` replace the text with a copy of `len` bytes. They do not update the stored `length`, so `json_string_length`, dump, comparison, and copy then use the old length. The old setters now call them and get the same defect: a shorter new text makes dump read past the buffer, and a longer one is cut." {
+        step "`json_string_set_nocheck` keeps the NULL check and passes `strlen(value)`. The replacement of the buffer moves to `json_string_setn_nocheck`." {
+            file "src/value.c" {
+                in fn json_string_set_nocheck {
+                    move { char *dup; … return 0; } => { if(!value) return -1; return json_string_setn_nocheck(json, value, strlen(value)); } to fn json_string_setn_nocheck {
+                        replace { jsonp_strdup(value) } => { jsonp_strndup(value, len) }
+                    }
+                }
+            }
+        }
+        step "`json_string_set` keeps the NULL check and passes `strlen(value)`. The UTF-8 check moves to `json_string_setn`, which returns -1 for invalid UTF-8." {
+            file "src/value.c" {
+                in fn json_string_set {
+                    move { if(!value || !utf8_check_string(value, -1)) return -1; return json_string_set_nocheck(json, value); } => { if(!value) return -1; return json_string_setn(json, value, strlen(value)); } to fn json_string_setn {
+                        replace { utf8_check_string(value, -1) } => { utf8_check_string(value, len) }
+                        replace { json_string_set_nocheck(json, value) } => { json_string_setn_nocheck(json, value, len) }
+                    }
+                }
+            }
+        }
+        step "`jansson.h` makes `json_string_setn` and `json_string_setn_nocheck` public." {
+            file "src/jansson.h" {
+                add { int json_string_setn(json_t *string, const char *value, size_t len); }
+                add { int json_string_setn_nocheck(json_t *string, const char *value, size_t len); }
+            }
+        }
+    }
+    step "Comparison and copy of strings use the stored length. Two strings that differ only after a NUL byte are now unequal, and a copy keeps the bytes after a NUL." {
+        file "src/value.c" {
+            in fn json_string_equal {
+                replace { return strcmp(json_string_value(string1), json_string_value(string2)) == 0; } => {
+                    json_string_t *s1, *s2;
+                    if(!json_is_string(string1) || !json_is_string(string2)) return 0;
+                    s1 = json_to_string(string1);
+                    s2 = json_to_string(string2);
+                    return s1->length == s2->length && !memcmp(s1->value, s2->value, s1->length);
+                }
+            }
+            in fn json_string_copy {
+                replace { return json_string_nocheck(json_string_value(string)); } => {
+                    json_string_t *s;
+                    if(!json_is_string(string)) return NULL;
+                    s = json_to_string(string);
+                    return json_stringn_nocheck(s->value, s->length);
+                }
+            }
+        }
+    }
+    step "The API reference describes the five new public functions. Its text and `conformance.rst` still say that strings cannot contain embedded null characters." {
+        step "The reference adds the two constructors with a length." {
+            file "doc/apiref.rst" changed {
+                insert ".. function:: json_t *json_stringn(const char *value, size_t len)\n\n   .. refcounting:: new\n\n   Like :func:`json_string`, but with explicit length, so *value* may\n   contain null characters or not be null terminated.\n\n" before ".. function:: json_t *json_string_nocheck(const char *value)\n"
+                insert ".. function:: json_t *json_stringn_nocheck(const char *value, size_t len)\n\n   .. refcounting:: new\n\n   Like :func:`json_string_nocheck`, but with explicit length, so\n   *value* may contain null characters or not be null terminated.\n\n" before ".. function:: const char *json_string_value(const json_t *string)\n"
+            }
+        }
+        step "The reference adds `json_string_length` and the two setters with a length." {
+            file "doc/apiref.rst" changed {
+                insert ".. function:: size_t json_string_length(const json_t *string)\n\n   Returns the length of *string* as a UTF-8 encoded string, or zero\n   if *string* is not a JSON string.\n\n" before ".. function:: int json_string_set(const json_t *string, const char *value)\n"
+                insert ".. function:: int json_string_setn(json_t *string, const char *value, size_t len)\n\n   Like :func:`json_string_set`, but with explicit length, so *value*\n   may contain null characters or not be null terminated.\n\n" before ".. function:: int json_string_set_nocheck(const json_t *string, const char *value)\n"
+                insert ".. function:: int json_string_setn_nocheck(json_t *string, const char *value, size_t len)\n\n   Like :func:`json_string_set_nocheck`, but with explicit length,\n   so *value* may contain null characters or not be null terminated.\n\n" before "\nNumber\n======\n"
+            }
+        }
+    }
+}
+
+step "The decoder accepts the escape `\\u0000` in a string value and keeps the full length. Before, it failed with the error `\\u0000 is not allowed`." {
+    step "The string token of the lexer holds a pointer and a length. `lex_free_string` frees the text and resets both parts." {
+        step "The token value becomes a struct with `val` and `len`." {
+            file "src/load.c" {
+                replace { char *string; } => { struct { char *val; size_t len; } string; }
+                add fn lex_free_string
+            }
+        }
+        step "The three places that free the token text now call `lex_free_string`." {
+            file "src/load.c" {
+                in fn lex_scan_string { replace { jsonp_free(lex->value.string); } => { lex_free_string(lex); } }
+                in fn lex_scan { replace { { jsonp_free(lex->value.string); lex->value.string = NULL; } } => { lex_free_string(lex); } }
+                in fn lex_close { replace { jsonp_free(lex->value.string); } => { lex_free_string(lex); } }
+            }
+        }
+    }
+    step "`lex_scan_string` writes a NUL byte for `\\u0000` and records the decoded length." {
+        step "The check that refused the code point 0 goes away. The end of the scan sets `len` to the number of decoded bytes." {
+            file "src/load.c" {
+                in fn lex_scan_string {
+                    remove { else if(value == 0) { … } }
+                    add { lex->value.string.len = t - lex->value.string.val; }
+                }
+            }
+        }
+        step "`utf8_encode` writes directly into the output buffer, without a temporary array. The escape text is never shorter than the encoded bytes, so the buffer is large enough." {
+            file "src/load.c" {
+                in fn lex_scan_string {
+                    remove { char buffer[4]; }
+                    replace { int length; } => { size_t length; }
+                    replace { utf8_encode(value, buffer, &length) } => { utf8_encode(value, t, &length) }
+                    remove { memcpy(t, buffer, length); }
+                }
+            }
+        }
+        step "The allocation goes to `t` first, and the token takes the pointer after the NULL check." {
+            file "src/load.c" {
+                in fn lex_scan_string {
+                    replace { lex->value.string = NULL; } => { lex->value.string.val = NULL; }
+                    replace { lex->value.string = jsonp_malloc(lex->saved_text.length + 1); } => { t = jsonp_malloc(lex->saved_text.length + 1); }
+                    replace { !lex->value.string } => { !t }
+                    replace { /* the target */
+                        t = lex->value.string; } => { lex->value.string.val = t; }
+                }
+            }
+        }
+    }
+    step "`decode_unicode_escape` returns -1 for a character that is not a hex digit, where it called `assert(0)` before. Both calls then report `invalid Unicode escape` and stop. The first loop of `lex_scan_string` already refuses such input with `invalid escape`, so no input reached the old assertion or reaches the new error." {
+        file "src/load.c" {
+            in fn decode_unicode_escape { replace { assert(0); } => { return -1; } }
+            in fn lex_scan_string {
+                add { if(value < 0) { … } }
+                add { if(value2 < 0) { … } }
+            }
+        }
+    }
+    step "`parse_value` gives the buffer of the token to the new JSON string, so a decoded value needs no second copy. If the creation fails, the lexer keeps the buffer and frees it later." {
+        file "src/load.c" {
+            in fn parse_value {
+                replace { json = json_string_nocheck(lex->value.string); } => { json = jsonp_stringn_nocheck_own(lex->value.string.val, lex->value.string.len); }
+                add { if(json) { … } } after { json = json_string_nocheck(lex->value.string); }
+            }
+        }
+    }
+    step "`parse_object` intends to refuse a key that contains a NUL byte, with the error `nul char in object key not supported`. The call `memchr(key, len, '\\0')` has its last two arguments in the wrong order, so it searches 0 bytes and never matches. An object key with `\\u0000` therefore loads without an error, and the key ends at the first NUL." {
+        step "`lex_steal_string` also returns the length of the text through `out_len`." {
+            file "src/load.c" {
+                in fn lex_steal_string {
+                    add { size_t *out_len }
+                    replace { result = lex->value.string; } => { result = lex->value.string.val; *out_len = lex->value.string.len; }
+                    replace { lex->value.string = NULL; } => { lex->value.string.val = NULL; lex->value.string.len = 0; }
+                }
+            }
+        }
+        step "`parse_object` reads the length and makes the check before the duplicate key check." {
+            file "src/load.c" {
+                in fn parse_object {
+                    add { size_t len; }
+                    replace { lex_steal_string(lex) } => { lex_steal_string(lex, &len) }
+                    add { if (memchr(key, len, '\0')) { … } }
+                }
+            }
+        }
+    }
+    step "The suite for `\\u0000` in a string moves from `invalid` to `valid`. The new case expects that load and dump return `[\"null char \\u0000 in string\"]` unchanged." {
+        step "The case that expected a parse error goes away." {
+            remove file "test/suites/invalid/escaped-null-byte-in-string/error"
+            remove file "test/suites/invalid/escaped-null-byte-in-string/input"
+        }
+        step "The new case has equal input and output." {
+            add file "test/suites/valid/escaped-null-byte-in-string/input"
+            add file "test/suites/valid/escaped-null-byte-in-string/output"
+        }
+    }
+}
+
+step "The encoder writes the full length of a string, and it writes `\\u` escapes with uppercase hex digits." {
+    step "`dump_string` takes a length and stops at `str + len`, not at the first NUL byte. A NUL byte in a string value becomes `\\u0000` in the output." {
+        step "The loop compares with the new limit `lim` and passes the remaining size to `utf8_iterate`." {
+            file "src/dump.c" {
+                in fn dump_string {
+                    add { size_t len }
+                    replace { const char *pos, *end; } => { const char *pos, *end, *lim; }
+                    add { lim = str + len; }
+                    replace { while(*end) { $..b pos = end; } } => { while(end < lim) { $..b pos = end; } }
+                    replace { utf8_iterate(pos, &codepoint) } => { utf8_iterate(pos, lim - pos, &codepoint) }
+                }
+            }
+        }
+        step "`do_dump` passes the stored length for a string value. For an object key it passes `strlen(key)`, so the output of keys keeps its extent." {
+            file "src/dump.c" {
+                in fn do_dump {
+                    replace { dump_string(json_string_value(json), dump, data, flags) } => { dump_string(json_string_value(json), json_string_length(json), dump, data, flags) }
+                    replace { dump_string(key, dump, data, flags) } => { dump_string(key, strlen(key), dump, data, flags) }
+                    add { const char *key = json_object_iter_key(iter); }
+                    replace { dump_string(json_object_iter_key(iter), dump, data, flags) } => { dump_string(key, strlen(key), dump, data, flags) }
+                }
+            }
+        }
+    }
+    step "Escapes change from lowercase to uppercase hex digits, for example `\\u00e5` to `\\u00E5`. This agrees with the format of the decoder's error messages. It can change the output for control characters without a short escape, and for non-ASCII characters under `JSON_ENSURE_ASCII`." {
+        file "src/dump.c" {
+            in fn dump_string {
+                replace { "\\u%04x" } => { "\\u%04X" }
+                replace { "\\u%04x\\u%04x" } => { "\\u%04X\\u%04X" }
+            }
+        }
+        file "test/suites/encoding-flags/ensure-ascii/output" changed "\\u00e5 \\u00e4 \\u00f6\", \"foo \\u00e5\\u00e4\", \"\\u00e5\\u00e4 foo\", \"\\u00e5 foo \\u00e4\", \"clef g: \\ud834\\udd1e" => "\\u00E5 \\u00E4 \\u00F6\", \"foo \\u00E5\\u00E4\", \"\\u00E5\\u00E4 foo\", \"\\u00E5 foo \\u00E4\", \"clef g: \\uD834\\uDD1E"
+    }
+}
+
+step "The pack and unpack formats accept `%` after `s` for a length of type `size_t`. The change does not describe `%` in the API reference." {
+    step "In a pack format, `%` works like `#` but reads a `size_t` argument, not an `int`. It is also valid after `+`." {
+        file "src/pack_unpack.c" {
+            in fn read_string {
+                replace { t != '#' && t != '+' } => { t != '#' && t != '%' && t != '+' }
+                wrap { { prev_token(s); length = strlen(str); } } => { if(token(s) == '%') {
+                        length = va_arg(*ap, size_t);
+                    }
+                    else … }
+            }
+        }
+        step "Three new tests pack a terminated string with `s%`, an unterminated buffer with `s%`, and a concatenation with `s%+%+`. They expect the text cut to the given lengths and a reference count of 1." {
+            file "test/suites/api/test_pack.c" {
+                add { value = json_pack("s%", "test asdf", (size_t)4); … json_decref(value); } before { value = json_pack("s#", buffer, 4); }
+                add { value = json_pack("s%", buffer, (size_t)4); … json_decref(value); } before { value = json_pack("s++", "te", "st", "ing"); }
+                add { value = json_pack("s%+%+", "test", (size_t)1, "test", (size_t)2, "test"); … json_decref(value); } before { value = json_pack("{}", 1.0); }
+            }
+        }
+        step "The tests of `s#` and `s#+#+` keep their checks. Their comments, and most of their failure texts, now name the length type `(int)`." {
+            file "test/suites/api/test_pack.c" {
+                comment "/* string and length */" => "/* string and length (int) */"
+                text "string and length, non-NUL" => "string and length (int), non-NUL"
+                comment "/* string concatenation and length */" => "/* string concatenation and length (int) */"
+                step "The failure texts change for the unterminated buffer and for the concatenation." {
+                    text "concatenation and length failed" => "concatenation and length (int) failed"
+                    text "concatenation and length refcount" => "concatenation and length (int) refcount"
+                    replace { value = json_pack("s#", buffer, 4); if($c) fail("json_pack string and length failed"); if($d) fail("json_pack string and length refcount failed"); } => { value = json_pack("s#", buffer, 4); if($c) fail("json_pack string and length (int) failed"); if($d) fail("json_pack string and length (int) refcount failed"); }
+                }
+            }
+        }
+    }
+    step "`read_string` returns the byte length through `out_len` and checks all bytes for UTF-8. Before, text from `s#` or `+` was checked and used only up to its first NUL." {
+        file "src/pack_unpack.c" {
+            in fn read_string {
+                add { size_t *out_len }
+                replace { if(!utf8_check_string(str, -1)) { $..b return NULL; } } => {
+                    length = strlen(str);
+
+                    if(!utf8_check_string(str, length)) {
+                        $..b
+                        return NULL;
+                    }
+                }
+                replace { *ours = 0; } => {
+                    *out_len = length;
+                    *ours = 0;
+                }
+                replace { *ours = 1; } => {
+                    *out_len = strbuff.length;
+                    *ours = 1;
+                }
+            }
+        }
+    }
+    step "`read_string` keeps the text in the buffer until the UTF-8 check passes. Invalid UTF-8 now frees the buffer, which leaked before." {
+        file "src/pack_unpack.c" {
+            in fn read_string {
+                remove { char *result; }
+                remove { result = strbuffer_steal_value(&strbuff); }
+                replace { if(!utf8_check_string(result, -1)) { $report; return NULL; } } => {
+                    if(!utf8_check_string(strbuff.value, strbuff.length)) {
+                        $report;
+                        strbuffer_close(&strbuff);
+                        return NULL;
+                    }
+                }
+                replace { return result; } => { return strbuffer_steal_value(&strbuff); }
+            }
+        }
+    }
+    step "`pack` keeps the full length of a string value, also with NUL bytes. A buffer that `read_string` allocated goes to the JSON string without a copy. If that creation fails, `pack` does not free the buffer, so it leaks." {
+        file "src/pack_unpack.c" {
+            in fn pack {
+                replace {
+                    case 's': { /* string */
+                        char *str;
+                        int ours;
+                        json_t *result;
+
+                        str = read_string(s, ap, "string", &ours);
+                        if(!str)
+                            return NULL;
+
+                        result = json_string_nocheck(str);
+                        if(ours)
+                            jsonp_free(str);
+
+                        return result;
+                    }
+                } => {
+                    case 's': /* string */
+                    {
+                        char *str;
+                        size_t len;
+                        int ours;
+
+                        str = read_string(s, ap, "string", &len, &ours);
+                        if(!str)
+                            return NULL;
+
+                        if (ours)
+                            return jsonp_stringn_nocheck_own(str, len);
+                        else
+                            return json_stringn_nocheck(str, len);
+                    }
+                }
+            }
+        }
+    }
+    step "`pack_object` frees an allocated key when the pack of its value fails. Before, this path leaked the key. The function ignores the key length, so a key still ends at its first NUL." {
+        file "src/pack_unpack.c" {
+            in fn pack_object {
+                add { size_t len; }
+                replace { read_string(s, ap, "object key", &ours) } => { read_string(s, ap, "object key", &len, &ours) }
+                replace { if(!value) goto error; } => { if(!value) { if(ours) jsonp_free(key); goto error; } }
+            }
+        }
+    }
+    step "In an unpack format, `s%` stores the string pointer and then its length in a `size_t`. A NULL length target gives the error `NULL string length argument`. With `JSON_VALIDATE_ONLY` the code does not consume the `%`, so a format with `s%` fails with a format error." {
+        file "src/pack_unpack.c" {
+            in fn unpack {
+                replace { const char **target; } => {
+                    const char **str_target;
+                    size_t *len_target = NULL;
+                }
+                replace { target = va_arg(*ap, const char **); } => { str_target = va_arg(*ap, const char **); }
+                replace { !target } => { !str_target }
+                replace {
+                    if(root)
+                        *target = json_string_value(root);
+                } => {
+                    next_token(s);
+
+                    if(token(s) == '%') {
+                        len_target = va_arg(*ap, size_t *);
+                        if(!len_target) {
+                            set_error(s, "<args>", "NULL string length argument");
+                            return -1;
+                        }
+                    }
+                    else
+                        prev_token(s);
+
+                    if(root) {
+                        *str_target = json_string_value(root);
+                        if(len_target)
+                            *len_target = json_string_length(root);
+                    }
+                }
+            }
+        }
+        step "The new test unpacks `\"foo\"` with `s%` and expects the text `foo` and the length 3." {
+            file "test/suites/api/test_unpack.c" {
+                in fn run_tests {
+                    add { size_t z; }
+                    add { j = json_string("foo"); rv = json_unpack(j, "s%", &s, &z); … json_decref(j); } before { j = json_object(); if(json_unpack(j, "{}")) … }
+                }
+            }
+        }
+    }
+}
+
+step "The `json_is_*` type macros put their argument in parentheses in the NULL test. An argument with an operator of lower precedence than `&&`, such as `a ? b : c`, now gives the correct result." {
+    file "src/jansson.h" {
+        rewrite { json && json_typeof(json) } => { (json) && json_typeof(json) }
+    }
+}
+
+step "The test program `json_process` skips a line of an `env` file that starts with `export `. Before, such a line without `=` printed `invalid configuration line` and stopped the read of the file. The `for` header now reads the next line, so `continue` cannot repeat a line." {
+    file "test/bin/json_process.c" {
+        in fn read_conf {
+            replace { line = strtok(buffer, "\r\n"); while (line) { $..b line = strtok(NULL, "\r\n"); } } => { for (line = strtok(buffer, "\r\n"); line; line = strtok(NULL, "\r\n")) { if (!strncmp(line, "export ", 7)) continue; $..b } }
+        }
+    }
+}

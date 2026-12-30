@@ -1,0 +1,49 @@
+step "Line and block comment equality now uses the begin line, so the parser no longer drops such a comment that repeats on another line. Before, content alone decided, so its `removeAll` calls also dropped other comments with the same text. Two comments with the same text on the same line still compare equal. Javadoc comments still compare by content only, so their repeats can still be dropped." {
+  step "`Node.equals` on line comments and block comments now requires equal content and an equal begin line. Equal comments that moved to another line now differ. So `CompilationUnit.equals` now returns false when only such a comment's line differs." {
+    file "src/main/java/japa/parser/ast/visitor/EqualsVisitor.java" {
+        rewrite {
+            final $t n2 = ($t) arg;
+            $check:stmt
+        } => {
+            final $t n2 = ($t) arg;
+            $check
+            if (!objEquals(n1.getBeginLine(), n2.getBeginLine())) { return Boolean.FALSE; }
+        } where $t in { LineComment, BlockComment }
+    }
+  }
+}
+
+step "A new test parses two methods that repeat four line comments and checks that no repeated comment is lost." {
+    step "The new fixture has four comments in `aMethod`. `anotherMethod` repeats them after one unique comment." {
+        add file "src/test/resources/japa/parser/ast/test/ClassWithLineCommentsInMultipleMethods.java"
+    }
+    step "`testSameCommentsInACompilationUnit` expects 4 contained comments in the first method and 5 in the second. It expects 9 in the class and in the compilation unit, which has no comment of its own. It also checks the orphan counts of both method bodies." {
+        file "src/test/java/japa/parser/ast/test/TestCommentsParsing.java" {
+            add fn testSameCommentsInACompilationUnit
+        }
+    }
+}
+
+step "The imports of `TestCommentsParsing` are tidied, with no change to what the tests check." {
+    file "src/test/java/japa/parser/ast/test/TestCommentsParsing.java" {
+        step "The unused import of `Node` goes away." {
+            remove { import japa.parser.ast.Node; }
+        }
+        step "The import of `CompilationUnit` moves up to the other `japa.parser.ast` imports." {
+            move { import japa.parser.ast.CompilationUnit; } to before { import japa.parser.ast.body.ClassOrInterfaceDeclaration; }
+        }
+        step "Three explicit static imports replace the wildcard import of `Assert`." {
+            replace { import static org.junit.Assert.*; } => {
+                import static org.junit.Assert.assertEquals;
+                import static org.junit.Assert.assertNotNull;
+                import static org.junit.Assert.assertNull;
+            }
+        }
+    }
+}
+
+step "Git now ignores IntelliJ IDEA project files: the `.idea/` directory and `*.iml` files." {
+    file ".gitignore" changed {
+        insert ".idea/\n*.iml\n" at end
+    }
+}

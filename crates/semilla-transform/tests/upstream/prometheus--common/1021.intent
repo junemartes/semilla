@@ -1,0 +1,29 @@
+step "Both log styles now apply reserved key handling only to attributes outside a group. Before, a grouped attribute could get the `logged_` prefix, although it cannot collide with a built-in key. This applies to `slog.Group` and `WithGroup`." {
+    file "promslog/slog.go" {
+        step "In the go-kit style, a grouped attribute keeps its key and value, except that a `time.Duration` still becomes a string. So grouped `time.Time`, `slog.Level` and `*slog.Source` values under reserved keys are no longer converted or renamed to `ts` or `caller`." {
+            in fn newGoKitStyleReplaceAttrFunc {
+                replace { _ []string } => { groups []string }
+                add {
+                    if len(groups) > 0 {
+                        key = ""
+                    }
+                } after { key := a.Key }
+            }
+        }
+        step "In the slog style, a grouped `time`, `level` or `source` keeps its key. A grouped `*slog.Source` under `source` is no longer shortened to `file:line`. A grouped `time.Duration` still becomes a string." {
+            in fn defaultReplaceAttr {
+                replace { _ []string } => { groups []string }
+                add {
+                    if len(groups) > 0 {
+                        key = ""
+                    }
+                } after { key := a.Key }
+            }
+        }
+    }
+}
+step "A new test logs string values under reserved keys inside `slog.Group` and `WithGroup`, in both log styles. It checks that these keys keep their names and that no `logged_` prefix occurs. It also checks that both info lines still have the built-in time and level keys." {
+    file "promslog/slog_test.go" {
+        add fn TestReservedKeysInGroup
+    }
+}

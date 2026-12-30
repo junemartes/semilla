@@ -1,0 +1,68 @@
+step "CircuitBreakerConfig gets a Clock. The builder method clock(Clock) sets it; a null argument sets the default Clock.systemUTC(), and a config from custom() with no call to clock(...) also has Clock.systemUTC()." {
+    file "resilience4j-circuitbreaker/src/main/java/io/github/resilience4j/circuitbreaker/CircuitBreakerConfig.java" {
+        step "Add the constant DEFAULT_CLOCK = Clock.systemUTC(), the transient field clock of the config with this default, and the public getter getClock(). Because the field is transient, a deserialized config has a null clock, as the other transient fields of the config are null." {
+            add { private static final Clock DEFAULT_CLOCK = Clock.systemUTC(); } after { private static final Function<Either<Object, Throwable>, TransitionCheckResult> DEFAULT_TRANSITION_ON_RESULT = … ; }
+            in class CircuitBreakerConfig {
+                add { private transient Clock clock = DEFAULT_CLOCK; } before { private CircuitBreakerConfig() { } }
+                add fn getClock
+            }
+        }
+        step "The Builder keeps a clock field with the default DEFAULT_CLOCK, copies the clock of a base config in Builder(CircuitBreakerConfig), gets the documented method clock(Clock), and build() puts the clock into the new config." {
+            in class Builder {
+                add { private Clock clock = DEFAULT_CLOCK; } after { private byte createWaitIntervalFunctionCounter = 0; }
+                add { this.clock = baseConfig.clock; } after { this.recordResultPredicate = baseConfig.recordResultPredicate; }
+                add fn clock
+                in fn build {
+                    add { config.clock = clock; } after { config.recordResultPredicate = recordResultPredicate; }
+                }
+            }
+        }
+    }
+}
+
+step "CircuitBreakerMetrics takes no Clock parameter. A time-based sliding window now uses the clock of the CircuitBreakerConfig; a count-based window uses no clock, as before." {
+    file "resilience4j-circuitbreaker/src/main/java/io/github/resilience4j/circuitbreaker/internal/CircuitBreakerMetrics.java" {
+        step "The two private constructors and the static factories forClosed, forHalfOpen, forForcedOpen, forDisabled and forMetricsOnly lose the Clock parameter, and each call among them passes no clock." {
+            rewrite { CircuitBreakerConfig circuitBreakerConfig, Clock clock } => { CircuitBreakerConfig circuitBreakerConfig }
+            rewrite { $f($..a, clock) } => { $f($..a) }
+        }
+        step "The time-based window gets circuitBreakerConfig.getClock()." {
+            replace { new SlidingTimeWindowMetrics(slidingWindowSize, clock) } => { new SlidingTimeWindowMetrics(slidingWindowSize, circuitBreakerConfig.getClock()) }
+        }
+    }
+}
+
+step "CircuitBreakerStateMachine reads its Clock from the CircuitBreakerConfig, so a user of the public factories can control time in tests, which the PR gives as the reason. The open-state wait now uses this clock, and the currentTimestampFunction receives it. The public constructors that took a Clock are removed, so callers must set the clock with CircuitBreakerConfig.Builder.clock(...). With the default config the clock stays Clock.systemUTC(), as before." {
+    file "resilience4j-circuitbreaker/src/main/java/io/github/resilience4j/circuitbreaker/internal/CircuitBreakerStateMachine.java" {
+        step "The private constructor loses the Clock parameter and its @param doc, and sets this.clock from circuitBreakerConfig.getClock()." {
+            text "\n     * @param clock                A Clock which can be mocked in tests." => ""
+            remove { Clock clock }
+            replace { this.clock = clock; } => { this.clock = circuitBreakerConfig.getClock(); }
+        }
+        step "Remove the public constructors (name, config, Clock) and (name, config, Clock, tags). The constructors (name, config), (name, config, tags) and (name, config, schedulerFactory) call the private constructor directly with SchedulerFactory.getInstance() or the given factory, and emptyMap() or the given tags." {
+            remove { public CircuitBreakerStateMachine(String name, CircuitBreakerConfig circuitBreakerConfig, Clock clock) { … } } unlike fn CircuitBreakerStateMachine: "the overload with a Clock goes; the similar (name, config) constructor is a different overload that stays"
+            remove { public CircuitBreakerStateMachine(String name, CircuitBreakerConfig circuitBreakerConfig, Clock clock, Map<String, String> tags) { … } } unlike fn CircuitBreakerStateMachine: "the overload with a Clock and tags goes; the similar (name, config, tags) constructor is a different overload that stays"
+            replace { Clock.systemUTC(), schedulerFactory } => { schedulerFactory }
+            replace { this($n, $c, Clock.systemUTC()) } => { this($n, $c, SchedulerFactory.getInstance(), emptyMap()) }
+            replace { Clock.systemUTC(), tags } => { SchedulerFactory.getInstance(), tags }
+        }
+        step "The @param tags line is removed from the doc of the (name, config, tags) constructor, although that constructor still takes tags." {
+            text "\n     * @param tags                 Tags to add to the CircuitBreaker." => ""
+        }
+        step "The states ClosedState, DisabledState, MetricsOnlyState, ForcedOpenState and HalfOpenState create their metrics with no clock argument." {
+            rewrite { $f($..a, clock) } => { $f($..a) }
+        }
+    }
+}
+
+step "The tests set the MockClock on the config with .clock(...) instead of passing it to the CircuitBreakerStateMachine constructor or to CircuitBreakerMetrics.forClosed(...). In CircuitBreakerMetricsTest the window is COUNT_BASED, so its clock is not read, as before." {
+    file "resilience4j-circuitbreaker/src/test/java/io/github/resilience4j/circuitbreaker/internal/CircuitBreakerMetricsTest.java" {
+        in fn testCircuitBreakerMetrics {
+            replace { CircuitBreakerConfig circuitBreakerConfig = $c.build(); } => { CircuitBreakerConfig circuitBreakerConfig = $c.clock(MockClock.at(2019, 1, 1, 12, 0, 0, ZoneId.of("UTC"))).build(); } unlike { MockClock . at ( 2019 , … ) }: "the MockClock argument moves from forClosed(...) to .clock(...); a move of the last argument leaves its comma in the checker, so it is written as two edits"
+            replace { .forClosed(circuitBreakerConfig, MockClock.at(2019, 1, 1, 12, 0, 0, ZoneId.of("UTC"))) } => { .forClosed(circuitBreakerConfig) }
+        }
+    }
+    file "resilience4j-circuitbreaker/src/test/java/io/github/resilience4j/circuitbreaker/internal/CircuitBreakerStateMachineTest.java" {
+        rewrite { new CircuitBreakerStateMachine($n, $c.build(), mockClock) } => { new CircuitBreakerStateMachine($n, $c.clock(mockClock).build()) }
+    }
+}

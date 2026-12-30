@@ -1,0 +1,260 @@
+step "file_helper can give its FILE stream a buffer of a caller-chosen size. The default size 0 makes no setvbuf call in open, as before." {
+    step "file_helper stores the requested size, which starts at 0, and owns the buffer memory. It declares a setter and a getter for the size." {
+        file "include/spdlog/details/file_helper.h" {
+            add { #include <vector> }
+            add { void set_buffer_size(size_t buffer_size); }
+            add { size_t buffer_size() const; }
+            add { size_t custom_buffer_size_{0}; }
+            add { std::vector<char> custom_buf_; }
+        }
+    }
+    step "After each successful fopen with a size above 0, open installs the buffer with full buffering, before the after_open handler. If setvbuf fails, open throws, skips that handler and leaves the file open." {
+        file "include/spdlog/details/file_helper-inl.h" {
+            in fn open {
+                replace { if (event_handlers_.after_open) { $..body } } => {
+                    if (custom_buffer_size_ > 0) {
+                        custom_buf_.resize(custom_buffer_size_);
+                        if (std::setvbuf(fd_, custom_buf_.data(), _IOFBF, custom_buffer_size_) != 0) {
+                            throw_spdlog_ex("Failed to setvbuf on file " + os::filename_to_str(filename_), errno);
+                        }
+                    }
+                    if (event_handlers_.after_open) {
+                        $..body
+                    }
+                }
+            }
+        }
+    }
+    step "close frees the buffer memory after fclose. The size stays stored, so a reopen or a rotation installs a new buffer." {
+        file "include/spdlog/details/file_helper-inl.h" {
+            in fn close {
+                replace { fd_ = nullptr; } => { fd_ = nullptr;
+                    custom_buf_.clear();
+                    custom_buf_.shrink_to_fit(); }
+            }
+        }
+    }
+}
+
+step "set_buffer_size stores the size, and on an open file also calls setvbuf at once. It does not flush or reopen the file first, although C permits setvbuf only before other stream operations. buffer_size returns the stored size, so it returns 0, not BUFSIZ, when no custom size is set." {
+    step "On an open file, it resizes or frees the vector while the stream can still use it. This can free memory that holds unflushed data. Above 0, a failed setvbuf throws. With 0, it then requests a BUFSIZ buffer and ignores the result." {
+        file "include/spdlog/details/file_helper-inl.h" {
+            replace { SPDLOG_INLINE void file_helper::write(const memory_buf_t &buf) { $..body } } => {
+                SPDLOG_INLINE void file_helper::set_buffer_size(size_t buffer_size) {
+                    custom_buffer_size_ = buffer_size;
+                    if (fd_ != nullptr) {
+                        if (custom_buffer_size_ > 0) {
+                            custom_buf_.resize(custom_buffer_size_);
+                            if (std::setvbuf(fd_, custom_buf_.data(), _IOFBF, custom_buffer_size_) != 0) {
+                                throw_spdlog_ex("Failed to setvbuf on file " + os::filename_to_str(filename_), errno);
+                            }
+                        } else {
+                            custom_buf_.clear();
+                            custom_buf_.shrink_to_fit();
+                            std::setvbuf(fd_, nullptr, _IOFBF, BUFSIZ);
+                        }
+                    }
+                }
+
+                SPDLOG_INLINE size_t file_helper::buffer_size() const {
+                    return custom_buffer_size_;
+                }
+
+                SPDLOG_INLINE void file_helper::write(const memory_buf_t &buf) {
+                    $..body
+                }
+            }
+        }
+    }
+}
+
+step "The basic, rotating and daily file sinks get public set_buffer_size and buffer_size methods. Both lock the sink mutex and forward to file_helper." {
+    step "basic_file_sink declares and defines the two methods." {
+        file "include/spdlog/sinks/basic_file_sink.h" {
+            replace { void truncate(); } => { void truncate();
+                void set_buffer_size(size_t buffer_size);
+                size_t buffer_size(); }
+        }
+        file "include/spdlog/sinks/basic_file_sink-inl.h" {
+            replace { template <typename Mutex>
+                SPDLOG_INLINE void basic_file_sink<Mutex>::sink_it_(const details::log_msg &msg) { $..body } } => {
+                template <typename Mutex>
+                SPDLOG_INLINE void basic_file_sink<Mutex>::set_buffer_size(size_t buffer_size) {
+                    std::lock_guard<Mutex> lock(base_sink<Mutex>::mutex_);
+                    file_helper_.set_buffer_size(buffer_size);
+                }
+
+                template <typename Mutex>
+                SPDLOG_INLINE size_t basic_file_sink<Mutex>::buffer_size() {
+                    std::lock_guard<Mutex> lock(base_sink<Mutex>::mutex_);
+                    return file_helper_.buffer_size();
+                }
+
+                template <typename Mutex>
+                SPDLOG_INLINE void basic_file_sink<Mutex>::sink_it_(const details::log_msg &msg) {
+                    $..body
+                }
+            }
+        }
+    }
+    step "rotating_file_sink gets the same pair, with std::size_t in its signatures." {
+        file "include/spdlog/sinks/rotating_file_sink.h" {
+            replace { std::size_t get_current_size(); } => { std::size_t get_current_size();
+                void set_buffer_size(std::size_t buffer_size);
+                std::size_t buffer_size(); }
+        }
+        file "include/spdlog/sinks/rotating_file_sink-inl.h" {
+            replace { template <typename Mutex>
+                SPDLOG_INLINE void rotating_file_sink<Mutex>::sink_it_(const details::log_msg &msg) { $..body } } => {
+                template <typename Mutex>
+                SPDLOG_INLINE void rotating_file_sink<Mutex>::set_buffer_size(std::size_t buffer_size) {
+                    std::lock_guard<Mutex> lock(base_sink<Mutex>::mutex_);
+                    file_helper_.set_buffer_size(buffer_size);
+                }
+
+                template <typename Mutex>
+                SPDLOG_INLINE std::size_t rotating_file_sink<Mutex>::buffer_size() {
+                    std::lock_guard<Mutex> lock(base_sink<Mutex>::mutex_);
+                    return file_helper_.buffer_size();
+                }
+
+                template <typename Mutex>
+                SPDLOG_INLINE void rotating_file_sink<Mutex>::sink_it_(const details::log_msg &msg) {
+                    $..body
+                }
+            }
+        }
+    }
+    step "daily_file_sink defines the two methods in the class. The format-string daily sinks use the same template, so they get them too." {
+        file "include/spdlog/sinks/daily_file_sink.h" {
+            replace { filename_t filename() { $..body } } => {
+                filename_t filename() {
+                    $..body
+                }
+
+                void set_buffer_size(size_t buffer_size) {
+                    std::lock_guard<Mutex> lock(base_sink<Mutex>::mutex_);
+                    file_helper_.set_buffer_size(buffer_size);
+                }
+
+                size_t buffer_size() {
+                    std::lock_guard<Mutex> lock(base_sink<Mutex>::mutex_);
+                    return file_helper_.buffer_size();
+                }
+            }
+        }
+    }
+}
+
+step "The three sink constructors take a new last parameter buffer_size with default 0. They store it before the first open, so the first file already uses the buffer." {
+    step "The basic_file_sink constructor takes the size and passes it to file_helper before open." {
+        file "include/spdlog/sinks/basic_file_sink.h" {
+            in class basic_file_sink {
+                replace { const file_event_handlers &event_handlers = {} } => { const file_event_handlers &event_handlers = {},
+                    size_t buffer_size = 0 }
+            }
+        }
+        file "include/spdlog/sinks/basic_file_sink-inl.h" {
+            replace { const file_event_handlers &event_handlers } => { const file_event_handlers &event_handlers,
+                size_t buffer_size }
+            replace { file_helper_.open(filename, truncate); } => { file_helper_.set_buffer_size(buffer_size);
+                file_helper_.open(filename, truncate); }
+        }
+    }
+    step "The rotating_file_sink constructor does the same. A rotation on open also keeps the buffer." {
+        file "include/spdlog/sinks/rotating_file_sink.h" {
+            in class rotating_file_sink {
+                replace { const file_event_handlers &event_handlers = {} } => { const file_event_handlers &event_handlers = {},
+                    std::size_t buffer_size = 0 }
+            }
+        }
+        file "include/spdlog/sinks/rotating_file_sink-inl.h" {
+            replace { const file_event_handlers &event_handlers } => { const file_event_handlers &event_handlers,
+                std::size_t buffer_size }
+            replace { file_helper_.open(calc_filename(base_filename_, 0)); } => { file_helper_.set_buffer_size(buffer_size);
+                file_helper_.open(calc_filename(base_filename_, 0)); }
+        }
+    }
+    step "The daily_file_sink constructor does the same, after it validates the rotation time." {
+        file "include/spdlog/sinks/daily_file_sink.h" {
+            in fn daily_file_sink {
+                replace { const file_event_handlers &event_handlers = {} } => { const file_event_handlers &event_handlers = {},
+                    size_t buffer_size = 0 }
+                replace { auto now = log_clock::now(); } => { file_helper_.set_buffer_size(buffer_size);
+                    auto now = log_clock::now(); }
+            }
+        }
+    }
+}
+
+step "The logger factory functions take an optional last argument buffer_size, default 0, and pass it to the sink constructor. A caller who sets it must also pass all earlier optional arguments." {
+    step "All eight factory functions declare the new last parameter." {
+        file "include/spdlog/sinks/basic_file_sink.h" {
+            rewrite { const file_event_handlers &event_handlers = {} } => { const file_event_handlers &event_handlers = {},
+                size_t buffer_size = 0 } except in class basic_file_sink
+        }
+        file "include/spdlog/sinks/rotating_file_sink.h" {
+            rewrite { const file_event_handlers &event_handlers = {} } => { const file_event_handlers &event_handlers = {},
+                size_t buffer_size = 0 } except in class rotating_file_sink
+        }
+        file "include/spdlog/sinks/daily_file_sink.h" {
+            rewrite { const file_event_handlers &event_handlers = {} } => { const file_event_handlers &event_handlers = {},
+                size_t buffer_size = 0 } except in class daily_file_sink
+        }
+    }
+    step "The basic and rotating factories forward buffer_size as the last argument of create." {
+        file "include/spdlog/sinks/basic_file_sink.h" {
+            rewrite { (logger_name, filename, truncate, event_handlers) } => { (logger_name, filename, truncate,
+                event_handlers, buffer_size) }
+        }
+        file "include/spdlog/sinks/rotating_file_sink.h" {
+            rewrite { (logger_name, filename, max_file_size, max_files, rotate_on_open, event_handlers) } => { (
+                logger_name, filename, max_file_size, max_files, rotate_on_open, event_handlers,
+                buffer_size) }
+        }
+    }
+    step "daily_logger_mt and daily_logger_st forward it in the same way." {
+        file "include/spdlog/sinks/daily_file_sink.h" {
+            in fn daily_logger_mt {
+                replace { (logger_name, filename, hour, minute, truncate, max_files, event_handlers) } => { (logger_name, filename, hour, minute,
+                    truncate, max_files, event_handlers,
+                    buffer_size) }
+            }
+            in fn daily_logger_st {
+                replace { (logger_name, filename, hour, minute, truncate, max_files, event_handlers) } => { (logger_name, filename, hour, minute,
+                    truncate, max_files, event_handlers,
+                    buffer_size) }
+            }
+        }
+    }
+    step "The two format-string daily factories forward it too." {
+        file "include/spdlog/sinks/daily_file_sink.h" {
+            in fn daily_logger_format_mt {
+                replace { (logger_name, filename, hour, minute, truncate, max_files, event_handlers) } => { (
+                    logger_name, filename, hour, minute, truncate, max_files, event_handlers, buffer_size) }
+            }
+            in fn daily_logger_format_st {
+                replace { (logger_name, filename, hour, minute, truncate, max_files, event_handlers) } => { (
+                    logger_name, filename, hour, minute, truncate, max_files, event_handlers, buffer_size) }
+            }
+        }
+    }
+}
+
+step "Three new tests create a logger with a custom buffer size and check that the sink reports that size. No test checks that stdio uses the buffer." {
+    step "The basic test checks the exact file content of two messages after a flush. It then changes the size to 128 KiB on the written, open file. It checks only the getter and logs nothing more." {
+        file "tests/test_file_logging.cpp" {
+            add { TEST_CASE("custom_buffer_size_basic", "[file_helper]") { … } }
+        }
+    }
+    step "The rotating test logs one message, flushes and checks that the file is not empty. It does not cause a rotation." {
+        file "tests/test_file_logging.cpp" {
+            add { TEST_CASE("custom_buffer_size_rotating", "[rotating_logger]") { … } }
+        }
+    }
+    step "The daily test does the same check on the dated file name that the sink reports." {
+        file "tests/test_file_logging.cpp" {
+            add { TEST_CASE("custom_buffer_size_daily", "[daily_logger]") { … } }
+        }
+    }
+}

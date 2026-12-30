@@ -1,0 +1,217 @@
+step "The SSR path now accepts only a `Response` or a complete `SsrResponse` from a handler. Other values now fail with a `TypeError`." {
+    file "packages/router-core/src/ssr/handlerCallback.ts" {
+        step "`isSsrResponse` now requires `response` to be a `Response` and `serverSsrCleanup` to be `'none'` or `'stream'`. The `'stream'` kind also needs a `dispose` function. Before, it checked only that the two keys exist." {
+            in fn isSsrResponse {
+                replace {
+                    return (
+                        typeof value === 'object' &&
+                        value !== null &&
+                        'response' in value &&
+                        'serverSsrCleanup' in value
+                    )
+                } => {
+                    if (
+                        typeof value !== 'object' ||
+                        value === null ||
+                        !('response' in value) ||
+                        !(value.response instanceof Response) ||
+                        !('serverSsrCleanup' in value)
+                    ) {
+                        return false
+                    }
+
+                    if (value.serverSsrCleanup === 'none') {
+                        return true
+                    }
+
+                    return (
+                        value.serverSsrCleanup === 'stream' &&
+                        'dispose' in value &&
+                        typeof value.dispose === 'function'
+                    )
+                }
+            }
+        }
+        step "`normalizeSsrResponse` now throws `TypeError('Expected a Response from the SSR handler')` for a value that is neither kind. Before, it passed such a value through or wrapped it as the `response` of a result." {
+            in fn normalizeSsrResponse {
+                replace {
+                    return isSsrResponse(result)
+                        ? result
+                        : { response: result, serverSsrCleanup: 'none' }
+                } => {
+                    if (result instanceof Response) {
+                        return { response: result, serverSsrCleanup: 'none' }
+                    }
+                    if (isSsrResponse(result)) {
+                        return result
+                    }
+
+                    throw new TypeError('Expected a Response from the SSR handler')
+                }
+            }
+        }
+    }
+}
+
+step "`requestHandler` now always gives h3 a `Response` when the handler returns or resolves. It also handles values that the handler throws or rejects with." {
+    file "packages/start-server-core/src/request-response.ts" {
+        step "`isPromiseLike` now accepts any value and returns `true` only for an object or function with a `then` function. Before, a `null` or `undefined` value made it throw." {
+            replace fn isPromiseLike
+        }
+        step "`finalizeMaybeResponse` replaces `attachResponseHeaders`. It turns the value into a `Response` and adds the event cookies to a non-OK one. For a rejected promise, it first maps the error with `handleResponseError`." {
+            replace {
+                function attachResponseHeaders<T>(
+                    value: MaybePromise<T>,
+                    event: H3Event,
+                ): MaybePromise<T> {
+                    if (isPromiseLike(value)) {
+                        return value.then((resolved) => {
+                            if (resolved instanceof Response) {
+                                mergeEventResponseHeaders(resolved, event)
+                            }
+                            return resolved
+                        })
+                    }
+
+                    if (value instanceof Response) {
+                        mergeEventResponseHeaders(value, event)
+                    }
+
+                    return value
+                }
+            } => {
+                function finalizeMaybeResponse(
+                    value: unknown,
+                    event: H3Event,
+                ): MaybePromise<Response> {
+                    if (isPromiseLike(value)) {
+                        return Promise.resolve(value).then(
+                            (resolved) => finalizeResponse(resolved, event),
+                            (error) => finalizeResponse(handleResponseError(error), event),
+                        )
+                    }
+
+                    return finalizeResponse(value, event)
+                }
+            }
+            add fn finalizeResponse before { function attachResponseHeaders<T>(…): MaybePromise<T> { … } }
+        }
+        step "A result that is not a `Response` now becomes a 500 `Internal Server Error` response. Before, h3 got the raw value." {
+            add fn ensureResponse after { function attachResponseHeaders<T>(…): MaybePromise<T> { … } }
+        }
+        step "`handleResponseError` uses a thrown `Response` as the response and throws an `Error` again. Any other thrown value becomes a 500 `Internal Server Error` response." {
+            add fn handleResponseError before { export function requestHandler<TRegister = unknown>(…) { … } }
+        }
+        step "`requestHandler` now also applies `handleResponseError` to a synchronous throw of the handler. It sends each result through `finalizeMaybeResponse`." {
+            in fn requestHandler {
+                replace {
+                    const response = eventStorage.run({ h3Event }, () =>
+                        handler(request, requestOpts),
+                    )
+                    return h3_toResponse(attachResponseHeaders(response, h3Event), h3Event)
+                } => {
+                    let response: unknown
+                    try {
+                        response = eventStorage.run({ h3Event }, () =>
+                            handler(request, requestOpts),
+                        )
+                    } catch (error) {
+                        response = handleResponseError(error)
+                    }
+                    return h3_toResponse(finalizeMaybeResponse(response, h3Event), h3Event)
+                }
+            }
+        }
+    }
+}
+
+step "`__executeServer` now takes only `data`, `method` and `context` from its options. Before, it copied every option into the server context, such as `signal` and `headers`." {
+    file "packages/start-client-core/src/createServerFn.ts" {
+        in let ctx {
+            replace { ...opts, } => {
+                data: opts.data,
+                method: opts.method ?? resolvedOptions.method,
+            }
+        }
+    }
+}
+
+step "A server function that arrives as a serialized argument now gets a controlled input. Its errors now reach the code that calls it." {
+    file "packages/start-server-core/src/serializer/ServerFunctionSerializationAdapter.ts" {
+        step "The call passes only `data` and `context` from the caller. It sets `method` to the declared method of the function, or `'GET'`. Before, it passed the options of the caller unchanged." {
+            replace { const result = await serverFn(opts ?? {}, signal) } => {
+                const result = await serverFn(
+                    {
+                        data: opts?.data,
+                        context: opts?.context,
+                        method: serverFn.method ?? 'GET',
+                    },
+                    signal,
+                )
+            }
+        }
+        step "The function now throws `result.error` when it is not `undefined`. Before, it ignored the error and returned `result.result`." {
+            add { if (result.error !== undefined) { throw result.error } }
+        }
+    }
+}
+
+step "The server function HTTP handler now builds a controlled input and picks its output more strictly." {
+    file "packages/start-server-core/src/server-functions-handler.ts" {
+        in const handleServerAction {
+            step "For a request without FormData, the action now gets only `data`, the merged `context` and the request `method`. Before, it got the whole parsed payload, so other fields from the client now drop." {
+                rewrite { const payload: any = $c ? $a : {} } => { const payload: any = $c ? $a : undefined }
+                rewrite {
+                    payload.context = safeObjectMerge(payload.context, context)
+                    payload.method = methodUpper
+                    res = await action(payload)
+                } => {
+                    res = await action({
+                        data: payload?.data,
+                        context: safeObjectMerge(payload?.context, context),
+                        method: methodUpper,
+                    })
+                }
+            }
+            step "When the action gives an `error` that is not `undefined`, that error is now the unwrapped value. Before, a defined `result` won over the error." {
+                replace { const unwrapped = res.result !== undefined ? res.result : res.error } => {
+                    const unwrapped = res.error !== undefined ? res.error : res.result
+                }
+            }
+            step "Without the `x-tsr-serverFn: true` header, the handler now returns the unwrapped value directly only for a `Response`, `null` or a non-object. An object, such as a plain result or an `Error`, now gets the serialized response. Before, the handler returned that object itself." {
+                replace { if (!isServerFn) { $..body } } => {
+                    if (
+                        !isServerFn &&
+                        (unwrapped instanceof Response ||
+                            unwrapped === null ||
+                            typeof unwrapped !== 'object')
+                    ) { $..body }
+                }
+            }
+        }
+        step "The not-found 404 response now passes `headers` directly to `Response`, so it keeps the entries of a `Headers` instance. Before, the object spread lost them. `Content-Type` is now always `application/json`, but before, the not-found headers could override it." {
+            in fn isNotFoundResponse {
+                replace {
+                    return new Response(JSON.stringify(rest), {
+                        status: 404,
+                        headers: {
+                            'Content-Type': 'application/json',
+                            ...(headers || {}),
+                        },
+                    })
+                } => {
+                    const response = new Response(JSON.stringify(rest), {
+                        status: 404,
+                        headers,
+                    })
+                    response.headers.set('Content-Type', 'application/json')
+                    return response
+                }
+            }
+        }
+    }
+}
+
+step "A changeset announces a patch release of `@tanstack/router-core` and `@tanstack/start-server-core`. It does not list `@tanstack/start-client-core`, although `createServerFn.ts` changes there." {
+    add file ".changeset/quiet-apes-protect.md"
+}

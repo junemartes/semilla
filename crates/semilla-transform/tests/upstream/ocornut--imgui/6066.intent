@@ -1,0 +1,11 @@
+step "The comment in ImFontAtlas::GetGlyphRangesJapanese now credits new sources for the Kanji lists. The pull request says the old database is no longer available. Only comments change, so the returned glyph ranges stay the same." {
+    file "imgui_draw.cpp" {
+        step "The IPA database and its CC BY-SA 2.1 JP license give way to two government lists under CC BY 4.0. The Joyo list comes from the Agency for Cultural Affairs, and the Jinmeiyo list from the Ministry of Justice. The note on the generator script keeps its URL and becomes a top-level item." {
+            text "Sourced from the character information database of the Information-technology Promotion Agency, Japan\n//   - https://mojikiban.ipa.go.jp/mji/\n//   - Available under the terms of the Creative Commons Attribution-ShareAlike 2.1 Japan (CC BY-SA 2.1 JP).\n//     - https://creativecommons.org/licenses/by-sa/2.1/jp/deed.en\n//     - https://creativecommons.org/licenses/by-sa/2.1/jp/legalcode\n//   - You can generate this code by the script at:\n//     - https://github.com/vaiorabbit/everyday_use_kanji" => "Sourced from official information provided by the government agencies of Japan:\n//   - List of Joyo Kanji by the Agency for Cultural Affairs\n//     - https://www.bunka.go.jp/kokugo_nihongo/sisaku/joho/joho/kijun/naikaku/kanji/\n//   - List of Jinmeiyo Kanji by the Ministry of Justice\n//     - http://www.moj.go.jp/MINJI/minji86.html\n//   - Available under the terms of the Creative Commons Attribution 4.0 International (CC BY 4.0).\n//     - https://creativecommons.org/licenses/by/4.0/legalcode\n// - You can generate this code by the script at:\n//   - https://github.com/vaiorabbit/everyday_use_kanji"
+        }
+        step "The References list drops both official links and keeps the two Wikipedia links. The Jinmeiyo link is now in the source list with the same URL. The source list gives a different Agency for Cultural Affairs page for Joyo Kanji." {
+            text "- (Official list by the Agency for Cultural Affairs) https://www.bunka.go.jp/kokugo_nihongo/sisaku/joho/joho/kakuki/14/tosin02/index.html\n- (Wikipedia)" => "- (Wikipedia)"
+            text "- (Official list by the Ministry of Justice) http://www.moj.go.jp/MINJI/minji86.html\n- (Wikipedia)" => "- (Wikipedia)"
+        }
+    }
+}

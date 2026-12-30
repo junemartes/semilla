@@ -1,0 +1,116 @@
+step "Add the public class `BrokenWriter`, a `Writer` whose `write`, `flush`, and `close` always throw an `IOException`. It is the character counterpart of `BrokenOutputStream`, which does not change. Its documentation names the use: tests of error handling in code that uses a writer." {
+    step "Every method throws the same exception object, which the caller gives to the constructor. The constructor with no argument uses a new `IOException` with the message `Broken writer`. The only write method that the class overrides is `write(char[], int, int)`, and it ignores its arguments. The `@since` tag says 2.0, but the class first appears in 2.7-SNAPSHOT." {
+        add file "src/main/java/org/apache/commons/io/output/BrokenWriter.java"
+        copy class BrokenOutputStream in file "src/main/java/org/apache/commons/io/output/BrokenOutputStream.java" to BrokenWriter in file "src/main/java/org/apache/commons/io/output/BrokenWriter.java" {
+            step "The class, its base class, its documentation, and the default message say `writer` in place of `output stream`." {
+                doc class BrokenOutputStream
+                rename BrokenOutputStream => BrokenWriter
+                rename OutputStream => Writer
+                text "new stream" => "new writer"
+                replace { "Broken output stream" } => { "Broken writer" }
+            }
+            step "`write` takes a character array with a range, not one byte. Its body still throws the configured exception." {
+                replace { final int b } => { final char[] cbuf, final int off, final int len }
+                doc fn write
+            }
+        }
+    }
+    step "`BrokenWriterTest` gives an exception to the constructor and expects that same exception from each call. The calls are `write(int)`, `write(char[])`, `write(char[], int, int)`, `flush()`, and `close()`. No test uses the constructor with no argument." {
+        add file "src/test/java/org/apache/commons/io/output/BrokenWriterTest.java"
+        copy class BrokenOutputStreamTest in file "src/test/java/org/apache/commons/io/output/BrokenOutputStreamTest.java" to BrokenWriterTest in file "src/test/java/org/apache/commons/io/output/BrokenWriterTest.java" {
+            step "`setUp` creates a `BrokenWriter` with a known exception, and each test calls this writer." {
+                doc class BrokenOutputStreamTest
+                rename OutputStream => Writer
+                rename BrokenOutputStream => BrokenWriter
+                rename stream => writer
+            }
+            step "`testWrite` passes `char` arrays, not `byte` arrays, to the two array overloads." {
+                rewrite { new byte[1] } => { new char[1] }
+            }
+        }
+    }
+}
+step "Add the public class `ClosedWriter`, a `Writer` that behaves as if it is already closed. `write` and `flush` throw an `IOException`, but `close` does nothing. It is the character counterpart of `ClosedOutputStream`, which does not change. Its documentation names two uses: tests of corner cases, and a sentinel in place of a `null` writer." {
+    step "`write(char[], int, int)` throws even when the length is 0. Its message contains the full `cbuf` array, not only the range that `off` and `len` select. A `null` array causes a `NullPointerException` instead of the `IOException`, because the message converts the array to a `String`. The constant `CLOSED_WRITER` holds a shared instance." {
+        add file "src/main/java/org/apache/commons/io/output/ClosedWriter.java"
+        copy class ClosedOutputStream in file "src/main/java/org/apache/commons/io/output/ClosedOutputStream.java" to ClosedWriter in file "src/main/java/org/apache/commons/io/output/ClosedWriter.java" {
+            step "The class, its base class, and its constant have writer names. The `@since` tag is 2.7." {
+                doc class ClosedOutputStream
+                rename ClosedOutputStream => ClosedWriter
+                rename OutputStream => Writer
+                rename CLOSED_OUTPUT_STREAM => CLOSED_WRITER
+            }
+            step "`write` takes a character array with a range, not one byte. The message shows the array, `off`, and `len`, and it still says `stream is closed`." {
+                doc fn write
+                replace { final int b } => { final char[] cbuf, final int off, final int len }
+                replace { "write(" + b + ") failed: stream is closed" } => { "write(" + new String(cbuf) + ", " + off + ", " + len + ") failed: stream is closed" }
+            }
+            step "The new method `close` has an empty body, so a try-with-resources block can close the writer without an exception. `ClosedOutputStream` has no `close` of its own. `Writer` declares `close` as abstract, so this class must define it." {
+                add fn close unlike fn close: "this method does nothing; the one of BrokenOutputStream throws the configured exception"
+            }
+        }
+    }
+    step "`ClosedWriterTest` expects an `IOException` from `write(new char[0], 0, 0)` and from `flush()`. It does not check the messages or `CLOSED_WRITER`." {
+        add file "src/test/java/org/apache/commons/io/output/ClosedWriterTest.java"
+        copy class ClosedOutputStreamTest in file "src/test/java/org/apache/commons/io/output/ClosedOutputStreamTest.java" to ClosedWriterTest in file "src/test/java/org/apache/commons/io/output/ClosedWriterTest.java" {
+            step "Both tests create a `ClosedWriter` in a try-with-resources block." {
+                doc class ClosedOutputStreamTest
+                rename ClosedOutputStream => ClosedWriter
+                rename cos => cw
+            }
+            step "`testWrite` passes an empty array with offset 0 and length 0. The stream version of this test has the name `testRead` and writes `x`." {
+                rename testRead => testWrite
+                text "write(b)" => "write(cbuf, off, len)"
+                replace { 'x' } => { new char[0], 0, 0 }
+            }
+        }
+    }
+}
+step "Add the public class `TaggedWriter`, a decorator that lets a caller find out whether an `IOException` came from this writer. It is the character counterpart of `TaggedOutputStream`, which does not change." {
+    step "Each instance has its own random UUID as its tag. When the decorated writer throws an `IOException`, `handleIOException` wraps it in a `TaggedIOException` with this tag. `isCauseOf` returns `true` only for an exception with this tag. `throwIfCauseOf` throws the original exception in that case, and otherwise returns normally." {
+        add file "src/main/java/org/apache/commons/io/output/TaggedWriter.java"
+        copy class TaggedOutputStream in file "src/main/java/org/apache/commons/io/output/TaggedOutputStream.java" to TaggedWriter in file "src/main/java/org/apache/commons/io/output/TaggedWriter.java" {
+            step "The code differs from `TaggedOutputStream` only in names: the base class is `ProxyWriter`, and the constructor takes a `Writer`." {
+                rename TaggedOutputStream => TaggedWriter
+                rename ProxyOutputStream => ProxyWriter
+                rename OutputStream => Writer
+            }
+            step "The first example in the class documentation is wrong. It creates a `TaggedReader` named `reader`, and then uses a variable `writer` that it does not declare. The `@since` tag says 2.0, but the class first appears in 2.7-SNAPSHOT." {
+                doc class TaggedOutputStream
+            }
+            step "The documentation of the members says `writer` where the original says `stream` or `output stream`." {
+                text "from stream" => "from writer"
+                text "given output stream" => "given writer"
+                text "output stream to be" => "writer to be"
+                in fn isCauseOf { text "this stream" => "this writer" }
+                in fn throwIfCauseOf { text "this stream" => "this writer" }
+            }
+        }
+    }
+    step "`TaggedWriterTest` covers a decorated writer that works, one that fails, and exceptions from other sources." {
+        add file "src/test/java/org/apache/commons/io/output/TaggedWriterTest.java"
+        copy class TaggedOutputStreamTest in file "src/test/java/org/apache/commons/io/output/TaggedOutputStreamTest.java" to TaggedWriterTest in file "src/test/java/org/apache/commons/io/output/TaggedWriterTest.java" {
+            step "The test uses the writer classes in place of the stream classes." {
+                doc class TaggedOutputStreamTest
+                rename TaggedOutputStream => TaggedWriter
+                rename OutputStream => Writer
+                rename stream => writer
+            }
+            step "`testNormalWriter` writes `a`, `b`, and `c` with three `write` overloads. It expects exactly these three characters in a `StringBuilderWriter`." {
+                rename testNormalStream => testNormalWriter
+                rename ByteArrayOutputStream => StringBuilderWriter
+                rewrite { new byte[] $a } => { new char[] $a }
+                replace { buffer.size() } => { buffer.getBuilder().length() }
+                rewrite { buffer.toByteArray()[$i] } => { buffer.getBuilder().charAt($i) }
+            }
+            step "`testBrokenWriter` decorates a `BrokenWriter` and calls `write(char[], int, int)`, `flush`, and `close`. For each call, `isCauseOf` must be `true`, and `throwIfCauseOf` must throw the original exception." {
+                rename testBrokenStream => testBrokenWriter
+                rename BrokenOutputStream => BrokenWriter
+                replace { 'x' } => { new char[] { 'x' }, 0, 1 }
+            }
+            step "`testOtherException` decorates a `ClosedWriter`. For an untagged exception and for one with a different tag, `isCauseOf` must be `false`, and `throwIfCauseOf` must not throw." {
+                rename ClosedOutputStream => ClosedWriter
+            }
+        }
+    }
+}

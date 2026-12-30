@@ -1,0 +1,80 @@
+step "A build can now define UNITY_PTR_ATTRIBUTE to put a compiler qualifier on Unity's pointers. The message gives `__eds__` for dsPIC pointers as the example. The macro is empty by default." {
+    file "src/unity_internals.h" {
+        add { #ifndef UNITY_PTR_ATTRIBUTE … #endif } after {
+            #error Invalid UNITY_POINTER_WIDTH specified! (16, 32 or 64 are supported)
+            #endif
+        }
+    }
+}
+
+step "The integer, float, double and memory assertions now accept qualified pointers. `expected` and `actual` carry UNITY_PTR_ATTRIBUTE in the definitions and prototypes. The string assertions keep plain parameters." {
+    step "`UnityAssertEqualIntArray` takes both arrays as qualified `_U_SINT` pointers." {
+        file "src/unity.c", "src/unity_internals.h" {
+            rewrite { const _U_SINT* expected } => { UNITY_PTR_ATTRIBUTE const _U_SINT* expected } except in fn UnityAssertEqualNumber
+            rewrite { const _U_SINT* actual } => { UNITY_PTR_ATTRIBUTE const _U_SINT* actual } except in fn UnityAssertEqualNumber
+        }
+    }
+    step "`UnityAssertEqualFloatArray` takes both arrays as qualified `_UF` pointers." {
+        file "src/unity.c", "src/unity_internals.h" {
+            rewrite { const _UF* expected } => { UNITY_PTR_ATTRIBUTE const _UF* expected }
+            rewrite { const _UF* actual } => { UNITY_PTR_ATTRIBUTE const _UF* actual }
+        }
+    }
+    step "`UnityAssertEqualDoubleArray` takes both arrays as qualified `_UD` pointers." {
+        file "src/unity.c", "src/unity_internals.h" {
+            rewrite { const _UD* expected } => { UNITY_PTR_ATTRIBUTE const _UD* expected }
+            rewrite { const _UD* actual } => { UNITY_PTR_ATTRIBUTE const _UD* actual }
+        }
+    }
+    step "`UnityAssertEqualMemory` takes both buffers as qualified `void` pointers. The NULL check helper `UnityCheckArraysForNull` does the same." {
+        file "src/unity.c", "src/unity_internals.h" {
+            rewrite { const void* expected } => { UNITY_PTR_ATTRIBUTE const void* expected }
+            rewrite { const void* actual } => { UNITY_PTR_ATTRIBUTE const void* actual }
+        }
+    }
+}
+
+step "Inside the assertions, the local pointers and casts carry the attribute too." {
+    file "src/unity.c" {
+        step "The integer array and memory assertions qualify their byte pointers and the casts that initialize them." {
+            rewrite { const _US8* $p = (_US8*)$e; } => { UNITY_PTR_ATTRIBUTE const _US8* $p = (UNITY_PTR_ATTRIBUTE _US8*)$e; }
+            rewrite { unsigned char* $p = (unsigned char*)$e; } => { UNITY_PTR_ATTRIBUTE unsigned char* $p = (UNITY_PTR_ATTRIBUTE unsigned char*)$e; }
+        }
+        step "The integer array assertion reads 16, 32 and 64-bit elements through qualified casts, for comparison and for the failure message." {
+            rewrite { (_US16*) } => { (UNITY_PTR_ATTRIBUTE _US16*) }
+            rewrite { (_US32*) } => { (UNITY_PTR_ATTRIBUTE _US32*) }
+            rewrite { (_US64*) } => { (UNITY_PTR_ATTRIBUTE _US64*) }
+        }
+        step "The float and double array assertions qualify the pointers that walk the two arrays." {
+            rewrite { const _UF* $p = $e; } => { UNITY_PTR_ATTRIBUTE const _UF* $p = $e; }
+            rewrite { const _UD* $p = $e; } => { UNITY_PTR_ATTRIBUTE const _UD* $p = $e; }
+        }
+    }
+}
+
+step "The integer array and memory macros now cast to qualified pointer types. The float and double array macros do not change. They still cast to plain `_UF*` and `_UD*`, which drops the qualifier before the call." {
+    step "The integer array macros, including the 64-bit ones, qualify the cast of both arrays." {
+        file "src/unity_internals.h" {
+            rewrite { (const _U_SINT*)(expected) } => { (UNITY_PTR_ATTRIBUTE const _U_SINT*)(expected) }
+            rewrite { (const _U_SINT*)(actual) } => { (UNITY_PTR_ATTRIBUTE const _U_SINT*)(actual) }
+        }
+    }
+    step "The two memory macros qualify the `void*` cast of both arguments." {
+        file "src/unity_internals.h" {
+            rewrite { (void*)(expected) } => { (UNITY_PTR_ATTRIBUTE void*)(expected) }
+            rewrite { (void*)(actual) } => { (UNITY_PTR_ATTRIBUTE void*)(actual) }
+        }
+    }
+    step "The pointer array macro qualifies only the outer cast of `expected`. The cast of `actual` and both inner `_UP*` casts stay plain, unlike the other integer array macros." {
+        file "src/unity_internals.h" {
+            replace { (const _U_SINT*)(_UP*)(expected) } => { (UNITY_PTR_ATTRIBUTE const _U_SINT*)(_UP*)(expected) }
+        }
+    }
+}
+
+step "Each call of the array NULL check now casts to qualified `void*`. The string array assertion still declares plain `const char**` parameters, and adds the attribute only in this cast." {
+    file "src/unity.c" {
+        rewrite { (void*)expected } => { (UNITY_PTR_ATTRIBUTE void*)expected }
+        rewrite { (void*)actual } => { (UNITY_PTR_ATTRIBUTE void*)actual }
+    }
+}

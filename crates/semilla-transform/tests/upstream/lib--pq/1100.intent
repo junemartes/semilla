@@ -1,0 +1,77 @@
+step "Add the exported function BufferQuoteIdentifier, which writes a quoted identifier into a caller's bytes.Buffer. It cuts the name at the first zero byte and doubles each double quote, as QuoteIdentifier does. QuoteIdentifier stays." {
+    file "conn.go" {
+        add { "bytes" }
+        add fn BufferQuoteIdentifier
+    }
+}
+step "CopyIn and CopyInSchema now build the statement in one bytes.Buffer instead of repeated string concatenation. The message says this is faster for wide tables with long column names. The returned SQL text stays the same." {
+    step "Move the column loop of CopyIn into the new helper makeStmt. The helper appends the quoted columns, separated by commas, and then \") FROM STDIN\" to the buffer. It also gets a commented-out line of code that has no effect." {
+        file "copy.go" {
+            add { "bytes" }
+            in fn CopyIn {
+                move { for … { … } stmt += ") FROM STDIN" } => { makeStmt(buffer, columns...); } to fn makeStmt {
+                    add comment "//s := bytes.NewBufferString()" before { for … { … } }
+                    replace { stmt += ", " } => { buffer.WriteString(", ") }
+                    replace { stmt += QuoteIdentifier(col) } => { BufferQuoteIdentifier(col, buffer) }
+                    replace { stmt += ") FROM STDIN" } => { buffer.WriteString(") FROM STDIN") }
+                }
+            }
+        }
+    }
+    step "CopyIn writes \"COPY \", the quoted table and \" (\" into the buffer before it calls makeStmt. It returns the buffer as a string." {
+        file "copy.go" {
+            in fn CopyIn {
+                replace { stmt := "COPY " + QuoteIdentifier(table) + " (" } => {
+                    buffer := bytes.NewBufferString("COPY ")
+                    BufferQuoteIdentifier(table, buffer)
+                    buffer.WriteString(" (")
+                }
+                replace { return stmt } => { return buffer.String() }
+            }
+        }
+    }
+    step "CopyInSchema writes the quoted schema, a dot and the quoted table into the buffer. It then uses makeStmt in place of its own copy of the column loop." {
+        file "copy.go" {
+            in fn CopyInSchema {
+                replace {
+                    stmt := "COPY " + QuoteIdentifier(schema) + "." + QuoteIdentifier(table) + " ("
+                    for i, col := range columns {
+                        if i != 0 {
+                            stmt += ", "
+                        }
+                        stmt += QuoteIdentifier(col)
+                    }
+                    stmt += ") FROM STDIN"
+                    return stmt
+                } => {
+                    buffer := bytes.NewBufferString("COPY ")
+                    BufferQuoteIdentifier(schema, buffer)
+                    buffer.WriteRune('.')
+                    BufferQuoteIdentifier(table, buffer)
+                    buffer.WriteString(" (")
+                    makeStmt(buffer, columns...)
+                    return buffer.String()
+                }
+            }
+        }
+    }
+}
+step "Add BenchmarkCopy, which calls CopyIn for the table \"temp\" with the long column names of the new variable bigTableColumns. It measures only the build of the statement text and checks no result." {
+    file "copy_test.go" {
+        add var bigTableColumns
+        add fn BenchmarkCopy
+    }
+}
+step "Indent the code examples in the doc comments of QuoteIdentifier and QuoteLiteral with a tab instead of spaces. The text of the examples stays the same." {
+    file "conn.go" {
+        step "Change the indent of the lines that set tblname, data and quoted in the example of QuoteIdentifier." {
+            text "    tblname :=" => "\ttblname :="
+            text "    data :=" => "\tdata :="
+            text "    quoted :=" => "\tquoted :="
+        }
+        step "Change the indent of the db.Exec line in both examples. Change the indent of the exp_date line in the example of QuoteLiteral." {
+            text "    err :=" => "\terr :="
+            text "    exp_date :=" => "\texp_date :="
+        }
+    }
+}

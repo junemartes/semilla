@@ -1,0 +1,13 @@
+step "Without `std::span`, `span.hpp` now includes `<stdexcept>` whenever `span_CONFIG_NO_EXCEPTIONS` is 0, matching the guard around its `std::out_of_range` throws. Before, only throwing contract violations included it, so other exception-enabled builds relied on an indirect include. If a user sets `span_CONFIG_NO_EXCEPTIONS` and `span_CONFIG_CONTRACT_VIOLATION_THROWS` both to 1, `std::logic_error` is now used without this include." {
+    file "include/nonstd/span.hpp" {
+        replace {
+            #if span_CONFIG( CONTRACT_VIOLATION_THROWS_V )
+            # include <stdexcept>
+            #endif
+        } => {
+            #if ! span_CONFIG( NO_EXCEPTIONS )
+            # include <stdexcept>
+            #endif
+        }
+    }
+}

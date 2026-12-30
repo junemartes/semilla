@@ -1,0 +1,47 @@
+step "With OpenAPI 3.1, an unwrapped member with a `@Schema` setting such as `requiredMode = REQUIRED` no longer adds an empty property. Before, that property stood beside the inner properties, and `required` could list it. A `description` on such a member also no longer appears as a separate property. The OpenAPI 3.0 output does not change." {
+    file "modules/swagger-core/src/main/java/io/swagger/v3/core/jackson/ModelResolver.java" {
+        step "The resolver now reads `@JsonUnwrapped` before it installs the handler, and keeps the result in `unwrapped`. The handler still merges the inner properties only when the annotation is present and enabled." {
+            move { JsonUnwrapped uw = propMember.getAnnotation(JsonUnwrapped.class); } to before { aType.jsonUnwrappedHandler(…); } {
+                replace { JsonUnwrapped uw = propMember.getAnnotation($c); } => { final JsonUnwrapped uw = member.getAnnotation($c); }
+            }
+            add { final boolean unwrapped = $a; } before { aType.jsonUnwrappedHandler(…); } { move { uw != null && uw.enabled() } to $a }
+            replace { if (uw != null && uw.enabled()) { $..merge } else { $..other } } => { if (unwrapped) { $..merge } else { $..other } }
+            remove { final AnnotatedMember propMember = member; }
+        }
+        step "When an unwrapped member resolves to `null`, the resolver now skips the rest of that property's processing. Before, with OpenAPI 3.1, it rebuilt a schema from the member's `@Schema` or array annotation and added it. The code comment says this also covers the `@JsonUnwrapped/<n>` record property of Jackson 3." {
+            add { if (property == null && unwrapped) { … } } after { property = context.resolve(aType); }
+        }
+    }
+}
+
+step "New tests cover `@JsonUnwrapped` members marked as required, with OpenAPI 3.1 and 3.0." {
+    file "modules/swagger-core/src/test/java/io/swagger/v3/core/resolving/JacksonJsonUnwrappedTest.java" {
+        step "The record tests expect only `value` and `number`, both required. So neither `inner` nor `@JsonUnwrapped/0` can appear." {
+            add file "modules/swagger-core/src/test/java/io/swagger/v3/core/resolving/resources/JacksonUnwrappedRecord.java"
+            add { import io.swagger.v3.core.resolving.resources.JacksonUnwrappedRecord; }
+            add fn jacksonJsonUnwrappedRecordTest31
+            add fn jacksonJsonUnwrappedRecordTest30
+        }
+        step "The class tests expect `value` as the only property of the outer model, and require it. They also expect an `Inner` component with the same content." {
+            add file "modules/swagger-core/src/test/java/io/swagger/v3/core/resolving/resources/JacksonUnwrappedRequiredClass.java"
+            add { import io.swagger.v3.core.resolving.resources.JacksonUnwrappedRequiredClass; }
+            add fn jacksonJsonUnwrappedRequiredFieldTest31
+            add fn jacksonJsonUnwrappedRequiredFieldTest30
+        }
+        step "With prefix `in_` and suffix `_x`, the tests expect `in_value_x` and `number`. They expect `inner` neither in the properties nor in `required`." {
+            add file "modules/swagger-core/src/test/java/io/swagger/v3/core/resolving/resources/JacksonUnwrappedPrefixSuffixClass.java"
+            add { import io.swagger.v3.core.resolving.resources.JacksonUnwrappedPrefixSuffixClass; }
+            add { import io.swagger.v3.oas.models.media.Schema; }
+            add { import static org.testng.Assert.assertFalse; … import static org.testng.Assert.assertTrue; }
+            add fn assertNoEmptyUnwrappedProperty
+            add fn jacksonJsonUnwrappedPrefixSuffixTest31
+            add fn jacksonJsonUnwrappedPrefixSuffixTest30
+        }
+        step "With `@JsonUnwrapped(enabled = false)`, the tests expect `inner` to stay a required `$ref` property." {
+            add file "modules/swagger-core/src/test/java/io/swagger/v3/core/resolving/resources/JacksonUnwrappedDisabledClass.java"
+            add { import io.swagger.v3.core.resolving.resources.JacksonUnwrappedDisabledClass; }
+            add fn jacksonJsonUnwrappedDisabledTest31
+            add fn jacksonJsonUnwrappedDisabledTest30
+        }
+    }
+}

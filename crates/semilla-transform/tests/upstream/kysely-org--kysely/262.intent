@@ -1,0 +1,44 @@
+step "The PostgreSQL introspector now lists the columns of each table by `attnum`, their position in the table. Before, it sorted them by column name." {
+    step "The column query orders by `a.attnum` instead of `a.attname`, after schema name and table name." {
+        file "src/dialect/postgres/postgres-introspector.ts" {
+            replace { orderBy('a.attname') } => { orderBy('a.attnum') }
+        }
+    }
+    file "test/node/src/introspect.test.ts" {
+        step "The PostgreSQL test now expects the `person` columns as `id`, `first_name`, `middle_name`, `last_name`, `gender`. The column properties stay the same." {
+            move { { name: 'first_name', dataType: 'varchar', dataTypeSchema: …, … } } to before { { name: 'last_name', dataType: 'varchar', dataTypeSchema: …, … } }
+            move { { name: 'middle_name', dataType: 'varchar', dataTypeSchema: …, … } } to before { { name: 'last_name', dataType: 'varchar', dataTypeSchema: …, … } }
+            move { { name: 'gender', dataType: 'varchar', dataTypeSchema: …, … } } to after { { name: 'last_name', dataType: 'varchar', dataTypeSchema: …, … } }
+        }
+    }
+}
+
+step "The MySQL introspector now lists the columns of each table by `ordinal_position`. Before, it sorted them by column name." {
+    step "The column query orders by `ordinal_position` instead of `column_name`, after table name." {
+        file "src/dialect/mysql/mysql-introspector.ts" {
+            replace { orderBy('column_name') } => { orderBy('ordinal_position') }
+        }
+    }
+    file "test/node/src/introspect.test.ts" {
+        step "For MySQL, the expected `person` columns now follow the order in which the test setup creates them. That order is `id`, `first_name`, `middle_name`, `last_name`, `gender`." {
+            move { { name: 'first_name', dataType: 'varchar', isNullable: …, … } } to before { { name: 'last_name', dataType: 'varchar', isNullable: …, … } }
+            move { { name: 'middle_name', dataType: 'varchar', isNullable: …, … } } to before { { name: 'last_name', dataType: 'varchar', isNullable: …, … } }
+            move { { name: 'gender', dataType: 'varchar', isNullable: …, … } } to after { { name: 'last_name', dataType: 'varchar', isNullable: …, … } }
+        }
+    }
+}
+
+step "The SQLite introspector now lists the columns of each table by `cid`, the column index from `pragma_table_info`. Before, it sorted them by name." {
+    step "The column query orders by `cid` instead of `name`. The query for the table names still orders by `name`." {
+        file "src/dialect/sqlite/sqlite-introspector.ts" {
+            in let columns { replace { orderBy('name') } => { orderBy('cid') } }
+        }
+    }
+    file "test/node/src/introspect.test.ts" {
+        step "SQLite gets the same new `person` order, from `id` through `first_name`, `middle_name` and `last_name` to `gender`. Its types, such as `varchar(255)` and `INTEGER`, do not change." {
+            move { { name: 'first_name', dataType: 'varchar(255)', … } } to before { { name: 'last_name', dataType: 'varchar(255)', … } }
+            move { { name: 'middle_name', dataType: 'varchar(255)', … } } to before { { name: 'last_name', dataType: 'varchar(255)', … } }
+            move { { name: 'gender', dataType: 'varchar(50)', … } } to after { { name: 'last_name', dataType: 'varchar(255)', … } }
+        }
+    }
+}

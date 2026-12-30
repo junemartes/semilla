@@ -1,0 +1,206 @@
+step "The strong comparison of `ETagSet` gets the name `contains_strong`. The strong and the weak comparison accept an `ETag` object, a string, or `None`. The weak marker of an `ETag` object now affects the strong comparison. Both comparisons return `False` for an empty value, also when the header is `*`." {
+    step "`contains` becomes `contains_strong` and moves above `contains_weak`. A string is still searched in the strong set only." {
+        file "src/werkzeug/datastructures/etag.py" {
+            move { def contains(self, etag: str) -> bool: … } to before { def contains_weak(…) -> bool: … } {
+                step "The method has a new name, a wider parameter type, and a new docstring. The docstring says that a weak `ETag` is not contained, but a `*` header returns `True` for it." {
+                    rename fn contains => contains_strong
+                    replace { etag: str } => { etag: ETag | str | None }
+                    doc fn contains
+                }
+                step "An empty string, an empty `ETag`, or `None` returns `False` before the `*` check. Previously, `*` contained every value." {
+                    add {
+                        if not etag:
+                            return False
+                    } before { if self.star_tag: … }
+                }
+                step "When the header is not `*`, a weak `ETag` returns `False`. For a strong `ETag`, the method searches its value in the strong set." {
+                    add {
+                        if isinstance(etag, ETag):
+                            …
+                    } after { if self.star_tag: … }
+                }
+                step "A string goes directly to the strong set, so the method does not call the deprecated `is_strong`." {
+                    replace { self.is_strong(etag) } => { etag in self._strong }
+                }
+            }
+        }
+    }
+    step "`contains_weak` ignores the weak marker of an `ETag` and searches its value in both sets. It reads the sets directly, so it does not call the deprecated `is_weak`. An empty value or `None` returns `False`, also for `*`." {
+        file "src/werkzeug/datastructures/etag.py" {
+            in fn contains_weak in class ETagSet {
+                replace { etag: str } => { etag: ETag | str | None }
+                doc fn contains_weak
+                replace { return self.is_weak(etag) or self.contains(etag) } => {
+                    if not etag:
+                        return False
+
+                    if self.star_tag:
+                        return True
+
+                    value = etag.value if isinstance(etag, ETag) else etag
+                    return value in self._weak or value in self._strong
+                }
+            }
+        }
+    }
+    step "`is_resource_modified` calls `contains_strong` for `If-Match`, so it does not emit the new warning of `contains`. It still passes the value without the weak marker, so a weak response ETag can still match a strong `If-Match` value. An empty response ETag (`\"\"`) no longer matches `If-Match: *`. It also no longer matches `If-None-Match: *`." {
+        file "src/werkzeug/sansio/http.py" {
+            replace { if_match.contains(parsed_etag.value) } => { if_match.contains_strong(parsed_etag.value) }
+        }
+    }
+}
+
+step "The old name `contains` stays as a deprecated method until Werkzeug 4.0. It emits a `DeprecationWarning` that names `contains_strong`, then returns the result of `contains_strong`." {
+    file "src/werkzeug/datastructures/etag.py" { add fn contains in class ETagSet }
+}
+
+step "The other lookup methods of `ETagSet` emit a `DeprecationWarning` on each call. Their docstrings announce the removal in Werkzeug 4.0." {
+    step "`as_set` warns and names no replacement. Its result does not change." {
+        file "src/werkzeug/datastructures/etag.py" {
+            in fn as_set in class ETagSet {
+                doc fn as_set
+                add { import warnings }
+                add { warnings.warn(…) }
+            }
+        }
+    }
+    step "`is_weak` warns and names `contains_weak` as the replacement. The replacement is wider: it also accepts strong values and `*`, which `is_weak` does not check." {
+        file "src/werkzeug/datastructures/etag.py" {
+            in fn is_weak in class ETagSet {
+                doc fn is_weak
+                add { import warnings }
+                add { warnings.warn(…) }
+            }
+        }
+    }
+    step "`is_strong` warns and names `contains_strong` as the replacement. The replacement also considers `*`, which `is_strong` does not check." {
+        file "src/werkzeug/datastructures/etag.py" {
+            in fn is_strong in class ETagSet {
+                doc fn is_strong
+                add { import warnings }
+                add { warnings.warn(…) }
+            }
+        }
+    }
+    step "`contains_raw` warns and names `ETag.from_header` with `contains_strong` or `contains_weak`. The warning text has no space between `Use` and `'ETag.from_header'`." {
+        file "src/werkzeug/datastructures/etag.py" {
+            in fn contains_raw in class ETagSet {
+                doc fn contains_raw
+                add { import warnings }
+                add { warnings.warn(…) }
+            }
+        }
+        step "It passes the parsed `ETag` object instead of its string value. A weak tag still uses the weak comparison and a strong tag the strong one. An empty quoted tag now returns `False`, also for `*`." {
+            file "src/werkzeug/datastructures/etag.py" {
+                in fn contains_raw in class ETagSet {
+                    replace { self.contains_weak(value.value) } => { self.contains_weak(value) }
+                    replace { self.contains(value.value) } => { self.contains_strong(value) }
+                }
+            }
+        }
+    }
+    step "A call of the set itself, such as `etags(\"x\")`, warns and names the same replacements. The warning comes before the `TypeError` for a call with no `etag` and no `data`. This warning text also has no space after `Use`." {
+        file "src/werkzeug/datastructures/etag.py" {
+            in fn __call__ in class ETagSet {
+                doc fn __call__
+                add { import warnings }
+                add { warnings.warn(…) }
+            }
+        }
+        step "`etag` can be an `ETag` object. With the default `include_weak=False`, the call uses `contains_strong`, so a weak `ETag` matches only `*`." {
+            file "src/werkzeug/datastructures/etag.py" {
+                in fn __call__ in class ETagSet {
+                    replace { etag: str | None = None } => { etag: ETag | str | None = None }
+                    replace { self.contains(etag) } => { self.contains_strong(etag) }
+                }
+            }
+        }
+    }
+}
+
+step "`ETagSet` stops being a declared collection of strings. `len`, iteration, and `in` still work, but each emits a `DeprecationWarning` until its removal in Werkzeug 4.0." {
+    step "The class no longer has `cabc.Collection[str]` as its base. The class docstring announces this and the three deprecated methods." {
+        file "src/werkzeug/datastructures/etag.py" {
+            replace { class ETagSet(cabc.Collection[str]): $..b } => { class ETagSet: $..b }
+            doc class ETagSet
+        }
+    }
+    step "`len(etags)` warns and still counts only the strong values." {
+        file "src/werkzeug/datastructures/etag.py" {
+            in fn __len__ in class ETagSet {
+                add { import warnings }
+                add { warnings.warn(…) }
+            }
+        }
+    }
+    step "Iteration warns and still gives only the strong values." {
+        file "src/werkzeug/datastructures/etag.py" {
+            in fn __iter__ in class ETagSet {
+                add { import warnings }
+                add { warnings.warn(…) }
+            }
+        }
+    }
+    step "`value in etags` warns and names `contains_strong`, which it now calls. The example in `docs/quickstart.rst` still uses `in` on `request.if_none_match`." {
+        file "src/werkzeug/datastructures/etag.py" {
+            in fn __contains__ in class ETagSet {
+                add { import warnings } before { return self.contains(etag) }
+                add { warnings.warn(…) } before { return self.contains(etag) }
+                replace { self.contains(etag) } => { self.contains_strong(etag) }
+            }
+        }
+        step "The parameter type becomes `ETag | str | None`. The `type: ignore[override]` comment goes away because the class has no base method to override." {
+            file "src/werkzeug/datastructures/etag.py" {
+                in fn __contains__ in class ETagSet {
+                    replace { etag: str } => { etag: ETag | str | None }
+                    comment "type: ignore[override]" => ""
+                }
+            }
+        }
+    }
+}
+
+step "The tests check the two comparisons with `ETag` objects and stop using the deprecated methods. No test checks the new deprecation warnings." {
+    step "`test_etag_strong_comparison` expects `True` only for the same strong value and for `*`. With `*`, it expects `True` for a weak `ETag` too." {
+        file "tests/test_datastructures.py" {
+            add { from werkzeug.datastructures import ETag }
+            add { from werkzeug.datastructures import ETagSet } unlike { from werkzeug . datastructures import ETagSet }: "the new comparison tests need their own import; `tests/test_http.py` drops its import with its last use"
+            add fn test_etag_strong_comparison
+        }
+    }
+    step "`test_etag_weak_comparison` expects `True` for each equal value, whether the header value or the `ETag` is weak or strong. It expects `True` for `*` and `False` for a different value." {
+        file "tests/test_datastructures.py" { add fn test_etag_weak_comparison }
+    }
+    step "`test_etags` and `test_etags_bool` go away. They checked `contains_raw`, `to_header`, the truth value, and the skip of a value with no quotes. No test calls `contains_raw` now." {
+        file "tests/test_http.py" {
+            remove { from werkzeug.datastructures import ETagSet }
+            remove fn test_etags
+            remove fn test_etags_bool
+        }
+    }
+    step "`test_etag_request` checks the same results without the deprecated methods." {
+        step "The test passes `ETag.from_header('W/\"foo\"')` to `contains_weak` instead of the raw text to `contains_raw`." {
+            file "tests/test_wrappers.py" {
+                add { from werkzeug.datastructures import ETag }
+                in fn test_etag_request {
+                    replace { etags.contains_raw('W/"foo"') } => { etags.contains_weak(ETag.from_header('W/"foo"')) }
+                }
+            }
+        }
+        step "The test calls `contains_strong` instead of the set itself for `baz`, and instead of `contains` for `foo`. The strong value `baz` matches and the weak value `foo` does not." {
+            file "tests/test_wrappers.py" {
+                in fn test_etag_request {
+                    replace { etags("baz") } => { etags.contains_strong("baz") }
+                    replace { etags.contains("foo") } => { etags.contains_strong("foo") }
+                }
+            }
+        }
+    }
+}
+
+step "The changelog for 3.2.0 announces the lost base class, the deprecated methods, the new name `contains_strong`, and the support for `ETag` objects. It does not list `contains_raw` as deprecated. It does not name the new result for empty values." {
+    file "CHANGES.rst" changed {
+        insert "-   ``ETagSet`` no longer inherits ``Collection``. ``__len__``, ``__iter__``,\n    and ``__contains__`` are deprecated. :issue:`3289`\n-   ``ETagSet`` ``as_set``, ``is_weak``, ``is_strong``, and ``__call__`` methods\n    are deprecated. :issue:`3289`\n-   ``ETagSet.contains`` is renamed to ``contains_strong``. This makes it clear\n    that it's the strong comparison function, and mirrors ``contains_weak``. The\n    old name is deprecated. :issue:`3289`\n" before "-   Added the ``ETag`` structured header class."
+        insert "-   ``ETagSet.contains_strong`` and ``contains_weak`` accept the new ``ETag`` object\n    and check its ``weak`` attribute appropriately.\n" before "-   ``redirect`` returns a ``303`` status code by default"
+    }
+}

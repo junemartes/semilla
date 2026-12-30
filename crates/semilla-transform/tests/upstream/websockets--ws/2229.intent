@@ -1,0 +1,351 @@
+step "Detect `Blob` support once and recognize blob values. On a runtime with no global `Blob`, `hasBlob` is false and no value counts as a blob." {
+    step "`BINARY_TYPES` gets 'blob' only when the global `Blob` exists. Without it, the `binaryType` setter still ignores 'blob' with no error." {
+        file "lib/constants.js" {
+            add { const BINARY_TYPES = $list; } before { module.exports = … } {
+                move { ['nodebuffer', 'arraybuffer', 'fragments'] } to $list
+            }
+            replace { BINARY_TYPES: ['nodebuffer', 'arraybuffer', 'fragments'] } => { BINARY_TYPES }
+            add { if (hasBlob) BINARY_TYPES.push('blob'); } before { module.exports = … }
+        }
+    }
+    step "The new constant `hasBlob` records whether the global `Blob` exists. The module exports it for the library and the tests." {
+        file "lib/constants.js" {
+            add const hasBlob before { module.exports = … }
+            add { hasBlob, } after { GUID: '258EAFA5-E914-47DA-95CA-C5AB0DC85B11' }
+        }
+    }
+    step "`isBlob()` tests the shape of a value and its `Symbol.toStringTag`, not `instanceof`. The tag must be 'Blob' or 'File', so a `File` is also accepted." {
+        file "lib/validation.js" {
+            add { const { hasBlob } = require('./constants'); }
+            add fn isBlob
+            add { isBlob, } before { isValidStatusCode, }
+        }
+    }
+}
+
+step "Deliver a binary message as a `Blob` when `binaryType` is 'blob'. Text messages do not change." {
+    step "The receiver passes the array of fragments to the `Blob` constructor and does not join them first." {
+        file "lib/receiver.js" {
+            in fn dataMessage {
+                wrap { { data = fragments; } } => { if (this._binaryType === 'blob') { data = new Blob(fragments); } else … }
+            }
+        }
+    }
+    step "The comment on `binaryType` no longer says that ws does not support \"blob\". It now says that \"nodebuffer\" stays the default for historical reasons." {
+        file "lib/websocket.js" {
+            text "This deviates from the WHATWG interface since ws doesn't support the\nrequired default \"blob\" type (instead we define a custom \"nodebuffer\"\ntype)." => "For historical reasons, the custom \"nodebuffer\" type is used by the default\ninstead of \"blob\"."
+        }
+    }
+    step "A receiver test sends three binary fragments and expects one `Blob` with the joined bytes. It is skipped when `hasBlob` is false." {
+        file "test/receiver.test.js" {
+            replace { const { EMPTY_BUFFER, $status } = $module; } => { const { EMPTY_BUFFER, hasBlob, $status } = $module; }
+            add { it("honors the 'blob' binary type", …); }
+        }
+    }
+    step "The test that changes `binaryType` on an open connection now also covers 'blob' when `hasBlob` is true." {
+        file "test/websocket.test.js" {
+            in stmt { it('allows to update `binaryType` on the fly', …) } {
+                step "The 'blob' branch reads the data asynchronously. Thus each branch now calls `next()` itself, and the common call at the end is gone." {
+                    replace { if (binaryType === 'fragments') { $check; } } => {
+                        if (binaryType === 'fragments') {
+                            $check;
+                            next();
+                        } else if (binaryType === 'blob') {
+                            assert.ok(evt.data instanceof Blob);
+                            evt.data
+                                .arrayBuffer()
+                                .then((arrayBuffer) => {
+                                    assert.deepStrictEqual(Buffer.from(arrayBuffer), buf);
+                                    next();
+                                })
+                                .catch(done);
+                        }
+                    }
+                    remove { next(); }
+                }
+                step "The 'nodebuffer' and 'arraybuffer' branches compare the bytes with `deepStrictEqual` instead of `equals()`. Then they call `next()`." {
+                    replace { assert.ok(evt.data.equals(buf)); } => { assert.deepStrictEqual(evt.data, buf); next(); }
+                    replace { assert.ok(Buffer.from($data).equals(buf)); } => { assert.deepStrictEqual(Buffer.from($data), buf); next(); }
+                }
+                step "The final cleanup becomes a local function `close()`. It runs after the 'blob' check, or directly after 'fragments' when `hasBlob` is false." {
+                    move { ws.close(); wss.close(done); } => { if (hasBlob) testType('blob', close); else close(); } to fn close
+                }
+            }
+        }
+    }
+}
+
+step "Replace the boolean `_deflating` of the sender with `_state`, because a blob read must also hold back later frames. The states are `DEFAULT`, `DEFLATING`, and `GET_BLOB_DATA`." {
+    step "The constructor starts in `DEFAULT`, which has the meaning of the old `false`." {
+        file "lib/sender.js" {
+            add { const DEFAULT = 0; … const GET_BLOB_DATA = 2; }
+            in fn constructor {
+                move { this._deflating = false; } to after { this._queue = []; } {
+                    replace { this._deflating = false } => { this._state = DEFAULT }
+                }
+            }
+        }
+    }
+    step "`dispatch()` sets `DEFLATING` before it compresses data. It sets `DEFAULT` after the compression, unless the socket is destroyed." {
+        file "lib/sender.js" {
+            in fn dispatch {
+                replace { this._deflating = true } => { this._state = DEFLATING }
+                replace { this._deflating = false } => { this._state = DEFAULT }
+            }
+        }
+    }
+    step "A close frame waits in the queue in each state other than `DEFAULT`, so it now also waits for a blob read. `dequeue()` runs queued operations only while the state is `DEFAULT`." {
+        file "lib/sender.js" {
+            in fn close { replace { this._deflating } => { this._state !== DEFAULT } }
+            in fn dequeue { replace { !this._deflating } => { this._state === DEFAULT } }
+        }
+    }
+    step "The test for a close frame that arrives during compression now expects `_state` to be 1, the value of `DEFLATING`." {
+        file "test/websocket.test.js" {
+            replace { assert.ok(ws._sender._deflating); } => { assert.strictEqual(ws._sender._state, 1); }
+        }
+    }
+}
+
+step "Accept a `Blob` in `send()`, `ping()`, and `pong()`. The sender reads the blob asynchronously and keeps the order of the frames." {
+    step "The size comes from `blob.size` before the read. A ping or pong with a blob of more than 125 bytes thus still throws a `RangeError` immediately." {
+        file "lib/sender.js" {
+            replace { const { $status } = require('./validation'); } => { const { isBlob, $status } = require('./validation'); }
+            rewrite { if (typeof data === 'string') $a else { data = toBuffer(data); $..b } } => {
+                if (typeof data === 'string') $a else if (isBlob(data)) {
+                    byteLength = data.size;
+                    readOnly = false;
+                } else { data = toBuffer(data); $..b }
+            }
+        }
+    }
+    step "`ping()` and `pong()` start the read of a blob at once in the state `DEFAULT`. In a different state they queue the read." {
+        file "lib/sender.js" {
+            rewrite { if (this._deflating) { this.enqueue([this.dispatch, data, false, options, cb]); } else $b } => {
+                if (isBlob(data)) {
+                    if (this._state !== DEFAULT) {
+                        this.enqueue([this.getBlobData, data, false, options, cb]);
+                    } else {
+                        this.getBlobData(data, false, options, cb);
+                    }
+                } else if (this._state !== DEFAULT) { this.enqueue([this.dispatch, data, false, options, cb]); } else $b
+            }
+        }
+    }
+    step "`send()` does the same with a blob, and passes on the compression choice. A frame that is not a blob also waits in the queue during a blob read." {
+        file "lib/sender.js" {
+            in fn send {
+                replace { if (this._deflating) $a else $b } => {
+                    if (isBlob(data)) {
+                        if (this._state !== DEFAULT) {
+                            this.enqueue([this.getBlobData, data, this._compress, opts, cb]);
+                        } else {
+                            this.getBlobData(data, this._compress, opts, cb);
+                        }
+                    } else if (this._state !== DEFAULT) $a else $b
+                }
+            }
+        }
+    }
+    step "`send()` now uses this path with or without permessage-deflate. Before, a sender with no extension wrote each frame directly. A direct `Sender` call with `compress: true` and no extension now throws a `TypeError`. `WebSocket.send()` avoids this, because it sets `compress` to false." {
+        file "lib/sender.js" {
+            in fn send {
+                replace {
+                    if (perMessageDeflate) {
+                        const opts = $o;
+                        $..queue
+                    } else {
+                        this.sendFrame(
+                            Sender.frame(data, {
+                                [kByteLength]: byteLength,
+                                fin: options.fin,
+                                generateMask: this._generateMask,
+                                mask: options.mask,
+                                maskBuffer: this._maskBuffer,
+                                opcode,
+                                readOnly,
+                                rsv1: false
+                            }),
+                            cb
+                        );
+                    }
+                } => {
+                    const opts = $o;
+                    $..queue
+                }
+            }
+        }
+    }
+    step "The new method `getBlobData()` sets `GET_BLOB_DATA` and counts the blob size in `_bufferedBytes` during the read. Then it sends the bytes, or gives them to `dispatch()` for compression. If the socket is destroyed during the read, the pending callbacks get an error." {
+        file "lib/sender.js" { add fn getBlobData }
+    }
+    step "After the connection leaves the state `OPEN`, `send()`, `ping()`, and `pong()` add `blob.size` to `bufferedAmount`. The blob is not read." {
+        file "lib/websocket.js" {
+            add { const { isBlob } = require('./validation'); }
+            in fn sendAfterClose { replace { toBuffer(data).length } => { isBlob(data) ? data.size : toBuffer(data).length } }
+        }
+    }
+    step "Tests of the WebSocket class check the send of blobs. They do nothing for blobs when `hasBlob` is false." {
+        step "The tests import `hasBlob`." {
+            file "test/websocket.test.js" {
+                replace { const { EMPTY_BUFFER, GUID, $..names } = $module; } => { const { EMPTY_BUFFER, GUID, hasBlob, $..names } = $module; }
+            }
+        }
+        step "The connection is aborted before it opens. After 'close', a blob of two bytes must raise `bufferedAmount` from 4 to 6 for `ping()`, `pong()`, and `send()`." {
+            file "test/websocket.test.js" {
+                in stmt { describe('#ping', …) } { in stmt { it('increases `bufferedAmount` if `readyState` is 2 or 3', …) } {
+                    add { if (hasBlob) { ws.ping(new Blob(['hi'])); … } } before { done(); }
+                } }
+                in stmt { describe('#pong', …) } { in stmt { it('increases `bufferedAmount` if `readyState` is 2 or 3', …) } {
+                    add { if (hasBlob) { ws.pong(new Blob(['hi'])); … } } before { done(); }
+                } }
+                in stmt { describe('#send', …) } { in stmt { it('increases `bufferedAmount` if `readyState` is 2 or 3', …) } {
+                    add { if (hasBlob) { ws.send(new Blob(['hi'])); … } } before { done(); }
+                } }
+            }
+        }
+        step "Two blobs that a client sends before `close()` must come back from an echo server as binary messages in order. One test uses no compression, and one uses permessage-deflate with threshold 0." {
+            file "test/websocket.test.js" {
+                add { it('can send a `Blob`', …); } after { it('can send a `Buffer`', …); }
+                in stmt { describe('permessage-deflate', …) } {
+                    add { it('can send a `Blob`', …); } after { it('can send an `ArrayBuffer`', …); }
+                }
+            }
+        }
+    }
+    step "The sender tests for `ping()` and `pong()` have one test for each data type now, not one test for all types." {
+        step "They import `hasBlob` to skip the blob tests on a runtime with no `Blob`." {
+            file "test/sender.test.js" {
+                replace { const { EMPTY_BUFFER } = $module; } => { const { EMPTY_BUFFER, hasBlob } = $module; }
+            }
+        }
+        step "The old ping test keeps only the string payload, which waits behind a compressed message. The `TypedArray` and `ArrayBuffer` payloads move to tests with no extension." {
+            file "test/sender.test.js" {
+                in stmt { describe('#ping', …) } {
+                    step "The string test checks the header `89 02` in the third write and the text 'hi' in the next write." {
+                        replace { 'works with multiple types of data' } => { 'can send a string as ping payload' }
+                        replace { if (count % 2) { assert.ok(data.equals($header)); } else if (count < 8) { assert.ok(data.equals(Buffer.from([0x68, 0x69]))); } else $c } => { if (count === 3) { assert.deepStrictEqual(data, $header); } else $c }
+                    }
+                    step "The tests for `TypedArray` and `ArrayBuffer` check the header and then the payload bytes `68 69`." {
+                        add { it('can send a `TypedArray` as ping payload', (done) => { … const sender = new Sender(mockSocket); $array $ping }); } after { it('works with multiple types of data', …); } {
+                            move { const array = new Uint8Array([0x68, 0x69]); } to $array
+                            move { sender.ping(array, false); } to $ping
+                        }
+                        add { it('can send an `ArrayBuffer` as ping payload', (done) => { … const array = new Uint8Array([0x68, 0x69]); $ping }); } after { it('works with multiple types of data', …); } {
+                            move { sender.ping(array.buffer, false); } to $ping
+                        }
+                    }
+                    step "The blob test sends the same blob two times in a row and expects two complete frames in sequence." {
+                        add { it('can send a `Blob` as ping payload', …); } after { it('works with multiple types of data', …); }
+                    }
+                }
+            }
+        }
+        step "The pong tests change in the same way, with the header `8a 02`. Their new titles say \"as ping payload\", but they call `pong()`." {
+            file "test/sender.test.js" {
+                in stmt { describe('#pong', …) } {
+                    step "The string test checks the header in the third write and the text 'hi' in the next write." {
+                        replace { 'works with multiple types of data' } => { 'can send a string as ping payload' }
+                        replace { if (count % 2) { assert.ok(data.equals($header)); } else if (count < 8) { assert.ok(data.equals(Buffer.from([0x68, 0x69]))); } else $c } => { if (count === 3) { assert.deepStrictEqual(data, $header); } else $c }
+                    }
+                    step "The pong tests for `TypedArray` and `ArrayBuffer` expect two writes: the header `8a 02`, then the payload `68 69`." {
+                        add { it('can send a `TypedArray` as ping payload', (done) => { … const sender = new Sender(mockSocket); $array $pong }); } after { it('works with multiple types of data', …); } {
+                            move { const array = new Uint8Array([0x68, 0x69]); } to $array
+                            move { sender.pong(array, false); } to $pong
+                        }
+                        add { it('can send an `ArrayBuffer` as ping payload', (done) => { … const array = new Uint8Array([0x68, 0x69]); $pong }); } after { it('works with multiple types of data', …); } {
+                            move { sender.pong(array.buffer, false); } to $pong
+                        }
+                    }
+                    step "The pong test for `Blob` calls `pong()` two times with one blob. The writes must alternate between header and payload." {
+                        add { it('can send a `Blob` as ping payload', …); } after { it('works with multiple types of data', …); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Report a failed blob read to the callbacks and to the WebSocket. The WebSocket then ends the socket and sends no close frame. The receiver and the sender together emit 'error' at most once." {
+    step "The code that gives an error to the current callback and to all queued callbacks moves from `dispatch()` to `callCallbacks()`. A blob read also uses it. The behavior on a socket that closes during compression stays the same." {
+        file "lib/sender.js" {
+            in fn dispatch {
+                move { if (typeof cb === 'function') cb(err); for (let i = 0; i < this._queue.length; i++) { … } } => { callCallbacks(this, err, cb); } to fn callCallbacks {
+                    rewrite { this._queue } => { sender._queue }
+                }
+            }
+        }
+    }
+    step "The new function `onError()` calls the pending callbacks first and then the `onerror` hook of the sender. The hook does nothing until a WebSocket sets it. After a failed read the state stays `GET_BLOB_DATA`, so the sender never sends the queued frames." {
+        file "lib/sender.js" {
+            add fn onError
+            replace { const { EMPTY_BUFFER } = $module; } => { const { EMPTY_BUFFER, kWebSocket, NOOP } = $module; }
+            in fn constructor { add { this.onerror = NOOP; this[kWebSocket] = undefined; } }
+        }
+    }
+    step "`setSocket()` links the sender to its WebSocket and sets `senderOnError` as the hook." {
+        file "lib/websocket.js" {
+            in fn setSocket {
+                move { new Sender(socket, this._extensions, options.generateMask) } => { sender } to let sender
+                move { this._sender = …; } to after { this._receiver = receiver; }
+                add { sender[kWebSocket] = this; }
+                add { sender.onerror = senderOnError; }
+            }
+        }
+    }
+    step "`senderOnError()` does nothing on a `CLOSED` WebSocket. An `OPEN` one goes to `CLOSING` and gets a close timer. Then the function ends the socket, so the peer can finish its queued data. It emits 'error' unless the WebSocket already did." {
+        file "lib/websocket.js" { add fn senderOnError after { function resume(stream) { … } } }
+    }
+    step "The close timer code moves from `close()` to `setCloseTimer()`, which `senderOnError()` also uses. The timeout does not change. The comment about the timeout for the closing handshake is removed." {
+        file "lib/websocket.js" {
+            in fn close {
+                move { this._closeTimer = setTimeout(…); } => { setCloseTimer(this); } to fn setCloseTimer before { function socketOnClose() { … } } {
+                    rewrite { this } => { websocket }
+                }
+                comment "Specify a timeout for the closing handshake" => ""
+            }
+        }
+    }
+    step "The new flag `_errorEmitted` stops a second 'error' event when the receiver and the sender both fail. Before, `receiverOnError()` always emitted the event. `emitErrorAndClose()` sets the flag only for consistency." {
+        file "lib/websocket.js" {
+            in fn constructor { add { this._errorEmitted = false; } }
+            in fn receiverOnError { wrap { websocket.emit('error', err); } => { if (!websocket._errorEmitted) { websocket._errorEmitted = true; … } } }
+            in fn emitErrorAndClose { add { websocket._errorEmitted = true; } }
+        }
+    }
+    step "Tests make a blob unreadable: they change its file after `fs.openAsBlob()`. They are skipped on a runtime without that function." {
+        step "A server that sends such a blob must emit 'error' with a `NotReadableError` and then 'close'. The old error test gets the suffix (1/2)." {
+            file "test/websocket.test.js" {
+                replace { "emits an 'error' event if an error occurs" } => { "emits an 'error' event if an error occurs (1/2)" }
+                add { it("emits an 'error' event if an error occurs (2/2)", …); }
+            }
+        }
+        step "Two tests combine an unreadable blob with a frame of invalid opcode 5. The first expects only the `RangeError` of the receiver. The second expects only the `NotReadableError` of the sender." {
+            file "test/websocket.test.js" {
+                add { it("emits the 'error' event only once (1/2)", …); }
+                add { it("emits the 'error' event only once (2/2)", …); }
+            }
+        }
+        step "When the blob read fails after 'close', the send callback must get the error and no 'error' event can follow. If an assertion fails, the cleanup calls `ws.removeListener(onClose)` without an event name." {
+            file "test/websocket.test.js" { add { it("does not emit 'error' after 'close'", …); } }
+        }
+    }
+    step "This test calls `terminate()` during a blob read, on a runtime with `Blob`. The callbacks of the blob and of a queued message must get the error 'The socket was closed while the blob was being read', in order." {
+        file "test/websocket.test.js" { add { it('calls the callback if the socket is forcibly closed', …); } }
+    }
+}
+
+step "Document the `Blob` support." {
+    step "The `binaryType` section lists \"blob\". The default stays \"nodebuffer\". The text does not say that \"blob\" needs a global `Blob`." {
+        file "doc/ws.md" changed {
+            replace "\"arraybuffer\" or \"fragments\". Defaults to\n\"nodebuffer\". Type \"fragments\" will emit the array of fragments as received from\nthe sender, without copyfull concatenation, which is useful for the performance\nof binary protocols transferring large messages with multiple fragments." => "\"arraybuffer\", \"blob\", or \"fragments\".\nDefaults to \"nodebuffer\". Type \"fragments\" will emit the array of fragments as\nreceived from the sender, without copyfull concatenation, which is useful for\nthe performance of binary protocols transferring large messages with multiple\nfragments."
+        }
+    }
+    step "The `data` parameter of `ping()`, `pong()`, and `send()` now lists `Blob`." {
+        file "doc/ws.md" changed {
+            replace " {Array|Number|Object|String|ArrayBuffer|Buffer|DataView|TypedArray}" => "\n  {Array|Number|Object|String|ArrayBuffer|Buffer|DataView|TypedArray|Blob}" before " The\n  data to send in the ping frame."
+            replace " {Array|Number|Object|String|ArrayBuffer|Buffer|DataView|TypedArray}" => "\n  {Array|Number|Object|String|ArrayBuffer|Buffer|DataView|TypedArray|Blob}" before " The\n  data to send in the pong frame."
+            replace " {Array|Number|Object|String|ArrayBuffer|Buffer|DataView|TypedArray}" => "\n  {Array|Number|Object|String|ArrayBuffer|Buffer|DataView|TypedArray|Blob}" before " The\n  data to send. `Object` values"
+        }
+    }
+}

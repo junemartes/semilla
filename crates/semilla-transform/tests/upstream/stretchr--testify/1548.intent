@@ -1,0 +1,63 @@
+step "The HTTP assertions now pass the caller's `msgAndArgs` to `Fail`, so the failure report shows the custom message. Before, they accepted these arguments and ignored them. A status assertion whose request cannot be built reports two failures, and both now show the message. A failing call now panics if it passes several message arguments and the first is not a string." {
+    file "assert/http_assertions.go" {
+        rewrite { Fail(t, fmt.Sprintf($..a)) } => { Fail(t, fmt.Sprintf($..a), msgAndArgs...) }
+    }
+}
+
+step "`InEpsilon` with a NaN `epsilon` now includes the caller's `msgAndArgs` in its failure report. Before, only this failure path of `InEpsilon` dropped them." {
+    file "assert/assertions.go" {
+        in fn InEpsilon {
+            replace { Fail(t, "epsilon must not be NaN") } => { Fail(t, "epsilon must not be NaN", msgAndArgs...) }
+        }
+    }
+}
+
+step "The HTTP tests now check that a custom message reaches the failure report. No test in this change passes a message for a request that cannot be built, or for a NaN `epsilon`." {
+    step "`mockTestingT` gets a `Failed` method, which returns true when a non-empty error format was recorded. The HTTP tests call `Failed` on this mock." {
+        file "assert/assertions_test.go" {
+            add fn Failed
+        }
+    }
+
+    file "assert/http_assertions_test.go" {
+        step "`TestHTTPSuccess` passes a message to `HTTPSuccess` with the `httpError` handler. It now uses `mockTestingT` and checks that the recorded error contains the message." {
+            in fn TestHTTPSuccess {
+                replace { mockT3 := new(testing.T) } => { mockT3 := new(mockTestingT) }
+                replace { HTTPSuccess(mockT3, $..a) } => { HTTPSuccess(mockT3, $..a, "was not expecting a failure here") }
+                add { assert.Contains(mockT3.errorString(), "was not expecting a failure here") }
+            }
+        }
+
+        step "`TestHTTPRedirect` passes a message to `HTTPRedirect` with the `httpOK` handler. It now uses `mockTestingT` and checks that the recorded error contains the message." {
+            in fn TestHTTPRedirect {
+                replace { mockT1 := new(testing.T) } => { mockT1 := new(mockTestingT) }
+                replace { HTTPRedirect(mockT1, $..a) } => { HTTPRedirect(mockT1, $..a, "was expecting a 3xx status code. Got 200.") }
+                add { assert.Contains(mockT1.errorString(), "was expecting a 3xx status code. Got 200.") }
+            }
+        }
+
+        step "`TestHTTPError` passes a message to `HTTPError` with the `httpRedirect` handler. It now uses `mockTestingT` and checks that the recorded error contains the message." {
+            in fn TestHTTPError {
+                replace { mockT2 := new(testing.T) } => { mockT2 := new(mockTestingT) }
+                replace { HTTPError(mockT2, $..a) } => { HTTPError(mockT2, $..a, "Expected this request to error out. But it didn't") }
+                add { assert.Contains(mockT2.errorString(), "Expected this request to error out. But it didn't") }
+            }
+        }
+
+        step "`TestHTTPStatusCode` passes a format string and an argument to `HTTPStatusCode`. It now uses `mockTestingT` and checks that the recorded error contains the formatted text with 101." {
+            in fn TestHTTPStatusCode {
+                replace { mockT3 := new(testing.T) } => { mockT3 := new(mockTestingT) }
+                replace { HTTPStatusCode(mockT3, httpError, $..a) } => { HTTPStatusCode(mockT3, httpError, $..a, "Expected the status code to be %d", http.StatusSwitchingProtocols) }
+                add { assert.Contains(mockT3.errorString(), "Expected the status code to be 101") }
+            }
+        }
+
+        step "`TestHttpBody` passes a message to one failing `HTTPBodyNotContains` call and checks that the recorded error contains it. Its shared mock is now a `mockTestingT`. The test does not check a message from `HTTPBodyContains`." {
+            in fn TestHttpBody {
+                replace { mockT := new(testing.T) } => { mockT := new(mockTestingT) }
+                replace { HTTPBodyNotContains($..a, "World") } => { HTTPBodyNotContains($..a, "World", "Expected the request body to not contain 'World'. But it did.") }
+                add { assert.Contains(mockT.errorString(), "Expected the request body to not contain 'World'. But it did.") }
+            }
+        }
+    }
+}

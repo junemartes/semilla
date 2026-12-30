@@ -1,0 +1,124 @@
+step "Each type can now record its originating elements. These are the annotation processing elements that cause the generation of the type." {
+    file "src/main/java/com/squareup/javawriter/TypeWriter.java" {
+        step "A new private list in each `TypeWriter` starts empty and holds these elements." {
+            add { import javax.lang.model.element.Element; }
+            in class TypeWriter {
+                add { private final List<Element> originatingElements; }
+                in fn TypeWriter { add { this.originatingElements = Lists.newArrayList(); } }
+            }
+        }
+        step "Two new public `addOriginatingElement` overloads append to the list. One takes one or more elements, and the other takes an `Iterable`." {
+            add { public void addOriginatingElement(Element first, …) … }            add { public void addOriginatingElement(Iterable<? extends Element> elements) … }
+        }
+        step "The new package-private `originatingElements()` returns an immutable set of the elements of the type and of all nested types, at any depth. An element that occurs more than one time is in the set only one time." {
+            add fn originatingElements
+        }
+    }
+}
+
+step "`writeTo(Filer)` now gives `createSourceFile` the elements of each top-level type, including those of its nested types. Before, it passed no elements. A caller of the second overload gave one collection that applied to all files." {
+    file "src/main/java/com/squareup/javawriter/JavaWriter.java" {
+        step "The public overload `writeTo(Filer, Iterable)` is removed, so callers that use it no longer compile. They must add the elements to each `TypeWriter` instead." {
+            remove { public void writeTo(Filer filer) throws IOException { writeTo(…); } }
+            replace { public void writeTo(Filer filer, Iterable<? extends Element> originatingElements) throws IOException } => { public void writeTo(Filer filer) throws IOException }
+            comment "TODO tack originatingElements" => ""
+        }
+        step "Each `createSourceFile` call takes its elements from the type that it writes. A type passes an empty array if it and its nested types have no added elements." {
+            replace { toArray(originatingElements, $c) } => { toArray(typeWriter.originatingElements(), $c) }
+        }
+        step "The `ImmutableSet` import has no more use." {
+            remove { import com.google.common.collect.ImmutableSet; }
+        }
+    }
+}
+
+step "The `explicitImports` field of `TypeWriter` changes from package-private to private." {
+    file "src/main/java/com/squareup/javawriter/TypeWriter.java" {
+        replace { final List<ClassName> explicitImports; } => { private final List<ClassName> explicitImports; }
+    }
+}
+
+step "`TestFiler` now records the originating elements of each source file, so that tests can check them." {
+    file "src/test/java/com/squareup/javawriter/TestFiler.java" {
+        step "A new map holds the elements for each path, and `getOriginatingElements(path)` returns them." {
+            in class TestFiler {
+                add { private final SetMultimap<Path, Element> originatingElementsMap; }
+                in fn TestFiler { add { originatingElementsMap = LinkedHashMultimap.create(); } }
+                add fn getOriginatingElements
+            }
+            add { import com.google.common.collect.LinkedHashMultimap; }
+            add { import com.google.common.collect.SetMultimap; }
+            add { import java.util.Set; }
+        }
+        step "The constructor now takes the root path from the caller. Before, it used the first root directory of the file system." {
+            in fn TestFiler {
+                replace { FileSystem fileSystem } => { FileSystem fileSystem, Path fsRoot }
+                replace { Iterables.get(fileSystem.getRootDirectories(), 0) } => { fsRoot }
+            }
+        }
+        step "`createSourceFile` now puts the file directly under the root, not in a `SOURCE_OUTPUT` directory. It also adds the given elements to the map." {
+            inline fn getJavaFileObject into { return getJavaFileObject(name.toString(), SOURCE_OUTPUT); } {
+                rename local javaPath => relative
+                rename local finalPath => path
+                replace { fqcn.replace($a, $b) } => { name.toString().replace($a, $b) }
+                replace { getLocationPath(location) } => { fileSystemRoot }
+                replace { return Iterables.getOnlyElement(fileManager.$m($p)); } => { originatingElementsMap.putAll(path, Arrays.asList(originatingElements)); return Iterables.getOnlyElement(fileManager.$m($p)); }
+            }
+            add { import java.util.Arrays; }
+        }
+        step "`createClassFile`, `createResource` and `getResource` now throw `UnsupportedOperationException`. Before, they returned a file object." {
+            in fn createClassFile { replace { return getJavaFileObject(name.toString(), CLASS_OUTPUT); } => { throw new UnsupportedOperationException("Not implemented."); } }
+            in fn createResource { replace { return getJavaFileObject(pkg + "." + relativeName, location); } => { throw new UnsupportedOperationException("Not implemented."); } }
+            in fn getResource { replace { return getJavaFileObject(pkg + "." + relativeName, location); } => { throw new UnsupportedOperationException("Not implemented."); } }
+        }
+        step "The location lookup and its imports are removed, because no method uses a location directory now." {
+            remove fn getLocationPath
+            remove { import com.google.common.collect.ImmutableList; }
+            remove { import java.nio.file.Files; }
+            remove { import static javax.tools.StandardLocation.CLASS_OUTPUT; }
+            remove { import static javax.tools.StandardLocation.SOURCE_OUTPUT; }
+        }
+    }
+}
+
+step "The `Filer` tests in `JavaWriterTest` now expect the generated files directly under the file system root." {
+    file "src/test/java/com/squareup/javawriter/JavaWriterTest.java" {
+        step "The `filer` field gets `fsRoot`, and the `filerRoot` field is removed with its import." {
+            replace { new TestFiler(fs) } => { new TestFiler(fs, fsRoot) }
+            remove field filerRoot
+            remove { import static javax.tools.StandardLocation.SOURCE_OUTPUT; }
+        }
+        step "The path checks resolve against `fsRoot`. The expected relative paths stay the same." {
+            rewrite { filerRoot.resolve($a) } => { fsRoot.resolve($a) }
+        }
+    }
+}
+
+step "New tests check how originating elements go from the types to the `Filer`. They use Mockito mocks as elements." {
+    step "`filerPassesOriginatingElements` writes two types with one and two elements. It checks that each file gets only the elements of its type." {
+        file "src/test/java/com/squareup/javawriter/JavaWriterTest.java" {
+            add fn filerPassesOriginatingElements
+            add { import javax.lang.model.element.Element; }
+            add { import org.mockito.Mockito; }
+        }
+    }
+    step "`nestedTypesPropagateOriginatingElements` adds elements to an outer class and to two levels of nested classes. It checks that the outer class returns all six." {
+        file "src/test/java/com/squareup/javawriter/TypeWriterTest.java" {
+            add fn nestedTypesPropagateOriginatingElements
+            add { import com.google.common.collect.ImmutableList; } unlike { import com . google . common }: "TypeWriterTest needs its own import; TestFiler drops its import with getLocationPath"
+            add { import javax.lang.model.element.Element; }
+            add { import org.mockito.Mockito; }
+        }
+    }
+    step "Maven gets `mockito-core` 1.10.16 as a test dependency." {
+        file "pom.xml" changed {
+            insert "    <dependency>\n      <groupId>org.mockito</groupId>\n      <artifactId>mockito-core</artifactId>\n      <version>1.10.16</version>\n      <scope>test</scope>\n    </dependency>\n" before "  </dependencies>"
+        }
+    }
+}
+
+step "The Checkstyle `UnusedImports` check now has `processJavadoc` set to `true`. A reference in Javadoc then counts as a use of an import." {
+    file "checkstyle.xml" changed {
+        replace "<module name=\"UnusedImports\"/>" => "<module name=\"UnusedImports\">\n      <property name=\"processJavadoc\" value=\"true\"/>\n    </module>"
+    }
+}

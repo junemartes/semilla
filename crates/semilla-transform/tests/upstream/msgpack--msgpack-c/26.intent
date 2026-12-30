@@ -1,0 +1,22 @@
+step "The `msgpack::vrefbuffer` constructor now throws `std::bad_alloc` when `msgpack_vrefbuffer_init` returns false. Before, it ignored the result and finished construction. The C function returns false when one of its two `malloc` calls fails." {
+    file "src/msgpack/vrefbuffer.hpp" {
+        in fn vrefbuffer {
+            replace { msgpack_vrefbuffer_init($..args); } => {
+                if (!msgpack_vrefbuffer_init($..args)) {
+                    throw std::bad_alloc();
+                }
+            }
+        }
+    }
+}
+step "The `msgpack::zbuffer` constructor now throws `std::bad_alloc` when `msgpack_zbuffer_init` returns false. Before, it ignored the result and finished construction. The C function returns false when `deflateInit` fails, so an invalid compression `level` also throws `std::bad_alloc`." {
+    file "src/msgpack/zbuffer.hpp" {
+        in fn zbuffer {
+            replace { msgpack_zbuffer_init($..args); } => {
+                if (!msgpack_zbuffer_init($..args)) {
+                    throw std::bad_alloc();
+                }
+            }
+        }
+    }
+}

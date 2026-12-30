@@ -1,0 +1,57 @@
+step "A client controls the length of a header name, and HTTP/1 copied each name into a stack array of that length. A long name could overflow a shallow stack. Now only names of at most 64 bytes use the stack, and longer names are copied to the request pool." {
+    file "lib/http1.c" {
+        in fn init_headers {
+            replace { char orig_case[src[i].name_len]; } => { char orig_case_buf[64], *orig_case = src[i].name_len <= sizeof(orig_case_buf) ? orig_case_buf : h2o_mem_alloc_pool(pool, char, src[i].name_len); }
+            move comment "preserve the original case" to before { char orig_case[…]; } {
+                comment "preserve the original case" => "/* preserve the original case; names that do not fit in the buffer on stack are copied to the pool, as the length is\n * controlled by the client and can be as large as H2O_MAX_REQLEN */"
+            }
+        }
+    }
+}
+
+step "`filter_cookie` built the filtered Cookie header in a stack array twice as long as the client's header. It now builds the result in the request pool, so a long Cookie header no longer uses stack space." {
+    file "lib/handler/headers_util.c" {
+        in fn filter_cookie {
+            step "The output buffer now comes from the pool. Its size stays twice the input length, and the pool keeps all of it, even when the filter removes every cookie." {
+                replace { char dst[*len * 2]; } => { char *dst = h2o_mem_alloc_pool(pool, char, *len * 2); }
+            }
+            step "The header value now always points to the new buffer. Before, a result no longer than the input overwrote the original bytes, which now stay unchanged." {
+                replace {
+                    if (dst_len > *len)
+                        *base = h2o_mem_alloc_pool(pool, *dst, dst_len);
+                    memcpy(*base, dst, dst_len);
+                } => { *base = dst; }
+            }
+        }
+    }
+}
+
+step "As hardening, `find_hostconf` no longer uses `alloca` for the lower-case copy of the hostname. The client controls the hostname." {
+    file "lib/core/request.c" {
+        step "The copy now comes from a memory pool that the caller passes as a new first parameter." {
+            in fn find_hostconf {
+                add { h2o_mem_pool_t *pool } before { h2o_hostconf_t **hostconfs }
+                replace { alloca(hostname.len) } => { h2o_mem_alloc_pool(pool, char, hostname.len) }
+            }
+        }
+        step "Both callers, `h2o_req_setup` and `process_resolved_request`, pass the request pool." {
+            rewrite { find_hostconf($a, $b, $c, $d) } => { find_hostconf(&req->pool, $a, $b, $c, $d) }
+        }
+        step "The limit that protected `alloca` is gone. Before, an authority of 65536 bytes or more matched no host. Now it is parsed and matched like a shorter one, so it can match a wildcard host." {
+            in fn find_hostconf {
+                remove { if (authority.len >= 65536) return NULL; }
+            }
+        }
+    }
+}
+
+step "As hardening, `on_async_resumption_new` encodes the TLS session into a heap buffer instead of an `alloca` buffer." {
+    file "lib/common/socket.c" {
+        in fn on_async_resumption_new {
+            replace { alloca(data.len) } => { h2o_mem_alloc(data.len) }
+            step "The function frees the buffer as soon as `resumption_new` returns, so the callback must not keep the pointer. The memcached and Redis callbacks in `lib/core/util.c` send an encoded copy." {
+                add { free(data.base); } after { resumption_new(…); }
+            }
+        }
+    }
+}

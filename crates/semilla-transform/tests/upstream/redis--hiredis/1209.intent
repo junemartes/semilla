@@ -1,0 +1,12 @@
+step "Fix the GCC 12+ `maybe-uninitialized` warning for `c` in `test_invalid_timeout_errors`, which breaks a `-Werror` build. With `-DNDEBUG`, `assert(NULL)` does nothing, so an unknown connection type leaves `c` unassigned." {
+    file "test.c" {
+        in fn test_invalid_timeout_errors {
+            step "`c` now starts as `NULL`, so each path reads a defined pointer." {
+                replace { redisContext *c; } => { redisContext *c = NULL; }
+            }
+            step "Both invalid-timeout checks, usec and sec, now fail the test when `c` is `NULL`. Before, they dereferenced `c` without a check." {
+                rewrite { test_cond(c->err == $e && $s); } => { test_cond(c != NULL && c->err == $e && $s); }
+            }
+        }
+    }
+}

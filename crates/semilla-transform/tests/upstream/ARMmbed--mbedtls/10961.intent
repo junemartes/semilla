@@ -1,0 +1,12 @@
+step "MBEDTLS_X509_RSASSA_PSS_SUPPORT now requires PSA_WANT_ALG_RSA_PSS instead of PSA_WANT_ALG_RSA_OAEP, which is an encryption algorithm. It now requires PSA_WANT_KEY_TYPE_RSA_PUBLIC_KEY instead of PSA_WANT_KEY_TYPE_RSA_KEY_PAIR_BASIC, so a build with only RSA public keys now passes this check. The pull request says that key-pair builds enable the public key type automatically. A build without PSS or without the public key type stops at the #error." {
+    file "library/mbedtls_check_config.h" {
+        replace { !defined(PSA_WANT_KEY_TYPE_RSA_KEY_PAIR_BASIC) || !defined(PSA_WANT_ALG_RSA_OAEP) }
+            => { !defined(PSA_WANT_KEY_TYPE_RSA_PUBLIC_KEY) || !defined(PSA_WANT_ALG_RSA_PSS) }
+    }
+}
+
+step "The TLS 1.3 ephemeral key exchange check now accepts PSA_WANT_ALG_RSA_PSS, not PSA_WANT_ALG_RSA_OAEP, as the RSA signature choice. Without PSA_HAVE_ALG_ECDSA_SIGN, a build with PSS but no OAEP now passes. Without PSA_HAVE_ALG_ECDSA_SIGN, a build with OAEP but no PSS now stops with an #error. The new RSA choice agrees with the requirement that mbedtls_config.h already documents." {
+    file "library/mbedtls_check_config.h" {
+        replace { defined(PSA_HAVE_ALG_ECDSA_SIGN) || defined(PSA_WANT_ALG_RSA_OAEP) } => { defined(PSA_HAVE_ALG_ECDSA_SIGN) || defined(PSA_WANT_ALG_RSA_PSS) }
+    }
+}

@@ -1,0 +1,35 @@
+step "Karma now uses Sauce Labs when `SAUCE_USERNAME` or `SAUCE_ACCESS_KEY` is set. Before, it needed both, so a run with only one was local. With neither, a non-empty `TRAVIS_PULL_REQUEST` other than `'false'` now selects only Firefox and logs why. All other runs with neither variable stay local with Firefox, Chrome, Safari, and Opera." {
+    file "karma.conf.js" {
+        replace {
+            if (!process.env.SAUCE_USERNAME || !process.env.SAUCE_ACCESS_KEY) {
+                $..local
+            } else {
+                $..sauce
+            }
+        } => {
+            if (process.env.SAUCE_USERNAME || process.env.SAUCE_ACCESS_KEY) {
+                $..sauce
+            } else if (process.env.TRAVIS_PULL_REQUEST && process.env.TRAVIS_PULL_REQUEST !== 'false') {
+                console.log(
+                    'Cannot run on Sauce Labs as encrypted environment variables are not available to PRs. ' +
+                    'Running on Travis.'
+                );
+                browsers = ['Firefox'];
+            } else {
+                $..local
+            }
+        }
+    }
+}
+
+step "The log message of a local run now says that the Sauce Labs variables are not set. Before, it wrongly said that they are set." {
+    file "karma.conf.js" {
+        text "variables are set." => "variables are not set."
+    }
+}
+
+step "Travis now starts the `xvfb` virtual display on `:99.0` before the script runs, so a browser such as Firefox has a display. It then waits 3 seconds to give `xvfb` time to start." {
+    file ".travis.yml" changed {
+        insert "before_script:\n  - \"export DISPLAY=:99.0\"\n  - \"sh -e /etc/init.d/xvfb start\"\n  - sleep 3 # give xvfb some time to start\n" before "after_success:"
+    }
+}

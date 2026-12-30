@@ -1,0 +1,112 @@
+step "Move the code that opens one counter into the local lambda `add_counter`, so that both kinds of open attempt can use it. It returns 0 on success. Otherwise it returns the `errno` of the last `perf_event_open` call." {
+    file "src/perf_counters.cc" {
+        step "The lambda takes the attributes and the name. It keeps the old limit of five calls on `EINTR`, and it saves `errno` directly after each call." {
+            add {
+                auto add_counter = [&](perf_event_attr* attr, const std::string& name) {
+                    int group = group_id;
+                    $id_decl
+                    int open_errno = 0;
+                    $loop
+                    $leader
+                    $store_id
+                    $store_name
+                    return 0;
+                };
+            } after { int group_id = -1; } {
+                move { int id = -1; } to $id_decl
+                move { while (id < 0) { … } } to $loop {
+                    replace { id = perf_event_open(&attr, $pid, $cpu, group_id, $flags); } => {
+                        id = perf_event_open(attr, $pid, $cpu, group, $flags);
+                        open_errno = errno;
+                    }
+                    replace { errno != EINTR } => { open_errno != EINTR }
+                }
+                move { if (group_id < 0) { … } } to $leader {
+                    replace { group_id < 0 } => { group < 0 }
+                }
+                move { counter_ids.push_back(id); } to $store_id
+                move { valid_names.push_back(name); } to $store_name
+            }
+        }
+        step "A failed attempt no longer resets the shared `group_id`. The retry in a new group changes only the local `group`. `group_id` changes only when a new group leader opens, so later counters can still join the current group." {
+            replace { group_id >= 0 } => { group >= 0 }
+            replace {
+                // Create a new group
+                group_id = -1;
+            } => { group = -1; }
+            replace {
+                // At this point we have already retried to set a new group id and
+                // failed. We then give up.
+                break;
+            } => {
+                // At this point we have already retried in a new group and failed.
+                // We then give up.
+                return open_errno;
+            }
+            comment "in the current group. Set the group_id" => "// If the file descriptor is negative we might have reached a limit\n// in the current group. Retry in a new group."
+        }
+    }
+}
+step "Try each CPU PMU with an extended type first, through `add_counter`. Each counter does this again: the code does not remember that extended types failed for an earlier counter." {
+    file "src/perf_counters.cc" {
+        step "Each attempt uses a copy of `attr` with the PMU type in the upper bits of `config`. The original `attr` stays unchanged for the plain attempt." {
+            replace { uint64_t base_config = attr.config; } => {
+                // Replicate generic hardware events on all CPU PMUs, with the PMU type in
+                // the upper bits of `config`. This requires PERF_PMU_CAP_EXTENDED_HW_TYPE,
+                // which not all PMU drivers support (e.g. arm_pmu in Linux 6.1).
+                bool opened = false;
+            }
+            replace { attr.config = (pmu << PERF_PMU_TYPE_SHIFT) | base_config; } => {
+                perf_event_attr pmu_attr = attr;
+                pmu_attr.config |= pmu << PERF_PMU_TYPE_SHIFT;
+            }
+        }
+        step "A failure on one PMU is now logged only at `--v=1`, with the name, PMU type, and error text. Before, each failed PMU gave a warning. A success sets `opened`, and no new message reports it. If only some PMUs open, the count misses the others and no warning appears." {
+            add {
+                if (const int open_errno = add_counter(&pmu_attr, name); open_errno != 0) {
+                    BM_VLOG(1) << "perf_counters: cannot open " << name << " on PMU type "
+                               << pmu << ": " << ::strerror(open_errno) << "\n";
+                } else {
+                    opened = true;
+                }
+            } after { attr.config = (pmu << PERF_PMU_TYPE_SHIFT) | base_config; }
+        }
+    }
+}
+step "Fall back to a plain hardware event when no extended-type attempt succeeds. This fixes kernels whose PMU driver rejects extended types, where each replicated hardware counter was dropped. If at least one PMU succeeds, there is no plain attempt, because it would count that PMU twice. No log message reports the fallback." {
+    file "src/perf_counters.cc" {
+        step "`GetPMUTypesForEvent` now returns an empty list, not `{0}`, for an event that it does not replicate. Such an event goes directly to the plain attempt, with the same `config` as before. An empty PMU list from sysfs now also gives a plain attempt, where the old code dropped the counter silently." {
+            in fn GetPMUTypesForEvent { replace { return {0}; } => { return {}; } }
+        }
+        step "The `Failed to get a file descriptor` warning now appears only when the plain attempt also fails, once for that counter name. On heterogeneous systems, the kernel chooses one CPU PMU for a plain event. The event then counts only while the benchmark runs on the CPUs of that PMU." {
+            move { if (id < 0) { … continue; } } to after { for (uint64_t pmu : …) { … } } {
+                replace { id < 0 } => { !opened && add_counter(&attr, name) != 0 }
+                remove { continue; }
+                move comment "We failed to get a new file descriptor" to before { GetErrorLogInstance() << "***WARNING** Failed to get a file descriptor " … ; }
+                add comment "// Only if the event could not be opened on any CPU PMU (e.g. because they\n// do not support extended types), or is not replicated, open it as a plain\n// event, on a CPU PMU of the kernel's choosing. Also opening it on some\n// PMUs would count twice on that PMU, since the counts of all PMUs are\n// summed." before { if (id < 0) { … continue; } }
+            }
+        }
+    }
+}
+step "Log at `--v=1` the name and type of each CPU PMU that `QueryCPUPMUTypes` finds in sysfs." {
+    file "src/perf_counters.cc" {
+        in fn QueryCPUPMUTypes {
+            add {
+                BM_VLOG(1) << "perf_counters: found CPU PMU " << name_str << " type "
+                           << type << "\n";
+            }
+        }
+    }
+}
+step "Change the includes: add the standard headers for names that this file uses, and remove `<memory>`." {
+    file "src/perf_counters.cc" {
+        add { #include <cerrno>
+        #include <cinttypes>
+        #include <cstdint>
+        #include <cstdio> } before { #include <cstring> }
+        add { #include <string>
+        #include <string_view>
+        #include <utility> } after { #include <optional> }
+        remove { #include <memory> }
+    }
+}

@@ -1,0 +1,106 @@
+step "Add `createServerHistory(href)` to `@tanstack/history`: a history with one fixed request location. It avoids the navigation stack and the per-instance callbacks that a memory history allocates for each SSR request." {
+    file "packages/history/src/index.ts" {
+        step "`ServerHistory` implements `RouterHistory` with shared methods. `push`, `replace`, `go`, `back`, `forward`, `notify`, `flush`, and `destroy` do nothing, `length` is always 1, and `canGoBack()` is always false. `subscribe` and `block` ignore their argument and return the shared `noop`, so no callback or blocker ever runs. `createHref` applies `normalizeHref`, as browser history does, but memory history returns the path unchanged." {
+            add const noop
+            add class ServerHistory
+        }
+        step "The factory parses `href` with `parseHref` and no state, so the location gets a new random key and index 0. As for memory history, `parseHref` removes tabs and line breaks, percent-encodes other control characters, and reduces a protocol-relative prefix to one `/`." {
+            add fn createServerHistory
+        }
+    }
+    step "The new tests compare the parsed location with memory history, and `createHref` with browser history, for protocol-relative and control-character inputs. They check that navigation, subscriptions, and blockers have no effect. They also check that two instances share no location state, subscriber set, or blocker array." {
+        add file "packages/history/tests/createServerHistory.test.ts"
+    }
+}
+
+step "The Router SSR request handler and the Start handler create the router history with `createServerHistory(href)` instead of a memory history with one entry. The request `href` is the same as before. A direct `router.history.push()` or `replace()` during a request no longer changes the history location." {
+    file "packages/router-core/src/ssr/createRequestHandler.ts", "packages/start-server-core/src/createStartHandler.ts" {
+        rewrite { import { createMemoryHistory } from '@tanstack/history' } => { import { createServerHistory } from '@tanstack/history' }
+        rewrite { createMemoryHistory({ initialEntries: [href] }) } => { createServerHistory(href) }
+    }
+    step "A Start test calls `history.push`, `history.replace`, and `router.navigate` in the loader of `/work`. The handler must still render `/work` with the loader data, a history length of 1, and one call each of `load` and the loader." {
+        file "packages/start-server-core/tests/createStartHandler.test.ts" {
+            add { it('keeps the request URL when server code attempts navigation', …) }
+        }
+    }
+}
+
+step "On the server, `navigate`, `buildAndCommitLocation`, and `commitLocation` now resolve at once and do nothing, with any type of history. Before, they built or committed the location and could start another load. The guard is `isServer ?? this.isServer`, so client navigation does not change. Without an `isServer` option or build constant, a router without `document` also counts as a server router." {
+    file "packages/router-core/src/router.ts" {
+        step "`commitLocation` returns before it writes to the history or calls `load`. The later `!(isServer ?? this.isServer)` test for an external location stays, but it is now always true there." {
+            wrap { const nextLocation = next.maskedLocation ?? next } => {
+                if (isServer ?? this.isServer) {
+                    return
+                }
+
+                …
+            }
+        }
+        step "`buildAndCommitLocation` returns a resolved promise before it builds the location. Thus it does not validate the search or set `_pendingLocation`." {
+            wrap { const location = this.buildLocation({ ...(rest as any), _includeValidateSearch: true }) } => {
+                if (isServer ?? this.isServer) {
+                    return Promise.resolve()
+                }
+
+                …
+            }
+        }
+        step "`navigate` returns before it reads its target. A server call with an absolute `href` or `reloadDocument` therefore no longer reaches `documentNavigation`, which uses `window.location`." {
+            wrap { const hrefScheme = href ? getUrlScheme(href) : undefined } => {
+                if (isServer ?? this.isServer) {
+                    return
+                }
+
+                …
+            }
+        }
+    }
+    step "The document navigation test for a server router now expects the memory history to stay at `/` after `navigate({ to: '/admin' })`. Before, it expected the external URL in the history." {
+        file "packages/router-core/tests/document-navigation.test.ts" {
+            replace { 'keeps server commits in memory history' } => { 'ignores server navigation to an external output' }
+            in stmt { test('keeps server commits in memory history', …) } {
+                replace { $actual.toBe(externalHref) } => { $actual.toBe('/') }
+            }
+        }
+    }
+    step "New Router Core tests cover the guards, the request handler, and redirects." {
+        add file "packages/router-core/tests/server-history.test.ts"
+        step "With a memory history, a client router pushes, replaces, and loads for each `navigate`. A server router keeps the location `/` and one entry, and it calls neither `load` nor the target loader." {
+            file "packages/router-core/tests/server-history.test.ts" {
+                add { test.each([false, true])('router navigation respects isServer=%s with memory history', …) }
+            }
+        }
+        step "Each of the three server methods must resolve without a call of `buildLocation` or `load`. The calls include an absolute `href` and `reloadDocument`." {
+            file "packages/router-core/tests/server-history.test.ts" {
+                add { test('server navigation entry points resolve without building or loading', …) }
+            }
+        }
+        step "A `navigate` call in `beforeLoad` or `loader` must leave the request at `/` with status 200, one `load`, and no call of the target loader." {
+            file "packages/router-core/tests/server-history.test.ts" {
+                add { test.each(['beforeLoad', 'loader'] as const)('navigation during %s leaves the request load intact', …) }
+            }
+        }
+        step "A `redirect()` thrown in `beforeLoad` must still give a 307 response with `Location: /login`, and the history must stay at `/`." {
+            file "packages/router-core/tests/server-history.test.ts" {
+                add { test('server redirects still produce HTTP redirect responses', …) }
+            }
+        }
+    }
+}
+
+step "The guides describe the server history and tell users to use `redirect` for a request redirect." {
+    step "The history guide lists `createServerHistory` beside the three existing history types." {
+        file "docs/router/guide/history-types.md" changed {
+            insert "- `createServerHistory`: A history type with a fixed request URL and no-op navigation, used by the SSR request handlers.\n" after "- `createMemoryHistory`: A history type that keeps the history in memory.\n"
+        }
+    }
+    step "The SSR guide no longer recommends `createMemoryHistory` on the server or credits the RouterServer component. It says that the request handlers create the history, that server navigation is a no-op, and that `throw redirect(…)` redirects a request." {
+        file "docs/router/guide/ssr.md" changed {
+            replace ", which is the preferred type of history to use on the client. On the server, however, you will want to use an instance of `createMemoryHistory` instead. This is because `createBrowserHistory` uses the `window` object, which does not exist on the server. This is handled automatically for you in the RouterServer component." => ". On the server, the Router SSR request handler and TanStack Start automatically create a lightweight history containing only the request URL. This history does not keep a navigation stack or respond to `push`, `replace`, `go`, `back`, or `forward` calls.\n\nServer-side calls to `router.navigate()` and `router.commitLocation()` are also no-ops: their promises resolve without changing the request location or running another load. To redirect a request, use the dedicated [redirect API](../api/router/redirectFunction.md), such as `throw redirect({ to: '/login' })` in `beforeLoad` or a loader."
+        }
+    }
+}
+
+step "The changeset announces a patch release of `@tanstack/start-server-core`, `@tanstack/router-core`, and `@tanstack/history`. It names the no-op server navigation, the use of `redirect()`, and the normalization of server hrefs." {
+    add file ".changeset/sad-pans-design.md"
+}

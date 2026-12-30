@@ -1,0 +1,5 @@
+step "The two `byte_span()` tests of a single `int` now set the value to `~0` instead of the maximum `int`. They still expect the first byte to be `0xff`. This failed on big-endian machines, where the first byte of the maximum `int` is `0x7f`. With `~0`, each byte has all bits set, so the check does not depend on the byte order." {
+    file "test/span.t.cpp" {
+        rewrite { (std::numeric_limits<int>::max)() } => { ~0 }
+    }
+}

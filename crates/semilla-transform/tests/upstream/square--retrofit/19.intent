@@ -1,0 +1,31 @@
+step "A service method call now only submits a task to the executor and returns null. The task builds the request and then sends it. Before, the calling thread built the request and the headers." {
+    file "modules/http/src/retrofit/http/RestAdapter.java" {
+        step "invoke submits the task as its first action. The task passes the method and the arguments to backgroundInvoke. The executor.execute call is no longer inside a try, so an exception from it now reaches the caller instead of unexpectedError." {
+            in fn invoke {
+                move { executor.execute(…); } to before { return null; } {
+                    replace { backgroundInvoke(request, method, callback) } => { backgroundInvoke(method, args) }
+                }
+            }
+        }
+        step "backgroundInvoke now takes the method and the arguments. It no longer receives a built request and a callback wrapper." {
+            in fn backgroundInvoke {
+                remove { HttpUriRequest request }
+                remove { UiCallback<?> callback }
+                add { final Object[] args }
+            }
+        }
+        step "backgroundInvoke now creates the UiCallback from the last argument, before its try block. A method without parameters now causes a NullPointerException on the executor thread. A wrong last argument type now causes a ClassCastException there. Before, the caller got both exceptions." {
+            move { final UiCallback<?> callback = …; } to before { try { … } catch (IOException e) { … } catch (Throwable t) { … } }
+        }
+        step "The request build moves into the try block of backgroundInvoke, so headers are now set on the executor thread. A build failure still reaches unexpectedError, and the adapter now also logs it as a warning. The build now reads the arguments later, so a change that the caller makes to them after the call can reach the request." {
+            move { final HttpUriRequest request = …; } to before { Type[] genericParameterTypes = …; } {
+                comment "Build the request (headers" => "// Build the request and headers."
+            }
+        }
+        step "The old try block of invoke goes away. Its catch passed each failure of the build or of executor.execute to unexpectedError. It ran on the calling thread and did not log." {
+            in fn invoke {
+                remove { try { … } catch (Throwable e) { … } }
+            }
+        }
+    }
+}

@@ -1,0 +1,92 @@
+step "Add the Python 2.6 backports as dependencies, because the 2.6 standard library lacks an ordered dict and its hook for JSON objects." {
+    step "`setup.py` now requires `ordereddict==1.1` and `simplejson==3.3.0` when the interpreter is Python 2.6. Other versions get no new requirement." {
+        file "setup.py" {
+            add { if sys.version_info[:2] == (2, 6): … } before { setup(…) }
+        }
+    }
+    step "The new `requirements26.txt` pins the same two packages for Python 2.6." {
+        add file "requirements26.txt"
+    }
+    step "Travis now installs `requirements26.txt` in the Python 2.6 job, after `unittest2`." {
+        file ".travis.yml" changed {
+            insert " pip install --use-mirrors -r requirements26.txt;" after "pip install --use-mirrors unittest2;"
+        }
+    }
+}
+
+step "`botocore.compat` now provides `json` and a real `OrderedDict` on each supported Python version." {
+    step "On Python 2.6, `json` is `simplejson`. On other versions, it is the standard `json` module. On 2.6, importing `botocore.compat` fails if `simplejson` is absent." {
+        file "botocore/compat.py" {
+            add {
+                if sys.version_info[:2] == (2, 6):
+                    import simplejson as json
+                else:
+                    import json
+            }
+        }
+    }
+    step "When `collections` has no `OrderedDict`, the fallback is now the `ordereddict` backport. Before, it was a plain `dict`, which did not keep key order. The import now fails if the backport is absent." {
+        file "botocore/compat.py" {
+            replace {
+                # OrderedDicts are used during the annotation process to preserve
+                # the order of keys to create useful diffs.  Not doing this doesn't
+                # break the behavior, it just creates less the useful diffs.
+                # This only applies for python2.6, so we could include a backport
+                # of ordered dict for python2.6 if we felt this was important.
+                # OrderedDicts are also used when parsing the JSON service
+                # descriptions to preserve the order of keys.  Right now, the
+                # order of params printed for help will look different in 2.6
+                # than the other versions so we do probably need to back this.
+                OrderedDict = dict
+            } => {
+                # Python2.6 we use the 3rd party back port.
+                from ordereddict import OrderedDict
+            }
+        }
+    }
+}
+
+step "The data loader now keeps the key order of nested JSON objects on Python 2.6 too. Before, `_load_data` skipped `object_pairs_hook` on 2.6 and returned plain dicts." {
+    file "botocore/base.py" {
+        remove { version_info = sys.version_info }
+        replace {
+            if version_info[0] == 2 and version_info[1] == 6:
+                new_data = json.load(fp)
+            else:
+                $..load
+        } => {
+            $..load
+        }
+    }
+}
+
+step "Several modules now take `json` from `botocore.compat`, so on Python 2.6 they use `simplejson`. `botocore/response.py` still imports the standard `json`, although the pull request text says all imports changed." {
+    step "`base.py` and `translate.py` import `json` together with `OrderedDict` from `botocore.compat`. This fixes `load_model_files` on Python 2.6, where the standard `json` rejects `object_pairs_hook`." {
+        file "botocore/base.py" {
+            remove { import json }
+            in use botocore.compat { add { json } after { OrderedDict } }
+        }
+        file "botocore/translate.py" {
+            remove { import json }
+            replace { from .compat import OrderedDict } => { from botocore.compat import OrderedDict, json }
+        }
+    }
+    step "`endpoint.py` and `handlers.py` add `json` to their `botocore.compat` import." {
+        file "botocore/endpoint.py" {
+            remove { import json }
+            in use botocore.compat { add { json } after { urljoin } }
+        }
+        file "botocore/handlers.py" {
+            remove { import json }
+            in use botocore.compat { add { json } after { unquote } }
+        }
+    }
+    step "`credentials.py` imports `json` from `botocore.compat`. Its `configparser` import also moves below `import logging`, and the license comment stays at the top of the file." {
+        file "botocore/credentials.py" {
+            remove { import json }
+            add { from botocore.compat import json } after { import logging }
+            move { from six.moves import configparser } to after { import logging }
+            move comment "Copyright" to before { import os }
+        }
+    }
+}

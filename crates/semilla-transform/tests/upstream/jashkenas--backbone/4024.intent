@@ -1,0 +1,65 @@
+step "Move the Underscore proxy code from near the top of `backbone.js` to after `Backbone.View`, before `Backbone.sync`." {
+    file "backbone.js" {
+        step "The helpers `addMethod`, `addUnderscoreMethods`, `cb` and `modelMatcher` move as one block. The two proxy helpers now take the source library as a `base` argument, so it can differ from `_`." {
+            move { var addMethod = … var modelMatcher = function(attrs) { … }; } to after { _.extend(View.prototype, …); } {
+                step "`addMethod` calls `base[method]` in place of `_[method]`. Its `default` branch also passes `base` as `this` to `apply`." {
+                    replace { function(length, method, attribute) { $..b } } => { function(base, length, method, attribute) { $..b } }
+                    rewrite { _[method] } => { base[method] }
+                    replace { .apply(_, $a) } => { .apply(base, $a) }
+                }
+                step "`addUnderscoreMethods` adds a method to `Class.prototype` only when `base` has it. It passes `base` on to `addMethod`." {
+                    replace { function(Class, methods, attribute) { $..b } } => { function(Class, base, methods, attribute) { $..b } }
+                    replace { addMethod(length, $m, $a) } => { addMethod(base, length, $m, $a) }
+                }
+            }
+        }
+        step "The lists `collectionMethods` and `modelMethods` move without a change to their entries." {
+            move { var collectionMethods = {…}; } to after { var modelMatcher = function(attrs) { … }; }
+            move { var modelMethods = {…}; } to after { var collectionMethods = {…}; }
+        }
+    }
+}
+
+step "Add `Backbone.Collection.mixin(obj)` and `Backbone.Model.mixin(obj)`. Each function of `obj` becomes a prototype method. The method calls that function with `models` or `attributes` first, then the caller's arguments. Inside that function, `this` is `obj`." {
+    file "backbone.js" {
+        step "The direct call for `Model` goes, because the new loop adds the `modelMethods` entries." {
+            remove { addUnderscoreMethods(Model, modelMethods, 'attributes'); }
+        }
+        step "The direct `Collection` call becomes one loop over both classes, which still adds the listed Underscore methods. `mixin` records each function with length 0, so `cb` converts no string or object iteratee. `mixin` replaces an existing prototype method of the same name. Through a subclass, it still writes to `Backbone.Collection` or `Backbone.Model`." {
+            move { addUnderscoreMethods(Collection, collectionMethods, 'models'); } to after { var modelMethods = {…}; } {
+                replace { addUnderscoreMethods(Collection, collectionMethods, 'models'); } => {
+                    _.each([
+                      [Collection, collectionMethods, 'models'],
+                      [Model, modelMethods, 'attributes']
+                    ], function(config) {
+                      var Base = config[0],
+                          methods = config[1],
+                          attribute = config[2];
+
+                      Base.mixin = function(obj) {
+                        var mappings = _.reduce(_.functions(obj), function(memo, name) {
+                          memo[name] = 0;
+                          return memo;
+                        }, {});
+                        addUnderscoreMethods(Base, obj, mappings, attribute);
+                      };
+
+                      addUnderscoreMethods(Base, _, methods, attribute);
+                    });
+                }
+            }
+        }
+    }
+}
+
+step "A new collection test mixes in `sum`. It checks that `coll.sum` with an iteratee returns 7 for the `a` values 1, 1, 2 and 3." {
+    file "test/collection.js" {
+        add { QUnit.test('mixin', …); }
+    }
+}
+
+step "A new model test mixes in `isEqual`, which compares the model's `attributes` with those of a second model. It checks `true` for equal attributes and `false` for a different nested value. The test does not remove the method from `Backbone.Model.prototype` afterwards." {
+    file "test/model.js" {
+        add { QUnit.test('mixin', …); }
+    }
+}

@@ -1,0 +1,99 @@
+step "Clear the `_parent` link of an old vnode after its replacement is diffed. A retained old vnode then no longer keeps its old parent tree in memory (#5403). Old parents keep their `_children` links." {
+    step "`diffChildren` sets `_parent` to null on each matched old child, after the diff and the ref updates of that child. Before, only the old vnode of a component's own update and unmounted vnodes lost this link. A new child without a match uses the shared `EMPTY_OBJ`, which has no `_parent`, so the condition prevents a write to it." {
+        file "src/diff/children.js" {
+            in fn diffChildren {
+                add { if (oldVNode._parent) oldVNode._parent = NULL; } before { firstChildDom = firstChildDom || newDom; }
+            }
+        }
+    }
+    step "A new test updates the state of a component that holds a vnode in `props.children`. The held vnode stays in the props, but its `_parent` becomes null. The replacement vnode points to the current parent, and the DOM node is reused." {
+        file "test/browser/render.test.jsx" {
+            add { it('detaches a replaced vnode still held in props.children', …); }
+        }
+    }
+    step "The new group `stale parent pointers` has six tests. Its helper `expectConsistentParents` checks that each vnode in the live tree is the `_parent` of its children." {
+        step "Three tests check for a null `_parent` on old vnodes: after a second root render, with reused row vnodes, and after keyed moves. One test throws in a component on update, then in its kept child, and the boundary must catch both errors. Two tests throw in `getDerivedStateFromProps`: the parents must stay consistent, and the next render of the component must show the new props." {
+            file "test/browser/render.test.jsx" {
+                add { describe('stale parent pointers', …); }
+            }
+        }
+    }
+}
+
+step "Point the kept children of a failed component at its new vnode. The old vnode loses its own `_parent`, so a child that still points to it has no path to the live tree." {
+    step "The `catch` block of `diff` now sets `_parent` to `newVNode` on each non-null child, for a thrown error and for a thrown promise. Before, children taken from the old vnode kept the old vnode as `_parent`. The loop also covers a component's own update, where `newVNode` starts as a copy that already has the old `_children`." {
+        file "src/diff/index.js" {
+            in fn diff {
+                add { newVNode._children.some(vnode => { if (vnode) vnode._parent = newVNode; }); } before { if (!(e && e.then)) markAsForce(newVNode); }
+            }
+        }
+    }
+    step "A new test makes a function component throw on update while its boundary handles the error. The kept child `Leaf` then renders its first DOM node. The node must go before the `<i>` that follows the component." {
+        file "test/browser/lifecycles/componentDidCatch.test.jsx" {
+            add { it('preserves insertion order when a handled error retains children', …); }
+        }
+    }
+    step "A new test throws in `shouldComponentUpdate` when the new props arrive. The old text stays on the page. A later `forceUpdate` skips that method and must render the new props." {
+        file "test/browser/lifecycles/componentDidCatch.test.jsx" {
+            add { it('retries incoming props when forceUpdate bypasses a failed SCU', …); }
+        }
+    }
+}
+
+step "Keep a mounted component linked to its new vnode when the update throws before `diff` sets `c._vnode`. This happens when the `contextType` lookup or `getDerivedStateFromProps` throws." {
+    step "The `catch` block now sets `newVNode._component` to the mounted component and its `_vnode` to `newVNode`. Before, the component kept the old vnode. After a `contextType` error, a newly created vnode also had no component, so its next diff created a new instance. The link comes after `markAsForce`, so in that case the component is not forced and `shouldComponentUpdate` still applies." {
+        file "src/diff/index.js" {
+            in fn diff {
+                add { if ((tmp = oldVNode._component) && tmp._vnode != newVNode) { … } } before { options._catchError(e, newVNode, oldVNode); }
+            }
+        }
+    }
+    step "A new test throws once in `getDerivedStateFromProps`, then sets state on the mounted component. The first DOM node of the component must go before the following `<i>`. The boundary must receive exactly one error." {
+        file "test/browser/lifecycles/componentDidCatch.test.jsx" {
+            add { it('preserves a mounted component and DOM order after derived state threw', …); }
+        }
+    }
+    step "A new test throws once in the `contextType` getter. A later `setState` must call `shouldComponentUpdate`, which returns false and blocks the render. A `forceUpdate` must then render the new state with the original instance." {
+        file "test/browser/lifecycles/componentDidCatch.test.jsx" {
+            add { it('keeps the mounted instance when contextType lookup throws', …); }
+        }
+    }
+    step "Two new tests make two updates in sequence fail. The first fails in `getDerivedStateFromProps` or in `contextType`, and the second fails in `componentWillUpdate`. A `forceUpdate` on the original instance must then render the props of the second update." {
+        file "test/browser/lifecycles/componentDidCatch.test.jsx" {
+            add { [['getDerivedStateFromProps', 'componentWillUpdate'], ['contextType', 'componentWillUpdate']].forEach(…); }
+        }
+    }
+}
+
+step "Search for an error boundary through the current vnode of each ancestor component. An outdated ancestor vnode can have a null `_parent`, which would end the search and throw the error to the caller." {
+    step "At each ancestor with a component, `_catchError` now continues from `component._vnode`. Before, it followed the `_parent` of the vnode that it reached, even if the component had a newer vnode. The jump also occurs for a component that is skipped because it already processes an exception." {
+        file "src/diff/catch-error.js" {
+            in fn _catchError {
+                wrap { (component = vnode._component) } => { … && (vnode = component._vnode) }
+            }
+        }
+    }
+    step "Two new tests suspend a component through new props, then throw in its parked child. One of them first updates the parent of the `Suspense` boundary two times, and the fallback must stay. The `Catcher` outside the boundary must show the child error, also after the promise resolves." {
+        file "compat/test/browser/suspense.test.jsx" {
+            add { [false, true].forEach(bailout => …); }
+        }
+    }
+    step "Two new tests suspend a component through its own `forceUpdate`, then throw in its parked child. The `Catcher` is inside or outside the `Suspense` boundary. The rerender must not throw, and `componentDidCatch` must run once with the child error. Only the outside case also checks the error text on the page." {
+        file "compat/test/browser/suspense.test.jsx" {
+            add { [false, true].forEach(innerBoundary => …); }
+        }
+    }
+}
+
+step "Add tests that show a parked `Suspense` subtree again after updates during the suspension." {
+    step "Two new tests update a parked sibling of the suspended component. The sibling changes its root element, or goes from null to an element. The page must show the fallback and not the sibling until the promise resolves. Then the new element must be between the content of the suspended component and the footer." {
+        file "compat/test/browser/suspense.test.jsx" {
+            add { [['changes its root element', …], ['goes from null to DOM', …]].forEach(…); }
+        }
+    }
+    step "A new test updates the parent of the `Suspense` boundary during the suspension. The fallback must stay until the promise resolves, and then the content must return. Later updates of the parent and of the component inside the boundary must keep the content." {
+        file "compat/test/browser/suspense.test.jsx" {
+            add { it('should reveal a parked subtree after its boundary bailed out', …); }
+        }
+    }
+}

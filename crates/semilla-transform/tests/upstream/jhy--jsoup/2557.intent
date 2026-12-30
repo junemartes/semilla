@@ -1,0 +1,128 @@
+step "`currentElement()` now returns only the top of the open-element stack. Before, it returned the `Document` when the stack was empty. Callers must now ask for that fallback explicitly." {
+    step "`currentElement()` now requires a non-empty stack. The new `hasCurrentElement()` tests this. The new `currentElOrDoc()` returns the current element, or the document when the stack is empty." {
+        file "src/main/java/org/jsoup/parser/TreeBuilder.java" {
+            replace fn currentElement
+            add fn hasCurrentElement
+            add fn currentElOrDoc
+            comment "open elements; reused and trimmed between parses" => "// open elements only; the document is never on this stack"
+        }
+    }
+    step "The one-argument `currentElementIs` now delegates to the two-argument form with the HTML namespace. Its result stays the same. The two-argument form drops a null check on the current element." {
+        file "src/main/java/org/jsoup/parser/TreeBuilder.java" {
+            in fn currentElementIs {
+                replace { if (stack.size() == 0) return false; Element current = currentElement(); return current != null && current.normalName().equals(normalName) && current.tag().namespace().equals(NamespaceHtml); } => { return currentElementIs(normalName, NamespaceHtml); }
+                replace { if (stack.size() == 0) return false; Element current = currentElement(); return current != null && $a && current.tag().namespace().equals(namespace); } => { if (!hasCurrentElement()) return false; Element current = currentElement(); return $a && current.tag().namespace().equals(namespace); } unlike { current . tag ( ) . }: "the namespace test stays in the two-argument method; the removed copy was in the one-argument method"
+            }
+        }
+    }
+    step "HTML element, comment and character insertion now call `currentElOrDoc()`. With an empty stack they still attach to the document. Foster parenting tests the name of the same target." {
+        file "src/main/java/org/jsoup/parser/HtmlTreeBuilder.java" {
+            in fn doInsertElement {
+                add { Element target = currentElOrDoc(); }
+                replace { currentElement().normalName() } => { target.normalName() }
+                replace { currentElement().appendChild(el); } => { target.appendChild(el); }
+            }
+            in fn insertCharacterNode {
+                replace { Element el = currentElement(); } => { Element el = currentElOrDoc(); }
+                comment "will be doc if no current element" => ""
+            }
+            comment "doesn't use insertNode, because we don't foster these" => "// doesn't use insertNode, because we don't foster these"
+            text "Inserts the provided character token into the current element. Any nulls in the data will be removed." => "Inserts the provided character token into the current element, or the document when there is none."
+            text "into the current element. The tokenizer" => "into the current element, or the document when there is none.\nThe tokenizer"
+        }
+    }
+    step "XML insertion now calls `currentElOrDoc()` for elements, leaf nodes and the data-tag test. With an empty stack it still uses the document, as before." {
+        file "src/main/java/org/jsoup/parser/XmlTreeBuilder.java" {
+            rewrite { currentElement() } => { currentElOrDoc() }
+        }
+    }
+    step "Several checks of the current element now handle an empty stack themselves. Before, they inspected the document. Other callers of `currentElement()` now assume a non-empty stack." {
+        step "Both implied-end-tag loops stop when the stack is empty. `toString()` now prints `none` there instead of the document." {
+            file "src/main/java/org/jsoup/parser/HtmlTreeBuilder.java" {
+                in fn generateImpliedEndTags { replace { currentElement().tag().hasParserOption(HtmlTagOptions.ImpliedEnd) } => { hasCurrentElement() && currentElement().tag().hasParserOption(HtmlTagOptions.ImpliedEnd) } }
+                in fn generateImpliedEndTags { add { if (!hasCurrentElement()) break; } }
+                in fn toString { replace { currentElement() } => { (hasCurrentElement() ? currentElement() : "none") } }
+            }
+        }
+        step "The heading check in `InBody` and the character check in `InTable` are false on an empty stack. On an empty stack, the CDATA test is true only for XML syntax." {
+            file "src/main/java/org/jsoup/parser/HtmlTreeBuilderState.java" {
+                replace { inSorted(tb.currentElement().normalName(), Constants.Headings) } => { tb.hasCurrentElement() && inSorted(tb.currentElement().normalName(), Constants.Headings) }
+                replace { t.isCharacter() && inSorted(tb.currentElement().normalName(), InTableFoster) } => { t.isCharacter() && tb.hasCurrentElement() && inSorted(tb.currentElement().normalName(), InTableFoster) }
+            }
+            file "src/main/java/org/jsoup/parser/Tokeniser.java" {
+                replace { !Parser.NamespaceHtml.equals(treeBuilder.currentElement().tag().namespace()) } => { (treeBuilder.hasCurrentElement() && !Parser.NamespaceHtml.equals(treeBuilder.currentElement().tag().namespace())) }
+            }
+        }
+    }
+    step "Two name tests now use `currentElementIs`, so they also require the HTML namespace. Before, a foreign element with the same name passed them." {
+        step "`closeElement` now reports an error when the current element with that name is not in the HTML namespace. Its one caller passes `p`." {
+            file "src/main/java/org/jsoup/parser/HtmlTreeBuilder.java" {
+                in fn closeElement { replace { !name.equals(currentElement().normalName()) } => { !currentElementIs(name) } }
+            }
+        }
+        step "The adoption agency shortcut now pops the current node only when it is an HTML element." {
+            file "src/main/java/org/jsoup/parser/HtmlTreeBuilderState.java" {
+                replace { tb.currentElement().normalName().equals(subject) } => { tb.currentElementIs(subject) }
+            }
+        }
+    }
+}
+
+step "Trailing comments now go where the HTML specification puts them. The state chooses the parent node, not the top of the stack." {
+    step "A new `insertCommentNode` overload appends the comment to a given target. The one-argument form passes it `currentElOrDoc()`." {
+        file "src/main/java/org/jsoup/parser/HtmlTreeBuilder.java" {
+            in fn insertCommentNode {
+                replace { Comment node = new Comment(token.getData()); currentElement().appendChild(node); onNodeInserted(node); } => { insertCommentNode(token, currentElOrDoc()); }
+                add { /** Inserts a comment into the current element, or the document when there is none. */ } before { void insertCommentNode(Token.Comment token) { … } }
+            }
+            add { void insertCommentNode(Token.Comment token, Element target) { … } } unlike fn insertCommentNode: "the old body with a target parameter; the old method stays and calls it"
+        }
+    }
+    step "A comment after `</body>` now becomes a child of the `html` element. Before, it went into the current element, usually `body`, which is still on the stack. Without an `html` element on the stack, the old placement stays." {
+        file "src/main/java/org/jsoup/parser/HtmlTreeBuilderState.java" {
+            in stmt { if (isWhitespace(t)) { if (html != null) … } … } {
+                wrap { tb.insertCommentNode(t.asComment()); } => {
+                    if (html != null)
+                        tb.insertCommentNode(t.asComment(), html);
+                    else
+                        …
+                }
+            }
+            comment "into html node" => "// fragment fallback"
+        }
+    }
+    step "A comment after `</html>` now becomes a child of the `Document`, with or without a frameset. Before, it went into the current element, such as `body` or `html`." {
+        file "src/main/java/org/jsoup/parser/HtmlTreeBuilderState.java" {
+            replace { if (t.isComment()) { tb.insertCommentNode(t.asComment()); } else if (t.isDoctype() || (t.isStartTag() && $c)) $a else $b } => { if (t.isComment()) { tb.insertCommentNode(t.asComment(), tb.getDocument()); } else if (t.isDoctype() || (t.isStartTag() && $c)) $a else $b }
+            replace { if (t.isComment()) { tb.insertCommentNode(t.asComment()); } else if (t.isDoctype() || isWhitespace(t) || $c) $a else $b } => { if (t.isComment()) { tb.insertCommentNode(t.asComment(), tb.getDocument()); } else if (t.isDoctype() || isWhitespace(t) || $c) $a else $b }
+        }
+    }
+}
+
+step "Tests check comment placement and that the document is not an open element." {
+    step "`placesCommentsAroundDocumentElement` checks comments before `<html>`, after `</body>` and after `</html>`. Their parents are the document, `html` and the document. The output equals the input." {
+        file "src/test/java/org/jsoup/parser/HtmlParserTest.java" {
+            add fn placesCommentsAroundDocumentElement
+        }
+    }
+    step "`placesCommentsAfterFrameset` checks that a comment after `</frameset>` stays in `html`. A comment after `</html>` goes to the document. The first placement is the same as before this change. The output equals the input." {
+        file "src/test/java/org/jsoup/parser/HtmlParserTest.java" {
+            add fn placesCommentsAfterFrameset
+        }
+    }
+    step "`tracksParseLifecycle` now also checks that `isOpen` is false for the document. It checks that `copyOpenElementsTo` does not copy the document." {
+        file "src/test/java/org/jsoup/parser/HtmlTreeBuilderTest.java" {
+            in fn tracksParseLifecycle {
+                add { assertFalse(treeBuilder.isOpen(treeBuilder.doc)); }
+                add { assertFalse(openElements.contains(treeBuilder.doc)); }
+            }
+        }
+    }
+}
+
+step "The change log announces the new placement of trailing comments. It also adds one blank line before the 1.23.1 heading." {
+    file "CHANGES.md" changed {
+        insert "* Aligned trailing comment placement with the HTML specification: comments after `</body>` remain children of the `html` element, while comments after `</html>` remain children of the document.\n" after "rejected with a `ValidationException`. [#2555](https://github.com/jhy/jsoup/pull/2555)\n"
+        insert "\n" before "## 1.23.1 (2026-Jul-30)"
+    }
+}

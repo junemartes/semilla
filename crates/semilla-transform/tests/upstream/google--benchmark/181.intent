@@ -1,0 +1,65 @@
+step "Fixture::SetUp now receives the run state as `const State&`, so a fixture can size its data from the benchmark arguments. An existing override of `SetUp()` with no parameter still compiles without `override`, but Run no longer calls it." {
+    file "include/benchmark/benchmark_api.h" {
+        in class Fixture {
+            step "The virtual SetUp takes an unnamed `const State&` and still does nothing by default. TearDown still takes no argument." {
+                replace { virtual void SetUp() {} } => { virtual void SetUp(const State&) {} }
+            }
+            step "Run passes its own state to SetUp before it calls BenchmarkCase." {
+                in fn Run { replace { this->SetUp() } => { this->SetUp(st) } }
+            }
+        }
+    }
+}
+
+step "The fixture test moves to the new SetUp signature and holds its value in a `std::unique_ptr<int>`." {
+    file "test/fixture_test.cc" {
+        step "The member `data` changes from a raw `int*` to `std::unique_ptr<int>`, which needs `<memory>`." {
+            add { #include <memory> } after { #include <cassert> }
+            in class MyFixture { replace { int* data; } => { std::unique_ptr<int> data; } }
+        }
+        step "SetUp overrides the new signature and ignores the state. It now asserts that `data` is empty before it stores a new 42." {
+            in class MyFixture {
+                in fn SetUp {
+                    add { const ::benchmark::State& }
+                    add { assert(data.get() == nullptr); } before { data = new int(42); }
+                    replace { data = $value; } => { data.reset($value); }
+                }
+            }
+        }
+        step "TearDown calls `data.release()` where it deleted the int and set the pointer to null. `release()` does not free the int and the result is discarded, so each TearDown now leaks it." {
+            in class MyFixture {
+                in fn TearDown { replace { delete data; data = nullptr; } => { data.release(); } }
+            }
+        }
+        step "The assertions in TearDown and in the `Foo` benchmark now compare `data.get()` with null." {
+            rewrite { assert(data != nullptr) } => { assert(data.get() != nullptr) }
+        }
+    }
+}
+
+step "A new test, map_test, measures `std::map` lookups without and with a fixture." {
+    step "The new file holds both variants and ends with `BENCHMARK_MAIN()`." {
+        add file "test/map_test.cc"
+    }
+    step "ConstructRandomMap inserts `size` random pairs with keys and values from `rand() % size`. Duplicate keys are not inserted again, so the map can hold fewer than `size` entries." {
+        file "test/map_test.cc" { add { namespace { … } } }
+    }
+    step "BM_MapLookup builds a new map in each iteration with the timer paused. The timed part has `size` lookups of random keys and also the destruction of that map. It reports `size` items for each iteration, for sizes from 8 to 4096." {
+        file "test/map_test.cc" {
+            add fn BM_MapLookup
+            add { BENCHMARK(BM_MapLookup)->Range(…); }
+        }
+    }
+    step "MapFixture uses the new state argument: SetUp builds a map of `range_x()` insertions, and TearDown clears it. Its `Lookup` benchmark times the same lookups over sizes 8 to 4096, but builds no map inside the loop." {
+        file "test/map_test.cc" {
+            add class MapFixture
+            add fn BENCHMARK_DEFINE_F
+            add { BENCHMARK_REGISTER_F(MapFixture, Lookup)->Range(…); }
+        }
+    }
+    step "CMake builds map_test and runs it as a test with `--benchmark_min_time=0.01`." {
+        file "test/CMakeLists.txt" changed {
+            insert "compile_benchmark_test(map_test)\nadd_test(map_test map_test --benchmark_min_time=0.01)\n\n" before "compile_benchmark_test(cxx03_test)"
+        }
+    }
+}

@@ -1,0 +1,22 @@
+step "The `reportlab.rl_config` stub now lists its module settings in `__all__`. Before, a star import exported only `_reset` and `register_reset`. The pull request states that the new list matches the runtime exports." {
+    step "Add 66 names to `__all__`, one for each variable that the stub already declares, including the private `_FUZZ`." {
+        file "stubs/reportlab/reportlab/rl_config.pyi" {
+            in const __all__ {
+                add { "CMapSearchPath", … "xmlParser" } after { "register_reset" }
+            }
+        }
+    }
+    step "Stubtest no longer ignores differences in `reportlab.rl_config.__all__`, because its allowlist entry is removed." {
+        file "stubs/reportlab/@tests/stubtest_allowlist.txt" changed {
+            delete "reportlab.rl_config.__all__\n"
+        }
+    }
+}
+
+step "Stubtest still ignores `reportlab.graphics.barcode.dmtx.__all__`, but the allowlist now records it as an incorrect runtime `__all__` instead of a TODO. The pull request says the runtime `__all__` is empty without the optional `pylibdmtx`. With it, `__all__` names `DataMatrix` but never `DataMatrixWidget`, although the stub declares both classes." {
+    file "stubs/reportlab/@tests/stubtest_allowlist.txt" changed {
+        delete "# TODO: missing from stub\nreportlab.graphics.barcode.dmtx.__all__\n"
+        delete "\n" before "# Incorrect __all__ names in runtime\n"
+        insert "reportlab.graphics.barcode.dmtx.__all__\n" after "reportlab.graphics.barcode.ecc200datamatrix.__all__\n"
+    }
+}

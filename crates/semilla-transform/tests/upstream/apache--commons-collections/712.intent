@@ -1,0 +1,66 @@
+step "Fix COLLECTIONS-714: StringKeyAnalyzer now tells a missing character apart from a '\\0' character. Before, keys such as \"x\" and \"x\\0\" compared as equal, so PatriciaTrie.put replaced one entry with the other." {
+    file "src/main/java/org/apache/commons/collections4/trie/analyzer/StringKeyAnalyzer.java" {
+        step "Each character now takes 17 bits: one presence bit and then its 16 bits. The public constant LENGTH changes from 16 to 17, so bit lengths and offsets for this analyzer are multiples of 17. Presence bits count in the XOR distance, so select, selectKey and selectValue can return a different entry than before." {
+            replace { Character.SIZE } => { Character.SIZE + 1 }
+            doc field LENGTH
+        }
+        step "bitIndex compares characters only while both keys have one. A difference gives the position of the first different bit, after the presence bit. When one key has ended or other is null, bitIndex returns the presence bit of that position." {
+            in fn bitIndex {
+                remove { boolean allNull = true; }
+                remove { char k = 0; }
+                remove { char f = 0; }
+                replace {
+                    if (index1 >= endIndex1) { k = 0; } else { k = $a; }
+                    if (other == null || index2 >= endIndex2) { f = 0; } else { f = $b; }
+                    if (k != f) { $..d }
+                    if (k != 0) { allNull = false; }
+                } => {
+                    if (index1 < endIndex1 && other != null && index2 < endIndex2) {
+                        final char k = $a;
+                        final char f = $b;
+                        if (k != f) { $..d }
+                    } else {
+                        // One has ended, the other has not. They differ at the presence bit of this block.
+                        return i * LENGTH;
+                    }
+                }
+                replace { i * LENGTH + $n - LENGTH } => { i * LENGTH + 1 + $n - (LENGTH - 1) }
+            }
+        }
+        step "A null other key now has an end index equal to its begin index, whatever otherLengthInBits says. The loop bound is still the larger end index, not the larger length. So with a nonzero offset, two equal substrings now return a bit index instead of EQUAL_BIT_KEY. PatriciaTrie.prefixMap passes offset 0." {
+            in fn bitIndex {
+                replace { final int endIndex2 = $a; } => { final int endIndex2 = other == null ? beginIndex2 : $a; }            }
+        }
+        step "bitIndex returns NULL_BIT_KEY only when the first length is 0 and other is null or has length 0. Before, keys made only of '\\0' characters also gave it, so the trie did not tell \"\\0\" apart from \"\". Equal nonempty keys of '\\0' characters now give EQUAL_BIT_KEY." {
+            in fn bitIndex {
+                replace { if (allNull) { $..b } } => { if (lengthInBits == 0 && (other == null || otherLengthInBits == 0)) { $..b } }
+                comment "All bits are 0" => ""
+            }
+        }
+        step "isBitSet returns true for the presence bit of each character inside lengthInBits. The other 16 positions read the character bits, shifted by one." {
+            in fn isBitSet {
+                add { if (bit == 0) { return true; } } before { return (…) != 0; }
+                replace { mask(bit) } => { mask(bit - 1) }
+            }
+        }
+    }
+}
+
+step "New PatriciaTrie tests cover keys with '\\0' and other control characters." {
+    file "src/test/java/org/apache/commons/collections4/trie/PatriciaTrieTest.java" {
+        step "testNullTerminatedKey1 puts \"x\" and then \"x\\0\". It checks that the size is 2 and that each key keeps its own value." {
+            add fn testNullTerminatedKey1
+        }
+        step "testNullTerminatedKey2 does the same checks with the reverse insertion order." {
+            add fn testNullTerminatedKey2        }
+        step "testControlCharactersRegression checks put, get and remove for 14 keys, with sizes compared to HashMap. It compares key order with TreeMap. It compares prefixMap, headMap, tailMap and subMap with expected TreeMap contents." {
+            add fn testControlCharactersRegression
+        }
+    }
+}
+
+step "Document that UnmodifiableMultiValuedMap.mapIterator returns an iterator whose setValue throws UnsupportedOperationException. The code does not change, and the pull request text does not mention this edit." {
+    file "src/main/java/org/apache/commons/collections4/multimap/UnmodifiableMultiValuedMap.java" {
+        doc fn mapIterator
+    }
+}

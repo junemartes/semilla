@@ -1,0 +1,125 @@
+step "When `LexicalPreservingPrinter` writes a Markdown comment, each line that is not blank now gets the indentation of the commented node. Before, the following lines kept the indentation of the content. For example, `/// Doc.\\n/// Two.` on an indented field put `/// Two.` in column 1. A parsed comment that nobody modifies keeps its source text." {
+    file "javaparser-core/src/main/java/com/github/javaparser/printer/lexicalpreservation/CommentWriter.java" {
+        step "The method that indents the following lines of a Javadoc now also serves Markdown comments, so it gets a general name. It no longer adds the space that aligns the asterisks. The Javadoc caller passes that space in the indentation, so the Javadoc output stays the same." {
+            step "The shared method puts exactly the given indentation in place of the spaces and tabs of each following line. Blank lines still stay as they are." {
+                rename fn indentFollowingJavadocLines => indentFollowingLines
+                in fn indentFollowingJavadocLines {
+                    replace { "$1" + indentation + " " } => { "$1" + indentation }
+                }
+                comment "The following lines of a Javadoc built in code" => "/*
+     * The following lines of a comment built in code have no indentation, unlike those of a parsed one. Like the pretty
+     * printer, give every following line that is not blank the given indentation, in place of the one it has.
+     */"
+            }
+            step "The Javadoc branch appends the alignment space to the indentation of the node." {
+                in fn createToken {
+                    replace { indentationText(indentation) } => { indentationText(indentation) + " " }
+                    add comment "// The space aligns the leading asterisk of the following lines under the first asterisk of the header" before { String text = …; }
+                }
+            }
+        }
+        step "A Markdown token now depends on the indentation of the line where the comment goes. The check that rejects a line that is neither blank nor a comment does not change." {
+            step "`createToken` passes the indentation text to `createMarkdownToken`. Before, only the Javadoc branch used the indentation." {
+                in fn createToken {
+                    replace { createMarkdownToken(comment) } => { createMarkdownToken(comment, indentationText(indentation)) }
+                }
+                in fn createMarkdownToken { add { String indentation } }
+                text "a Markdown comment. The whole content is" => "a Markdown comment written on a line that starts with the given indentation. The whole content\nis"
+            }
+            step "The method removes the spaces and tabs at the start of the content, because the line is already indented there. It then indents the following lines that are not blank. Line breaks, blank lines, and the spaces after `///` stay as they are in the content." {
+                in fn createMarkdownToken {
+                    add { String text = indentFollowingLines(…); }
+                    replace { new TokenTextElement(SINGLE_LINE_COMMENT, content) } => { new TokenTextElement(SINGLE_LINE_COMMENT, text) }
+                }
+            }
+        }
+    }
+    step "The tests fix the exact output of the lexical-preserving printer." {
+        step "The new class `Issue5345Test` adds, replaces, edits, and removes Markdown comments on a field, and adds a statement with its comment. It covers `\\r\\n`, tabs, blank lines, and content with its own indentation. A final line break in the content still leaves an empty line before the field. An unmodified comment with uneven indentation prints unchanged after a rename of the class." {
+            add file "javaparser-core-testing/src/test/java/com/github/javaparser/printer/lexicalpreservation/Issue5345Test.java"
+        }
+        step "`removeOneOfTwoSameComments` sets the content ` /// Doc.`, which starts with a space. It now expects four spaces before `///` instead of five, because the printer drops the space of the content." {
+            file "javaparser-core-testing/src/test/java/com/github/javaparser/printer/lexicalpreservation/Issue5416Test.java" {
+                in fn removeOneOfTwoSameComments {
+                    replace { "class A {\n     /// Doc.\n    int a;\n    int z;\n}\n" } => { "class A {\n    /// Doc.\n    int a;\n    int z;\n}\n" }
+                }
+            }
+        }
+    }
+}
+
+step "Both pretty printers now print a Markdown comment line by line at the current indentation of the printer. Before, only the first line got it, and the other lines kept the indentation of the content. This also changes the output for parsed comments, whose source indentation is now replaced." {
+    step "Each line that is not blank loses its leading spaces and tabs, and `println` indents it. A blank line prints as an empty line, without the spaces it had. Content made only of line breaks, such as `\\n`, prints nothing. Before, it threw an `ArrayIndexOutOfBoundsException`, because the split gives no lines and the code read the last one." {
+        file "javaparser-core/src/main/java/com/github/javaparser/printer/DefaultPrettyPrinterVisitor.java" {
+            replace {
+                final String commentContent = normalizeEolInTextBlock(
+                        $content,
+                        getOption(ConfigOption.END_OF_LINE_CHARACTER).get().asString());
+                String[] lines = commentContent.split("\\R");
+                for (int i = 0; i < (lines.length - 1); i++) {
+                    printer.print(n.getHeader());
+                    printer.print(lines[i]);
+                    // Avoids introducing indentation in markdown comments. ie: do not use println() as it would trigger
+                    // indentation
+                    // at the next print call.
+                    printer.print(getOption(ConfigOption.END_OF_LINE_CHARACTER).get().asValue());
+                }
+                printer.print(n.getHeader());
+                printer.println(lines[lines.length - 1]);
+            } => {
+                for (String line : $content.split("\\R")) {
+                    if (line.trim().isEmpty()) {
+                        // No indentation on a blank line
+                        printer.println();
+                    } else {
+                        // The printer indents every line, in place of the indentation of the source
+                        printer.println(line.replaceFirst("^[ \\t]+", ""));
+                    }
+                }
+            }
+        }
+        file "javaparser-core/src/main/java/com/github/javaparser/printer/PrettyPrintVisitor.java" {
+            replace {
+                final String commentContent = normalizeEolInTextBlock($content, configuration.getEndOfLineCharacter());
+                String[] lines = commentContent.split("\\R");
+                for (int i = 0; i < (lines.length - 1); i++) {
+                    printer.print(n.getHeader());
+                    printer.print(lines[i]);
+                    // Avoids introducing indentation in markdown comments. ie: do not use println() as it would trigger
+                    // indentation
+                    // at the next print call.
+                    printer.print(configuration.getEndOfLineCharacter());
+                }
+                printer.print(n.getHeader());
+                printer.println(lines[lines.length - 1]);
+            } => {
+                for (String line : $content.split("\\R")) {
+                    if (line.trim().isEmpty()) {
+                        // No indentation on a blank line
+                        printer.println();
+                    } else {
+                        // The printer indents every line, in place of the indentation of the source
+                        printer.println(line.replaceFirst("^[ \\t]+", ""));
+                    }
+                }
+            }
+        }
+    }
+    step "The new tests set a comment on a field and compare the output of `DefaultPrettyPrinter` and `PrettyPrinter` with one expected text." {
+        file "javaparser-core-testing/src/test/java/com/github/javaparser/printer/PrettyPrinterTest.java" {
+            step "The helper `assertMarkdownComment` parses a class with one field, sets the comment, and checks both printers." {
+                add { import com.github.javaparser.ast.comments.MarkdownComment; }
+                add fn assertMarkdownComment
+            }
+            step "Two tests check that each line gets four spaces, both for content with no indentation and for content with two spaces." {
+                add fn markdownCommentBuiltInCodeIsIndented
+                add fn markdownCommentIndentationOfTheContentIsReplaced
+            }
+            step "Three tests check the special lines. A blank line gets no indentation, the spaces after `///` and at the line end stay, and the content `\\n` prints no comment." {
+                add fn markdownCommentBlankLineIsNotIndented
+                add fn markdownCommentWhitespaceOfTheTextIsKept
+                add fn markdownCommentMadeOnlyOfLineBreaksIsNotPrinted
+            }
+        }
+    }
+}

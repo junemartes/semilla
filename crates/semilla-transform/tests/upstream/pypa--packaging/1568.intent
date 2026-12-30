@@ -1,0 +1,471 @@
+step "Give each `BoundaryVersion` one precomputed key that compares directly with `Version._key`. The order of boundaries and versions stays the same." {
+    file "src/packaging/_ranges.py" {
+        step "The last item of a boundary key was the float infinity, which cannot compare with the local-label tuple of a version. It is now `_AFTER_LOCALS`, a tuple that sorts after every local label." {
+            comment "Total-order key for comparing" => "# Boundary keys sort alongside Version._key. A boundary after all post\n# releases uses infinity in place of a post-release number."
+            replace { _BoundaryOrderKey = tuple[int, tuple[int, ...], _BoundaryOrderSuffix, float] } => { _BoundaryOrderKey = tuple[int, tuple[int, ...], _BoundaryOrderSuffix, tuple[tuple[float, str], ...]] }
+            add { _AFTER_LOCALS: Final = … } after { _BOUNDARY_INF: Final[float] = float("inf") }
+        }
+        in class BoundaryVersion {
+            step "The constructor builds the key once and stores it in `_key`. Before, `_order_key()` built it again for each hash and each comparison of two boundaries. An `AFTER_POSTS` key still uses an infinite post number, so it sorts above each `V.postN`." {
+                move {
+                    version_key = self.version._key
+                    suffix: _BoundaryOrderSuffix = version_key[2]
+                    if self.kind == BoundaryKind.AFTER_POSTS:
+                        suffix = (suffix[0], suffix[1], 1, _BOUNDARY_INF, 1, 0)
+                    return version_key[0], version_key[1], suffix, _BOUNDARY_INF
+                } to after { self._cached_successor: Version | None = None } {
+                    replace { self.version._key } => { version._key }
+                    replace { self.kind == BoundaryKind.AFTER_POSTS } => { kind is BoundaryKind.AFTER_POSTS }
+                    add comment "# For >1, every 1.postN must sort below the boundary." before { suffix = (suffix[0], suffix[1], 1, _BOUNDARY_INF, 1, 0) }
+                    replace { return version_key[0], version_key[1], suffix, _BOUNDARY_INF } => { self._key: _BoundaryOrderKey = (version_key[0], version_key[1], suffix, _AFTER_LOCALS) }
+                }
+                remove fn _order_key
+            }
+            step "Equality, order, and hash read `_key`. The order operators no longer have a separate path for a real `Version`, so `_is_family` and its cached version parts go away." {
+                step "These are the five cached parts and the family test that only the old comparison with a `Version` used." {
+                    replace { ("_cached_dev", "_cached_epoch", "_cached_post", "_cached_pre", "_cached_successor", "_cached_trimmed_release", "kind", "version") } => { ("_cached_successor", "_key", "kind", "version") }
+                    remove { self._cached_trimmed_release = trim_release(version.release) … self._cached_dev = version.dev }
+                    remove fn _is_family
+                }
+                step "Each operator is now one tuple comparison or one tuple hash." {
+                    replace { return self._order_key() == other._order_key() } => { return self._key == other._key }
+                    comment "Key off the order key" => ""
+                    in fn __lt__ {
+                        remove { if isinstance(other, BoundaryVersion): … }
+                        remove { if not (self.version < other): … }
+                        replace { return not self._is_family(other) } => { return self._key < other._key }
+                    }
+                    in fn __gt__ {
+                        remove { if isinstance(other, BoundaryVersion): … }
+                        remove { if self.version >= other: … }
+                        replace { return self._is_family(other) } => { return self._key > other._key }
+                    }
+                    replace { return hash(self._order_key()) } => { return hash(self._key) }
+                    comment "Keyed to ``__eq__``" => ""
+                }
+            }
+            step "`_key_cache` stays `None` on a boundary. The new comment gives the reason: `range_is_empty` must take its path for the next real version above the boundary." {
+                comment "Synthetic boundaries must use" => "# range_is_empty must check the next real version above a synthetic boundary."
+            }
+        }
+    }
+}
+
+step "Replace the predicate that each bound stored with one comparison key. A version is inside an interval when its key is at or above the lower key and below the upper key." {
+    file "src/packaging/_ranges.py" {
+        step "The new base class `_Bound` holds the constructor that `LowerBound` and `UpperBound` each had. `filter_key()` builds the key on its first call and stores it. An excluded lower version or an included upper version gets an extra `()`, which sorts just after that version and before its local versions. An unbounded end gives minus or plus infinity." {
+            add class _Bound
+        }
+        step "`LowerBound` inherits from `_Bound`. It loses `_above` and its constructor. An unbounded lower end still forces `inclusive` to `False`." {
+            replace { class LowerBound: $..b } => { class LowerBound(_Bound): $..b }
+            in class LowerBound {
+                replace { __slots__ = ("_above", "inclusive", "version") } => { __slots__ = () }
+                remove fn __init__
+            }
+        }
+        step "`UpperBound` inherits from `_Bound`. It loses `_below` and its constructor. An unbounded upper end still forces `inclusive` to `False`." {
+            replace { class UpperBound: $..b } => { class UpperBound(_Bound): $..b }
+            in class UpperBound {
+                replace { __slots__ = ("_below", "inclusive", "version") } => { __slots__ = () }
+                remove fn __init__
+            }
+        }
+        step "The three functions that made predicates for boundary versions have no caller now." {
+            remove fn _make_above_after_posts
+            remove fn _make_above_after_locals
+            remove fn _make_below_after_locals
+        }
+    }
+    file "src/packaging/ranges.py" {
+        step "`_interval_slice`, which `snap_bounds` uses, bisects the sorted versions by key instead of by predicate. The slice stays the same." {
+            add fn _version_key
+            in fn _interval_slice {
+                remove { opens = lower._above }
+                remove { closes = upper._below }
+                replace { start = 0 if opens is None else bisect.bisect_left(versions, True, key=opens) } => { start, stop = 0, len(versions) }
+                replace {
+                    if closes is None:
+                        stop = len(versions)
+                    else:
+                        stop = bisect.bisect_left(versions, True, key=lambda v: not closes(v))
+                } => {
+                    if lower.version is not None:
+                        start = bisect.bisect_left(versions, lower.filter_key(), key=_version_key)
+                    if upper.version is not None:
+                        stop = bisect.bisect_left(versions, upper.filter_key(), key=_version_key)
+                }
+            }
+        }
+    }
+}
+
+step "Add `IntervalIndex`, which finds a version among several disjoint intervals by binary search. Before, membership and filter checks walked the intervals one by one." {
+    file "src/packaging/_ranges.py" {
+        step "Before `_edges` exists, `contains()` answers directly for a version below the end of the first interval. Otherwise it adds an estimated cost to a counter and bisects the interval starts while the counter is below the interval count. When the counter reaches that count, it saves all starts and ends in `_edges` instead. With that table, one search decides, and an odd position means a match." {
+            add fn _interval_start
+            add class IntervalIndex
+        }
+        step "`index_intervals` keeps exactly one interval as a plain tuple. It wraps zero intervals or two and more in an `IntervalIndex`." {
+            add { if TYPE_CHECKING: SearchBounds = tuple[Interval] | IntervalIndex }
+            add fn index_intervals
+            add { "index_intervals" } after { "first_version_after_locals" }
+        }
+        step "The module imports `bisect_right`. It lists `bisect` in `__lazy_modules__`, as `ranges.py` already does." {
+            add { __lazy_modules__ = {"bisect"} } before { import enum }
+            add { from bisect import bisect_right } after { import functools }
+        }
+    }
+}
+
+step "Filter and membership checks use the keys and the index. They select the same versions in the same order as before." {
+    file "src/packaging/_ranges.py" {
+        in fn filter_by_ranges {
+            step "The function takes a one-interval tuple or an `IntervalIndex`. For one interval it reads the two keys once before the loop. An unbounded side gets `None` and no comparison." {
+                replace { ranges: Sequence[Interval] } => { ranges: SearchBounds }
+                add {
+                    if isinstance(ranges, tuple):
+                        …
+                    else:
+                        …
+                } before { if prereleases is None: … }
+            }
+            step "One loop replaces four, which covered one or more intervals with and without the pre-release buffer. For an index, the loop calls `contains()` until the edge table exists, then searches the table directly. With `prereleases=None`, pre-releases outside `region` still wait in the buffer and come out only when no final matches." {
+                in stmt { if prereleases is None: } {
+                    remove { if len(ranges) == 1: … }
+                    move {
+                        for item in iterable:
+                            parsed = coerce_version(item if key is None else key(item))
+                            if parsed is None:
+                                continue
+                            for lower, upper in ranges: …
+                        if not found_final:
+                            yield from prerelease_buffer
+                    } to after { if prereleases is None: … } {
+                        replace {
+                            parsed = coerce_version(item if key is None else key(item))
+                            if parsed is None:
+                                continue
+                        } => {
+                            parsed = item if key is None else key(item)
+                            if not isinstance(parsed, Version):
+                                parsed = coerce_version(parsed)
+                                if parsed is None:
+                                    continue
+                            if prereleases is False and parsed.is_prerelease:
+                                continue
+                        }
+                        replace {
+                            for lower, upper in ranges:
+                                above = lower._above
+                                if above is not None and not above(parsed):
+                                    break
+                                below = upper._below
+                                if below is None or below(parsed):
+                                    if not parsed.is_prerelease:
+                                        $..final
+                                    elif region and matches_bounds_only(region, parsed):
+                                        $..opted_in
+                                    elif not found_final:
+                                        $..wait
+                                    break
+                        } => {
+                            if indexed is None:
+                                if floor is not None and (parsed._key_cache or parsed._key) < floor:
+                                    continue
+                                if ceiling is not None and (parsed._key_cache or parsed._key) >= ceiling:
+                                    continue
+                            elif edges:
+                                # Search the saved keys directly for the rest of this batch.
+                                if bisect_right(edges, parsed._key_cache or parsed._key) % 2 == 0:
+                                    continue
+                            else:
+                                matches = indexed.contains(parsed)
+                                edges = indexed._edges
+                                if not matches:
+                                    continue
+                            if prereleases is not None:
+                                yield item
+                            elif not parsed.is_prerelease:
+                                $..final
+                            elif region and matches_bounds_only(region, parsed):
+                                $..opted_in
+                            elif not found_final:
+                                $..wait
+                        }
+                        replace { if not found_final: $..flush } => { if prereleases is None and not found_final: $..flush }
+                    }
+                    remove { return }
+                }
+                remove { exclude_prereleases = prereleases is False }
+                remove {
+                    if len(ranges) == 1:
+                        lower, upper = ranges[0]
+                        above = lower._above
+                        below = upper._below
+                        for item in iterable:
+                            parsed = coerce_version(item if key is None else key(item))
+                            if parsed is None:
+                                continue
+                            if exclude_prereleases and parsed.is_prerelease:
+                                continue
+                            if above is not None and not above(parsed):
+                                continue
+                            if below is None or below(parsed):
+                                yield item
+                        return
+                }
+                remove {
+                    for item in iterable:
+                        parsed = coerce_version(item if key is None else key(item))
+                        if parsed is None:
+                            continue
+                        if exclude_prereleases and parsed.is_prerelease:
+                            continue
+                        for lower, upper in ranges: …
+                }
+            }
+        }
+        step "`matches_bounds_only` passes an `IntervalIndex` to its `contains()`. A plain sequence, such as the pre-release region, still gets a linear walk, now with key comparisons." {
+            in fn matches_bounds_only {
+                step "The parameter also accepts an index, and an index answers before the loop starts." {
+                    replace { ranges: Sequence[Interval] } => { ranges: Sequence[Interval] | IntervalIndex }
+                    doc fn matches_bounds_only
+                    add { if isinstance(ranges, IntervalIndex): … } before { for lower, upper in ranges: … }
+                }
+                step "The walk returns `False` below a lower key and `True` below an upper key." {
+                    add { key = version._key_cache or version._key } before { for lower, upper in ranges: … }
+                    remove { above = lower._above }
+                    replace { above is not None and not above(version) } => { key < (lower._filter_key or lower.filter_key()) }
+                    remove { below = upper._below }
+                    replace { below is None or below(version) } => { key < (upper._filter_key or upper.filter_key()) }
+                }
+            }
+        }
+    }
+}
+
+step "Return tuples of intervals from the builders, and index a set only after its specifiers are intersected. The intervals stay the same." {
+    file "src/packaging/_ranges.py" {
+        step "`wildcard_ranges`, `standard_ranges`, and `bounds_for_spec` return a tuple instead of a list. A `<` bound at or below `0.dev0` gives `()` instead of `[]`." {
+            step "The three annotations name the tuple type." {
+                rewrite { list[Interval] } => { tuple[Interval, ...] } except in fn intersect_ranges
+            }
+            step "Each returned list becomes a tuple with the same elements." {
+                rewrite { return [($a, $b)] } => { return (($a, $b),) }
+                rewrite { return [($a, $b), ($c, $d)] } => { return (($a, $b), ($c, $d)) }
+                in fn standard_ranges { replace { return [] } => { return () } }
+            }
+        }
+        step "`intersect_ranges` compares the two upper bounds once per step instead of twice. The earlier end closes the interval and advances its side. On equal ends the left side advances now, where the right side did before. The result is the same." {
+            in fn intersect_ranges {
+                replace { upper = min(left_upper, right_upper) } => {
+                    # The earlier end closes the intersection and advances that side.
+                    if right_upper < left_upper:
+                        upper = right_upper
+                        right_index += 1
+                    else:
+                        upper = left_upper
+                        left_index += 1
+                }
+                remove {
+                    if left_upper < right_upper:
+                        left_index += 1
+                    else:
+                        right_index += 1
+                }
+            }
+        }
+        step "`intersect_specifier_bounds` returns its final result through `index_intervals`. It still stops at the first empty intersection. An empty input now raises `StopIteration` from `next()` instead of `RuntimeError`." {
+            in fn intersect_specifier_bounds {
+                step "The function reads an iterator of tuples and returns search bounds." {
+                    replace {
+                        def intersect_specifier_bounds(per_specifier_ranges: Iterable[Sequence[Interval]]) -> Sequence[Interval]:
+                            """Intersect each specifier's ranges into a single sequence.
+
+                            Short-circuits once the running intersection is empty, since no later
+                            specifier can revive it. Callers must pass at least one specifier.
+                            """
+                            $..body
+                    } => {
+                        def intersect_specifier_bounds(per_specifier_ranges: Iterator[tuple[Interval, ...]]) -> SearchBounds:
+                            """Intersect the specifiers before building a search index for the set."""
+                            $..body
+                    }
+                }
+                step "The first operand comes from `next()` before the loop, so the loop has no case for a missing result." {
+                    replace { result: Sequence[Interval] | None = None } => { result: Sequence[Interval] = next(per_specifier_ranges) }
+                    replace {
+                        if result is None:
+                            result = sub
+                        else:
+                            $..rest
+                    } => { $..rest }
+                    remove { if result is None: raise RuntimeError("intersect_specifier_bounds called with no specifiers") }
+                    replace { return result } => { return index_intervals(result) }
+                }
+            }
+        }
+        step "`ranges_are_prerelease_only` can receive an `IntervalIndex` now. It only iterates its argument, so its annotation widens to `Iterable`." {
+            in fn ranges_are_prerelease_only { replace { Sequence[Interval] } => { Iterable[Interval] } }
+        }
+    }
+}
+
+step "Cache the index on `Specifier` and `SpecifierSet`, so that repeated `filter()` and `contains()` calls share one edge table." {
+    file "src/packaging/specifiers.py" {
+        step "`Specifier._to_intervals` returns the plain tuple for an intersection and builds no index. `_to_ranges` turns the same intervals into search bounds for direct checks and caches them. `===` still maps to the full range." {
+            in class Specifier {
+                add fn _to_intervals
+                replace fn _to_ranges
+                replace { self._ranges: Sequence[Interval] | None = None } => { self._ranges: tuple[Interval, ...] | IntervalIndex | None = None }
+                comment "Version range cache" => "# Cached intervals, with an index once this specifier needs one."
+            }
+        }
+        step "A set with one specifier uses the search bounds of that specifier, so both share any index. A larger set intersects the plain intervals and indexes only the result." {
+            in class SpecifierSet {
+                replace { self._ranges: Sequence[Interval] | None = None } => { self._ranges: SearchBounds | None = None }
+                in fn _get_ranges {
+                    replace { Sequence[Interval] } => { SearchBounds }
+                    doc fn _get_ranges
+                    replace { self._ranges = intersect_specifier_bounds(s._to_ranges() for s in self._specs) } => {
+                        if len(self._specs) == 1:
+                            self._ranges = self._specs[0]._to_ranges()
+                        else:
+                            self._ranges = intersect_specifier_bounds(s._to_intervals() for s in self._specs)
+                    }
+                }
+            }
+        }
+        step "The file imports the index names and the `SearchBounds` type. It no longer uses `Sequence`." {
+            add { IntervalIndex } after { FULL_RANGE }
+            add { index_intervals } after { filter_by_ranges }
+            in use collections.abc { remove { Sequence } }
+            replace { from ._ranges import Interval } => { from ._ranges import Interval, SearchBounds }
+        }
+    }
+}
+
+step "Give each `VersionRange` its own search bounds. The set algebra, equality, and hash still read `_bounds`." {
+    file "src/packaging/ranges.py" {
+        step "The new slot `_search_bounds` holds the searchable form of the same intervals." {
+            step "The class declares the slot and its type." {
+                add { index_intervals } after { first_version_after_locals }
+                replace { from ._ranges import Interval } => { from ._ranges import Interval, SearchBounds }
+                in class VersionRange {
+                    add { "_search_bounds" } after { "_reject" }
+                    add { _search_bounds: SearchBounds } after { _bounds: tuple[Interval, ...] }
+                }
+            }
+            step "`_build` fills the slot with `index_intervals`. The direct path of `singleton` stores its one interval as it is." {
+                in fn _build { add { instance._search_bounds = index_intervals(bounds) } after { instance._bounds = bounds } }
+                in fn singleton { add { instance._search_bounds = bounds } after { instance._bounds = bounds } }
+            }
+        }
+        step "`filter()` and the check of `===` literals against the bounds read `_search_bounds`, so they share one index for each range." {
+            in class VersionRange {
+                rewrite { matches_bounds_only(self._bounds, parsed) } => { matches_bounds_only(self._search_bounds, parsed) }
+                rewrite { filter_by_ranges(self._bounds, $..rest) } => { filter_by_ranges(self._search_bounds, $..rest) }
+                comment "A region spanning the whole bounds" => "# If every interval allows pre-releases, yield them as they arrive.\n# The literal-matching branch below has its own ordering rules."
+            }
+        }
+        step "`contains()` searches `_search_bounds` too. With `installed` true, it no longer parses an invalid string a second time. The results and the `TypeError` stay the same." {
+            in fn contains in class VersionRange {
+                step "One `if` chain checks the item type and sets `parsed`. It parses a string here only when `installed` is true." {
+                    replace { if not isinstance(item, (str, Version)): $r } => {
+                        if isinstance(item, Version):
+                            parsed: Version | None = item
+                        elif isinstance(item, str):
+                            parsed = coerce_version(item) if installed else None
+                        else:
+                            $r
+                    }
+                    remove { parsed: Version | None = item if isinstance(item, Version) else None }
+                    remove { if installed and parsed is None: … }
+                }
+                step "The rest of the method uses `parsed` and does not rebind `item`." {
+                    replace {
+                        if not isinstance(item, Version):
+                            if parsed is None:
+                                parsed = coerce_version(item)
+                            if parsed is None:
+                                return self._arbitrary_active()
+                            item = parsed
+                    } => {
+                        if parsed is None and not installed:
+                            parsed = coerce_version(item)
+                        if parsed is None:
+                            return self._arbitrary_active()
+                    }
+                    replace { item.is_prerelease } => { parsed.is_prerelease }
+                    replace { matches_bounds_only(self._bounds, item) } => { matches_bounds_only(self._search_bounds, parsed) }
+                }
+            }
+        }
+        step "`_from_specifier_set` builds a range without `===` in one `_build` call that already has the region and the policy. Before, `_with_policy` built it a second time. The resulting ranges stay the same." {
+            in fn _from_specifier_set {
+                step "The code computes the pre-release region first. It reads plain intervals, so it creates no index on a specifier." {
+                    replace { spec_bounds = _canonical_floor(tuple(spec._to_ranges())) } => { spec_bounds = _canonical_floor(spec._to_intervals()) }
+                }
+                step "An empty set returns the full range with the policy of the set. A set without `===` returns its range after it prepares the key of each bound." {
+                    remove {
+                        if not specifier_set:
+                            result = cls.full()
+                        elif not specifier_set._has_arbitrary:
+                            result = cls._build(bounds=_canonical_floor(tuple(specifier_set._get_ranges())))
+                        else:
+                            $..arbitrary
+                    }
+                    add { if not specifier_set: … } before { return result._with_policy(…) }
+                    add {
+                        if not specifier_set._has_arbitrary:
+                            bounds = $b
+                            …
+                    } before { return result._with_policy(…) } { move { _canonical_floor(tuple(specifier_set._get_ranges())) } to $b }
+                }
+                step "A set with `===` still intersects one operand for each specifier and then applies the policy." {
+                    move {
+                        result = cls.full()
+                        for spec in specifier_set: …
+                    } to before { return result._with_policy(…) } {
+                        replace { bounds=_canonical_floor(tuple(spec._to_ranges())) } => { bounds=_canonical_floor(spec._to_intervals()) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Test when the keys and the edge table are built, who shares them, and that results and pickles hold." {
+    file "tests/test_ranges.py" {
+        step "A singleton builds no version key until the first membership check." {
+            add fn test_singleton_waits_until_comparison_to_build_the_key
+        }
+        step "A filter of two versions over 65 intervals gives the right result and leaves `_edges` empty." {
+            add { IntervalIndex } after { BoundaryVersion }
+            add fn test_short_filter_on_many_intervals_skips_the_full_index
+        }
+        step "Membership checks on a range with four gaps build the edge table. A later `filter()` returns the same versions in its input order and keeps the same table object." {
+            add fn test_membership_and_filter_share_a_disjoint_range_index
+        }
+        step "The pickle bytes of a range stay equal after a `filter()` call. A stored protocol 4 pickle still loads as a `VersionRange` and filters as expected. Its comment names commit `126bc239ab` as the source." {
+            in fn test_pickle_has_no_private_references {
+                add { assert list(original.filter(["1", "1.5", "2", "3"])) == ["1.5", "2", "3"] }
+                add { assert pickle.dumps(original, pickle.HIGHEST_PROTOCOL) == data }
+            }
+            add const _VERSION_RANGE_PICKLE
+            add fn test_load_version_range_pickle
+        }
+    }
+    file "tests/test_specifiers.py" {
+        step "`Specifier(\"!=2.*\")` and a set that holds only it share one index, also after an earlier intersection used the specifier. An empty filter and a filter of version 1 leave `_edges` empty." {
+            add { from packaging._ranges import IntervalIndex }
+            add fn test_specifier_and_set_share_the_filter_index
+        }
+        step "Filters with 1 and with 64 `!=N.*` exclusions of odd major versions return exactly the even ones, in input order." {
+            add fn test_filter_excludes_odd_major_versions
+        }
+        step "The cached-bounds test now empties the cache with `IntervalIndex(())` instead of `()`, because an empty result is an index now." {
+            replace { ss._ranges = () } => { ss._ranges = IntervalIndex(()) }
+        }
+    }
+}

@@ -1,0 +1,81 @@
+step "`Node::remove` with an integer key now removes that element from a sequence. Before, it returned `false` for each sequence." {
+    file "include/yaml-cpp/node/detail/impl.h" {
+        step "The new `remove_idx` erases the element at an unsigned index and returns `true`. An index at or past the end, or a negative signed index, returns `false`. A `bool` or string key removes nothing from a sequence. A floating-point key counts as signed, so `remove(1.5)` can erase the element at index 1." {
+            add { template <typename Key, typename Enable = void> struct remove_idx { … }; … struct remove_idx<Key, typename std::enable_if<std::is_signed<Key>::value>::type> { … }; } before { template <typename T> inline bool node::equals(…) { … } }
+        }
+        step "`node_data::remove` sends a sequence to `remove_idx` and keeps the map removal under a `Map` branch. Other node types still return `false`. The erase does not update the cached `m_seqSize`. So after an earlier `size()` call, `size()` can still count the removed element." {
+            in fn node_data::remove {
+                remove { if (m_type != NodeType::Map) return false; }
+                wrap { for (…; it != m_undefinedPairs.end();) { … } for (…) { … } } => {
+                    if (m_type == NodeType::Sequence) {
+                        return remove_idx<Key>::remove(m_sequence, key);
+                    } else if (m_type == NodeType::Map) {
+                        …
+                    }
+                }
+            }
+        }
+        step "The loop over `m_undefinedPairs` changes from `for` to `while`, and its `if` body gets braces. The loop behaves the same." {
+            in fn node_data::remove {
+                replace {
+                    for (kv_pairs::iterator it = m_undefinedPairs.begin(); it != m_undefinedPairs.end();) {
+                        $next
+                        if ($c) $erase:stmt
+                        $step:stmt
+                    }
+                } => {
+                    kv_pairs::iterator it = m_undefinedPairs.begin();
+                    while (it != m_undefinedPairs.end()) {
+                        $next
+                        if ($c) { $erase }
+                        $step
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Removal from a map by a `Node` key now also drops the matching entries of `m_undefinedPairs`. Before, removing a key with an unassigned value left its entry there. `size()` subtracts that list from the map size, so it was too low or wrapped around." {
+    file "src/node_data.cpp" {
+        in fn node_data::remove {
+            add {
+                kv_pairs::iterator it = m_undefinedPairs.begin();
+                while (…) { … }
+            } before { for (…) { … } }        }
+    }
+}
+
+step "New tests cover removal from sequences and maps." {
+    file "test/node/node_test.cpp" {
+        step "Two tests remove the middle or the last element of a three-element sequence. They check that the node stays a sequence of size 2 with the other values in order. Neither calls `size()` before the removal." {
+            add { TEST(NodeTest, SequenceElementRemoval) { … } TEST(NodeTest, SequenceLastElementRemoval) { … } } before { TEST(NodeTest, MapElementRemoval) { … } } unlike fn TEST: "new tests for removal from a sequence; the similar old test stays"
+        }
+        step "`MapIntegerElementRemoval` calls `remove(1)` on a map with integer keys. It checks only that the node stays a map, not that the element is gone." {
+            add { TEST(NodeTest, MapIntegerElementRemoval) { … } } after { TEST(NodeTest, MapElementRemoval) { … } }
+        }
+        step "`RemoveUnassignedNodeFromMap` removes a `Node` key that has no assigned value. It checks that `size()` is 0, which covers the `m_undefinedPairs` fix." {
+            add { TEST(NodeTest, RemoveUnassignedNodeFromMap) { … } } after { TEST(NodeTest, RemoveUnassignedNode) { … } } unlike fn TEST: "a new test for a map with an unassigned value; `RemoveUnassignedNode` stays"
+        }
+    }
+}
+
+step "The includes of the node test get a new order, with `node.h` first." {
+    file "test/node/node_test.cpp" {
+        move { #include "yaml-cpp/node/node.h" } to before { #include "yaml-cpp/emitter.h" }
+        move { #include "yaml-cpp/node/convert.h" } to after { #include "yaml-cpp/emitter.h" }
+        move { #include "yaml-cpp/node/detail/impl.h" } to after { #include "yaml-cpp/node/convert.h" }
+    }
+}
+
+step "The `util` CMake file now declares a minimum CMake version of 3.5." {
+    file "util/CMakeLists.txt" changed {
+        insert "cmake_minimum_required(VERSION 3.5)\n\n" at start
+    }
+}
+
+step "Git now ignores a `tags` file at the repository root." {
+    file ".gitignore" changed {
+        insert "/tags\n" at end
+    }
+}

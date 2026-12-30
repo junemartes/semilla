@@ -1,0 +1,262 @@
+step "The internal helper that reports a parse failure takes an `error` instead of a format string. The caller of `Parse` can then receive a typed error. The helper still prints the error and the usage only when the error handling is not `ContinueOnError`." {
+    step "`failf` becomes `fail`, because it no longer takes a format." {
+        file "flag.go" {
+            rename fn failf => fail
+            doc fn failf
+        }
+    }
+    step "The function takes the finished `error` and returns it unchanged. Before, it built a new error from the format and its arguments." {
+        file "flag.go" {
+            in fn failf {
+                replace { format string, a ...interface{} } => { err error }
+                remove { err := fmt.Errorf(format, a...) }
+            }
+        }
+    }
+    step "When the parser cannot set a flag value, it passes the error itself to `fail`. Before, it passed the error text as a format string, so a `%` in a bad value garbled the printed line. The error that the parser returns was not affected." {
+        file "flag.go" {
+            rewrite { f.failf(err.Error()) } => { f.fail(err) }
+        }
+    }
+}
+
+step "A flag name that the `FlagSet` does not know now gives a `*NotExistError`. Callers can detect the case by type and read the name, instead of matching the message." {
+    step "The new file `errors.go` holds the exported error types of the package. Their fields are private, so other packages read them through getters." {
+        add file "errors.go"
+    }
+    step "One type covers five existing messages. The private `messageType` selects the text. It has no getter, so other packages cannot read it." {
+        file "errors.go" {
+            add type notExistErrorMessageType
+            add {
+                const (
+                    flagNotExistMessage notExistErrorMessageType = iota
+                    flagNotDefinedMessage
+                    flagNoSuchFlagMessage
+                    flagUnknownFlagMessage
+                    flagUnknownShorthandFlagMessage
+                )
+            }
+            add struct NotExistError
+        }
+    }
+    step "`Error` builds the old text for each message type, and panics for an unknown type. For an unknown shorthand it prints only the first byte of `name`." {
+        file "errors.go" { add fn NotExistError.Error }
+    }
+    step "`GetSpecifiedName` returns the stored name. `GetSpecifiedShortnames` returns the shorthand group, which is empty unless the error is about an unknown shorthand." {
+        file "errors.go" {
+            add fn NotExistError.GetSpecifiedName
+            add fn NotExistError.GetSpecifiedShortnames
+        }
+    }
+    step "The methods that look up a flag by name return the new type with the same messages as before. This covers the typed getters such as `GetInt`, the three `Mark…` methods, `Set`, and `SetAnnotation`." {
+        file "flag.go" {
+            in fn getFlagType {
+                replace { fmt.Errorf("flag accessed but not defined: %s", name) } => { &NotExistError{name: name, messageType: flagNotDefinedMessage} }
+            }
+            rewrite { fmt.Errorf("flag %q does not exist", name) } => { &NotExistError{name: name, messageType: flagNotExistMessage} }
+            rewrite { fmt.Errorf("no such flag -%v", name) } => { &NotExistError{name: name, messageType: flagNoSuchFlagMessage} }
+        }
+    }
+    step "An unknown `--name` on the command line gives the new type with the same message. The stored name has no dashes and no `=value` part." {
+        file "flag.go" {
+            replace { f.failf("unknown flag: --%s", name) } => { f.fail(&NotExistError{name: name, messageType: flagUnknownFlagMessage}) }
+        }
+    }
+    step "An unknown shorthand such as `u` in `-ukn` gives the new type with the letter and the group from that letter on. ASCII letters keep the old message. A non-ASCII byte other than `0xC3` gets a different message, because `string(c)` encodes it as two bytes and `Error` prints only the first. For example, `-я` was reported as `'Ñ'` and is now reported as `'Ã'`." {
+        file "flag.go" {
+            replace { f.failf("unknown shorthand flag: %q in -%s", c, shorthands) } => {
+                f.fail(&NotExistError{
+                    name: string(c),
+                    specifiedShorthands: shorthands,
+                    messageType: flagUnknownShorthandFlagMessage,
+                })
+            }
+        }
+    }
+}
+
+step "A flag that needs an argument but is the last one on the command line now gives a `*ValueRequiredError`. Callers can read the `*Flag` and the name that the user typed." {
+    step "The type stores the flag, the typed name, and the shorthand group. `Error` prints the shorthand form of the message when the group is not empty, and the `--name` form otherwise." {
+        file "errors.go" {
+            add struct ValueRequiredError
+            add fn ValueRequiredError.Error
+        }
+    }
+    step "The getters return the three stored values. `GetSpecifiedShortnames` returns an empty string for a long flag." {
+        file "errors.go" {
+            add fn ValueRequiredError.GetFlag
+            add fn ValueRequiredError.GetSpecifiedName
+            add fn ValueRequiredError.GetSpecifiedShortnames
+        }
+    }
+    step "Both parsers return the new type. The long form stores only the name, and its message stays the same because `s` is `--` plus the name in this branch. The short form also stores the shorthand group, which is always the one letter `c` here." {
+        file "flag.go" {
+            replace { f.failf("flag needs an argument: %s", s) } => {
+                f.fail(&ValueRequiredError{
+                    flag: flag,
+                    specifiedName: name,
+                })
+            }
+            replace { f.failf("flag needs an argument: %q in -%s", c, shorthands) } => {
+                f.fail(&ValueRequiredError{
+                    flag: flag,
+                    specifiedName: string(c),
+                    specifiedShorthands: shorthands,
+                })
+            }
+        }
+    }
+}
+
+step "`FlagSet.Set` now returns an `*InvalidValueError` when the flag rejects the value. `Parse` returns the same error, because it sets each value through `Set`. Callers can read the flag, the rejected value, and the cause." {
+    step "The type stores the flag, the value, and the error from `Value.Set`." {
+        file "errors.go" { add struct InvalidValueError }
+    }
+    step "The code that builds the message moves from `Set` into `Error`, and the text stays the same. The flag name is now formatted when the caller asks for the message, not when `Set` fails." {
+        file "flag.go" {
+            in fn FlagSet.Set {
+                move { var flagName string … return fmt.Errorf("invalid argument %q for %q flag: %v", value, flagName, err) } => {
+                    return &InvalidValueError{
+                        flag: flag,
+                        value: value,
+                        cause: err,
+                    }
+                } to fn InvalidValueError.Error in file "errors.go" {
+                    add { flag := e.flag }
+                    replace { fmt.Errorf("invalid argument %q for %q flag: %v", value, flagName, err) } => { fmt.Sprintf("invalid argument %q for %q flag: %v", e.value, flagName, e.cause) }
+                }
+            }
+        }
+    }
+    step "`Unwrap` returns the cause, so `errors.Is` and `errors.As` can now find it. Before, `Set` put the cause into the text with `%v` and the error value was lost." {
+        file "errors.go" { add fn InvalidValueError.Unwrap }
+    }
+    step "`GetFlag` returns the flag. `GetValue` returns the rejected value." {
+        file "errors.go" {
+            add fn InvalidValueError.GetFlag
+            add fn InvalidValueError.GetValue
+        }
+    }
+}
+
+step "A malformed long flag, such as `--=` or `---x`, now gives an `*InvalidSyntaxError` with the same message." {
+    step "The type stores the whole argument with its dashes, and `GetSpecifiedFlag` returns it. The comment above this getter wrongly calls it `GetSpecifiedName`." {
+        file "errors.go" {
+            add struct InvalidSyntaxError
+            add fn InvalidSyntaxError.Error
+            add fn InvalidSyntaxError.GetSpecifiedFlag
+        }
+    }
+    step "The long flag parser stores the argument as the user typed it, including any `=value` part." {
+        file "flag.go" {
+            replace { f.failf("bad flag syntax: %s", s) } => { f.fail(&InvalidSyntaxError{specifiedFlag: s}) }
+        }
+    }
+}
+
+step "The tests in `flag_test.go` now compare the exact text of seven errors. They do not check the type of an error that `Parse` or `SetAnnotation` returns. If an error is missing, the test panics at `err.Error()`, because the nil check before it does not stop the test." {
+    step "`TestUsage` expects `unknown flag: --x`. `TestAnnotation` expects `no such flag -missing-flag`. Before, the tests only checked that these two calls return an error." {
+        file "flag_test.go" {
+            in fn TestUsage {
+                replace { if $call == nil { $..body } } => {
+                    err := $call
+                    expectedErr := "unknown flag: --x"
+                    if err == nil { $..body }
+                    if err.Error() != expectedErr {
+                        t.Errorf("expected error %q, got %q", expectedErr, err.Error())
+                    }
+                }
+            }
+            in fn TestAnnotation {
+                replace { if err := $call; err == nil { $..body } } => {
+                    err := $call
+                    expectedErr := "no such flag -missing-flag"
+                    if err == nil { $..body }
+                    if err.Error() != expectedErr {
+                        t.Errorf("expected error %q, got %q", expectedErr, err.Error())
+                    }
+                }
+            }
+        }
+    }
+    step "`testParse` parses three bad long flags after its old checks: the unknown `--unknown`, the invalid `--bool=abcdefg`, and `--int` with no argument. `TestParse` and `TestFlagSetParse` both run these checks." {
+        file "flag_test.go" {
+            in fn testParse {
+                add {
+                    err := f.Parse([]string{"--unknown"})
+                    expectedErr := "unknown flag: --unknown"
+                    if err == nil {
+                        t.Error("parse did not fail for unknown flag")
+                    }
+                    if err.Error() != expectedErr {
+                        t.Errorf("expected error %q, got %q", expectedErr, err.Error())
+                    }
+                }
+                add {
+                    err = f.Parse([]string{"--bool=abcdefg"})
+                    expectedErr = `invalid argument "abcdefg" for "--bool" flag: strconv.ParseBool: parsing "abcdefg": invalid syntax`
+                    if err == nil {
+                        t.Error("parse did not fail for invalid argument")
+                    }
+                    if err.Error() != expectedErr {
+                        t.Errorf("expected error %q, got %q", expectedErr, err.Error())
+                    }
+                }
+                add {
+                    err = f.Parse([]string{"--int"})
+                    expectedErr = `flag needs an argument: --int`
+                    if err == nil {
+                        t.Error("parse did not fail for missing argument")
+                    }
+                    if err.Error() != expectedErr {
+                        t.Errorf("expected error %q, got %q", expectedErr, err.Error())
+                    }
+                }
+            }
+        }
+    }
+    step "`TestShorthand` expects the unknown letter `u` in `-ukn`. It also expects a missing argument for `s` in `-as`, where the message names only the rest of the group, `-s`." {
+        file "flag_test.go" {
+            in fn TestShorthand {
+                add {
+                    err := f.Parse([]string{"-ukn"})
+                    expectedErr := "unknown shorthand flag: 'u' in -ukn"
+                    if err == nil {
+                        t.Error("parse did not fail for unknown shorthand flag")
+                    }
+                    if err.Error() != expectedErr {
+                        t.Errorf("expected error %q, got %q", expectedErr, err.Error())
+                    }
+                }
+                add {
+                    err = f.Parse([]string{"-as"})
+                    expectedErr = `flag needs an argument: 's' in -s`
+                    if err == nil {
+                        t.Error("parse did not fail for missing argument")
+                    }
+                    if err.Error() != expectedErr {
+                        t.Errorf("expected error %q, got %q", expectedErr, err.Error())
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The new file `errors_test.go` has one test for each error type. Each test builds the struct directly and checks its getters. No test calls `Error` on these structs." {
+    step "The file is in package `pflag`, so the tests can set the private fields." {
+        add file "errors_test.go"
+    }
+    step "The name and shorthand getters of `NotExistError` and `ValueRequiredError` must return the stored text. `ValueRequiredError.GetFlag` must not return nil." {
+        file "errors_test.go" {
+            add fn TestNotExistError
+            add fn TestValueRequiredError
+        }
+    }
+    step "`InvalidValueError` must return its value, a flag that is not nil, and the same cause from `Unwrap`. `InvalidSyntaxError` must return `--=`." {
+        file "errors_test.go" {
+            add fn TestInvalidValueError
+            add fn TestInvalidSyntaxError
+        }
+    }
+}

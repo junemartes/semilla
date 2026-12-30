@@ -1,0 +1,34 @@
+step "A `!!js/function` arrow function with an expression body, such as `() => 23`, now returns the value of that expression. Before, the loader cut the first and last characters off the expression, as if they were braces. For `() => 23`, that left an empty body, so a call returned `undefined`." {
+    step "A `BlockStatement` body keeps the old construction, which removes the two braces." {
+        file "lib/js-yaml/type/js/function.js" {
+            in fn constructJavascriptFunction {
+                wrap { return new Function(params, source.slice(body[0] + 1, body[1] - 1)); } => {
+                    if (ast.body[0].expression.body.type === 'BlockStatement') {
+                        …
+                    }
+                }
+                move comment "Esprima's ranges" to before { return new Function(params, source.slice(body[0] + 1, body[1] - 1)); }
+            }
+        }
+    }
+    step "Each other body is an expression. The new function gets `return ` followed by the whole source range of that expression." {
+        file "lib/js-yaml/type/js/function.js" {
+            in fn constructJavascriptFunction {
+                add { return new Function(params, 'return ' + source.slice(body[0], body[1])); } after { return new Function(params, source.slice(body[0] + 1, body[1] - 1)); }
+            }
+        }
+    }
+}
+
+step "The shared function sample now includes `() => 23`, as the third entry. The handler's assertion for the third function now checks that it returns 23." {
+    step "The YAML input adds the arrow function without braces after `() => { return 72 }`." {
+        file "test/samples-common/construct-javascript-function.yml" changed {
+            insert "- !!js/function '() => 23'\n" before "- !!js/function 'function (x, y)"
+        }
+    }
+    step "The expected list adds a regular function that returns 23 at the same position. The `(x, y)` function moves to the fourth position, so the handler no longer calls it." {
+        file "test/samples-common/construct-javascript-function.js" {
+            add { function () { return 23; } } after { function () { return 72; } }
+        }
+    }
+}

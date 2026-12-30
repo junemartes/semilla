@@ -1,0 +1,31 @@
+step "`detail::static_string<N>` now stores its characters in a built-in `char[N + 1]`, not in a `std::array`. The pull request does this to work around `std::array` implementations that miss `constexpr` on some functions. `data()` and the stored characters, with the final `'\0'`, stay the same. The member is also no longer `const`." {
+    file "include/magic_enum.hpp" {
+        replace { const std::array<char, N + 1> chars_; } => { char chars_[N + 1]; }
+        replace { chars_{{$..chars}} } => { chars_{$..chars} }
+        replace { chars_.data() } => { chars_ }
+    }
+}
+
+step "`detail::values` now fills built-in arrays during constant evaluation, to avoid the same `std::array` problem. It still returns a `std::array` of the valid enum values in the same order." {
+    file "include/magic_enum.hpp" {
+        step "The table of validity flags is now a built-in `bool` array. `values_count` takes a reference to that array and loops to its length `N`." {
+            replace { constexpr std::array<bool, $..size> valid{{$..flags}}; } => { constexpr bool valid[$..size] = {$..flags}; }
+            replace { const std::array<bool, N>& valid } => { const bool (&valid)[N] }
+            replace { valid.size() } => { N }
+        }
+        step "The loop now writes the values into a built-in `E[count]` array. For an enum with no valid value, `count` is 0. This declares a zero-length array, which standard C++ does not allow, where `std::array<E, 0>` was legal." {
+            replace { std::array<E, count> values{}; } => { E values[count] = {}; }
+        }
+        step "The new helper `to_array` copies each element of a built-in array into a `std::array`, and `values` returns that copy. C++ cannot deduce its parameter `N` as 0 from an array argument. An enum with no valid value is therefore expected to fail to compile here." {
+            replace { template <typename BinaryPredicate> } => {
+              template <typename T, std::size_t N, std::size_t... I>
+              constexpr std::array<std::remove_cv_t<T>, N> to_array(T (&a)[N], std::index_sequence<I...>) {
+                return {{a[I]...}};
+              }
+
+              template <typename BinaryPredicate>
+            }
+            replace { return values; } => { return to_array(values, std::make_index_sequence<count>{}); }
+        }
+    }
+}

@@ -1,0 +1,5 @@
+step "Fix the spelling of \"decalration\" to \"declaration\" in a comment in `generate`. The comment is the only change, so the generated code stays the same." {
+    file "packages/compiler-core/src/codegen.ts" {
+        text "decalration" => "declaration"
+    }
+}

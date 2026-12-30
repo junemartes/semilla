@@ -1,0 +1,63 @@
+step "`delete(url)` and `deleteById(id)` now remove a mock from both the URL map and the id map. Before, each method removed only its own map entry, so lookups in the other map still returned the removed mock. Both methods also reset the `cache` of a removed manual mock, so its `resolve()` calls the factory again. An unknown key changes nothing." {
+    file "packages/mocker/src/registry.ts" {
+        step "`delete(url)` finds the mock by URL and then removes the entry for `mock.id` from the id map. It removes that entry even when it holds a different mock with the same id." {
+            in fn delete {
+                replace { this.registryByUrl.delete(id) } => {
+                    const mock = this.registryByUrl.get(id)
+                    if (mock) {
+                        this.registryByUrl.delete(id)
+                        this.registryById.delete(mock.id)
+                        if (mock.type === 'manual') {
+                            mock.cache = undefined
+                        }
+                    }
+                }
+            }
+        }
+        step "`deleteById(id)` finds the mock by id and then removes the entry for `mock.url` from the URL map. Another URL that was registered with the same id keeps its entry." {
+            in fn deleteById {
+                replace { this.registryById.delete(id) } => {
+                    const mock = this.registryById.get(id)
+                    if (mock) {
+                        this.registryById.delete(id)
+                        this.registryByUrl.delete(mock.url)
+                        if (mock.type === 'manual') {
+                            mock.cache = undefined
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`MockerRegistry.clear()` now resets the `cache` of each manual mock in the URL map before it empties both maps. `BareModuleMocker.reset()` now calls `clear()` on each registry before it drops the registries. So a reset also releases the cached exports from each manual mock object. The pull request says this lets memory go earlier than a major garbage collection." {
+    file "packages/mocker/src/registry.ts" {
+        in fn clear {
+            add { for (const mock of this.registryByUrl.values()) { … } }
+        }
+    }
+    file "packages/vitest/src/runtime/moduleRunner/bareModuleMocker.ts" {
+        in fn reset {
+            add { registry.clear() }
+        }
+    }
+}
+
+step "An async manual mock factory can settle after its mock was removed or replaced. `resolveFunctionMock` now writes `node.exports` only if the current registry still holds this same mock under its id. Before, a late result was written to the module node in all cases. The pending caller still gets the exports of its own factory, and `resolve()` still stores them in the `cache` of the old mock." {
+    file "packages/vitest/src/runtime/moduleRunner/moduleMocker.ts" {
+        in fn resolveFunctionMock {
+            wrap { node.exports = moduleExports } => {
+                if (this.getDependencyMock(mock.id) === mock) {
+                    …
+                }
+            }
+        }
+    }
+}
+
+step "A new test file checks the removal from both maps, the cache reset, memory release, and the late factory result." {
+    step "For all four mock types, `delete(url)` and `deleteById(id)` must leave no entry under the URL or the id. Both methods and `clear()` must reset the `cache` of a manual mock. A forced garbage collection must free 40 removed manual mocks, with their factories, captured state and exports. After `vi.doUnmock`, the runtime mocker must find no mock by id or URL, and an import must give the real module. When a first async `vi.doMock` factory settles after a second mock replaced it, its pending import gets `first-mock`. A later import must still get `second-mock`." {
+        add file "test/unit/test/mocking/mocker-registry.test.ts"
+    }
+}

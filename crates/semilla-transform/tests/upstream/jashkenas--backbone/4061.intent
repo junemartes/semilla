@@ -1,0 +1,58 @@
+step "Add `values`, `keys` and `entries` to Backbone.Collection. Each returns a new iterator over the models, the model IDs, or `[id, model]` pairs." {
+    file "backbone.js" {
+        add { values: function() { … } }
+        add { keys: function() { … } }
+        add { entries: function() { … } }
+    }
+}
+
+step "Make collections iterable when `Symbol.iterator` exists. Without it, no `Symbol.iterator` method is added. The pull request text promises an `\"@@iterator\"` string fallback, but the code has none." {
+    step "The new variable `$$iterator` holds `Symbol.iterator` if `Symbol` is a function. Otherwise it is false." {
+        file "backbone.js" {
+            // $$iterator
+            add { var … = typeof Symbol === 'function' && Symbol.iterator; } after { _.extend(Collection.prototype, …); }
+        }
+    }
+    step "The default iterator of a collection is the `values` function that exists at load time, so overriding only `values` in a subclass does not change it. This added block also holds the new `CollectionIterator` constructor. It stores the collection, the value kind, and index 0." {
+        file "backbone.js" {
+            add { if (…) { Collection.prototype[…] = Collection.prototype.values; } var CollectionIterator = …; } before { var collectionMethods = …; }
+        }
+    }
+}
+
+step "Give the private `CollectionIterator` a `next` method that returns `{value, done}`. It reads the live collection by index, in the collection's current order." {
+    step "Three numeric constants select models, IDs, or `[id, model]` pairs." {
+        file "backbone.js" {
+            add { var ITERATOR_VALUES = 1; var ITERATOR_KEYS = 2; var ITERATOR_KEYSVALUES = 3; } before { var collectionMethods = …; }
+        }
+    }
+    step "An iterator returns itself as its own iterator when `Symbol.iterator` exists. Thus `for of` also accepts the result of `keys` or `entries`." {
+        file "backbone.js" {
+            add { if (…) { CollectionIterator.prototype[…] = function() { return this; }; } } before { var collectionMethods = …; }
+        }
+    }
+    step "`next` compares the index with the current `length` and reads the model with `at`. It gets each ID from `collection.modelId(model.attributes)`. After the first call past the end, it drops the collection, so models added later do not appear. If code removes an already returned model during iteration, `next` skips one model." {
+        file "backbone.js" {
+            add { CollectionIterator.prototype.next = … } before { var collectionMethods = …; }
+        }
+    }
+}
+
+step "Test the new iterators." {
+    step "The default iterator is `values`, and on an empty collection its first `next` returns done. The test asserts nothing when `Symbol.iterator` does not exist." {
+        file "test/collection.js" {
+            add { QUnit.test('Collection implements Iterable, values is default iterator function', …); }
+        }
+    }
+    step "`values` and `keys` return the three models or the IDs 1, 2, 3, then an undefined value. The titles say \"sorted order\", but the collections have no comparator, so this is insertion order." {
+        file "test/collection.js" {
+            add { QUnit.test('Collection.values iterates models in sorted order', …); }
+            add { QUnit.test('Collection.keys iterates ids in sorted order', …); }
+        }
+    }
+    step "`entries` returns the three `[id, model]` pairs, then an undefined value." {
+        file "test/collection.js" {
+            add { QUnit.test('Collection.entries iterates ids and models in sorted order', …); }
+        }
+    }
+}

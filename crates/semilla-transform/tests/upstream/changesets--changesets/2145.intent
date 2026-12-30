@@ -1,0 +1,148 @@
+step "getPublishTool now throws an Error when the workspace uses Yarn and `yarn --version` reports a major version below 2. Before, it returned a Classic publish tool. Publish planning, `pack` and publishing all call it, so they stop with a message that asks for an upgrade." {
+    file "packages/cli/src/commands/publish/npm-utils.ts" {
+        in fn getPublishTool {
+            replace { return { name: "yarn", version: await getYarnVersion(packages) }; } => {
+                if ((await getYarnVersion(packages)) === "classic") {
+                    throw new Error(
+                        "Yarn Classic is not supported. Please upgrade to Yarn Berry or another maintained package manager.",
+                    );
+                }
+                return { name: "yarn" };
+            }
+        }
+    }
+}
+
+step "The Yarn publish tool no longer has a version field, because only Berry can reach the code after getPublishTool." {
+    step "Remove the `YarnPublishTool` type and put `{ name: \"yarn\" }` directly into `PublishTool`. `getYarnVersion` now has an inferred return type." {
+        file "packages/cli/src/commands/publish/npm-utils.ts" {
+            remove type YarnPublishTool
+            in type PublishTool { replace { YarnPublishTool } => { { name: "yarn" } } }
+            replace { async function getYarnVersion(packages: Packages): Promise<YarnPublishTool["version"]> { $..b } } => { async function getYarnVersion(packages: Packages) { $..b } }
+        }
+    }
+    step "`PackageManagerTool` drops the `version` field too." {
+        file "packages/cli/src/utils/package-manager-errors.ts" {
+            replace { { name: "yarn"; version: "classic" | "berry" } } => { { name: "yarn" } }
+        }
+    }
+}
+
+step "Code that checked for Yarn Berry now checks only for the name `yarn`. Berry users get the same commands and error handling as before." {
+    step "The `npm info` and `npm publish` subcommands, the 404 check, the interactive auth check and the `not-otp` stdin workaround apply to each Yarn tool." {
+        file "packages/cli/src/commands/publish/npm-utils.ts" {
+            rewrite { publishTool.name === "yarn" && publishTool.version === "berry" } => { publishTool.name === "yarn" }
+        }
+    }
+    step "Only npm now adds registry flags to info queries. This still excludes pnpm and Yarn Berry, as before." {
+        file "packages/cli/src/commands/publish/npm-utils.ts" {
+            replace { publishTool.name !== "pnpm" && !(publishTool.name === "yarn" && publishTool.version === "berry") } => { publishTool.name === "npm" }
+        }
+    }
+    step "`pack` and publishing still reject `publishConfig.directory` with Yarn. Publishing still rejects packed artifacts with Yarn. The error messages now say Yarn instead of Yarn Berry." {
+        file "packages/cli/src/commands/pack/index.ts", "packages/cli/src/commands/publish/publishPackages.ts" {
+            rewrite { publishDirOverride && publishTool.name === "yarn" && publishTool.version === "berry" } => { publishDirOverride && publishTool.name === "yarn" }
+            text "using Yarn Berry." => "using Yarn."
+            text "Yarn Berry doesn't" => "Yarn doesn't"
+        }
+        file "packages/cli/src/commands/pack/index.ts" {
+            rewrite { publishTool.name === "yarn" && publishTool.version === "berry" } => { publishTool.name === "yarn" }
+        }
+        file "packages/cli/src/commands/publish/publishPackages.ts" {
+            replace { artifactDir && publishTool.name === "yarn" && publishTool.version === "berry" } => { artifactDir && publishTool.name === "yarn" }
+            text "with Yarn Berry." => "with Yarn."
+        }
+    }
+    step "Some comments now say Yarn where they said Yarn Berry or named both Yarn versions." {
+        file "packages/cli/src/commands/publish/npm-utils.ts" {
+            text "Yarn Berry doesn't support" => "Yarn doesn't support"
+            text "Yarn Berry: failed" => "Yarn: failed"
+        }
+        file "packages/cli/src/commands/publish/publishPackages.ts" {
+            text "npm, yarn classic and berry don't" => "npm and Yarn don't"
+        }
+    }
+}
+
+step "Remove the code that only Yarn Classic used." {
+    step "Info parsing for Yarn now keeps the last NDJSON entry. It no longer reads Classic `inspect` reporter events." {
+        file "packages/cli/src/commands/publish/npm-utils.ts" {
+            in fn parseInfoOutput {
+                replace {
+                    if (publishTool.version === "berry") {
+                        // `yarn npm info --json` writes the payload we care about as a direct NDJSON object,
+                        // not wrapped in a reporter event like classic's `inspect`.
+                        info = entry;
+                        continue;
+                    }
+                    if (isJsonObject(entry) && entry.type === "inspect" && "data" in entry) {
+                        info = entry.data;
+                    }
+                } => {
+                    info = entry;
+                }
+            }
+        }
+    }
+    step "Publishing no longer adds the Classic flags `--new-version`, `--no-git-tag-version` and `--non-interactive`." {
+        file "packages/cli/src/commands/publish/npm-utils.ts" {
+            in fn internalPublish {
+                replace {
+                    if (publishTool.name === "pnpm") { $..a } else if (publishTool.name === "yarn" && publishTool.version === "classic") {
+                        publishFlags.push("--new-version", release.version, "--no-git-tag-version");
+                        if (!process.stdin.isTTY) {
+                            publishFlags.push("--non-interactive");
+                        }
+                    }
+                } => {
+                    if (publishTool.name === "pnpm") { $..a }
+                }
+            }
+        }
+    }
+    step "`pack` no longer has the Classic branch that passed `--filename`." {
+        file "packages/cli/src/commands/pack/index.ts" {
+            in fn pack {
+                replace {
+                    if (publishTool.name === "yarn" && publishTool.version === "classic") {
+                        args = ["pack", "--filename", tarballPath, "--json"];
+                        cwd = packDir;
+                    } else { $..e }
+                } => {
+                    { $..e }
+                }
+            }
+        }
+    }
+    step "Remove the parser for Classic reporter errors, which read stderr. For each Yarn tool, `getPackageManagerError` now reads the Berry reporter errors from stdout." {
+        file "packages/cli/src/utils/package-manager-errors.ts" {
+            remove fn getYarnClassicReporterError
+            in fn getPackageManagerError {
+                replace {
+                    if (publishTool.name === "yarn" && publishTool.version === "classic") {
+                        const reporterError = getYarnClassicReporterError(stderr);
+                        if (reporterError) {
+                            return reporterError;
+                        }
+                    } else if (publishTool.name === "yarn" && publishTool.version === "berry") { $..b } else { $..c }
+                } => {
+                    if (publishTool.name === "yarn") { $..b } else { $..c }
+                }
+            }
+        }
+    }
+}
+
+step "Publishing no longer unsets `npm_config_registry` when it equals `https://registry.yarnpkg.com`. This was a workaround for Yarn Classic, but it applied to every package manager. The publish commands of npm, pnpm and Yarn now inherit that value." {
+    file "packages/cli/src/commands/publish/npm-utils.ts" {
+        remove fn sanitizeEnv
+    }
+    file "packages/cli/src/commands/publish/publishPackages.ts" {
+        in use "./npm-utils.ts" { remove { sanitizeEnv } }
+        replace { sanitizeEnv($a) } => { $a }
+    }
+}
+
+step "Add a changeset that announces the removal of Yarn Classic support as a major release of `@changesets/cli`." {
+    add file ".changeset/lucky-terms-sink.md"
+}

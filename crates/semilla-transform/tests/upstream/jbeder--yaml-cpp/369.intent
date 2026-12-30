@@ -1,0 +1,5 @@
+step "`node_iterator.h` now includes `detail/node.h`, aiming to compile a range-for over a `YAML::Node` with only `node/node.h` and `node/iterator.h`. This makes an include cycle through `node_ref.h` and `node_data.h`, which includes `node_iterator.h` again, where the include guard skips it. When `node_iterator.h` comes first, as through `node/iterator.h` or `yaml.h`, `node_data.h` uses `const_node_iterator` before its declaration, so compilation should fail. A file that includes `detail/node.h` first still gets the declarations before their use." {
+    file "include/yaml-cpp/node/detail/node_iterator.h" {
+        add { #include "yaml-cpp/node/detail/node.h" } after { #include "yaml-cpp/node/ptr.h" }
+    }
+}

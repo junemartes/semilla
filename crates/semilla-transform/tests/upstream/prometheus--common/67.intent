@@ -1,0 +1,18 @@
+step "Export the context function type, because the exported `New` takes it as its parameter. Other packages can now name the type as `route.ContextFunc`. Its function signature stays the same." {
+    step "Rename `contextFn` to `ContextFunc` in the type declaration, the `Router.ctxFn` field and the `New` parameter. The message says `Func` is more consistent with the standard library than `Fn`." {
+        file "route/route.go" {
+            rename contextFn => ContextFunc
+        }
+    }
+    step "Document the now exported type as a function that returns a new context for a request." {
+        file "route/route.go" {
+            add comment "// ContextFunc returns a new context for a request." before { type contextFn … }
+        }
+    }
+}
+
+step "Rename the test `TestContextFn` to `TestContextFunc` to match the new type name. Its body does not change, and `TestContextFnError` keeps its old name." {
+    file "route/route_test.go" {
+        rename fn TestContextFn => TestContextFunc
+    }
+}

@@ -1,0 +1,196 @@
+step "File discovery moves from `utils` and `checker.Manager` to the new module `flake8.discover_files`. `Manager.make_checkers` now gets its file names from `expand_paths`. The public names `utils.filenames_from` and `Manager.is_path_excluded` no longer exist." {
+    step "`discover_files.py` is a new module with its own logger. Debug messages about excluded paths now come from the logger `flake8.discover_files`, not `flake8.checker`." {
+        add file "src/flake8/discover_files.py"
+    }
+    step "`utils.filenames_from` becomes the private `_filenames_from`. It still yields a file argument as it is, and it still walks a directory argument." {
+        step "The function moves with its docstring. The docstring still says that every filename is included by default, but `predicate` no longer has a default." {
+            file "src/flake8/utils.py" {
+                move { def filenames_from(…) -> …: … } to file "src/flake8/discover_files.py" {
+                    replace { filenames_from } => { _filenames_from }
+                    step "`predicate` is now a required argument that a caller must pass by keyword. Before, a call without it excluded nothing." {
+                        replace { predicate: Optional[$keep1] = None } => { *, predicate: $keep1 }
+                        remove { if predicate is None: … }
+                    }
+                    step "The loop over `sub_directories` now reads a tuple copy. Before, a removal during the loop made it skip the next directory." {
+                        replace { in sub_directories: } => { in tuple(sub_directories): }
+                    }
+                    step "The check of `root` is removed. It caught an excluded directory that the old loop skipped. Now the loop tests each subdirectory, so the function yields the same files as before." {
+                        remove { if predicate(root): … }
+                    }
+                }
+            }
+        }
+        step "`_default_predicate`, the old default that excluded nothing, has no use now and is removed." {
+            file "src/flake8/utils.py" { remove fn _default_predicate }
+        }
+        step "`utils` no longer uses `Callable` and `Generator`, so it no longer imports them." {
+            file "src/flake8/utils.py" {
+                remove { from typing import Callable }
+                remove { from typing import Generator }
+            }
+        }
+    }
+    step "The new function `expand_paths` takes the option values as keyword arguments and returns a generator of the files to check. The nested `is_included` replaces `should_create_file_checker`. In a `--diff` run, `is_included` tests every name against the filename patterns, also `-`. Before, `-` always passed." {
+        file "src/flake8/discover_files.py" {
+            add fn expand_paths
+        }
+        step "The default moves without a change: empty `paths` means the current directory." {
+            file "src/flake8/checker.py" {
+                in fn make_checkers { move { if not paths: … } to fn expand_paths in file "src/flake8/discover_files.py" }
+            }
+        }
+        step "`Manager.is_path_excluded` becomes the nested function `is_excluded`. The exclusion rule stays the same, also for `-`. `StyleGuide.excluded` in `api/legacy.py` still calls the removed method, so it now raises `AttributeError`. Its unit tests use a mock manager, so they do not show this error." {
+            file "src/flake8/checker.py" {
+                move { def is_path_excluded(…) -> bool: … } to fn expand_paths in file "src/flake8/discover_files.py" {
+                    step "The nested function has a new name, no `self`, and no docstring." {
+                        replace { is_path_excluded } => { is_excluded }
+                        remove { self }
+                        doc fn is_path_excluded
+                    }
+                    step "The parameter `path` is now `arg`." {
+                        rename local path => arg
+                    }
+                    step "It reads the parameters `stdin_display_name` and `exclude` of `expand_paths`, not the attributes of `self`. A new comment explains the default display name." {
+                        rewrite { self.options.stdin_display_name } => { stdin_display_name }
+                        replace { self.exclude } => { exclude }
+                        add comment "# if the stdin_display_name is the default, always include it" before { if self.options.stdin_display_name == "stdin": … }
+                    }
+                }
+            }
+        }
+    }
+    step "`make_checkers` passes the options to `expand_paths` and creates one `FileChecker` for each result." {
+        file "src/flake8/checker.py" {
+            add { from flake8.discover_files import expand_paths }
+            in fn make_checkers {
+                step "The nested filter and its local copies of the options are removed. Without `--diff`, the new filter keeps the same names: an explicit argument, `-`, and each name that matches a pattern." {
+                    remove { filename_patterns = self.options.filename }
+                    remove { running_from_diff = self.options.diff }
+                    remove fn should_create_file_checker
+                }
+                replace {
+                    for argument in paths
+                    for filename in utils.filenames_from(argument, self.is_path_excluded)
+                    if should_create_file_checker(filename, argument)
+                } => {
+                    for filename in expand_paths(
+                        paths=paths,
+                        stdin_display_name=self.options.stdin_display_name,
+                        filename_patterns=self.options.filename,
+                        exclude=self.exclude,
+                        is_running_from_diff=self.options.diff,
+                    )
+                }
+            }
+        }
+    }
+}
+
+step "The docstring of `utils.fnmatch` now says that empty `patterns` give `True`. The function already returned `True` in this case." {
+    file "src/flake8/utils.py" {
+        in fn fnmatch { text "``default`` if patterns" => "``True`` if patterns" }
+    }
+}
+
+step "The internal documentation no longer describes `flake8.utils.filenames_from`. No text about `flake8.discover_files` replaces it." {
+    file "docs/source/internal/utils.rst" changed {
+        delete ".. autofunction:: flake8.utils.filenames_from\n\nWhen provided an argument to |Flake8|, we need to be able to traverse\ndirectories in a convenient manner. For example, if someone runs\n\n.. code::\n\n    $ flake8 flake8/\n\nThen they want us to check all of the files in the directory ``flake8/``. This\nfunction will handle that while also handling the case where they specify a\nfile like:\n\n.. code::\n\n    $ flake8 flake8/__init__.py\n\n\n"
+    }
+}
+
+step "mypy now reports each function without type annotations in `flake8.discover_files`." {
+    file "setup.cfg" changed {
+        insert "[mypy-flake8.discover_files]\ndisallow_untyped_defs = true\n" before "[mypy-flake8.exceptions]"
+    }
+}
+
+step "flake8 now ignores the docstring codes `D` in all files under `tests/`. Some of the new tests have no docstring." {
+    file "tox.ini" changed {
+        insert "    tests/*: D\n" before "max-complexity = 10"
+    }
+}
+
+step "The tests of file discovery move to `tests/unit/test_discover_files.py`, and new tests cover `expand_paths`." {
+    step "The new test file imports `_filenames_from` and `expand_paths` directly. It adds `_noop`, a predicate that excludes nothing, because `predicate` is now required." {
+        add file "tests/unit/test_discover_files.py"
+    }
+    file "tests/unit/test_discover_files.py" {
+        step "Two new tests check the predicate of `_filenames_from`. An excluded argument gives no files, and an excluded directory gives none of its files." {
+            add fn test_filenames_from_predicate_applies_to_initial_arg
+            add fn test_filenames_from_predicate_applies_to_dirname
+        }
+        step "The new tests of `expand_paths` call it through a helper with default options." {
+            add fn _expand_paths
+            step "The exclude list removes `d.py` from the result, and empty `paths` gives the files under `.`." {
+                add fn test_expand_paths_honors_exclude
+                add fn test_expand_paths_defaults_to_dot
+            }
+            step "`-` stays in the result with the default display name. It is excluded when the display name `wat` is in the exclude list." {
+                add fn test_default_stdin_name_is_not_filtered
+                add fn test_alternate_stdin_name_is_filtered
+            }
+            step "An explicit file that does not match `*.py` is included. In a diff run, the same kind of file is left out." {
+                add fn test_filename_included_even_if_not_matching_include
+                add fn test_diff_filenames_filtered_by_patterns
+            }
+        }
+    }
+    step "The fixture and the path helpers move without a change." {
+        file "tests/unit/test_utils.py" {
+            move { def files_dir(tmpdir): … } to file "tests/unit/test_discover_files.py"
+            move { def _normpath(s): … } to file "tests/unit/test_discover_files.py"
+            move { def _normpaths(pths): … } to file "tests/unit/test_discover_files.py"
+        }
+    }
+    step "The moved tests keep their expected files and call `_filenames_from`." {
+        file "tests/unit/test_utils.py" {
+            step "The tests that passed no predicate now pass `_noop`, which excludes nothing." {
+                rewrite { utils.filenames_from($a) } => { _filenames_from($a, predicate=_noop) }
+                step "These are the tests of a directory, of a single file, and of a file that does not exist." {
+                    move { def test_filenames_from_a_directory(): … } to file "tests/unit/test_discover_files.py"
+                    move { def test_filenames_from_a_single_file(): … } to file "tests/unit/test_discover_files.py"
+                    move { def test_filenames_from_a_single_file_does_not_exist(): … } to file "tests/unit/test_discover_files.py"
+                }
+            }
+            step "The tests that filter with a lambda change only the function name." {
+                move { def test_filenames_from_a_directory_with_a_predicate(): … } to file "tests/unit/test_discover_files.py" {
+                    replace { utils.filenames_from } => { _filenames_from }
+                }
+                move { def test_filenames_from_a_directory_with_a_predicate_from_the_current_dir(): … } to file "tests/unit/test_discover_files.py" {
+                    replace { utils.filenames_from } => { _filenames_from }
+                }
+            }
+            step "The test for the excluded directory `1` passes `predicate` by keyword and creates its files with shorter calls. It still expects only `./2/1/return_me.py`." {
+                move { def test_filenames_from_exclude_doesnt_exclude_directory_names(tmpdir): … } to file "tests/unit/test_discover_files.py" {
+                    replace { tmpdir.join("1").ensure_dir().join("dont_return_me.py") } => { tmpdir.join("1/dont_return_me.py") }
+                    replace { tmpdir.join("2").join("1").ensure_dir().join("return_me.py") } => { tmpdir.join("2/1/return_me.py") }
+                    replace { utils.filenames_from(".", predicate) } => { _filenames_from(".", predicate=predicate) }
+                    comment "This acts similar to" => ""
+                }
+            }
+        }
+    }
+}
+
+step "`test_make_checkers` now passes `file1` and `file2` to `make_checkers` and runs the real `expand_paths`. Before, it called `make_checkers` with no argument and replaced `utils.filenames_from` with a mock. The mock of `utils.fnmatch` stays." {
+    file "tests/unit/test_checker_manager.py" {
+        in fn test_make_checkers {
+            replace {
+                with mock.patch("flake8.utils.filenames_from") as filenames_from:
+                    filenames_from.side_effect = [["file1"], ["file2"]]
+                    with $patch:
+                        $..body
+            } => {
+                with $patch:
+                    $..body
+            }
+            replace { manager.make_checkers() } => { manager.make_checkers(["file1", "file2"]) }
+        }
+    }
+}
+
+step "`test_matches_filename_for_excluding_dotfiles` moves up in `test_utils.py`, before the `fnmatch` test. Its code does not change." {
+    file "tests/unit/test_utils.py" {
+        move { def test_matches_filename_for_excluding_dotfiles(): … } to before { def test_fnmatch(…): … }
+    }
+}

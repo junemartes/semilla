@@ -1,0 +1,21 @@
+step "Publish a first TypeScript definition for Ajv. TypeScript users get types for the factory function, instance methods, options, and errors." {
+    step "The `typings` field of `package.json` points TypeScript to `lib/ajv.d.ts`. The runtime entry `main` stays `lib/ajv.js`." {
+        file "package.json" changed {
+            insert "  \"typings\": \"lib/ajv.d.ts\",\n" after "\"main\": \"lib/ajv.js\",\n"
+        }
+    }
+    step "The module exports a function `ajv` that takes optional `ajv.Options` and returns `ajv.Ajv`. The declaration uses `export =`, which matches `module.exports = Ajv`. It declares no constructor, although the runtime also accepts `new Ajv()`." {
+        add file "lib/ajv.d.ts"
+    }
+    step "The `ajv` namespace declares the instance, validator, option, and error types. `Ajv` has no `errors` property, so TypeScript rejects `ajv.errors`, which the runtime sets in `validate`. `Options` omits `async`, `transpile`, and `passContext`, which the runtime reads. Several declared types are narrower than, or different from, the values that the runtime accepts or returns. With `noImplicitAny`, the untyped `loadSchema` parameters and the missing return types of `errorsText` and `removeSchema` cause compile errors." {
+        file "lib/ajv.d.ts" {
+            // Options: `removeAdditional` is only boolean, but the runtime also accepts "all" and "failing". `useDefaults` rejects "clone".
+            // Options: `missingRefs` is boolean, but the runtime compares it with "fail" and "ignore". `multipleOfPrecision` is boolean, but the runtime uses it as a number of decimal places.
+            // Options: `meta` rejects a meta-schema object. `inlineRefs` rejects a number limit.
+            // Methods: `removeSchema` requires an argument. The runtime also accepts none, which removes all schemas except meta-schemas.
+            // Methods: `errorsText` and `removeSchema` have no return type, so `noImplicitAny` reports them. `errorsText` types its options as `Object`, not as the new `ErrorsOptions`.
+            // Errors: `ErrorParameters` nests values under keyword names, such as `params.maxItems.limit`. The runtime returns a flat object, such as `params.limit`.
+            add namespace ajv
+        }
+    }
+}

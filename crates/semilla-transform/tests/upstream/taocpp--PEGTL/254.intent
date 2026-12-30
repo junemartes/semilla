@@ -1,0 +1,23 @@
+step "Add a PEGTL grammar that parses PEG files in the notation of the original PEG paper. The new public header is `tao/pegtl/contrib/peg.hpp`, and its start rule is `peg::grammar::Grammar`. The change adds no test and no document for it." {
+    step "`Grammar` needs at least one definition and must reach the end of the file. A `#` comment must end with a line end, so a file whose last line is a comment without a newline does not match. The rules name `tao::pegtl::` directly, so the header does not follow a custom `TAO_PEGTL_NAMESPACE`." {
+        add file "include/tao/pegtl/contrib/peg.hpp"
+    }
+}
+
+step "Add the example program `peg2pegtl`, which reads one PEG file and prints one C++ `struct` for each definition. The program follows the structure of `abnf2pegtl`, which stays as it is. With exceptions, `main` prints a `parse_error` with its line and a caret, but the exit code is still 0. Without exceptions, a failed parse prints only `error occurred` and returns 1." {
+    step "`get_identifier` rejects a rule name that is a C++ keyword or contains `__`. It ignores case when it looks up a known name, but the check for a second definition is case-sensitive. So a definition `Foo` and a later definition `foo` both print as `struct Foo`, which is not valid C++. It prints a forward declaration when a rule uses a defined rule that is not printed yet." {
+        step "`make_stringifier` prints a sequence as `seq`, a choice as `sor`, a literal as `one` or `string`, and a class as `sor` of `one` and `range`. A sequence, choice, or class with one child prints only that child. An octal escape for a value above 7 gives a wrong character, because `char_node_to_char` reads its digits as decimal. For example, `\\101` becomes 101 (`e`) and not 65 (`A`)." {
+            add file "src/example/pegtl/peg2pegtl.cpp"
+        }
+    }
+}
+
+step "Add the PEG grammar of PEG itself as a sample input for `peg2pegtl`. Its rules have the same names as the rules in `peg.hpp`." {
+    add file "src/example/pegtl/peg.peg"
+}
+
+step "Build `peg2pegtl` with the other examples. The CMake file reports an error for each `.cpp` file in this folder that the list does not name." {
+    file "src/example/pegtl/CMakeLists.txt" changed {
+        insert "  peg2pegtl.cpp\n" before "  proto3.cpp\n"
+    }
+}

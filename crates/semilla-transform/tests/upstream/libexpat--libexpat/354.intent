@@ -1,0 +1,187 @@
+step "Travis CI gets five more `qa-sh` jobs, each with clang and AddressSanitizer and one CMake flag. The flags are `EXPAT_CONTEXT_BYTES=OFF`, `EXPAT_DTD=OFF`, `EXPAT_LARGE_SIZE=ON`, `EXPAT_MIN_SIZE=ON` and `EXPAT_NS=OFF`." {
+    file ".travis.yml" changed {
+        insert "    - os: linux\n      env: MODE=qa-sh CC=clang CXX=clang++ LD=clang++ QA_SANITIZER=address CMAKE_ARGS=-DEXPAT_CONTEXT_BYTES=OFF\n    - os: linux\n      env: MODE=qa-sh CC=clang CXX=clang++ LD=clang++ QA_SANITIZER=address CMAKE_ARGS=-DEXPAT_DTD=OFF\n    - os: linux\n      env: MODE=qa-sh CC=clang CXX=clang++ LD=clang++ QA_SANITIZER=address CMAKE_ARGS=-DEXPAT_LARGE_SIZE=ON\n    - os: linux\n      env: MODE=qa-sh CC=clang CXX=clang++ LD=clang++ QA_SANITIZER=address CMAKE_ARGS=-DEXPAT_MIN_SIZE=ON\n    - os: linux\n      env: MODE=qa-sh CC=clang CXX=clang++ LD=clang++ QA_SANITIZER=address CMAKE_ARGS=-DEXPAT_NS=OFF\n" before "    - os: linux\n      env: MODE=qa-sh CC=clang CXX=clang++ LD=clang++ QA_SANITIZER=memory\n"
+    }
+}
+
+step "`qa.sh` no longer runs the `run-xmltest` target when its arguments contain `-DEXPAT_DTD=OFF`. It still runs `test`. Before, it ran both targets for all arguments." {
+    step "`run_tests` puts `test` into the `make` arguments and adds `run-xmltest` only without that text. The array gets the name `make_args`." {
+        file "expat/qa.sh" changed {
+            replace "    local make_env_args=(\n" => "    local make_args=(\n"
+            replace "    )\n\n    RUN \"${MAKE}\" \"${make_env_args[@]}\" test run-xmltest\n" => "        test\n    )\n    [[ $* =~ -DEXPAT_DTD=OFF ]] || make_args+=( run-xmltest )\n\n    RUN \"${MAKE}\" \"${make_args[@]}\"\n"
+        }
+    }
+    step "`run` now passes its CMake arguments to `run_tests`, so that the check can see them." {
+        file "expat/qa.sh" changed "    run_tests\n" => "    run_tests \"$@\"\n"
+    }
+}
+
+step "Builds without `XML_DTD` now mark two parameters as used with `UNUSED_P`. `qa.sh` builds with warnings as errors." {
+    step "`XML_UseForeignDTD` marks `useDTD` and still returns `XML_ERROR_FEATURE_REQUIRES_XML_DTD`." {
+        file "expat/lib/xmlparse.c" {
+            in fn XML_UseForeignDTD { add { UNUSED_P(useDTD); } }
+        }
+    }
+    step "`common` in the role parser marks `tok` in a new `#else` branch." {
+        file "expat/lib/xmlrole.c" {
+            in fn common {
+                replace {
+                    #ifdef XML_DTD
+                    if (! state->documentEntity && $c) $s
+                    #endif
+                } => {
+                    #ifdef XML_DTD
+                    if (! state->documentEntity && $c) $s
+                    #else
+                    UNUSED_P(tok);
+                    #endif
+                }
+            }
+        }
+    }
+}
+
+step "`XML_Parse` casts `len` to `XML_Size` in its overflow check. The comparison already converted `len` to an unsigned type, so the result stays the same." {
+    file "expat/lib/xmlparse.c" {
+        in fn XML_Parse { replace { if (len > $m) $b } => { if ((XML_Size)len > $m) $b } }
+    }
+}
+
+step "In builds without `XML_DTD`, the test suite no longer registers a set of tests that need DTD support. Builds with `XML_DTD` register them as before." {
+    step "The new helper `tcase_add_test__ifdef_xml_dtd` adds the test to the test case only when `XML_DTD` is defined. Otherwise it does nothing." {
+        file "expat/tests/runtests.c" {
+            add fn tcase_add_test__ifdef_xml_dtd
+        }
+    }
+    step "`make_suite` registers these basic, namespace and allocation tests through the helper." {
+        file "expat/tests/runtests.c" {
+            in fn make_suite {
+                rewrite { tcase_add_test($c, $t); } => { tcase_add_test__ifdef_xml_dtd($c, $t); } where $t in {
+                    test_ext_entity_set_encoding, test_ext_entity_no_handler, test_ext_entity_set_bom,
+                    test_ext_entity_bad_encoding, test_ext_entity_bad_encoding_2, test_ext_entity_invalid_parse,
+                    test_ext_entity_invalid_suspended_parse, test_set_foreign_dtd, test_foreign_dtd_not_standalone,
+                    test_invalid_foreign_dtd, test_foreign_dtd_with_doctype, test_foreign_dtd_without_external_subset,
+                    test_empty_foreign_dtd, test_user_parameters, test_ext_entity_ref_parameter, test_invalid_tag_in_dtd,
+                    test_ignore_section, test_ignore_section_utf16, test_ignore_section_utf16_be, test_bad_ignore_section,
+                    test_external_entity_values, test_ext_entity_not_standalone, test_ext_entity_value_abort,
+                    test_dtd_stop_processing, test_skipped_parameter_entity, test_recursive_external_parameter_entity,
+                    test_suspend_resume_internal_entity, test_resume_entity_with_syntax_error,
+                    test_suspend_resume_parameter_entity, test_param_entity_with_trailing_cr, test_utf16_pe,
+                    test_unknown_encoding_bad_ignore, test_entity_public_utf16_be, test_entity_public_utf16_le,
+                    test_default_ns_from_ext_subset_and_ext_ge, test_alloc_create_external_parser,
+                    test_alloc_run_external_parser, test_alloc_dtd_copy_default_atts, test_alloc_external_entity,
+                    test_alloc_ext_entity_set_encoding, test_alloc_internal_entity, test_alloc_dtd_default_handling,
+                    test_alloc_public_entity_value, test_alloc_realloc_subst_public_entity_value,
+                    test_alloc_set_foreign_dtd, test_alloc_attribute_enum_value, test_alloc_realloc_attribute_enum_value,
+                    test_alloc_realloc_implied_attribute, test_alloc_realloc_default_attribute, test_alloc_nested_groups,
+                    test_alloc_realloc_nested_groups, test_alloc_realloc_group_choice,
+                    test_alloc_realloc_long_attribute_value, test_alloc_nested_entities,
+                    test_alloc_realloc_param_entity_newline, test_alloc_realloc_ce_extends_pe,
+                    test_alloc_realloc_attributes
+                }
+            }
+        }
+    }
+    step "The test for issue 317 loses its `#ifdef XML_DTD` blocks. The helper now guards its registration, so the test function is compiled also without `XML_DTD`." {
+        file "expat/tests/runtests.c" {
+            replace {
+                #ifdef XML_DTD
+                START_TEST(test_misc_deny_internal_entity_closing_doctype_issue_317) { $..b }
+                END_TEST
+                #endif
+            } => {
+                START_TEST(test_misc_deny_internal_entity_closing_doctype_issue_317) { $..b }
+                END_TEST
+            }
+            in fn make_suite {
+                replace {
+                    #ifdef XML_DTD
+                    tcase_add_test$keep1;
+                    #endif
+                } => { tcase_add_test__ifdef_xml_dtd$keep1; }
+            }
+        }
+    }
+}
+
+step "`XML_MIN_SIZE` builds no longer compile `test_multichar_cdata_utf16` and `test_bad_cdata_utf16`. Their registration already had this guard. The new comments call it a workaround for issue #332 with ASan. The inner `#ifdef XML_UNICODE` lines of the first test only get new spacing." {
+    file "expat/tests/runtests.c" {
+        // Only the spacing of the inner preprocessor lines changes, for the new outer guard.
+        in fn test_multichar_cdata_utf16 {
+            replace {
+                #ifdef XML_UNICODE
+                const XML_Char *expected = XCS($a);
+                #else
+                const XML_Char *expected = XCS($b);
+                #endif
+            } => {
+                #  ifdef XML_UNICODE
+                const XML_Char *expected = XCS($a);
+                #  else
+                const XML_Char *expected = XCS($b);
+                #  endif
+            }
+        }
+        wrap { START_TEST(test_multichar_cdata_utf16) { … } END_TEST } => {
+            #ifndef XML_MIN_SIZE /* FIXME workaround -DXML_MIN_SIZE + ASan (issue #332) */
+            …
+            #endif /* ifndef XML_MIN_SIZE */
+        }
+        wrap { START_TEST(test_bad_cdata_utf16) { … } END_TEST } => {
+            #ifndef XML_MIN_SIZE /* FIXME workaround -DXML_MIN_SIZE + ASan (issue #332) */
+            …
+            #endif /* ifndef XML_MIN_SIZE */
+        }
+    }
+}
+
+step "Two double-colon tests now expect a result that depends on `XML_NS`. With it, the parse must fail with `XML_ERROR_INVALID_TOKEN`, as before. Without it, the parse must succeed. The new messages for that case lack a closing parenthesis." {
+    step "`test_ns_double_colon` checks this for an attribute name." {
+        file "expat/tests/runtests.c" {
+            in fn test_ns_double_colon {
+                replace {
+                    expect_failure(text, XML_ERROR_INVALID_TOKEN, "Double colon in attribute name not faulted");
+                } => {
+                    const enum XML_Status status
+                        = _XML_Parse_SINGLE_BYTES(g_parser, text, (int)strlen(text), XML_TRUE);
+                    #ifdef XML_NS
+                    if ((status == XML_STATUS_OK)
+                        || (XML_GetErrorCode(g_parser) != XML_ERROR_INVALID_TOKEN)) {
+                      fail("Double colon in attribute name not faulted"
+                           " (despite active namespace support)");
+                    }
+                    #else
+                    if (status != XML_STATUS_OK) {
+                      fail("Double colon in attribute name faulted"
+                           " (despite inactive namespace support");
+                    }
+                    #endif
+                }
+            }
+        }
+    }
+    step "`test_ns_double_colon_element` checks this for an element name." {
+        file "expat/tests/runtests.c" {
+            in fn test_ns_double_colon_element {
+                replace {
+                    expect_failure(text, XML_ERROR_INVALID_TOKEN, "Double colon in element name not faulted");
+                } => {
+                    const enum XML_Status status
+                        = _XML_Parse_SINGLE_BYTES(g_parser, text, (int)strlen(text), XML_TRUE);
+                    #ifdef XML_NS
+                    if ((status == XML_STATUS_OK)
+                        || (XML_GetErrorCode(g_parser) != XML_ERROR_INVALID_TOKEN)) {
+                      fail("Double colon in element name not faulted"
+                           " (despite active namespace support)");
+                    }
+                    #else
+                    if (status != XML_STATUS_OK) {
+                      fail("Double colon in element name faulted"
+                           " (despite inactive namespace support");
+                    }
+                    #endif
+                }
+            }
+        }
+    }
+}

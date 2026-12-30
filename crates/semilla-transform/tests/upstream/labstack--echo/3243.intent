@@ -1,0 +1,139 @@
+step "Forward 1xx codes at once and keep the response open for the final status (#3241). A handler can now send `103 Early Hints` and then its real status. `101 Switching Protocols` stays a final status." {
+    step "`isInformationalStatus` is true for 100 to 199, except 101. The three writers in `response.go` use it." {
+        file "response.go" { add fn isInformationalStatus }
+    }
+    step "`Response.WriteHeader` sends a 1xx code to the wrapped writer and returns. It does not run the `Before` hooks and does not change `Status` or `Committed`. Before, a 1xx code committed the response, so the later final status was only logged as an error. A 1xx code after the commit still gives that log entry and is not sent." {
+        file "response.go" {
+            in fn Response.WriteHeader {
+                add { if isInformationalStatus(code) { … } } before { r.Status = code }
+            }
+        }
+    }
+    step "`delayedStatusWriter`, which `c.JSON` uses, forwards a 1xx code and does not set `committed`. The delayed status is thus still sent at the first `Write` or `Flush`. Before, a 1xx code set `committed`, and the delayed status was never sent." {
+        file "response.go" {
+            in fn delayedStatusWriter.WriteHeader {
+                add { if isInformationalStatus(statusCode) { … } } before { w.committed = true }
+            }
+        }
+    }
+    step "For HEAD requests, `headResponseWriter` forwards a 1xx code when no final status is stored yet. Before, it stored the 1xx code as the final status and ignored the real one." {
+        file "response.go" {
+            in fn headResponseWriter.WriteHeader {
+                add { if isInformationalStatus(code) { … } } before { w.wroteStatus = true }
+            }
+        }
+    }
+    step "The Gzip writer forwards a 1xx code before its own status logic. Before, without a content coding, it held the code as the delayed final status. A later final status then replaced it, and the client never got the 1xx response. The condition repeats `isInformationalStatus`, which package `echo` does not export." {
+        file "middleware/compress.go" {
+            in fn gzipResponseWriter.WriteHeader {
+                add { if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols { … } } before { if w.passthrough { … } }
+            }
+        }
+    }
+    step "Test 1xx codes on `Response` and on the HEAD writer." {
+        step "Over a real server, the handler sends 103 and then 201 with the body `ok`. The client must see one 103, then 201 and the body. `Committed` must be false after the 103, and `Status` must be 201 at the end." {
+            file "response_test.go" { add fn TestResponse_WriteHeader_Informational }
+        }
+        step "The HEAD writer gets 103 and then 201. After the 103, neither the writer nor the `Response` has a final status. After `commit`, the status is 201 and `Content-Length` is 2." {
+            file "response_test.go" { add fn TestHeadResponseWriter_WriteHeader_Informational }
+        }
+        step "The server test needs a client trace for the 1xx responses, `io` for the body, and `require` for its setup errors." {
+            file "response_test.go" {
+                add { "context" } before { "fmt" }
+                add { "io" } after { "fmt" }
+                add { "net/http/httptrace" … "net/textproto" } after { "net/http/httptest" }
+                add { "github.com/stretchr/testify/require" } after { "github.com/stretchr/testify/assert" }
+            }
+        }
+    }
+    step "Test the Gzip middleware over a real server with a handler that sends 103 and then 201. The client must see the 103, then 201 with a gzip body that decodes to `ok`." {
+        file "middleware/compress_test.go" {
+            add fn TestGzip_ForwardsInformationalStatus
+            add { "context" } before { "fmt" }
+            add { "net/http/httptrace" … "net/textproto" } after { "net/http/httptest" }
+        }
+    }
+}
+
+step "Commit the response when a handler flushes before it writes (#3240). Before, `Flush` sent the headers but left `Committed` false. An error after the flush then made the error handler write a body into the response that had already started." {
+    step "`supportsFlush` tells if a flush can work, so that a caller can test it before it commits. It follows `Unwrap` as `http.ResponseController` does, but it looks through `*Response`. `*Response` always has a `Flush` method, even when the writer below it cannot flush." {
+        file "response.go" { add fn supportsFlush }
+    }
+    step "On an uncommitted response, `Response.Flush` calls `WriteHeader` with the current `Status`, or 200 when it is 0. The `Before` hooks thus run before the headers go out. If the writer cannot flush, `Flush` still panics with the same message. The check runs before the new commit, so `Recover` can still send a 500." {
+        file "response.go" {
+            in fn Response.Flush {
+                add { if !r.Committed { … } } before { err := http.NewResponseController(r.ResponseWriter).Flush() }
+            }
+        }
+    }
+    step "`delayedStatusWriter.Flush` sends the pending status, or 200 when it is 0, before it flushes. Before, `c.JSON(201, …)` with a serializer that flushes first sent 200. If the writer cannot flush, the status stays pending and the flush below panics as before." {
+        file "response.go" {
+            in fn delayedStatusWriter.Flush {
+                add { if !w.committed && supportsFlush(w.ResponseWriter) { … } } before { err := http.NewResponseController(w.ResponseWriter).Flush() }
+            }
+        }
+    }
+    step "For a body that the handler already encoded, the Gzip `Flush` no longer commits a 200 itself. It relies on `echo.Response.Flush` for the commit. That call uses the current `Status` of the response, not a fixed 200. A custom writer between Gzip and `echo.Response` whose own `Flush` does not reach `echo.Response` leaves `Committed` false." {
+        file "middleware/compress.go" {
+            in fn gzipResponseWriter.Flush {
+                in stmt { if w.passThroughIfEncoded() } {
+                    remove { if !w.wroteHeader { … } }
+                    add comment "// echo.Response.Flush commits the status if nothing was written yet." before { _ = http.NewResponseController(w.ResponseWriter).Flush() }
+                }
+            }
+        }
+    }
+    step "Test that `Response.Flush` commits like `Write`, and only when the writer can flush." {
+        step "A flush with no earlier write must commit with 200, run the `Before` hook, send the header that the hook sets, and flush the recorder." {
+            file "response_test.go" { add fn TestResponse_Flush_CommitsResponse }
+        }
+        step "A handler flushes and then returns `ErrBadRequest`. The response must stay 200 with an empty body." {
+            file "response_test.go" { add fn TestResponse_Flush_ErrorHandlerSkipsCommittedResponse }
+        }
+        step "With a writer that cannot flush, `Flush` must panic, leave `Committed` false, and not run the `Before` hook." {
+            file "response_test.go" { add fn TestResponse_Flush_PanicsBeforeCommit }
+        }
+        step "`flushingWrapper` has its own `Flush` over a writer that cannot flush. `Response.Flush` must call the `Flush` of the wrapper, commit, and not panic." {
+            file "response_test.go" {
+                add struct flushingWrapper
+                add fn flushingWrapper.Flush
+                add fn flushingWrapper.Unwrap unlike fn Unwrap: "a one-line method that wrappers of http.ResponseWriter need; this one belongs to a new test type"
+                add fn TestResponse_Flush_UsesWrapperFlush
+            }
+        }
+    }
+    step "Test that a flush through `delayedStatusWriter` sends the pending status and not a default 200." {
+        step "With a pending 201, the writer gets a 103 and then a flush. The 103 must leave `committed` false. The flush must commit the `Response` with 201 and reach the recorder." {
+            file "response_test.go" { add fn TestDelayedStatusWriter_Flush_SendsDelayedStatus }
+        }
+        step "With a writer that cannot flush, the flush must panic and leave both the delayed writer and the `Response` uncommitted." {
+            file "response_test.go" { add fn TestDelayedStatusWriter_Flush_PanicsBeforeCommit }
+        }
+    }
+}
+
+step "Remove headers of the failed body from error responses (#3242). Before, an error after `c.Attachment` made the client download the error JSON as the attachment. A custom `HTTPErrorHandler` must still clear these headers itself." {
+    step "`clearRepresentationHeaders` deletes `Content-Encoding`, `Content-Length`, and `Content-Disposition`. It keeps all other headers, such as `Content-Type` and `ETag`, because they can be meant for the error response." {
+        file "echo.go" { add fn clearRepresentationHeaders }
+    }
+    step "Both built-in error handlers clear the headers just before they write the error, also for HEAD requests. A response that is already committed is not touched, because the handlers return earlier. A middleware that sets `Content-Encoding` before the body is written loses that header if the error is written while it is active." {
+        file "echo.go" {
+            in fn DefaultHTTPErrorHandler { add { clearRepresentationHeaders(c.Response().Header()) } before { var cErr error } }
+        }
+        file "rfc9457.go" {
+            in fn ProblemDetailsHTTPErrorHandler { add { clearRepresentationHeaders(c.Response().Header()) } before { c.Response().Header().Set(HeaderContentType, MIMEApplicationProblemJSON) } }
+        }
+    }
+    step "Test the cleared headers." {
+        step "For each built-in handler, a route sets the three headers and an `ETag`, then returns `ErrNotFound`. The 404 must have none of the three, the content type of the handler, and the same `ETag`." {
+            file "echo_test.go" { add fn TestHTTPErrorHandlers_ClearRepresentationHeaders }
+        }
+        step "`encodingResponseWriter` wraps the response as a middleware does. The default handler must still clear `Content-Encoding` and `Content-Length` through this wrapper." {
+            file "echo_test.go" {
+                add struct encodingResponseWriter
+                add fn encodingResponseWriter.Unwrap unlike fn Unwrap: "a one-line method that wrappers of http.ResponseWriter need; this one belongs to a new test type"
+                add fn TestDefaultHTTPErrorHandler_ClearsEncodingOfWrappedResponse
+            }
+        }
+    }
+}

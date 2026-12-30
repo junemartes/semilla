@@ -1,0 +1,63 @@
+step "Add a private `_UNSET` default so that `__replace__` can tell an omitted argument from `None`. `None` is a real value for `prereleases`." {
+    step "`_UNSET` is a `builtins.sentinel` on Python 3.15 and later. On older versions it is a plain `object()`." {
+        file "src/packaging/specifiers.py" {
+            add { import builtins }
+            add { import sys }
+            add const _UNSET
+        }
+    }
+}
+
+step "Add `Specifier.__replace__`, which takes optional keyword arguments `operator`, `version` and `prereleases`. It gives a way to get a different prerelease setting without assignment to the mutable `prereleases` property. An omitted argument keeps the current value, and `prereleases=None` restores automatic detection." {
+    step "If all three resulting values equal the current ones, the method returns `self`. Otherwise it builds a new instance of the same class from the joined operator and version strings. The constructor validates only that joined string and raises `InvalidSpecifier` when it is invalid." {
+        file "src/packaging/specifiers.py" {
+            add { from typing_extensions import Self }
+            add fn __replace__ in class Specifier
+        }
+    }
+}
+
+step "Add `SpecifierSet.__replace__`, which takes optional keyword arguments `specifiers` and `prereleases`. An omitted argument keeps the current value, and `prereleases=None` restores automatic detection." {
+    step "It returns `self` only when `specifiers` is omitted and the prerelease override does not change. Passing `specifiers` always builds a new instance of the same class, even for equal content. A new set with omitted `specifiers` reuses the same `Specifier` objects. The constructor parses a string, but uses the items of an iterable without validation." {
+        file "src/packaging/specifiers.py" {
+            add fn __replace__ in class SpecifierSet
+        }
+    }
+}
+
+step "Document `__replace__` with one example for each class. The text warns that an unchanged call may return the same instance. Assignment to `prereleases` then changes the object behind both references." {
+    file "docs/specifiers.rst" changed {
+        replace "import SpecifierSet" => "import Specifier, SpecifierSet"
+        insert "    >>> Specifier(\">=1.0\").__replace__(version=\"2.0\")\n    <Specifier('>=2.0')>\n    >>> combined_spec.__replace__(specifiers=\">=2.0,<3.0\")\n    <SpecifierSet('<3.0,>=2.0')>\n" before "    >>> # We can check if a specifier set can never be satisfied\n"
+        insert "Both :class:`~packaging.specifiers.Specifier` and\n:class:`~packaging.specifiers.SpecifierSet` support ``__replace__``. A call that\ndoes not change an object may return that same instance. While ``prereleases``\nremains mutable, changing it through either reference also changes the other.\n\n" before "The relation helpers take another"
+    }
+}
+
+step "Test `__replace__` on both classes, directly and through `copy.replace`. The `copy.replace` tests skip on Python older than 3.13." {
+    step "The test module imports `copy`. Each new `test_copy_replace` checks that `copy.replace` applies a new value and keeps the subclass. It also checks that a call with no change returns the original." {
+        file "tests/test_specifiers.py" {
+            add { import copy }
+        }
+    }
+    step "The `Specifier` tests check replaced and cleared values, and that the original keeps its values. A no-change call returns the original, so assigning `prereleases` on the result changes the original. They also cover a `===` version, `InvalidSpecifier` for a bad operator or version, and subclass preservation. Through `copy.replace`, an unknown keyword raises `TypeError`." {
+        file "tests/test_specifiers.py" {
+            in class TestSpecifier {
+                add fn test_replace_parts
+                add fn test_replace_arbitrary_version
+                add fn test_replace_validates
+                add fn test_replace_preserves_subclass
+                add fn test_copy_replace
+            }
+        }
+    }
+    step "The `SpecifierSet` tests replace the specifiers with an iterator of `Specifier` objects and check that the override stays. They check the cleared override, the shared no-change instance, `InvalidSpecifier` for `>=bad`, and subclass preservation. Through `copy.replace`, an unknown keyword raises `TypeError`." {
+        file "tests/test_specifiers.py" {
+            in class TestSpecifierSet {
+                add fn test_replace_specifiers_and_prereleases
+                add fn test_replace_validates
+                add fn test_replace_preserves_subclass
+                add fn test_copy_replace
+            }
+        }
+    }
+}

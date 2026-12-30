@@ -1,0 +1,54 @@
+step "The `$Id$` comment in picohttpparser.c shows the new blob hash of the file. The `ident` attribute in .gitattributes makes Git write this value, so no code depends on this edit." {
+    file "picohttpparser.c" {
+        comment "$Id:" => "/* $Id: a707070d11d499609f99d09f97535642cec910a8 $ */"
+    }
+}
+
+step "A new macro, EXPECT_CHAR_NO_CHECK, matches one byte without an end-of-buffer check. EXPECT_CHAR keeps its behavior: it runs CHECK_EOF() and then the new macro. The new macro is for callers that already checked the buffer length." {
+    file "picohttpparser.c" {
+        copy macro EXPECT_CHAR to EXPECT_CHAR_NO_CHECK { remove { CHECK_EOF(); } }
+        in macro EXPECT_CHAR { replace { if (*buf++ != ch) { *ret = - 1; return NULL; } } => { EXPECT_CHAR_NO_CHECK(ch); } }
+    }
+}
+
+step "The function parse_int is replaced by macros that read a fixed number of digits. parse_int read all consecutive digits into an int, so a long number could overflow it." {
+    file "picohttpparser.c" {
+        remove fn parse_int
+        step "PARSE_INT reads one byte, multiplies the digit value by a factor, and stores the result. A non-digit sets *ret to -1 and returns NULL from the calling function. It does no end-of-buffer check." {
+            add macro PARSE_INT
+        }
+        step "PARSE_INT_3 reads exactly three digits with factors 100, 10 and 1, and adds them into the target. It writes the target after each digit. So a non-digit at position two or three leaves a partial value there." {
+            add macro PARSE_INT_3
+        }
+    }
+}
+
+step "The HTTP minor version must now be exactly one digit. The function parse_http_version checks the length once, before it reads any byte. Requests and responses both use this function." {
+    file "picohttpparser.c" {
+        in fn parse_http_version {
+            step "With fewer than 9 bytes left, the result is now -2 (incomplete), even if those bytes are already wrong. Before, a wrong byte gave -1. So a complete request with a short bad version, such as `GET / X\\r\\n\\r\\n`, now returns -2." {
+                add { if (buf_end - buf < 9) { … } } before { EXPECT_CHAR('H'); }
+            }
+            step "The seven fixed bytes of `HTTP/1.` are matched without a per-byte end check. The length check above covers them." {
+                rewrite { EXPECT_CHAR($c); } => { EXPECT_CHAR_NO_CHECK($c); }
+            }
+            step "One digit is read as the minor version. A second digit is not consumed, so the caller's next check fails with -1. Before, a value such as `HTTP/1.12` was accepted." {
+                replace { return parse_int(buf, buf_end, minor_version, ret); } => { PARSE_INT(minor_version, 1); return buf; }
+            }
+        }
+    }
+}
+
+step "The response status code must now be exactly three digits. Before, one or more digits were accepted. A shorter or longer code now gives -1 when enough bytes are present." {
+    file "picohttpparser.c" {
+        in fn parse_response {
+            step "With fewer than 4 bytes left at the status code, the result is -2 (incomplete). This also applies when those bytes are already wrong, for example `2x`, which gave -1 before. The 4 bytes cover three digits and the next byte." {
+                replace { if ((buf = parse_int(buf, buf_end, status, ret)) == NULL) { return NULL; } } => { if (buf_end - buf < 4) { *ret = -2; return NULL; } }
+                comment "parse status code" => "/* parse status code, we want at least [:digit:][:digit:][:digit:]<other char> to try to parse */"
+            }
+            step "PARSE_INT_3 reads the three digits into `status`. The existing space check then rejects a fourth digit." {
+                add { PARSE_INT_3(status); } after { if ((buf = parse_int(buf, buf_end, status, ret)) == NULL) { … } }
+            }
+        }
+    }
+}

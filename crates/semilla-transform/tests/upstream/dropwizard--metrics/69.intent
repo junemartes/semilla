@@ -1,0 +1,7 @@
+step "`garbageCollectors()` now gives each `GarbageCollector` the bean's collection time as its time. Before, it passed the collection count, so `getTime` converted a number of runs as milliseconds. This corrects the GC `time` value that the metrics servlet and the Graphite reporter publish." {
+    file "metrics-core/src/main/java/com/yammer/metrics/core/VirtualMachineMetrics.java" {
+        in fn garbageCollectors {
+            replace { new GarbageCollector($runs, bean.getCollectionCount()) } => { new GarbageCollector($runs, bean.getCollectionTime()) }
+        }
+    }
+}

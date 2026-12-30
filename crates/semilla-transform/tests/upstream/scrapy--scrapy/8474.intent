@@ -1,0 +1,98 @@
+step "Scrapy drops its private `_add_http_if_no_scheme()` and calls `w3lib.url.add_http_if_no_scheme()`. The project requires `w3lib>=2.6.0`." {
+    step "`guess_scheme()` now passes each input that is not a filesystem path to the `w3lib` function. As before, it emits no Scrapy deprecation warning." {
+        file "scrapy/utils/url.py" {
+            remove fn _add_http_if_no_scheme
+            in fn guess_scheme {
+                replace { return _add_http_if_no_scheme(url) } => { return w3lib.url.add_http_if_no_scheme(url) }
+            }
+        }
+    }
+    step "Both download handler modules now use the `w3lib` function to add a missing scheme to the `proxy` request meta value." {
+        file "scrapy/core/downloader/handlers/_base_streaming.py", "scrapy/core/downloader/handlers/http11.py" {
+            rewrite { _add_http_if_no_scheme(proxy) } => { add_http_if_no_scheme(proxy) }
+            add { from w3lib.url import add_http_if_no_scheme }
+            rewrite { from scrapy.utils.url import _add_http_if_no_scheme } => { }
+        }
+    }
+    step "The URL table test of the private function is removed, with no replacement in this change." {
+        file "tests/test_utils_url.py" {
+            remove fn test_add_http_if_no_scheme
+            in use scrapy.utils.url { remove { _add_http_if_no_scheme } }
+        }
+    }
+}
+
+step "The public `scrapy.utils.url.add_http_if_no_scheme()` stays as a deprecated wrapper around the `w3lib` function." {
+    step "Each call now emits `ScrapyDeprecationWarning`. Before, it warned only if `w3lib.url` had `add_http_if_no_scheme`." {
+        file "scrapy/utils/url.py" {
+            in fn add_http_if_no_scheme {
+                replace { if hasattr(w3lib.url, "add_http_if_no_scheme"): $..body } => { $..body }
+            }
+        }
+    }
+    step "The wrapper now returns the result of `w3lib.url.add_http_if_no_scheme()`, not of the removed private copy." {
+        file "scrapy/utils/url.py" {
+            in fn add_http_if_no_scheme {
+                replace { return _add_http_if_no_scheme(url) } => { return w3lib.url.add_http_if_no_scheme(url) }
+            }
+        }
+    }
+    step "The deprecation test no longer replaces the `w3lib` function with an identity function. It still expects the warning and `http://www.example.com`. The test for the case without a warning is removed." {
+        file "tests/test_utils_url.py" {
+            in fn test_add_http_if_no_scheme_deprecated {
+                remove { monkeypatch: pytest.MonkeyPatch }
+                remove { monkeypatch.setattr(…) }
+            }
+            remove fn test_add_http_if_no_scheme_not_deprecated
+            remove { import w3lib.url }
+        }
+    }
+}
+
+step "The workarounds for `w3lib` versions that drop the brackets of IPv6 hosts are removed." {
+    step "`_deps_compat` no longer defines `W3LIB_VERSION` or `W3LIB_STRIPS_IPV6_BRACKETS`. The flag covered versions from 2.0.0 up to, but not including, 2.4.1." {
+        file "scrapy/utils/_deps_compat.py" {
+            remove const W3LIB_VERSION
+            remove const W3LIB_STRIPS_IPV6_BRACKETS
+            remove { from w3lib import __version__ as W3LIB_VERSION_STRING }
+        }
+    }
+    step "The IPv6 literal download test and the IPv6 test of the MITM proxy class are no longer skipped based on the `w3lib` version. Both still need an IPv6 loopback." {
+        file "tests/utils/bases/download_handlers_http.py" {
+            rewrite { @pytest.mark.skipif(W3LIB_STRIPS_IPV6_BRACKETS, …) } => { }
+            in use scrapy.utils._deps_compat { remove { W3LIB_STRIPS_IPV6_BRACKETS } }
+        }
+    }
+    step "The HTTP cache storage test case for `http://[::1]/` now always runs and expects `%3A%3A1`." {
+        file "tests/test_downloadermiddleware_httpcache.py" {
+            replace {
+                pytest.param(
+                    "http://[::1]/",
+                    "%3A%3A1",
+                    marks=pytest.mark.skipif(
+                        urlparse(Request("http://[::1]/").url).hostname != "::1",
+                        reason="w3lib strips the brackets of IPv6 hosts",
+                    ),
+                )
+            } => { ("http://[::1]/", "%3A%3A1") }
+            remove { from urllib.parse import urlparse }
+        }
+    }
+    step "The four resolver test scripts now request `http://[::1]` without `verbatim_url`, so the URL gets the normal processing." {
+        file "tests/AsyncCrawlerProcess/caching_hostname_resolver_ipv6.py", "tests/AsyncCrawlerProcess/default_name_resolver.py", "tests/CrawlerProcess/caching_hostname_resolver_ipv6.py", "tests/CrawlerProcess/default_name_resolver.py" {
+            rewrite { scrapy.Request("http://[::1]", meta={"verbatim_url": True}) } => { scrapy.Request("http://[::1]") }
+            comment "w3lib older than 2.4.1" => ""
+        }
+    }
+}
+
+step "A text response test now requires `WORD` plus exactly one replacement character for a UTF-8 body with a BOM and a truncated last character. Before, it also accepted two replacement characters, the result of `w3lib` older than 1.19.0." {
+    file "tests/test_http_response_text.py" {
+        replace {
+            assert r6.text in {
+                "WORD\ufffd\ufffd",  # w3lib < 1.19.0
+                "WORD\ufffd",  # w3lib >= 1.19.0
+            }
+        } => { assert r6.text == "WORD\ufffd" }
+    }
+}

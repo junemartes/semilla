@@ -1,0 +1,36 @@
+step "`ProfilerMiddleware` can now save the profile of each request to a file, for later analysis. The new `profile_dir` argument selects the directory. Its default `None` keeps the printed summary." {
+    file "werkzeug/contrib/profiler.py" {
+        step "`__init__` accepts `profile_dir` as a new last argument and stores it. The constructor does not create or check the directory. `make_action` does not pass `profile_dir`." {
+            in fn __init__ {
+                add { profile_dir=None }
+                add { self._profile_dir = profile_dir }
+            }
+        }
+        step "The import line now also loads `time` and `os.path` for the timing and the file path." {
+            replace { import sys } => { import sys, time, os.path }
+        }
+        step "`__call__` measures the wall-clock time of the profiled application call and the join of the response body. Only the file name uses this time." {
+            in fn __call__ {
+                add { start = time.time() } before { p.runcall(runapp) }
+                add { elapsed = time.time() - start } after { body = ''.join(response_body) }
+            }
+        }
+        step "When `profile_dir` is not `None`, `__call__` dumps the raw profile there and writes nothing to `stream`. It then does not use `sort_by` or `restrictions`. Otherwise it prints the same summary as before." {
+            step "The file name is `METHOD.path.NNNNNNms.seconds.prof`. The path loses its outer slashes, its inner slashes become dots, and an empty result becomes `root`. Requests with equal method, path, milliseconds and second overwrite one file. A missing `PATH_INFO`, a missing directory or a too long name raises an error for the request." {
+                in fn __call__ {
+                    wrap { stats = Stats(p, stream=self._stream) … self._stream.write('-' * 80 + '\n\n') } => {
+                        if self._profile_dir is not None:
+                            elapsedms = elapsed * 1000.0
+                            prof_filename = os.path.join(self._profile_dir, "%s.%s.%06dms.%d.prof" % ( environ['REQUEST_METHOD'], (environ.get("PATH_INFO").strip("/").replace("/", ".") or "root"), elapsedms, time.time() ) )
+                            p.dump_stats(prof_filename)
+                        else:
+                            …
+                    }
+                }
+            }
+        }
+        step "The class docstring describes `profile_dir` and says that `restrictions` is not used with it. It does not say the same about `sort_by`." {
+            doc class ProfilerMiddleware
+        }
+    }
+}

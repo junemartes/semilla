@@ -1,0 +1,24 @@
+step "The default usage template now removes trailing white space from each flag list. The message says the flag usage text from pflag ends with a newline, and the template now writes its own line breaks." {
+    step "A new template function, `trimRightSpace`, returns its input string without trailing Unicode white space. Leading white space stays. Custom templates can also call it." {
+        file "cobra.go" {
+            add { "unicode" }
+            add fn trimRightSpace
+            add { "trimRightSpace": trimRightSpace }
+        }
+    }
+    step "The `Flags:` and `Global Flags:` sections now pass the flag usage text through `trimRightSpace`. The template adds no newline in its place. So the default usage and help output of a runnable command with flags and no subcommands or help topics now ends without a newline. A custom usage template does not change." {
+        file "command.go" {
+            in fn UsageTemplate {
+                text "FlagUsages}}" => "FlagUsages | trimRightSpace}}"
+            }
+        }
+    }
+}
+
+step "The default usage function now prints a template execution error with `fmt.Print`, and still returns it. Before, this function did not print the error. The text goes to standard output, not to the writer from `SetOutput`, and `fmt.Print` adds no newline. A function from `SetUsageFunc` does not change." {
+    file "command.go" {
+        in fn UsageFunc {
+            add { if err != nil { fmt.Print(err) } }
+        }
+    }
+}

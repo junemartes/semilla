@@ -1,0 +1,89 @@
+step "The internal functions `attr` and `attributes` in `attr._make` become `attrib` and `attrs`. Their parameters, defaults, and bodies stay the same. The old names no longer exist in `attr._make`, so an import of them from that private module now fails. The public names of the package `attr` stay." {
+    step "The definitions and their uses in the package take the new names. `attr.ib.__name__` is now `attrib` instead of `attr`. `attr.s.__name__` is now `attrs` instead of `attributes`." {
+        file "src/attr/_make.py", "src/attr/validators.py" {
+            rename fn attr => attrib
+            rename fn attributes => attrs
+        }
+    }
+    step "`make_class` has a parameter `attrs` that hides the new function name. It therefore calls the decorator through the new module alias `_attrs`. Its result stays the same." {
+        file "src/attr/_make.py" {
+            add {
+                _attrs = attrs
+                """
+                Internal alias so we can use it in functions that take an argument called
+                *attrs*.
+                """
+            }
+            in fn make_class {
+                replace { attributes($..args) } => { _attrs($..args) }
+            }
+        }
+    }
+    step "The package imports the two functions under the new names. `s` and `attributes` are now aliases of `attrs`, while `ib` and `attr` are aliases of `attrib`. All six public names still exist, and `__all__` does not change." {
+        file "src/attr/__init__.py" {
+            in use "._make" {
+                replace { attr } => { attrib }
+                replace { attributes } => { attrs }
+            }
+            replace { s = attrs = attributes } => { s = attributes = attrs }
+            replace { ib = attrib = attr } => { ib = attr = attrib }
+        }
+    }
+    step "The comment above the `maybe_cls is None` test now names the parameter `maybe_cls` and the decorator `@attrs`. Before, it named `attrs_or class`, which is no parameter, and `@attributes`. A stray `#` in its text goes." {
+        file "src/attr/_make.py" {
+            text "attrs_or class type" => "maybe_cls's type"
+            text "`@attributes` but ``None`` if used # as `@attributes()`" => "`@attrs` but ``None`` if used as `@attrs()`"
+        }
+    }
+}
+
+step "The tests define classes through the public API `attr.s` and `attr.ib`. They no longer use the bare names `attributes` and `attr`. No assertion changes its expected value." {
+    step "Each decorator or call of `attributes` becomes `attr.s`, and each call of `attr` becomes `attr.ib`. The arguments stay the same. Some `make_class` calls also get new line breaks, with no effect on the tests." {
+        file "conftest.py", "tests/test_annotations.py", "tests/test_dunders.py", "tests/test_filters.py", "tests/test_funcs.py", "tests/test_make.py", "tests/test_validators.py" {
+            rewrite { attributes } => { attr.s }
+            rewrite { attr($..args) } => { attr.ib($..args) }
+        }
+    }
+    step "The fixture `C` and the annotation tests replace their imports of single names with `import attr`. The annotation tests now call `attr.fields` instead of an imported `fields`." {
+        file "conftest.py" {
+            replace { from attr import attributes, attr } => { import attr }
+        }
+        file "tests/test_annotations.py" {
+            replace { from attr._make import (attr, attributes, fields) } => { import attr }
+            rewrite { fields(C) } => { attr.fields(C) }
+        }
+    }
+    step "The filter tests import the package `attr` and take `fields` from it. They took `fields` from the private module `attr._make` before." {
+        file "tests/test_filters.py" {
+            replace { from attr._make import attributes, attr, fields } => {
+                import attr
+                from attr import fields
+            }
+        }
+    }
+    step "The other test modules import the package `attr` and drop the two old names from their import lists." {
+        step "`test_dunders.py` and `test_make.py` drop the names from the import of `attr._make`. `test_funcs.py` drops them from the import of `attr`. The other names in these lists, such as `make_class` and `asdict`, stay." {
+            file "tests/test_dunders.py", "tests/test_make.py", "tests/test_funcs.py" {
+                add { import attr }
+                rewrite { attr, attributes } => { }
+            }
+        }
+        step "`test_validators.py` replaces the whole import from `attr._make`." {
+            file "tests/test_validators.py" {
+                add { import attr }
+                remove { from attr._make import attributes, attr }
+            }
+        }
+    }
+    step "In `test_dunders.py`, the import from `.utils` moves below the imports from `attr`." {
+        file "tests/test_dunders.py" {
+            move { from .utils import simple_attr, simple_class } to after { from attr.validators import instance_of }
+        }
+    }
+}
+
+step "The hypothesis strategy `attrs` in `test_make.py` is now `attrs_st`. It still supplies the attributes for `test_immutable`." {
+    file "tests/test_make.py" {
+        rename const attrs => attrs_st
+    }
+}

@@ -1,0 +1,7 @@
+step "The home page of the Autobahn test server ended with `</html` and no `>`. `serveHome` now writes the complete `</html>` closing tag for a `GET` request to `/`." {
+    file "examples/autobahn/server.go" {
+        in fn serveHome {
+            replace { "<html><body>Echo Server</body></html" } => { "<html><body>Echo Server</body></html>" }
+        }
+    }
+}

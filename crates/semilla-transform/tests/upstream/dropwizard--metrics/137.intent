@@ -1,0 +1,35 @@
+step "Add public static methods that give absolute JVM memory values in bytes. Each one returns a `double`. Each one adds the heap value and the non-heap value, also the methods with names that start with `heap`." {
+    file "metrics-core/src/main/java/com/yammer/metrics/core/VirtualMachineMetrics.java" {
+        step "`totalInit`, `totalUsed`, `totalMax` and `totalCommited` return heap plus non-heap initial, used, maximum and committed memory. `totalInit` and `totalMax` add values without a check for -1, which means undefined. The Javadoc of `totalMax` wrongly says used memory. `Commited` has one `t` in the public name." {
+            add fn totalInit
+            add fn totalUsed
+            add fn totalMax
+            add fn totalCommited
+        }
+        step "Bug: `heapInit`, `heapUsed`, `heapMax` and `heapCommited` also add the non-heap value. Thus each one computes the same sum as its `total` method, although its Javadoc says heap memory. The Javadoc of `heapMax` also says used memory, not maximum." {
+            add fn heapInit
+            add fn heapUsed
+            add fn heapMax
+            add fn heapCommited
+        }
+    }
+}
+
+step "The servlet writes the new values into the `memory` object of the JVM metrics JSON, before `heap_usage`. The existing fields stay." {
+    file "metrics-servlet/src/main/java/com/yammer/metrics/reporting/MetricsServlet.java" {
+        in fn writeVmMetrics {
+            step "The new fields `totalInit`, `totalUsed`, `totalMax` and `totalCommited` hold the heap plus non-heap sums in bytes." {
+                add { json.writeNumberField("totalInit", totalInit()); }
+                add { json.writeNumberField("totalUsed", totalUsed()); }
+                add { json.writeNumberField("totalMax", totalMax()); }
+                add { json.writeNumberField("totalCommited", totalCommited()); }
+            }
+            step "The new fields `heapInit`, `heapUsed`, `heapMax` and `heapCommited` show the same sums, not heap-only values. A client cannot get the heap or non-heap share from these fields." {
+                add { json.writeNumberField("heapInit", heapInit()); }
+                add { json.writeNumberField("heapUsed", heapUsed()); }
+                add { json.writeNumberField("heapMax", heapMax()); }
+                add { json.writeNumberField("heapCommited", heapCommited()); }
+            }
+        }
+    }
+}

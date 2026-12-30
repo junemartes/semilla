@@ -1,0 +1,5 @@
+step "Fix the typo `compildQuery` to `compiledQuery` in the local variable for the compiled query. The change covers `execute` in the delete, insert, and update query builders, and `stream` in the select query builder. The behavior does not change." {
+    file "src/query-builder/delete-query-builder.ts", "src/query-builder/insert-query-builder.ts", "src/query-builder/select-query-builder.ts", "src/query-builder/update-query-builder.ts" {
+        rename local compildQuery => compiledQuery
+    }
+}

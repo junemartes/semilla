@@ -1,0 +1,90 @@
+step "The argument after the data of `mutate` can now be a boolean or a `MutatorOptions` object. The object has optional `revalidate` and `populateCache` flags." {
+    step "Add the `MutatorOptions` type and export it from the package entry." {
+        file "src/types.ts" { add type MutatorOptions }
+        file "src/index.ts" { add { MutatorOptions } after { MutatorCallback } }
+    }
+    step "`Mutator`, both `ScopedMutator` signatures and `KeyedMutator` rename `shouldRevalidate` to `opts` and accept the object. `useSWRInfinite` also gets this type, but its unchanged wrapper drops the object: it revalidates even with `revalidate: false` and ignores `populateCache`." {
+        file "src/types.ts" {
+            rewrite { shouldRevalidate?: boolean } => { opts?: boolean | MutatorOptions } except in type Broadcaster
+        }
+    }
+    step "`internalMutate` turns a boolean into `{ revalidate: value }`, so old boolean calls keep their meaning. Both flags are true unless set to exactly `false`." {
+        file "src/utils/mutate.ts" {
+            in use "../types" { add { MutatorOptions } after { MutatorCallback } }
+            in const internalMutate {
+                replace { undefined | boolean } => { undefined | boolean | MutatorOptions }
+                replace { [cache, _key] } => { [cache, _key, _data, _opts] }
+                add {
+                    // When passing as a boolean, it's explicitily used to disable/enable
+                    // revalidation.
+                    const options =
+                        typeof _opts === 'boolean' ? { revalidate: _opts } : _opts || {}
+                } after { const [cache, _key] = args }
+                replace { args[3] !== false } => { options.revalidate !== false }
+                add { const populateCache = options.populateCache !== false } after { const revalidate = args[3] !== false }
+            }
+        }
+    }
+}
+
+step "Refactor: `internalMutate` keeps the new data in one variable, `data`, instead of `_data` and `data`. A function or promise argument resolves as before." {
+    file "src/utils/mutate.ts" {
+        in const internalMutate {
+            step "`data` now starts with the value of the third argument." {
+                remove { let _data = args[2] }
+                replace { let data: any, error: unknown } => {
+                    let data: any = _data
+                    let error: unknown
+                }
+            }
+            step "The function call, the promise check, the `await` and two comments use `data`. The `else` branch that copied `_data` to `data` is not necessary now." {
+                remove { else { data = _data } }
+                rename local _data => data
+                text "`_data`" => "`data`"
+            }
+        }
+    }
+}
+
+step "With `populateCache: false`, `mutate` with data does not itself write the data or the error to the cache. It also does not send them to the mounted hooks. The call still sets the mutation timestamps, so it can discard an older fetch or async mutation." {
+    step "Both cache writes now run only when `populateCache` is true. With `false`, this code also does not clear an earlier cached error." {
+        file "src/utils/mutate.ts" {
+            in const internalMutate {
+                wrap { if (!error) { … } cache.set(keyErr, error) } => { if (populateCache) { … } }
+                move comment "Only update cached data" to before { cache.set(key, data) }
+            }
+        }
+    }
+    step "`broadcastState` gets a `populateCache` parameter that defaults to true, so its callers in `use-swr.ts` behave as before. When it is false, no hook state updater runs. The added `updaters` check is always true because `updaters` falls back to `[]`." {
+        file "src/utils/broadcast-state.ts" {
+            in const broadcastState {
+                add { populateCache = true }
+                wrap { for (let i = 0; i < updaters.length; ++i) { … } } => { if (populateCache && updaters) { … } }
+            }
+            comment "Always update states of all hooks" => "// Cache was populated, update states of all hooks."
+        }
+    }
+    step "The `Broadcaster` type renames `shouldRevalidate` to `revalidate` and adds `populateCache`." {
+        file "src/types.ts" {
+            in type Broadcaster {
+                replace { shouldRevalidate?: boolean } => { revalidate?: boolean, populateCache?: boolean }
+            }
+        }
+    }
+    step "`internalMutate` passes `populateCache` to both `broadcastState` calls. Revalidation still runs unless `revalidate` is false, and its fetch can then update the cache." {
+        file "src/utils/mutate.ts" {
+            rewrite { broadcastState($..a, revalidate) } => { broadcastState($..a, revalidate, populateCache) }
+        }
+    }
+    step "With `populateCache: false`, the call resolves to the new data after function or promise resolution. It still waits for the revalidation, but it does not return that result. An error is still thrown." {
+        file "src/utils/mutate.ts" {
+            in const internalMutate { replace { return res } => { return populateCache ? res : data } }
+        }
+    }
+}
+
+step "A new test calls the bound `mutate` with `'bar'`, `revalidate: false` and `populateCache: false`. It checks that the hook still shows `data: foo`." {
+    file "test/use-swr-local-mutation.test.tsx" {
+        add { it('should not update the cache when `populateCache` is disabled', …) }
+    }
+}

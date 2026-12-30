@@ -1,0 +1,208 @@
+step "Compare each memo in the result context through one `key` object with `shallowEqualObjects`. Each memo still compares the same values by identity as before." {
+    step "The internal type `QueryObserverResultContext` groups the memo inputs under `key`, apart from the outcome. The placeholder key holds `placeholderData` and `structuralSharing` in place of the full `options` object." {
+        file "packages/query-core/src/queryObserver.ts" {
+            in interface QueryObserverResultContext {
+                wrap {
+                    input: TQueryData
+                    select: (data: TQueryData) => TData
+                    structuralSharing: QueryOptions<…>['structuralSharing']
+                } => { key: { … }; }
+                replace {
+                    options: QueryObserverOptions<$..args>
+                    previousQuery: $query
+                    previousState: $state
+                    previousOptions: $options
+                } => {
+                    key: {
+                        placeholderData: QueryObserverOptions<$..args>['placeholderData']
+                        structuralSharing: QueryOptions<TQueryFnData, TError, TQueryData, TQueryKey>['structuralSharing']
+                        previousQuery: $query
+                        previousState: $state
+                        previousOptions: $options
+                    }
+                }
+            }
+        }
+    }
+    step "A result reader still takes over the observer's selection only when the query data, `select`, and `structuralSharing` are identical. The new `select` test changes no result, because a selection exists only when `select` is set." {
+        file "packages/query-core/src/queryObserver.ts" {
+            in fn createResultReader {
+                add { const { select, structuralSharing } = readerOptions } after { const readerOptions = { ...options } }
+                add { const input = query.state.data } after { const { selection, selected } = this.#resultContext }
+                replace {
+                    query.state.data !== undefined &&
+                    selection?.input === query.state.data &&
+                    selection.select === readerOptions.select &&
+                    selection.structuralSharing === readerOptions.structuralSharing
+                } => {
+                    input !== undefined &&
+                    select &&
+                    shallowEqualObjects({ input, select, structuralSharing }, selection?.key)
+                }
+            }
+        }
+    }
+    step "`createResult` calls `select` again only when `input`, `select`, or `structuralSharing` differs from the stored key, as before." {
+        file "packages/query-core/src/queryObserver.ts" {
+            in fn createResult {
+                remove { const memo = context.selection }
+                replace {
+                    if ($skip) { $..none } else if (
+                        !memo ||
+                        memo.input !== input ||
+                        memo.select !== select ||
+                        memo.structuralSharing !== structuralSharing
+                    ) {
+                        const selection = { $..values }
+                        try { $..run } catch (error) { $..fail }
+                    }
+                } => {
+                    if ($skip) { $..none } else {
+                        const key = { $..values }
+                        if (!shallowEqualObjects(key, context.selection?.key)) {
+                            try { $..run } catch (error) { $..fail }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "Both outcomes of `select` store this key. A `select` that throws stores its error beside the key, so equal inputs return the same error without a new call." {
+        file "packages/query-core/src/queryObserver.ts" {
+            in fn createResult {
+                replace { context.selection = selection } => { context.selection = { key } }
+                replace { ...selection } => { key }
+            }
+        }
+    }
+}
+
+step "Move the resolution of `placeholderData` out of `createResult` into the private method `#resolvePlaceholder`. As before, it runs before `select`, and only for a pending query with no data and a defined `placeholderData`." {
+    step "`#resolvePlaceholder` returns the stored memo when its key is equal. Otherwise it calls the factory or takes the static value, and applies structural sharing against the previous result data. A factory that throws gives a memo with `failure`. With no value and no failure, it returns `undefined`, so the next computation calls the factory again." {
+        file "packages/query-core/src/queryObserver.ts" {
+            add {
+                #resolvePlaceholder(
+                    options: this['options'],
+                    previousResultData: TData | undefined,
+                    context = this.#resultContext,
+                ) {
+                    const { placeholderData, structuralSharing } = options
+                    $memo:stmt const previousQuery = this.#lastQueryWithDefinedData
+                    $state:stmt const key = {
+                        placeholderData,
+                        structuralSharing,
+                        previousQuery,
+                        previousState,
+                        previousOptions: previousQuery?.options,
+                    }
+                    if (shallowEqualObjects(key, memo?.key)) {
+                        return memo
+                    }
+                    let failure: ProjectionFailure<TError> | undefined
+                    let input: TQueryData | undefined
+                    let sourceQuery: typeof previousQuery
+                    if (typeof placeholderData === 'function') {
+                        $try:stmt if ($known) {
+                            sourceQuery = previousQuery
+                        }
+                    } else {
+                        input = placeholderData
+                    }
+                    $share:stmt return input !== undefined || failure
+                        ? { key, input, sourceQuery, failure }
+                        : undefined
+                }
+            } {
+                in fn createResult {
+                    move { const memo = context.placeholder } to $memo
+                    move { const previousState = previousQuery?.state } to $state
+                    move { try { input = typeof placeholderData === 'function' ? … : placeholderData } catch (error) { … } } to $try {
+                        replace { typeof placeholderData === 'function' ? $call : placeholderData } => { $call }
+                        replace { placeholderFailure = $f } => { failure = $f }
+                    }
+                    move { previousState?.data !== undefined } to $known
+                    move { if (input !== undefined) { input = replaceData(…) as TQueryData } } to $share {
+                        replace { prevResult?.data } => { previousResultData }
+                    }
+                }
+            }
+        }
+    }
+    step "`createResult` stores the returned memo in `context.placeholder`. It still clears that field when the query has data, is not pending, or has no `placeholderData`." {
+        file "packages/query-core/src/queryObserver.ts" {
+            in fn createResult {
+                step "The `if` now holds the placeholder condition itself, and it reads `placeholderData` from the destructured options." {
+                    replace {
+                        const usePlaceholder = $condition
+                        $..locals if (usePlaceholder) { $..on } else { $..off }
+                    } => {
+                        $..locals if ($condition) { $..on } else { $..off }
+                    }
+                    replace { options.placeholderData !== undefined } => { placeholderData !== undefined }
+                    move { const { select, structuralSharing } = options } to after { if (selectedQuery && …) { … } } {
+                        replace { const { $..names } = $from } => { const { placeholderData, $..names } = $from }
+                    }
+                }
+                step "One call to `#resolvePlaceholder` replaces the inline memo check and evaluation." {
+                    replace {
+                        const { placeholderData } = options
+                        $memo:stmt if (
+                            memo &&
+                            memo.options.placeholderData === placeholderData &&
+                            memo.options.structuralSharing === options.structuralSharing &&
+                            memo.previousQuery === previousQuery &&
+                            memo.previousState === previousState &&
+                            memo.previousOptions === previousOptions
+                        ) {
+                            input = memo.input
+                            placeholderFailure = memo.failure
+                        } else {
+                            $try:stmt $share:stmt context.placeholder = input !== undefined || placeholderFailure
+                                ? { options, previousQuery, previousState, previousOptions, input, failure: placeholderFailure }
+                                : undefined
+                        }
+                    } => {
+                        context.placeholder = this.#resolvePlaceholder(options, prevResult?.data, context)
+                    }
+                }
+                step "The locals for the previous query and its options leave `createResult`, because only `#resolvePlaceholder` needs these values now." {
+                    remove { const previousQuery = … }
+                    remove { const previousOptions = … }
+                }
+            }
+        }
+    }
+    step "The rest of `createResult` reads the placeholder from the memo, not from local variables. The result fields keep their values." {
+        file "packages/query-core/src/queryObserver.ts" {
+            in fn createResult {
+                step "`input` is the placeholder value when a memo exists, and the query data otherwise. A factory that returns `undefined` leaves no memo, so `input` is then the query data, which is also `undefined`." {
+                    add { const placeholder = context.placeholder } before { if (!select || input === undefined) { … } else … }
+                    move { let input = newState.data } to before { if (!select || input === undefined) { … } else … } {
+                        replace { let input = newState.data } => { const input = placeholder ? placeholder.input : newState.data }
+                    }
+                }
+                step "An error from the placeholder factory still wins over an error from `select`. `isPlaceholderData` still needs a defined `input` and no failure." {
+                    remove { let placeholderFailure: … }
+                    replace { placeholderFailure ?? $other } => { placeholder?.failure ?? $other }
+                    replace { usePlaceholder && $value && $ok } => { placeholder !== undefined && $value && $ok }
+                }
+            }
+        }
+    }
+}
+
+step "Record the source query of a placeholder in its memo as `sourceQuery`, not after each `select` call. It is the previous query when `placeholderData` is a function and that query has data, and `undefined` otherwise. This removes the second `typeof` check. As before, `createResult` discards the selected data when the source query later loses its data, for example after a reset." {
+    file "packages/query-core/src/queryObserver.ts" {
+        in interface QueryObserverResultContext {
+            add { sourceQuery?: Query<TQueryFnData, TError, TQueryData, TQueryKey> } before { input: TQueryData | undefined }
+        }
+        in fn createResult {
+            remove { const placeholderSource = … }
+            replace { usePlaceholder ? placeholderSource : query } => { placeholder ? placeholder.sourceQuery : query }
+        }
+    }
+}
+
+step "Add a changeset that announces the refactor as a patch release of `@tanstack/query-core`." {
+    add file ".changeset/quiet-placeholder-input.md"
+}

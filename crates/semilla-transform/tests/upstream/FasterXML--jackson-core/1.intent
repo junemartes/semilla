@@ -1,0 +1,27 @@
+step "Add the public static method `VersionUtil.mavenVersionFor(classLoader, groupId, artifactId)`, which reads a library version from Maven metadata. It loads `META-INF/maven/<groupId>/<artifactId>/pom.properties` through the given class loader, with each dot in `groupId` changed to `/`." {
+    file "src/main/java/com/fasterxml/jackson/core/util/VersionUtil.java" {
+        step "The method parses the `version` property with `parseVersion`. The result takes its group and artifact ids from the file, not from the arguments. It returns `Version.unknownVersion()` if the resource is absent or the load throws `IOException`. If the file has no `version` property or a blank one, it returns `null`." {
+            add fn mavenVersionFor
+        }
+        step "Import `Properties`, which the new method uses to read the file." {
+            add { import java.util.Properties; }
+        }
+    }
+}
+
+step "Test `mavenVersionFor` with a `pom.properties` test resource for group `foo.bar` and artifact `foo-bar`." {
+    step "The resource declares version `1.2.3-SNAPSHOT` and the same group and artifact ids." {
+        add file "src/test/resources/META-INF/maven/foo/bar/foo-bar/pom.properties"
+    }
+    step "The new test expects version 1.2.3 with ids `foo.bar` and `foo-bar`. It also passes `SNAPSHOT` in the expected value, but `Version.equals` ignores that qualifier. No new test covers an absent resource or an absent `version` property." {
+        file "src/test/java/com/fasterxml/jackson/core/util/TestVersionUtil.java" {
+            add fn testMavenVersionParsing
+        }
+    }
+}
+
+step "Remove an unneeded import from the test. `VersionUtil` is in the same package as `TestVersionUtil`." {
+    file "src/test/java/com/fasterxml/jackson/core/util/TestVersionUtil.java" {
+        remove { import com.fasterxml.jackson.core.util.VersionUtil; }
+    }
+}

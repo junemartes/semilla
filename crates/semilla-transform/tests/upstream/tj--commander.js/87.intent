@@ -1,0 +1,30 @@
+step "`password()` now gets its `keypress` events from the `keypress` module. The pull request says Node 0.8 no longer emits these events for `process.stdin`." {
+    step "`password()` calls `keypress(process.stdin)` to make `process.stdin` emit `keypress` events. This call replaces the early `process.stdin.resume()`. The `resume()` chained after the key listener stays, so the input is still read." {
+        file "lib/commander.js" {
+            replace { var EventEmitter = $e, path = $p, tty = $t, basename = $b; } => { var EventEmitter = $e, path = $p, keypress = require('keypress'), tty = $t, basename = $b; }
+            in const password { replace { process.stdin.resume(); } => { keypress(process.stdin); } }
+        }
+    }
+    step "`package.json` adds `keypress` 0.1.x as a runtime dependency, where the list was empty. The file now also ends with a newline." {
+        file "package.json" changed {
+            replace "\"dependencies\": {}" => "\"dependencies\": { \"keypress\": \"0.1.x\"}"
+            insert "\n" at end
+        }
+    }
+}
+
+step "`password()` switches raw mode through a new local `setRawMode(mode)`, both on start and on Enter. It calls `process.stdin.setRawMode` when that exists, and `tty.setRawMode` otherwise. The pull request gives Node 0.6 compatibility as the reason for this fallback." {
+    file "lib/commander.js" {
+        in const password {
+            add { function setRawMode(mode) { … }; } before { process.stdin.setRawMode(true); }
+            replace { process.stdin.setRawMode(true); } => { setRawMode(true); }
+            replace { process.stdin.setRawMode(false); } => { setRawMode(false); }
+        }
+    }
+}
+
+step "On Enter, `password()` now pauses `process.stdin` before it removes the `keypress` listeners. The input is therefore paused when `fn(buf)` runs. For a blank password, the recursive `password()` call then resumes the input." {
+    file "lib/commander.js" {
+        in const password { add { process.stdin.pause(); } }
+    }
+}

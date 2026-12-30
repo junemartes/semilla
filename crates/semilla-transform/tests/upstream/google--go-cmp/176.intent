@@ -1,0 +1,127 @@
+step "Add the public `Exporter` option. A caller's function decides for which struct types `Equal` can read unexported fields." {
+    step "`Exporter(f)` returns `f` as an option. In `purego` builds it panics immediately. A nil `f` is accepted here and panics only if `Equal` calls it. Its comment takes over the safety warnings from `AllowUnexported`." {
+        file "cmp/options.go" {
+            add fn Exporter after { func (cm comparer) String() string { … } }
+        }
+    }
+    step "The internal option type `visibleStructs`, a set of types, becomes `exporter`, a predicate on a type. Its `filter` method still panics. The type and the method now stand before `AllowUnexported`." {
+        file "cmp/options.go" {
+            rename type visibleStructs => exporter
+            replace { type visibleStructs map[reflect.Type]bool } => { type exporter func(reflect.Type) bool }
+            move { type visibleStructs … func (visibleStructs) filter(…) applicableOption { … } } to before { func AllowUnexported(…) Option { … } }
+        }
+    }
+}
+
+step "`Equal` now asks the exporter functions about struct types with unexported fields, instead of looking them up in one merged map." {
+    step "The state keeps each `exporter` option in a list, in the order of processing. Before, it merged all type sets into one map." {
+        file "cmp/compare.go" {
+            in struct state { replace { exporters map[reflect.Type]bool } => { exporters []exporter } }
+            comment "Set of structs with unexported field visibility" => "// List of exporters for structs with unexported fields"
+            in fn processOption {
+                replace {
+                    case visibleStructs:
+                        if s.exporters == nil { s.exporters = make(map[reflect.Type]bool) }
+                        for t := range opt { s.exporters[t] = true }
+                } => {
+                    case exporter:
+                        s.exporters = append(s.exporters, opt)
+                }
+            }
+        }
+    }
+    step "Each struct comparison calls the exporters at its first unexported field not named `_`, even if an option then ignores that field. After one returns `true`, later exporters are not called. The answer applies to all unexported fields of that struct value." {
+        file "cmp/compare.go" {
+            in fn compareStruct {
+                add { var mayForce, mayForceInit bool }
+                replace { step.mayForce = s.exporters[t] } => {
+                    if !mayForceInit {
+                        for _, xf := range s.exporters {
+                            mayForce = mayForce || xf(t)
+                        }
+                        mayForceInit = true
+                    }
+                    step.mayForce = mayForce
+                }
+            }
+        }
+    }
+}
+
+step "`AllowUnexported` now returns an `exporter` that permits exactly the listed struct types, and a non-struct argument still panics. It no longer checks for build support, because it does not go through `Exporter`. So in `purego` builds the call succeeds, and `Equal` panics later at an unexported field of a listed type, even an ignored one. Its comment now refers to `Exporter`." {
+    file "cmp/options.go" {
+        replace {
+            // AllowUnexported returns an Option that forcibly allows operations on
+            // unexported fields in certain structs, which are specified by passing in a
+            // value of each struct type.
+            //
+            // Users of this option must understand that comparing on unexported fields
+            // from external packages is not safe since changes in the internal
+            // implementation of some external package may cause the result of Equal
+            // to unexpectedly change. However, it may be valid to use this option on types
+            // defined in an internal package where the semantic meaning of an unexported
+            // field is in the control of the user.
+            //
+            // In many cases, a custom Comparer should be used instead that defines
+            // equality as a function of the public API of a type rather than the underlying
+            // unexported implementation.
+            //
+            // For example, the reflect.Type documentation defines equality to be determined
+            // by the == operator on the interface (essentially performing a shallow pointer
+            // comparison) and most attempts to compare *regexp.Regexp types are interested
+            // in only checking that the regular expression strings are equal.
+            // Both of these are accomplished using Comparers:
+            //
+            //	Comparer(func(x, y reflect.Type) bool { return x == y })
+            //	Comparer(func(x, y *regexp.Regexp) bool { return x.String() == y.String() })
+            //
+            // In other cases, the cmpopts.IgnoreUnexported option can be used to ignore
+            // all unexported fields on specified struct types.
+            func AllowUnexported($..params) Option {
+                if!supportAllowUnexported {
+                    panic("AllowUnexported is not supported on purego builds, Google App Engine Standard, or GopherJS")
+                }
+                $..body
+                return visibleStructs(m)
+            }
+        } => {
+            // AllowUnexported returns an Options that allows Equal to forcibly introspect
+            // unexported fields of the specified struct types.
+            //
+            // See Exporter for the proper use of this option.
+            func AllowUnexported($..params) Option {
+                $..body
+                return exporter(func(t reflect.Type) bool { return m[t] })
+            }
+        }
+    }
+}
+
+step "The names and messages for `purego` builds now refer to exporting in general, not only to `AllowUnexported`." {
+    step "The build constant `supportAllowUnexported` becomes `supportExporters`. It stays `false` for `purego` and `true` otherwise." {
+        rename supportAllowUnexported => supportExporters
+    }
+    step "The `purego` stub that reads an unexported field now panics with `no support for forcibly accessing unexported fields`." {
+        file "cmp/export_panic.go" {
+            in fn retrieveUnexportedField {
+                replace { "retrieveUnexportedField is not implemented" } => { "no support for forcibly accessing unexported fields" }
+            }
+        }
+    }
+}
+
+step "The panic for an inaccessible unexported field now also suggests an `Exporter`, besides `AllowUnexported` and `cmpopts.IgnoreUnexported`." {
+    file "cmp/options.go" {
+        text "also consider AllowUnexported or" => "also consider using an Exporter, AllowUnexported, or"
+    }
+}
+
+step "The package documentation and the `PathStep` comment now name `Exporter` as the way to permit unexported fields." {
+    file "cmp/compare.go" {
+        text "explicitly compared\nusing the AllowUnexported option." => "explicitly\ncompared using the Exporter option."
+        text "ignores that field or the AllowUnexported\noption explicitly permits comparing the unexported field." => "ignores that field or the Exporter option\nexplicitly permits comparing the unexported field."
+    }
+    file "cmp/path.go" {
+        text "AllowUnexported to traverse" => "an Exporter to traverse"
+    }
+}

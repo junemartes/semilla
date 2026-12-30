@@ -1,0 +1,195 @@
+step "Move the output handling of `Coverage.xml_report` into a shared function, `render_report`, so that the JSON report can use it too. A path of `-` still means stdout, and a `CoverageException` still deletes the partial file. An empty output path now raises `UnboundLocalError`, because `outfile` has no value. Before, `xml_report` wrote to stdout in that case." {
+    step "`render_report` takes the output path, a reporter object, and the modules. It uses the given path and reporter in place of `config.xml_output` and a new `XmlReporter`." {
+        file "coverage/report.py" {
+            add {
+                def render_report(output_path, reporter, morfs):
+                    """Run the provided reporter ensuring any required setup and cleanup is done
+
+                    At a high level this method ensures the output file is ready to be written to. Then writes the
+                    report to it. Then closes the file and deletes any garbage created if necessary.
+                    """
+                    $..body
+            } {
+                file "coverage/control.py" {
+                    in fn xml_report in class Coverage {
+                        move {
+                            file_to_close = None
+                            …
+                            finally:
+                                if file_to_close:
+                                    file_to_close.close()
+                                    if delete_file:
+                                        file_be_gone(self.config.xml_output)
+                        } to $body {
+                            rewrite { self.config.xml_output } => { output_path }
+                            remove { reporter = XmlReporter(self) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "`xml_report` still applies its arguments to the configuration, then returns the result of `render_report`. It now creates the `XmlReporter` before the output file opens, not after." {
+        file "coverage/control.py" {
+            in fn xml_report in class Coverage {
+                add { return render_report(self.config.xml_output, XmlReporter(self), morfs) }
+            }
+        }
+    }
+    step "`control.py` imports `render_report` and no longer imports `file_be_gone`." {
+        file "coverage/control.py" {
+            add { from coverage.report import render_report }
+            replace { from coverage.misc import ensure_dir_for_file, file_be_gone, isolate_module } => { from coverage.misc import ensure_dir_for_file, isolate_module }
+        }
+    }
+    step "`report.py` imports the four names that the moved code needs." {
+        file "coverage/report.py" {
+            add { import sys }
+            add { from coverage import env }
+            in use coverage.misc { add { ensure_dir_for_file, file_be_gone } after { NotPython } }
+        }
+    }
+}
+
+step "`XmlReporter` reads the branch flag when `report` runs, not when the object is created. The XML output stays the same. The attributes `data` and `has_arcs` of the reporter are gone." {
+    file "coverage/xmlreport.py" {
+        step "`report` asks the coverage data for the flag and keeps it in a local variable." {
+            in fn __init__ in class XmlReporter {
+                remove { self.data = coverage.get_data() }
+                remove { self.has_arcs = self.data.has_arcs() }
+            }
+            in fn report in class XmlReporter {
+                add { has_arcs = self.coverage.get_data().has_arcs() }
+            }
+        }
+        step "`xml_file` gets the flag as a new required parameter. Each branch test reads the local name." {
+            in fn xml_file in class XmlReporter { add { has_arcs } after { analysis } }
+            replace { self.xml_file(fr, analysis) } => { self.xml_file(fr, analysis, has_arcs) }
+            rewrite { if self.has_arcs: $..a } => { if has_arcs: $..a }
+        }
+    }
+}
+
+step "`Analysis` keeps the executed line numbers in a new attribute, `executed`. The JSON report reads it. The value of `missing` does not change." {
+    file "coverage/results.py" {
+        in fn __init__ in class Analysis {
+            add { self.executed = executed }
+            replace { self.statements - executed } => { self.statements - self.executed }
+        }
+    }
+}
+
+step "Add a JSON report, with the method `Coverage.json_report` and the class `JsonReporter`. By default it writes the JSON on one line to `coverage.json`." {
+    step "The report has three top-level keys: `meta`, `files`, and `totals`. Branch counts appear only when the data has branch measurement. `report` returns the total percentage, but it returns 0 when there are no statements, although `percent_covered` is then 100.0." {
+        step "Each file lists its executed, missing, and excluded lines beside a summary. `executed_lines` can include excluded lines that ran, so its length can differ from `covered_lines`. With `json_show_contexts`, the file also maps line numbers to contexts. The map uses recorded line numbers, so its keys can differ from `executed_lines`, such as negative arc ends with branch data." {
+            add file "coverage/jsonreport.py"
+        }
+    }
+    step "`json_report` takes the arguments of `xml_report` plus `pretty_print` and `show_contexts`. An argument of `None` keeps the configured value. A path of `-` writes to stdout." {
+        file "coverage/control.py" {
+            add fn json_report in class Coverage
+            add { from coverage.jsonreport import JsonReporter }
+        }
+    }
+    step "Three settings hold the defaults: `json_output` is `coverage.json`, and the two switches are false. A configuration file sets them as `output`, `pretty_print`, and `show_contexts` in the `[json]` section." {
+        file "coverage/config.py" {
+            in fn __init__ in class CoverageConfig {
+                add {
+                    self.json_output = "coverage.json"
+                    self.json_pretty_print = False
+                    self.json_show_contexts = False
+                }
+            }
+            add { ('json_output', 'json:output'), ('json_pretty_print', 'json:pretty_print', 'boolean'), ('json_show_contexts', 'json:show_contexts', 'boolean') }
+        }
+    }
+}
+
+step "Add the command `coverage json`. It calls `Coverage.json_report` and uses the returned total for the `--fail-under` check." {
+    file "coverage/cmdline.py" {
+        step "`-o` names the output file, and the new switch `--pretty-print` asks for indented JSON. The command also accepts `--contexts` and `--show-contexts`, which `coverage xml` does not. With `--contexts`, a line that ran only in other contexts counts as missing." {
+            add { output_json = … }
+            add { json_pretty_print = … }
+            add { 'json': CmdOptionParser(…) }
+        }
+        step "The script passes the output file and the two switches to `json_report`. A switch that is not given is `None`, so the configured value applies. The general help lists the command." {
+            add { elif options.action == "json": … } after { elif options.action == "xml": … }
+            text "Create an HTML report.\n" => "Create an HTML report.\n            json        Create a JSON report of coverage results.\n"
+        }
+    }
+}
+
+step "Test the JSON report, its command, and its settings." {
+    step "The new tests run a three-line module and compare the whole JSON result, except the timestamp, which must be recent. They cover branch data (60.0 percent), line data (66.67 percent), and contexts. No test covers `--contexts`, excluded lines, or pretty printing of the file." {
+        add file "tests/test_json.py"
+    }
+    step "`test_json` checks which `json_report` call each command line makes. It covers `--pretty-print`, `--show-contexts`, `-i`, `-o`, `--omit`, and module names." {
+        file "tests/test_cmdline.py" {
+            add fn test_json in class CmdLineTest
+            add { _defaults.Coverage().json_report(…) }
+            add { cov.json_report.return_value = 50.0 }
+        }
+    }
+    step "The fail-under test gives the fake a fourth result, 50, for JSON." {
+        file "tests/test_cmdline.py" {
+            step "`CoverageReportingFake` takes the JSON result as a new required argument and returns it from `json_report`." {
+                in class CoverageReportingFake {
+                    in fn __init__ {
+                        add { json_report } after { xml_result }
+                        add { self.json_result = json_report }
+                    }
+                    add fn json_report
+                }
+            }
+            step "The existing cases keep their expected exit codes." {
+                rewrite { ($..a, 40) } => { ($..a, 40, 50) }
+            }
+            step "Four new cases expect `json` to exit with 0 for a limit of 49 and with 2 for a limit of 51. The limit comes from the command line in two cases and from the configuration in the other two." {
+                add { ((20, 30, 40, 50), None, "json --fail-under=49", 0), ((20, 30, 40, 50), None, "json --fail-under=51", 2) } after { ((20, 30, 40), None, "xml --fail-under=41", 2) }
+                add { ((20, 30, 40, 50), 49, "json", 0), ((20, 30, 40, 50), 51, "json", 2) } after { ((20, 30, 40), 41, "xml", 2) }
+            }
+        }
+    }
+    step "The shared sample configuration sets both switches in `[json]`, and the common check expects both to be true. The `output` setting has no test." {
+        file "tests/test_config.py" {
+            text "names = Jane/John/Jenny\n" => "names = Jane/John/Jenny\n\n        [{section}json]\n        pretty_print = True\n        show_contexts = True\n"
+            add { self.assertEqual(cov.config.json_show_contexts, True) }
+            add { self.assertEqual(cov.config.json_pretty_print, True) }
+        }
+    }
+}
+
+step "Document the JSON report." {
+    step "The configuration page names the options `json_output`, `json_pretty_print`, and `json_show_contexts`. These names are wrong for a configuration file: the code reads `output`, `pretty_print`, and `show_contexts`. A user who copies a documented name into `[json]` gets an `Unrecognized option` error." {
+        file "doc/config.rst" changed {
+            insert "\n.. _config_json:\n\n[json]\n-----\n\nValues particular to json reporting.  The values in the ``[report]`` section\nalso apply to JSON output, where appropriate.\n\n``json_output`` (string, default \"coverage.json\"): where to write the json\nreport.\n\n``json_pretty_print`` (boolean, default false): controls if fields in the json\nare outputted with whitespace formatted for human consumption (True) or for\nminimum file size (False)\n\n``json_show_contexts`` (boolean, default false): should the json report include\nan indication on each line of which contexts executed the line.\nSee :ref:`dynamic_contexts` for details.\n" at end
+        }
+    }
+    step "The command page adds `json` to the list of commands and to the reporting commands. A new section gives the default file name and the `-o` switch. It does not describe `--pretty-print` or `--show-contexts`. Its title underline is one character too short, which reStructuredText reports as a warning." {
+        file "doc/cmd.rst" changed {
+            insert ".. :history: 20190828T212200, added json report\n" after ".. :history: 20150802T174700, Updated for 4.0b1\n"
+            insert "* **json** -- Produce a JSON report with coverage results.\n\n" before "* **xml** -- Produce"
+            replace "and **xml** commands.  They share a number of common options.\n" => "**json**, and **xml** commands.  They share a number of common\noptions.\n"
+            insert ".. _cmd_json:\n\nJSON reporting\n-------------\n\nThe **json** command writes coverage data to a \"coverage.json\" file.\n\nYou can specify the name of the output file with the ``-o`` switch.\n\nOther common reporting options are described above in :ref:`cmd_reporting`.\n\n" before "\n.. _cmd_debug:"
+        }
+    }
+    step "Three other pages add JSON to their lists of reports. The branch page says that the JSON report has separate statement and branch percentages. The code writes one combined `percent_covered` and the branch counts." {
+        file "doc/branch.rst" changed {
+            replace "The XML report produced by ``coverage xml`` also includes branch information,\nincluding separate statement and branch coverage percentages.\n" => "The XML and JSON reports produced by ``coverage xml`` and ``coverage json``\nrespectively also include branch information, including separate statement and\nbranch coverage percentages.\n"
+        }
+        file "doc/howitworks.rst" changed {
+            replace "(text, html, annotated source, xml) has a different output format, but the\nprocess is" => "(text, html, json, annotated source, xml) has a different output format, but\nthe process is"
+        }
+        file "doc/source.rst" changed {
+            replace "``html``, ``annotate``, and ``xml``) all take\noptional ``modules`` arguments, and ``--include`` and ``--omit`` switches. The\n``modules`` arguments specify particular modules to report on.  The ``include``\nand ``omit`` values are lists of file name patterns, just as with the ``run``\ncommand.\n" => "``html``, ``json``, ``annotate``, and ``xml``)\nall take optional ``modules`` arguments, and ``--include`` and ``--omit``\nswitches. The ``modules`` arguments specify particular modules to report on.\nThe ``include`` and ``omit`` values are lists of file name patterns, just as\nwith the ``run`` command.\n"
+        }
+    }
+    step "The change log announces the JSON report with a link to issue 720. Matt Bachmann joins the list of contributors." {
+        file "CHANGES.rst" changed {
+            insert "- Added a JSON report `issue 720`_.\n\n.. _issue 720: https://github.com/nedbat/coveragepy/issues/720\n" before ".. _issue 822: https"
+        }
+        file "CONTRIBUTORS.txt" changed {
+            insert "Matt Bachmann\n" before "Matthew Boehm\n"
+        }
+    }
+}

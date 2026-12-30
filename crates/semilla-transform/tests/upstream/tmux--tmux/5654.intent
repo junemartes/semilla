@@ -1,0 +1,11 @@
+step "Add a libFuzzer target that gives mutated SIXEL payloads directly to `sixel_parse()`, without a pane, client, or terminal session. This change does not add the target to `Makefile.am`, so the fuzzing build does not build it. As written, it also cannot link with `image-sixel.c`, where `sixel_free()` and `sixel_size_in_cells()` are `static`. `tmux.h` does not declare `sixel_free()` or `sixel_size_in_cells()`." {
+    step "The target skips inputs shorter than 2 bytes, longer than 1024 bytes, or not starting with `q`. It passes a NUL-terminated copy with `p2` 0 and an 8 by 16 pixel cell. For a returned image, it computes the size in cells and frees the image. It never creates `global_options`, which `sixel_parse()` reads for each accepted input, so that read would use a null pointer." {
+        add file "fuzz/sixel-fuzzer.c"
+    }
+    step "The dictionary gives the fuzzer SIXEL tokens. These are the `q` introducer, raster attributes, RGB and HLS colour definitions, a repeat run, `$`, and `-`." {
+        add file "fuzz/sixel-fuzzer.dict"
+    }
+    step "The options file sets the libFuzzer `max_len` of this target to 1024. This equals the length limit in the target code." {
+        add file "fuzz/sixel-fuzzer.options"
+    }
+}

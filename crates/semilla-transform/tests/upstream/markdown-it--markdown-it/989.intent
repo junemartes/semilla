@@ -1,0 +1,20 @@
+step "Six GitHub source links in the doc comments of `lib/index.mjs` now end in `.mjs` instead of `.js`. The linked files have the `.mjs` extension in the new tree. No code changes." {
+    file "lib/index.mjs" {
+        step "The links to the `commonmark`, `default` and `zero` presets now name the `.mjs` files." {
+            text "presets/commonmark.js" => "presets/commonmark.mjs"
+            text "presets/default.js" => "presets/default.mjs"
+            text "presets/zero.js" => "presets/zero.mjs"
+        }
+        step "The links for typographer replacements, the renderer source and the `linkify` rule get the same new extension." {
+            text "rules_core/replacements.js" => "rules_core/replacements.mjs"
+            text "lib/renderer.js" => "lib/renderer.mjs"
+            text "rules_core/linkify.js" => "rules_core/linkify.mjs"
+        }
+    }
+}
+
+step "The source code link in the `Renderer#rules` doc comment in `lib/renderer.mjs` now points to `lib/renderer.mjs`. It pointed to `lib/renderer.js` before." {
+    file "lib/renderer.mjs" {
+        text "lib/renderer.js" => "lib/renderer.mjs"
+    }
+}

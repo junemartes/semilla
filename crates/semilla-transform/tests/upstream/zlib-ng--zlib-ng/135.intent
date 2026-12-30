@@ -1,0 +1,52 @@
+step "The std3 variant of `longest_match` no longer reads multi-byte values through cast pointers. The message says that such unaligned reads may be undefined behaviour on some platforms. The std2 variant, also built under `UNALIGNED_OK`, keeps its direct `uint16_t` reads. Little-endian GCC builds with `__builtin_ctzl` and MSVC Windows builds select std3." {
+    file "match.c" {
+        step "`memcpy` now loads the first two bytes at `scan` and at `scan+best_len-1`. Both variables lose `register`, because `memcpy` takes their address." {
+            replace {
+                register uint16_t scan_start = *(uint16_t*)scan;
+                register uint16_t scan_end   = *(uint16_t*)(scan+best_len-1);
+            } => {
+                uint16_t scan_start, scan_end;
+                memcpy(&scan_start, scan, sizeof(scan_start));
+                memcpy(&scan_end, scan+best_len-1, sizeof(scan_end));
+            }
+        }
+        step "The search for a candidate now uses `memcmp` to compare two bytes at `match+best_len-1` with `scan_end`. A candidate that differs is still skipped." {
+            replace { match = win + cur_match; if (likely(*(uint16_t*)(match+best_len-1) != scan_end)) { $..skip } } => { match = win + cur_match; if (likely(memcmp(match+best_len-1, &scan_end, sizeof(scan_end)) != 0)) { $..skip } }
+        }
+        step "`memcmp` now checks the first two bytes of the candidate against `scan_start`. A mismatch still moves to the next loop iteration." {
+            replace { if (!cont) break; if (*(uint16_t*)match != scan_start) continue; } => { if (!cont) break; if (memcmp(match, &scan_start, sizeof(scan_start)) != 0) continue; }
+        }
+        step "The match extension loop now loads each `unsigned long` from `scan` and `match` with `memcpy`. The XOR of the two values is the same as before." {
+            replace {
+                unsigned long sv = *(unsigned long*)(void*)scan;
+                unsigned long mv = *(unsigned long*)(void*)match;
+                unsigned long xor = sv ^ mv;
+            } => {
+                unsigned long sv, mv, xor;
+                memcpy(&sv, scan, sizeof(sv));
+                memcpy(&mv, match, sizeof(mv));
+                xor = sv ^ mv;
+            }
+        }
+        step "After a longer match, `memcpy` reloads `scan_end` for the new `best_len`." {
+            replace {
+                if (scan > strend) scan = strend;
+                …
+                if (len > best_len) { $..found scan_end = *(uint16_t*)(scan+best_len-1); } else { $..other }
+            } => {
+                if (scan > strend) scan = strend;
+                …
+                if (len > best_len) { $..found memcpy(&scan_end, scan+best_len-1, sizeof(scan_end)); } else { $..other }
+            }
+        }
+    }
+}
+
+step "`insert_string_sse` now copies the four input bytes into `val` with `memcpy` instead of dereferencing `ip`. However, `ip` is still an `unsigned int` pointer cast from any byte position in the window. A compiler may therefore still assume that the address is aligned." {
+    file "arch/x86/insert_string_sse.c" {
+        replace { val = *ip; } => { memcpy(&val, ip, sizeof(val)); }
+        step "The declaration of `ip`, `val` and `h` now spells `unsigned` as `unsigned int`. The types stay the same." {
+            replace { unsigned *ip, val, h; } => { unsigned int *ip, val, h; }
+        }
+    }
+}

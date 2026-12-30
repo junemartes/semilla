@@ -1,0 +1,45 @@
+step "List completion now calls `return()` on the iterator when reading from the list throws. Before, it left the iterator open. The field still reports the read error." {
+    step "The new helper calls `return()` only when the iterator has one. It ignores a throw or a rejected promise from `return()`, and it does not await the result." {
+        file "src/execution/execute.ts" {
+            add fn closeListIterator
+        }
+    }
+    step "`completeListValue` now calls the helper when the iterator read throws. When an item error stops completion, it still drains the iterator instead." {
+        file "src/execution/execute.ts" {
+            in fn completeListValue {
+                replace { if (!reading) { $..drain } } => {
+                    if (reading) {
+                        closeListIterator(iterator);
+                    } else {
+                        $..drain
+                    }
+                }
+            }
+        }
+    }
+    step "The new test makes `next()` and `return()` both throw. It expects only the `Cannot read` error, and one call of each, in that order." {
+        file "src/execution/__tests__/lists-test.ts" {
+            add { it('Closes a list after a failed pull and preserves the original error', …); }
+        }
+    }
+}
+step "After an item error stops list completion, it reads the rest of the iterator. When that read throws, it now calls `return()` too. The field still reports the item error." {
+    file "src/execution/execute.ts" {
+        in fn collectIteratorPromises {
+            replace {
+                catch (_error) {
+                    // Preserve the error that stopped list completion.
+                }
+            } => {
+                catch (_error) {
+                    closeListIterator(iterator);
+                }
+            }
+        }
+    }
+    step "The new test returns a rejected promise from `return()` after the drain fails. It expects the item error at index 0 and checks that `return()` ran." {
+        file "src/execution/__tests__/lists-test.ts" {
+            add { it('Observes a rejected return when draining an interrupted list fails', …); }
+        }
+    }
+}

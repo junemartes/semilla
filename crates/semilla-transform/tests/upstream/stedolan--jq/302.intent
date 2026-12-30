@@ -1,0 +1,58 @@
+step "jq gets one-argument math functions from the C math library, and `floor` and `sqrt` now come from the same generator. A non-number input gives an error that ends in `number required`." {
+    step "The new list `libm.h` adds 17 filters, such as `exp`, `log`, `asin` and `tgamma`, and also names `floor` and `sqrt`. It has no `sin`, `cos`, `tan` or `atan`. Two-argument functions such as `pow` are only comments. `Makefile.am` does not list `libm.h`, so a `make dist` tarball can lack it." {
+        add file "libm.h"
+    }
+    step "A macro now generates each C function `f_name` in place of the handwritten `f_floor` and `f_sqrt`. For a non-number input, the error changes from `cannot be floored` or `has no square root` to `number required`. `builtin.c` does not define `_GNU_SOURCE`, which glibc needs to declare `exp10`." {
+        file "builtin.c" {
+            remove fn f_floor
+            remove fn f_sqrt
+            add {
+                #define LIBM_DD(name) \
+                static jv f_ ## name(jv input) { … }
+                #include "libm.h"
+                #undef LIBM_DD
+            } after { static jv f_plus(jv input, jv a, jv b) { … } }
+        }
+    }
+    step "`function_list` registers each listed function as `_name` with arity 1. The entries for `_floor` and `_sqrt` now come from the list too." {
+        file "builtin.c" {
+            replace {
+                static const struct cfunction function_list[] = {
+                  {(cfunction_ptr)f_floor, "_floor", 1},
+                  {(cfunction_ptr)f_sqrt, "_sqrt", 1},
+                  $..rest
+                };
+            } => {
+                #define LIBM_DD(name) \
+                  {(cfunction_ptr)f_ ## name, "_" #name, 1},
+
+                static const struct cfunction function_list[] = {
+                #include "libm.h"
+                  $..rest
+                };
+                #undef LIBM_DD
+            }
+        }
+    }
+    step "`jq_builtins` gets one definition `def name: _name;` for each listed function. These definitions replace the written ones for `floor` and `sqrt`." {
+        file "builtin.c" {
+            replace {
+                static const char* const jq_builtins[] = {
+                  $..first
+                  "def floor: _floor;",
+                  "def sqrt: _sqrt;",
+                  $..rest
+                };
+            } => {
+                #define LIBM_DD(name) "def " #name ": _" #name ";",
+
+                static const char* const jq_builtins[] = {
+                  $..first
+                #include "libm.h"
+                  $..rest
+                };
+                #undef LIBM_DD
+            }
+        }
+    }
+}

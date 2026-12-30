@@ -1,0 +1,8 @@
+step "`Open` now takes an `Options` value, not a `*Options` pointer, so a caller can no longer pass nil. `Open` already copied the struct before, so it still does not write to the caller's `Options`. The unchanged README and many unchanged tests still pass a `*Options` to `Open`, so those calls no longer type-check." {
+    file "db.go" {
+        in fn Open {
+            replace { optParam *Options } => { opt Options }
+            remove { opt := *optParam }
+        }
+    }
+}

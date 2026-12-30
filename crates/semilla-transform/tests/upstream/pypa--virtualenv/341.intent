@@ -1,0 +1,29 @@
+step "`install_python` now links `python`, `pythonX` and `pythonX.Y` in `bin_dir` on each platform where `is_win` is false. Before, this code ran only when `prefix` contained `.framework`, and it never made `pythonX`. The pull request says that tools need `pythonX.Y` on all platforms. A second run in the same directory with `python` after `pythonX.Y`, or the reverse, makes a link loop." {
+    file "virtualenv.py" {
+        in fn install_python {
+            step "Remove the old linking code from the `.framework` branch. If the name did not end in `X.Y`, it made `<py_executable>X.Y` point to `python`. If the name already ended in `X.Y`, it made `python` point to that name." {
+                remove { py_executable_version = … }
+                remove { if not py_executable.endswith(py_executable_version): …
+                         else: … }
+            }
+            step "Each of the three names, except the basename of `py_executable`, becomes a relative link to that basename. An existing file there is deleted first, even a `python` that the `Not overwriting existing` warning just kept. A dangling link at such a name makes `os.symlink` raise. The block does not test that `os.symlink` exists." {
+                add { if not is_win: … } after { if '.framework' in prefix: … }
+            }
+        }
+    }
+}
+step "A new test runs `install_python` into a temporary directory and checks that `python`, `pythonX` and `pythonX.Y` exist in `bin_dir`. It does not check that they are links or where they point. It has no skip for Windows, where this change makes no links. It removes the directory afterwards." {
+    file "tests/test_virtualenv.py" {
+        add { import os
+              import shutil
+              import sys
+              import tempfile }
+        add fn test_install_python_symlinks
+    }
+}
+step "Correct the spelling of `interpreter` and `nonexistent` in two test names. The test bodies stay the same." {
+    file "tests/test_virtualenv.py" {
+        rename fn test_resolve_intepreter_with_nonexistant_interpreter => test_resolve_interpreter_with_nonexistent_interpreter
+        rename fn test_resolve_intepreter_with_invalid_interpreter => test_resolve_interpreter_with_invalid_interpreter
+    }
+}

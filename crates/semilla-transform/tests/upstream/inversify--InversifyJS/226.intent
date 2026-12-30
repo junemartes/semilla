@@ -1,0 +1,157 @@
+step "The planner now throws when a class without constructor parameters extends a base class that has no `@injectable` metadata. Before, it skipped such a base class and checked the next one. The check goes up the chain and stops at the first annotated base class with constructor parameters. A derived class that has constructor parameters itself does not get this check." {
+    step "`_baseClassHasDepencencies` throws `Missing required @injectable annotation in: <base>.` when `Reflect.getMetadata` returns `undefined` for the base class. The error names the base class, not the derived class. It also occurs when the base constructor has no parameters. Code that extends an unannotated base class and resolved before can now fail." {
+        file "src/planning/planner.ts" {
+            in fn _baseClassHasDepencencies {
+                add { if (targetsTypes === undefined) { … } }
+            }
+        }
+    }
+    step "A new test resolves `SamuraiMaster`, which has no constructor parameters and extends `Samurai` without `@injectable()`. It expects the missing annotation error with the name `Samurai`." {
+        file "test/inversify.test.ts" {
+            add { it("Should be able to identify missing @injectable in a base class", …); } after { it("Should be able to inject a regular derived class", …); }
+        }
+    }
+    step "The test of a regular derived class moves down in the suite. It also changes, because its old setup now throws. Its old `Samurai` had no `@injectable()`, and its old `SamuraiMaster` passed a fixed rank to `super`. The expected rank is still `Master`." {
+        file "test/inversify.test.ts" {
+            move { it("Should be able to inject a regular derived class", …); } to after { it("Should allow to use snapshots and property injections with singletons and constant value bindings", …); } {
+                step "`Samurai` gets `@injectable()`. The constructor of `SamuraiMaster` now takes the rank as an injected parameter and passes it to `super`." {
+                    replace { class Samurai implements ISamurai { $..body } } => { @injectable() class Samurai implements ISamurai { $..body } }
+                    replace { constructor() { super("Master"); } } => { constructor(@inject(SYMBOLS.RANK) rank: string) { super(rank); } }
+                }
+                step "The kernel binds the new symbol `RANK` to the constant `Master`. The test now requests the type `SamuraiMaster` instead of `ISamurai`." {
+                    replace { ISamuraiMaster: Symbol("ISamuraiMaster") } => { ISamuraiMaster: Symbol("ISamuraiMaster"), RANK: Symbol("RANK") }
+                    replace { let samurai = kernel.get<ISamurai>($id); } => { kernel.bind<string>(SYMBOLS.RANK).toConstantValue("Master"); let samurai = kernel.get<SamuraiMaster>($id); }
+                }
+            }
+        }
+    }
+    step "A test of super constructor injection loses the comment that a base class needs no annotations. That statement is now false for a derived class without constructor parameters. The code of this test does not change." {
+        file "test/inversify.test.ts" {
+            comment "notice no anotations required in base class" => ""
+        }
+    }
+}
+
+step "The check for a missing explicit constructor also tests `func.length === 0`. This does not change the result: the loop above adds one target for each constructor parameter or throws. So `targets.length === 0` already means that the constructor has no parameters." {
+    file "src/planning/planner.ts" {
+        in fn _getDependencies {
+            replace { $noTargets && $baseCheck } => { func.length === 0 && $noTargets && $baseCheck }
+        }
+    }
+}
+
+step "A new test covers derived classes of an abstract base class with a constructor injection. The planner code already threw this error before the change." {
+    step "The new stub `BaseSoldier` is an abstract `@injectable()` class. Its constructor injects `IWeapon`." {
+        file "test/utils/stubs.ts" {
+            add class BaseSoldier
+        }
+    }
+    step "`Soldier`, `Knight`, and `Archer` extend `BaseSoldier` and declare no constructor. The test expects `getNamed` to throw `Derived class must explicitly declare its constructor` with the name of each class." {
+        file "test/inversify.test.ts" {
+            add { import * as Stubs from "./utils/stubs"; }
+            add { it("Should display a error when injecting into an abstract class", …); } before { it("Should be able to inject a regular derived class", …); }
+        }
+    }
+}
+
+step "The README gets an `Inheritance` section after the text about circular dependencies. It does not mention the new error for a base class without `@injectable()`." {
+    step "The first part says that a derived class must declare and annotate its constructor. It shows the error for a class that does not, and a version that works. The error text there lacks the final period that the code adds." {
+        file "README.md" changed {
+            insert "### Inheritance
+```ts
+interface IWarrior {
+    weapon: IWeapon;
+}
+
+@injectable()
+class Samurai implements IWarrior {
+
+    public weapon: IWeapon;
+
+    public constructor(weapon: IWeapon) {
+        this.weapon = weapon;
+    }
+}
+```
+The constructor of a derived class must be manually implemented and annotated. Therefore, the following code snippet:
+```ts
+@injectable()
+class SamuraiMaster extends Samurai implements IWarrior {
+    public isMaster: boolean;
+}
+```
+Throws an exception:
+```
+Error: Derived class must explicitly declare its constructor: SamuraiMaster
+```
+However, he following works:
+```ts
+@injectable()
+class SamuraiMaster extends Samurai implements IWarrior {
+    public isMaster: boolean;
+    public constructor(@inject(SYMBOLS.IWeapon) weapon: IWeapon) {
+        super(weapon);
+        this.isMaster = true;
+    }
+}
+```
+" before "Please refer to the [wiki](https://github.com/inversify/InversifyJS/blob/master/wiki/readme.md) for additional details."
+        }
+    }
+    step "The second part documents a limitation. A derived class with an explicit constructor without parameters gets the same error when its base constructor has parameters. The README calls this error misleading." {
+        file "README.md" changed {
+            insert "The above also works with `abstract` classes but it has one limitation. It doesn't work when a base class has constructor injections and its derived class don't have any constructor injections:
+
+```ts
+@injectable()
+class Samurai implements ISamurai {
+
+    public rank: string;
+
+    public constructor(rank: string) {
+        this.rank = rank;
+    }
+}
+
+@injectable()
+class SamuraiMaster extends Samurai implements ISamurai {
+    constructor() {
+        super(\"Master\");
+    }
+}
+```
+The precedding code snippet throws an error. Unfortunately, as a result of the technical limitation, this error is misleading:
+```
+Error: Derived class must explicitly declare its constructor: SamuraiMaster.
+```
+" before "Please refer to the [wiki](https://github.com/inversify/InversifyJS/blob/master/wiki/readme.md) for additional details."
+        }
+    }
+    step "The third part gives the workaround: bind the value as a constant and inject it into the constructor of the derived class." {
+        file "README.md" changed {
+            insert "You can overcome this limitation by injecting into the derived class:
+```ts
+kernel.bind<string>(SYMBOLS.RANK).toConstantValue(\"Master\");
+
+@injectable()
+class Samurai implements ISamurai {
+
+    public rank: string;
+
+    public constructor(rank: string) {
+        this.rank = rank;
+    }
+}
+
+@injectable()
+class SamuraiMaster extends Samurai implements ISamurai {
+    constructor(@inject(SYMBOLS.RANK) rank: string) {
+        super(rank);
+    }
+}
+```
+
+" before "Please refer to the [wiki](https://github.com/inversify/InversifyJS/blob/master/wiki/readme.md) for additional details."
+        }
+    }
+}

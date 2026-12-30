@@ -1,0 +1,187 @@
+step "The dumper now picks one of five scalar styles in a fixed order, instead of clearing flags while it scans the string. More strings become plain, literal, or folded text without quotes. Empty strings and YAML 1.1 booleans such as `Yes` keep their single quotes as before." {
+    file "lib/js-yaml/dumper.js" {
+        step "Plain style accepts more strings. The characters `& * ! | > ' \" %` are now allowed after the first character, and a backslash is allowed anywhere. A tab still prevents plain style." {
+            step "`isPrintable` replaces `needsHexEscape` and returns true for characters that need no escape. It rejects the byte order mark U+FEFF, which the old dumper wrote raw. It accepts `\"` and the backslash." {
+                move { function needsHexEscape(…) { … } } to before { function StringBuilder(source) { … } } {
+                    rename fn needsHexEscape => isPrintable
+                    rename local character => c
+                    comment "Returns true if the character code" => "// Returns true if the character can be printed without escaping.\n// From YAML 1.2: \"any allowed characters known to be non-printable\n// should also be escaped. [However,] This isn’t mandatory\"\n// Derived from nb-char - \\t - #x85 - #xA0 - #x2028 - #x2029."
+                    replace {
+                        !($ascii || (character === 0x00085) || (0x000A0 <= character && $below) || $private || $astral)
+                    } => {
+                        $ascii
+                          || ((0x000A1 <= c && $below) && c !== 0x2028 && c !== 0x2029)
+                          || ($private && c !== 0xFEFF /* BOM */)
+                          || $astral
+                    }
+                }
+            }
+            step "`simpleChar` tested every character with one list. It becomes `isPlainSafeFirst` for the first character only. That function also takes over the checks for a leading space, `- ? @`, and the backtick from `writeScalar`. `isPlainSafe` tests every character and rejects only `, [ ] { } : #` and non-printable characters." {
+                add fn isWhitespace
+                add fn isPlainSafe
+                move { function simpleChar(…) { … } } to before { function StringBuilder(source) { … } } {
+                    rename fn simpleChar => isPlainSafeFirst
+                    rename local character => c
+                    comment "Returns true if character can be found" => "// Simplified test for values allowed as the first character in plain style."
+                    replace {
+                        return CHAR_TAB                  !== character &&
+                               CHAR_LINE_FEED            !== character &&
+                               CHAR_CARRIAGE_RETURN      !== character &&
+                               $comma && $lsquare && $rsquare && $lcurly && $rcurly &&
+                               $sharp && $amp && $star && $bang && $bar && $gt && $single && $double &&
+                               $percent && $colon &&
+                               !ESCAPE_SEQUENCES[character] && !needsHexEscape(character);
+                    } => {
+                        // Uses a subset of ns-char - c-indicator
+                        // where ns-char = nb-char - s-white.
+                        return isPrintable(c) && c !== 0xFEFF
+                          && !isWhitespace(c) // - s-white
+                          // - (c-indicator ::=
+                          // “-” | “?” | “:” | “,” | “[” | “]” | “{” | “}”
+                          && c !== CHAR_MINUS
+                          && c !== CHAR_QUESTION
+                          && $colon && $comma && $lsquare && $rsquare && $lcurly && $rcurly
+                          // | “#” | “&” | “*” | “!” | “|” | “>” | “'” | “"”
+                          && $sharp && $amp && $star && $bang && $bar && $gt && $single && $double
+                          // | “%” | “@” | “`”)
+                          && $percent
+                          && c !== CHAR_COMMERCIAL_AT
+                          && c !== CHAR_GRAVE_ACCENT;
+                    }
+                    rewrite { $name !== character } => { c !== $name }
+                }
+            }
+        }
+        step "Keys and flow values never use block styles, as before. A `!<tag>` no longer prevents folding, so long functions and regular expressions can fold. A leading space in block text forces double quotes when `indent` exceeds 9, because the indent digit has one place. A long single-line value can now fold too, where the old dumper kept it on one line." {
+            step "A block value folds when a line exceeds the width and does not start with a space, even with no space to break at. Other multi-line block values become literal. Any other printable string is plain, or single-quoted when plain style is unsafe or ambiguous. A non-printable character, or a line break in a key or flow value, forces double quotes." {
+                add { var STYLE_PLAIN = 1, … STYLE_DOUBLE = 5; }
+                add fn chooseScalarStyle
+            }
+            step "Single-quoted text now doubles an inner `'`, where the old code used double quotes. Block text at the top level is now indented by one level. The width shrinks with the indent down to `min(lineWidth, 40)`, and `-1` always means no limit. From an indent of 40, the old code used a width of 40 for every `lineWidth`." {
+                replace fn writeScalar
+            }
+        }
+    }
+}
+
+step "Block scalars can now contain a backslash, start or end with a space, and have a space before a line break. The old dumper double-quoted these multi-line strings. The loader does not change, and it misreads some of the new output. After a header with an indent digit, it adds a false line break at the start." {
+    file "lib/js-yaml/dumper.js" {
+        step "`blockHeader` writes `+` for the string `'\\n'`, which had no chomping sign before. It writes `indent` as a digit only when the first character is a space. After a top-level `|2`, this loader adds one space to each non-empty line. For `'\\n x'` the header has no digit, so the loader still drops the space before `x`." {
+            add fn blockHeader
+        }
+        step "`dropEndingNewline` removes one final line break, because the dumper adds its own. Before, a literal `+` scalar got one extra empty line. The loader drops one line break after `+` text, so such strings now load one line break short. The pull request text says that the `construct-string-types` dumper test fails for this reason." {
+            add fn dropEndingNewline
+        }
+    }
+}
+
+step "Folded style now follows the YAML rules for lines that start with a space. Such lines stay unfolded and cause no extra line breaks around them." {
+    file "lib/js-yaml/dumper.js" {
+        step "`foldString` replaces `fold`. A run of k line breaks between normal lines becomes k+1. The run stays at k next to a line that starts with a space, and at the start or end of the string. The old code always wrote two line breaks between lines and lost leading ones." {
+            remove fn fold
+            add fn foldString
+        }
+        step "`foldLine` breaks at a space that no other space follows. A line without such a space can exceed the width. When the first word of a line was longer than the width, the old code lost its last character." {
+            replace fn foldLine
+        }
+    }
+}
+
+step "`escapeString` replaces the `StringBuilder` class for double-quoted text, and it no longer escapes `\"` or the backslash. The old dumper escaped both, so this is a regression." {
+    file "lib/js-yaml/dumper.js" {
+        step "The function copies each character that `isPrintable` accepts, and that includes `\"` and the backslash. A string with a `\"` and a control character now gives invalid YAML. A multi-line key or flow value with a `\"` has the same defect." {
+            add fn escapeString
+        }
+        step "The `StringBuilder` constructor and its three methods have no caller left. Its `escapeChar` escaped each character that has an entry in `ESCAPE_SEQUENCES`, including `\"` and the backslash." {
+            remove fn StringBuilder
+            remove { StringBuilder.prototype.takeUpTo = …; }
+            remove { StringBuilder.prototype.escapeChar = …; }
+            remove { StringBuilder.prototype.finish = …; }
+        }
+    }
+}
+
+step "The unused constant `CHAR_CARRIAGE_RETURN` becomes a comment, because only `simpleChar` read it. A new comment on `indentString` says that it does not indent empty lines. Its code does not change." {
+    file "lib/js-yaml/dumper.js" {
+        remove const CHAR_CARRIAGE_RETURN
+        comment "LF" => "/* LF */\n// var CHAR_CARRIAGE_RETURN      = 0x0D; /* CR */ // unused"
+        add comment "// Indents every line in a string. Empty lines (\\n only) are not indented." before { function indentString(string, spaces) { … } }
+    }
+}
+
+step "The tests for issue 217 required functions and regular expressions to stay on a line longer than 80 characters. They now require folded output that loads back to a value with the same behavior." {
+    file "test/issues/0217.js" {
+        step "`loadAfterDump` dumps a value, fails unless the first line ends with a folded header, and loads the text again." {
+            add fn isFolded
+            add fn loadAfterDump
+        }
+        step "Three functions must return the same results before and after the round trip. Two of them contain long lines that start with spaces and would break if folded." {
+            remove { test('Javascript functions are not folded', …); }
+            add { test('Folding Javascript functions preserves content', …); }
+        }
+        step "A regular expression longer than 80 characters must match the same full string after the round trip." {
+            remove { test('Regular expressions are not folded', …); }
+            add { test('Folding long regular expressions preserves content', …); }
+        }
+    }
+}
+
+step "The test for issue 235 now expects `|+` instead of `|` for the value `'\\n'` in block mode. The number of line breaks in the output stays the same." {
+    file "test/issues/0235.js" {
+        replace { 'a: |\n\n' } => { 'a: |+\n\n' }
+        add comment "// cf. example 8.6 from the YAML 1.2 spec" before { assert.strictEqual(yaml.dump({ a: '\n' }, { flowLevel: 2 }), …); }
+    }
+}
+
+step "The scalar style tests become one suite with a group for each style. They expect indented block text at the top level. No test covers a `\"` or a backslash inside double-quoted output." {
+    file "test/units/dump-scalar-styles.js" {
+        step "Three helpers build the expected text: `indent` adds two spaces to each non-empty line, `repeat` repeats a string, and `getLength` returns a length." {
+            add fn indent
+            add fn getLength
+            add fn repeat
+        }
+        step "Most of these tests expected output that changes. Examples are block text with no indent, single quotes for `quoted\"scalar`, and double quotes for a space before a line break." {
+            remove { test('simple scalar', …); }
+            remove { test('quoted scalars', …); }
+            remove { test('literal', …); }
+            remove { test('fold', …); }
+        }
+        step "The new suite checks the choice of style, chomping, the indent digit, folding, and `lineWidth: -1`. Most folding tests also load the output and compare it with the input. The tests of chomping and leading whitespace compare only the text, so they do not show the loader defects." {
+            add {
+                suite('Scalar style dump:', function () {
+                    …
+                    suite('Single- and double-quoted styles', function () {
+                        test('quote strings of ambiguous type', function () {
+                            $yes
+                            $true
+                            …
+                        });
+                        …
+                        test('escape non-printables', function () {
+                            $escape
+                        });
+                    });
+                    suite('Literal style', function () {
+                        …
+                        $key
+                    });
+                    …
+                });
+            } {
+                step "The checks for `Yes`, `true`, and a control character keep their expected output." {
+                    move { assert.equal(yaml.safeDump('Yes'), …); } to $yes {
+                        comment "boolean-ish things" => ""
+                    }
+                    move { assert.equal(yaml.safeDump('true'), …); } to $true
+                    move { assert.equal(yaml.safeDump('a\nb\u0001c'), …); } to $escape
+                }
+                step "The check that a multi-line key is double-quoted keeps its expected output under a new name." {
+                    move { test('literal key', …); } to $key {
+                        replace { 'literal key' } => { 'does not use block style for multiline key' }
+                        comment "Multiline literal key" => ""
+                    }
+                }
+            }
+        }
+    }
+}

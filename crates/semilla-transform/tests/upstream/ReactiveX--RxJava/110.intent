@@ -1,0 +1,28 @@
+step "The Gradle wrapper now downloads Gradle 1.3 instead of 1.1. The `createWrapper` task in `gradle/convention.gradle` still names 1.1. A new run of that task would probably set the wrapper back to 1.1." {
+    file "gradle/wrapper/gradle-wrapper.properties" changed "gradle-1.1-bin.zip" => "gradle-1.3-bin.zip"
+}
+
+step "The Scala build now sets `scalaCompileOptions.fork` to `true`, so the Scala compiler runs in a separate process. The build file already sets memory options for that process in `forkOptions`." {
+    file "language-adaptors/rxjava-scala/build.gradle" changed {
+        insert "\tscalaCompileOptions.fork = true\n" before "    scalaCompileOptions.unchecked = true"
+    }
+}
+
+step "The Groovy and JRuby adaptors each have a test class `TestObservable` that extends `Observable<String>`. Its constructor now calls the `Observable` constructor with a function, because `Observable` has no constructor without arguments. The function returns `null`. The overridden `subscribe` in `TestObservable` never calls it." {
+    step "In the Groovy adaptor, import `Func1` and add the `super` call." {
+        file "language-adaptors/rxjava-groovy/src/main/java/rx/lang/groovy/GroovyAdaptor.java" {
+            add { import rx.util.functions.Func1; }
+            in fn TestObservable { add { super(…); } before { this.count = count; } }
+        }
+    }
+    step "The JRuby adaptor gets the same import and the same `super` call." {
+        file "language-adaptors/rxjava-jruby/src/main/java/rx/lang/jruby/JRubyAdaptor.java" {
+            add { import rx.util.functions.Func1; }
+            in fn TestObservable { add { super(…); } before { this.count = count; } }
+        }
+    }
+}
+
+step "The Scala adaptor file now imports `FunctionLanguageAdaptor` from `rx.util.functions`, where the interface is. The old import named `rx.util`." {
+    file "language-adaptors/rxjava-scala/src/main/scala/rx/lang/scala/ScalaAdaptor.scala" changed "import rx.util.FunctionLanguageAdaptor" => "import rx.util.functions.FunctionLanguageAdaptor"
+}

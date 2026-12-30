@@ -1,0 +1,70 @@
+step "An entry that a function `entry` returns again under the same name and request now keeps its `EntryDependency`. Before, each build created new dependencies, but a watch rebuild keeps an entry's module graph only for the same one. The options still go to `addEntry` on each build." {
+    step "`apply` keeps the previous build's dependencies in a map that lives across builds of this compiler. This happens also when the build does not reuse the module graph." {
+        file "lib/entry/DynamicEntryPlugin.js" {
+            in fn apply {
+                add { let dependencies = new Map(); } before { compiler.hooks.make.tapPromise(…); }
+            }
+        }
+    }
+    step "Each build collects the dependencies it uses in a new map. After the loop over all entries, this map replaces the old one. So an entry that the function no longer returns is forgotten, and gets a new dependency if it returns later." {
+        file "lib/entry/DynamicEntryPlugin.js" {
+            in fn apply {
+                add { const current = new Map(); } after { const promises = []; }
+                add { dependencies = current; } before { return Promise.all(promises); }
+            }
+        }
+    }
+    step "The lookup key is the entry name, the request and the occurrence. A request that one entry lists twice gets two dependencies. The plugin creates a dependency only when the key has none, and passes that one to `addEntry`." {
+        file "lib/entry/DynamicEntryPlugin.js" {
+            in fn apply {
+                add { let key = `${name}\n${entry}`; while (current.has(key)) key += "\n"; let dependency = dependencies.get(key); if (dependency === undefined) { dependency = $a; } current.set(key, dependency); const entryDependency = dependency; } before { promises.push(…); } { move { EntryPlugin.createDependency(entry, options) } to $a }
+                add { entryDependency } after { this.context }
+            }
+        }
+    }
+}
+
+step "A function `entry` no longer forces a fresh module graph. Before, `entry is a function` was one of the reasons for a fresh graph. The other reasons for a fresh graph still apply." {
+    file "lib/watch/Incremental.js" {
+        remove { if (typeof options.entry === "function") return "entry is a function"; }
+    }
+}
+
+step "The docs now say that a reused build keeps the entries a function `entry` returns again under the same name and request. It adds new entries and drops missing ones. A function `entry` is no longer listed as a reason for a fresh graph." {
+    file "docs/incremental.md" changed {
+        insert "- Keeps the entries a function `entry` returns again under the same name and\n  request; it adds the new ones and drops the ones it no longer returns.\n" before "- Removes modules no entry reaches"
+        replace "`experiments.deferImport` or a function `entry` is in use." => "or `experiments.deferImport` is in use."
+    }
+}
+
+step "The pending release note now also announces module graph reuse when `entry` is a function." {
+    file ".changeset/050-reuse-graph-on-loader-dependency-change.md" changed " reads changes." => " reads changes or `entry` is a function."
+}
+
+step "The `dynamic` variant, whose `entry` is a function, must now reuse the graph like the other variants. The exception stays: step 4 expects a fresh graph when the watcher does not report exactly one modified file." {
+    file "test/watchCases/cache/incremental-module-graph/webpack.config.js" {
+        replace { cacheType !== "dynamic" && ($first || $second) } => { $first || $second }
+    }
+}
+
+step "A new watch case `incremental-function-entry` uses a function `entry` and requires graph reuse in steps 1 to 3." {
+    step "The function always returns `main`. It also returns `extra` while `flag.txt` holds `extra`. It reads the file without declaring it as a dependency. `concatenateModules` is off, because it forces a fresh graph." {
+        add file "test/watchCases/cache/incremental-function-entry/webpack.config.js"
+    }
+    step "The config requires reuse in each rebuild and runs only `main.js`. Its comment says a function entry returns new dependencies on every build, but the plugin now reuses them." {
+        add file "test/watchCases/cache/incremental-function-entry/test.config.js"
+    }
+    step "Steps 1 to 3 each change `a.js`, which triggers a rebuild. The one `it` block checks only that `value` from `a.js` matches the step." {
+        add file "test/watchCases/cache/incremental-function-entry/0/index.js"
+        add file "test/watchCases/cache/incremental-function-entry/0/a.js"
+        add file "test/watchCases/cache/incremental-function-entry/1/a.js"
+        add file "test/watchCases/cache/incremental-function-entry/2/a.js"
+        add file "test/watchCases/cache/incremental-function-entry/3/a.js"
+    }
+    step "Step 2 sets `flag.txt` to `extra`, which adds the second entry. Step 3 writes `DELETE` to remove the file, which drops that entry. The case has no assertion of its own for the `extra` entry." {
+        add file "test/watchCases/cache/incremental-function-entry/0/extra.js"
+        add file "test/watchCases/cache/incremental-function-entry/0/flag.txt"
+        add file "test/watchCases/cache/incremental-function-entry/2/flag.txt"
+        add file "test/watchCases/cache/incremental-function-entry/3/flag.txt"
+    }
+}

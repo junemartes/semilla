@@ -1,0 +1,417 @@
+step "Drop Python 2: `bottle.py` now runs its Python 3 code without a version check. The public names `py3k`, `unicode`, `basestring`, `imap`, `getargspec` and `tonat` no longer exist in the module." {
+    step "Import the Python 3 modules at the top level. The Python 2 branch goes away with its `_UTC` class and its `_raise` built by `exec`." {
+        file "bottle.py" {
+            remove { from __future__ import print_function }
+            text "Python 2/3 unification ##########################################" => "Helpers used everywhere else #####################################"
+            remove { py3k = py.major > 2 }
+            step "Keep the helpers `json_loads`, `callable` and `_raise` unchanged. `urlunquote` loses its `latin1` default, so it is now the plain `urllib.parse.unquote`, which decodes as utf8." {
+                remove {
+                    if py3k:
+                        import http.client as httplib
+                        …
+                    else:
+                        …
+                }
+                move {
+                    import http.client as httplib
+                    …
+                    from urllib.parse import urlencode, quote as urlquote, unquote as urlunquote
+                } to after { py = sys.version_info }
+                move {
+                    from http.cookies import SimpleCookie, Morsel, CookieError
+                    …
+                    UTC = timezone.utc
+                } to after { from urllib.parse import urlencode, quote as urlquote, unquote as urlunquote }
+                move {
+                    json_loads = lambda s: json_lds(touni(s))
+                    …
+                    def _raise(*a):
+                        raise a[0](a[1]).with_traceback(a[2])
+                } to before { def tob(s, enc='utf8'): … } { remove { imap = map } }
+            }
+        }
+    }
+    step "Use `str` and `map` in place of the aliases `basestring`, `unicode` and `imap`. On Python 3 the aliases had these same values, so each check gives the same result." {
+        file "bottle.py" {
+            rewrite { basestring } => { str }
+            rewrite { unicode } => { str } except in fn touni, in fn _fix
+            in fn _cast { replace { imap } => { map } }
+        }
+    }
+    step "Write byte constants as literals in place of `tob()` calls. The chunk size goes to `int()` as bytes, which `int()` accepts, so ASCII sizes give the same result." {
+        file "bottle.py" {
+            in fn _iter_chunked {
+                replace { tob('\r\n'), tob(';'), tob('') } => { b'\r\n', b';', b'' }
+                replace { tonat($size) } => { $size }
+            }
+            rewrite { tob('!') } => { b'!' }
+            rewrite { tob('?') } => { b'?' }
+        }
+    }
+    step "Keep only the Python 3 side of the other version checks. The Python 3 behavior does not change in this part." {
+        step "`MultiDict` keeps the generator versions of `values`, `items` and `allitems`. The `iter*` names stay as aliases of the methods without the prefix." {
+            file "bottle.py" {
+                in class MultiDict {
+                    remove {
+                        if py3k:
+                            …
+                        else:
+                            …
+                    } unlike fn values: "the Python 2 version that returns a list; the generator version is moved" unlike fn items: "the Python 2 version that returns a list; the generator version is moved" unlike fn allitems: "the Python 2 version that returns a list; the generator version is moved"
+                    move {
+                        def values(self):
+                            return (v[-1] for v in self.dict.values())
+                        …
+                        iterallitems = allitems
+                    } to after { def keys(self): … }
+                }
+            }
+        }
+        step "`Route.get_undecorated_callback()` reads `__func__` and `__closure__` directly." {
+            file "bottle.py" {
+                in fn get_undecorated_callback {
+                    replace { '__func__' if py3k else 'im_func' } => { '__func__' }
+                    remove { closure_attr = '__closure__' if py3k else 'func_closure' }
+                    rewrite { closure_attr } => { '__closure__' }
+                }
+            }
+        }
+        step "`ConfigDict.load_config()` always sets `ExtendedInterpolation` as the default interpolation." {
+            file "bottle.py" {
+                in fn load_config { replace { if py3k: $s } => { $s } }
+            }
+        }
+    }
+    step "Remove `tonat()`, which was `touni()` on Python 3. `_hval()` and the multipart form fields get the same value as before." {
+        file "bottle.py" {
+            remove { tonat = touni if py3k else tob }
+            in fn _hval { replace { tonat(value) } => { touni(value) } }
+            replace { tonat(part.value, 'utf8') } => { part.value }
+        }
+    }
+}
+
+step "Decode WSGI strings with one helper. Bytes that are not valid utf8 now become surrogate escapes, so an application can recover the original bytes." {
+    step "Add `_wsgi_recode()`, which turns a latin1 string of PEP-3333 into utf8 text with `surrogateescape`. It returns an ASCII value unchanged." {
+        file "bottle.py" { add fn _wsgi_recode }
+    }
+    step "Use the helper for request data and for the output of mounted applications." {
+        step "`PATH_INFO` keeps invalid utf8 bytes as surrogates. Before, `ignore` dropped these bytes silently. For an unrouted path with such bytes, the default error page now raises `UnicodeEncodeError` in `request.url`." {
+            file "bottle.py" {
+                in fn _handle {
+                    replace { if py3k: environ['PATH_INFO'] = path.encode('latin1').decode('utf8', 'ignore') } => { environ['PATH_INFO'] = _wsgi_recode(path) }
+                }
+            }
+        }
+        step "The status and the header values of a mounted WSGI application no longer raise `UnicodeDecodeError` when they are not utf8." {
+            file "bottle.py" {
+                in class Bottle {
+                    replace {
+                        if py3k:
+                            # Errors here mean that the mounted WSGI app did not
+                            # follow PEP-3333 (which requires latin1) or used a
+                            # pre-encoding other than utf8 :/
+                            status = status.encode('latin1').decode('utf8')
+                            headerlist = [(k, v.encode('latin1').decode('utf8'))
+                                          for (k, v) in headerlist]
+                    } => {
+                        status = _wsgi_recode(status)
+                        headerlist = [(k, _wsgi_recode(v))
+                                      for (k, v) in headerlist]
+                    }
+                }
+            }
+        }
+        step "`request.cookies` decodes the `Cookie` header as utf8 before it parses it. Before, item access and `get_cookie()` returned the latin1 form of a non-ASCII value." {
+            file "bottle.py" {
+                in fn cookies in class BaseRequest {
+                    replace { cookies = SimpleCookie(self.environ.get('HTTP_COOKIE', '')).values() } => {
+                        cookie_header = _wsgi_recode(self.environ.get('HTTP_COOKIE', ''))
+                        cookies = SimpleCookie(cookie_header).values()
+                    }
+                }
+            }
+        }
+        step "`WSGIHeaderDict` no longer raises `UnicodeDecodeError` for a header that is not utf8. It also no longer decodes a value given as `bytes`. ASCII bytes come back as `bytes`. Other bytes raise `AttributeError`." {
+            file "bottle.py" {
+                in class WSGIHeaderDict {
+                    in fn __getitem__ {
+                        replace {
+                            val = self.environ[self._ekey(key)]
+                            if py3k:
+                                if isinstance(val, unicode):
+                                    val = val.encode('latin1').decode('utf8')
+                                else:
+                                    val = val.decode('utf8')
+                            return val
+                        } => { return _wsgi_recode(self.environ[self._ekey(key)]) }
+                    }
+                    doc fn raw
+                }
+                doc class WSGIHeaderDict
+            }
+        }
+    }
+    step "Write surrogate escapes back as their original bytes in the status line and in the response headers. Before, a string with such a character raised `UnicodeEncodeError`." {
+        file "bottle.py" {
+            in fn _wsgi_status_line {
+                replace {
+                    if py3k:
+                        return self._status_line.encode('utf8').decode('latin1')
+                    return self._status_line
+                } => { return self._status_line.encode('utf8', 'surrogateescape').decode('latin1') }
+            }
+            in fn headerlist in class BaseResponse {
+                replace { if py3k: out = [(k, v.encode('utf8').decode('latin1')) for (k, v) in out] } => { out = [(k, v.encode('utf8', 'surrogateescape').decode('latin1')) for (k, v) in out] }
+            }
+        }
+    }
+}
+
+step "Decode query parameters and form fields as utf8 when they are parsed. Item access now returns the same text as attribute access: `request.query['cn']` gives `瓶` and not its latin1 form." {
+    step "`_parse_qsl()` takes an `encoding`, by default utf8, for the percent-encoded bytes. Invalid percent-encoded bytes become U+FFFD, because `unquote()` gets no `errors` argument. The original bytes are lost, although the changelog promises `surrogateescape`." {
+        file "bottle.py" {
+            in fn _parse_qsl { add { encoding="utf8" } }
+            in fn _parse_qsl { rewrite { urlunquote($n.replace('+', ' ')) } => { urlunquote($n.replace('+', ' '), encoding) } }
+        }
+    }
+    step "`request.query` parses the query string as utf8. It does not pass `QUERY_STRING` through `_wsgi_recode()`. Raw non-ASCII bytes that a client sends without percent-encoding stay latin1 text, now also for attribute access." {
+        file "bottle.py" {
+            replace { _parse_qsl(self.environ.get('QUERY_STRING', '')) } => { _parse_qsl(self.environ.get('QUERY_STRING', ''), 'utf8') }
+        }
+    }
+    step "`request.POST` decodes an urlencoded body as utf8 with `surrogateescape`. Raw invalid bytes in the body therefore stay recoverable." {
+        file "bottle.py" {
+            in fn POST {
+                replace { tonat($body, 'latin1') } => { $body.decode('utf8', 'surrogateescape') }
+                replace { _parse_qsl(body) } => { _parse_qsl(body, 'utf8') }
+            }
+        }
+    }
+    step "Remove the late re-encoding from `FormsDict`. The attributes `input_encoding` and `recode_unicode` no longer exist, so setting them has no effect." {
+        step "The request properties no longer copy or clear the `recode_unicode` flag." {
+            file "bottle.py" {
+                remove { forms.recode_unicode = self.POST.recode_unicode }
+                remove { files.recode_unicode = self.POST.recode_unicode }
+                remove { post.recode_unicode = False }
+            }
+        }
+        step "Remove the two attributes and the `_fix()` method that used them." {
+            file "bottle.py" {
+                in class FormsDict {
+                    remove { input_encoding = 'utf8' }
+                    remove { recode_unicode = True }
+                    remove fn _fix
+                }
+                doc class FormsDict
+            }
+        }
+        step "`decode()` now returns a plain copy, and `getunicode()` returns the stored value. Both ignore their `encoding` argument. Their docstrings call them deprecated, but a call gives no warning." {
+            file "bottle.py" {
+                in fn decode in class FormsDict {
+                    remove { enc = copy.input_encoding = encoding or self.input_encoding }
+                    remove { copy.recode_unicode = False }
+                    replace { copy.append(self._fix(key, enc), self._fix(value, enc)) } => { copy[key] = value }
+                }
+                doc fn decode in class FormsDict
+                step "`getunicode()` and attribute access no longer fall back to the default for a value that fails to decode. A missing key still gives the default." {
+                    in fn getunicode {
+                        replace {
+                            try:
+                                return self._fix(self[name], encoding)
+                            except (UnicodeError, KeyError):
+                                return default
+                        } => { return self.get(name, default) }
+                    }
+                    doc fn getunicode
+                    in fn __getattr__ in class FormsDict { replace { self.getunicode } => { self.get } }
+                }
+            }
+        }
+    }
+}
+
+step "Inspect callbacks with `inspect.signature()` in place of the removed `getargspec()` helper." {
+    file "bottle.py" {
+        step "Import the whole `inspect` module. The old code imported only `getfullargspec`." {
+            add { import inspect } after { UTC = timezone.utc }
+        }
+        step "`Route.get_callback_args()` still returns the normal and the keyword-only parameters. It now leaves out positional-only parameters, which cannot be passed by keyword. It also follows `__wrapped__`, which the old helper ignored." {
+            in fn get_callback_args {
+                replace { return getargspec(self.get_undecorated_callback())[0] } => {
+                    sig = inspect.signature(self.get_undecorated_callback())
+                    return [p.name for p in sig.parameters.values() if p.kind in (
+                        p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY
+                    )]
+                }
+            }
+        }
+        step "`yieldroutes()` now treats an optional keyword-only parameter as optional. `def f(a, *, b=5)` gives `/f/<a>` and `/f/<a>/<b>`; before, it gave only the second path. A positional-only parameter now raises `ValueError` and no longer becomes a wildcard. A bound method no longer gets a `<self>` wildcard." {
+            in fn yieldroutes {
+                replace {
+                    spec = getargspec(func)
+                    argc = len(spec[0]) - len(spec[3] or [])
+                    path += ('/<%s>' * argc) % tuple(spec[0][:argc])
+                } => {
+                    sig = inspect.signature(func, follow_wrapped=False)
+                    for p in sig.parameters.values():
+                        if p.kind == p.POSITIONAL_ONLY:
+                            raise ValueError("Invalid signature for yieldroutes: %s" % sig)
+                        if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY):
+                            if p.default != p.empty:
+                                yield path  # Yield path without this (optional) parameter.
+                            path += "/<%s>" % p.name
+                }
+                step "The new loop also adds the optional parameters, so the second loop goes away. Functions with only normal parameters give the same routes as before." {
+                    remove { for arg in spec[0][argc:]: … }
+                }
+            }
+        }
+    }
+}
+
+step "Change which byte inputs the string helpers and the file upload accept." {
+    file "bottle.py" {
+        step "`touni()` now decodes a `bytearray` like `bytes`. Before, it returned the text of its `repr`." {
+            in fn touni {
+                replace { isinstance(s, bytes) } => { isinstance(s, (bytes, bytearray)) }
+                replace { s.decode(enc, err) } => { str(s, enc, err) }
+                replace { unicode("" if s is None else s) } => { "" if s is None else str(s) }
+            }
+        }
+        step "`_hkey()` converts a header name with `touni()` first. A name given as `bytes` now works. Before, the control character check raised `TypeError` for it." {
+            in fn _hkey { add { key = touni(key) } }
+        }
+        step "`FileUpload.filename` no longer decodes a `raw_filename` given as `bytes`. Such a name now raises `TypeError` in `normalize()`." {
+            in fn filename in class FileUpload { remove { if not isinstance(fname, unicode): … } }
+        }
+        step "The multipart parser decodes with `str(data, charset)` in place of `data.decode(charset)`. The result for `bytes` is the same." {
+            in class _MultipartPart {
+                replace { line.decode(self.charset) } => { str(line, self.charset) }
+                replace { self.raw.decode(self.charset) } => { str(self.raw, self.charset) }
+            }
+        }
+        step "The docstring of `_cast()` names `bytes`, `bytearray` and `str` as supported output. The code still checks only for `bytes` and `str`, so it does not treat a `bytearray` as a byte string." {
+            doc fn _cast
+        }
+    }
+}
+
+step "Adapt the tests to Python 3 and to values that are already utf8." {
+    step "The query and form tests now expect `瓶` from item access and from attribute access. Before, item access had to return the latin1 form." {
+        file "test/test_environ.py" {
+            rewrite { tonat(tob('瓶'), 'latin1') } => { '瓶' }
+            in fn test_get {
+                replace { touni('瓶') } => { '瓶' }
+                replace { tonat(tob('a=a&a=1&b=b&c=c&cn=%e7%93%b6'), 'latin1') } => { touni(tob('a=a&a=1&b=b&c=c&cn=%e7%93%b6'), 'latin1') }
+            }
+            in fn test_post { replace { touni('瓶') } => { '瓶' } }
+        }
+    }
+    step "The `FormsDict` tests check that attribute and item access return the same string. No test calls `decode()` on a `FormsDict` any more." {
+        file "test/test_formsdict.py" {
+            in fn test_attr_access {
+                replace { FormsDict(py2=tob('瓶'), py3=tob('瓶').decode('latin1')) } => { FormsDict(py3='瓶') }
+                remove { self.assertEqual(touni('瓶'), d.py2) }
+                replace { self.assertEqual(touni('瓶'), d.py3) } => {
+                    self.assertEqual('瓶', d.py3)
+                    self.assertEqual('瓶', d["py3"])
+                }
+            }
+            step "Remove the tests for the default on a decode error, for `input_encoding` and for `decode()`. The test for a missing attribute still expects an empty string." {
+                in fn test_attr_missing { replace { touni('') } => { '' } }
+                remove fn test_attr_unicode_error
+                remove fn test_decode_method
+            }
+        }
+    }
+    step "Remove the checks of byte input that the code no longer supports." {
+        file "test/test_environ.py" { remove fn test_bytes }
+        file "test/test_fileupload.py" {
+            remove { self.assertFilename(bottle.tob('ümläüts$'), 'umlauts') }
+            replace { bottle.touni('ümläüts$') } => { 'ümläüts$' }
+        }
+    }
+    step "Run the Python 3 assertions without a version check. The Python 2 variants go away." {
+        step "The header, status line and import code of `test_environ.py` no longer uses `py3k` or `tonat`." {
+            file "test/test_environ.py" {
+                in use bottle { remove { tonat } }
+                replace { tonat(touni('瓶')) } => { touni('瓶') }
+                replace {
+                    if bottle.py3k:
+                        $..b
+                    else:
+                        cmp(1, '1')
+                        cmp('öäü', 'öäü')
+                        cmp(touni('äöü'), 'äöü')
+                } => { $..b }
+                replace { tonat('1', 'latin1') } => { touni('1', 'latin1') }
+                in fn test_set_status { replace { if bottle.py3k: $..b } => { $..b } }
+            }
+        }
+        step "The keyword-only callback test, the utf8 header test and the `wsgistr()` helper always run their Python 3 code." {
+            file "test/test_route.py" { replace { if bottle.py3k: $..f } => { $..f } }
+            file "test/test_wsgi.py" {
+                in fn test_utf8_header {
+                    replace {
+                        header = 'öäü'
+                        if bottle.py3k:
+                            header = header.encode('utf8').decode('latin1')
+                    } => { header = 'öäü'.encode('utf8').decode('latin1') }
+                }
+            }
+            file "test/tools.py" {
+                in fn wsgistr {
+                    replace {
+                        if py3k:
+                            $r
+                        else:
+                            return s
+                    } => { $r }
+                }
+            }
+        }
+        step "`test/tools.py` no longer imports the removed names and checks the body against `str`." {
+            file "test/tools.py" {
+                replace { from bottle import tob, tonat, BytesIO, py3k, unicode } => { from bottle import tob, BytesIO }
+                in fn multipart_environ { replace { unicode } => { str } }
+            }
+        }
+    }
+}
+
+step "Let the `Date` header of the `static_file` test differ from the current time by up to two seconds. Before, the two values had to be in the same second." {
+    file "test/test_sendfile.py" {
+        replace { self.assertAlmostEqual($now, $date) } => { self.assertAlmostEqual($now, $date, delta=2) }
+    }
+}
+
+step "Announce the changes in the documentation." {
+    step "The changelog of 0.14 announces the end of Python 2 support. The note of 0.13 now says that its deprecation includes helpers such as `tonat()` and the `py3k` flag." {
+        file "docs/changelog.rst" changed {
+            replace " (deprecated since 0.13)\n\n" => "\n\n* Dropped support for Python 2 and removed workarounds or helpers that only make sense in a Python 2/3 dual codebase.\n"
+            insert " This includes helpers and workarounds that only make sense in a Python 2/3 dual codebase (e.g. ``tonat()`` or the ``py3k`` flag). " after "* Python 2 support is now deprecated and will be dropped with the next release."
+        }
+    }
+    step "The changelog of 0.14 announces the utf8 decoding. The entry promises `errors='surrogateescape'` for all values. The code does not do this for percent-encoded bytes in queries and forms, which become U+FFFD." {
+        file "docs/changelog.rst" changed {
+            insert "* Form values, query parameters, path elements and cookies are now always decoded as `utf8` with `errors='surrogateescape'`. This is the correct approach for almost all modern web applications, but still allows applications to recover the original byte sequence if needed. This also means that ``bottle.FormsDict`` no longer re-encodes PEP-3333 `latin1` strings to `utf8` on demand (via attribute access). The ``FormsDict.getunicode()`` and ``FormsDict.decode()`` methods are deprecated and do nothing, as all values are already transcoded to `utf8`.\n\n.. rubric:: New features\n\n" before "* ``bottle.HTTPError`` raised on Invalid JSON"
+        }
+    }
+    step "The note about the `exception` field of `HTTPError` moves under a new heading for features, with one word changed." {
+        file "docs/changelog.rst" changed {
+            replace "their" => "the" after "now include the underlying exception in "
+        }
+    }
+    step "The tutorial describes attribute access as a shortcut that gives an empty string for a missing value. It says that a normal access returns the first value of a key, but the code returns the last one." {
+        file "docs/tutorial.rst" changed {
+            replace "The standard dictionary access methods will only return the first of many values, but the :meth:`MultiDict.getall` method returns a (possibly empty) list" => "Only the first value is returned by default, but :meth:`MultiDict.getall` can be used to get a (possibly empty) list"
+            replace "To simplify dealing with lots of unreliable user input, :class:`FormsDict` exposes all its values as attributes, but with a twist: These virtual attributes always return properly encoded unicode strings, even if the value is missing or character decoding fails. They never return ``None`` or throw an exception, but return an empty string instead::" => "Attribute-like access is also supported, returning empty strings for missing values. This simplifies code a lot whend ealing with lots of optional attributes::"
+        }
+    }
+    step "The tutorial now says that Bottle assumes utf8 for all request strings. The example with two different results for one value goes away, as does the advice to call `FormsDict.decode()`." {
+        file "docs/tutorial.rst" changed {
+            replace "HTTP is a byte-based wire protocol. The server has to decode byte strings somehow before they are passed to the application. To be on the safe side, WSGI suggests ISO-8859-1 (aka latin1), a reversible single-byte codec that can be re-encoded with a different encoding later. Bottle does that for :meth:`FormsDict.getunicode` and attribute access, but not for :meth:`FormsDict.get` or item-access. These return the unchanged values as provided by the server implementation, which is probably not what you want.\n\n::\n\n    >>> request.query['city']\n    'GÃ¶ttingen' # An utf8 string provisionally decoded as ISO-8859-1 by the server\n    >>> request.query.city\n    'Göttingen'  # The same string correctly re-encoded as utf8 by bottle\n\nIf you need the whole dictionary with correctly decoded values (e.g. for WTForms), you can call :meth:`FormsDict.decode` to get a fully re-encoded copy.\n\n" => "Unicode characters in the request path, query parameters or cookies are a bit tricky. HTTP is a very old byte-based protocol that predates unicode and lacks explicit encoding information. This is why WSGI servers have to fall back on `ISO-8859-1` (aka `latin1`, a reversible input encoding) for those estrings. Modern browsers default to `utf8`, though. It's a bit much to ask application developers to translate every single user input string to the correct encoding manually. Bottle makes this easy and just assumes `utf8` for everything. All strings returned by Bottle APIs support the full range of unicode characters, as long as the webpage or HTTP client follows best practices and does not break with established standards.\n"
+        }
+    }
+}

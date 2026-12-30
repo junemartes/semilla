@@ -1,0 +1,16 @@
+step "A 403 response is now a standard client error and no longer calls sessionExpired(). Logging in cannot fix a missing permission. A 401 response still calls sessionExpired()." {
+    file "http/src/main/java/retrofit/http/CallbackResponseHandler.java" {
+        step "Without the early return, a 403 with a body calls clientError(parse(body), 403), or serverError(null, 403) when parse() throws ServerException. A 403 with no body calls clientError(null, 403). For Fetcher downloads, parse() now writes the 403 body to the destination and returns null." {
+            remove { if (statusCode == FORBIDDEN) { … } }
+        }
+        step "The removed check was the only use of the private constant FORBIDDEN. The Callback documentation still says that sessionExpired() covers a disabled account, but a 403 no longer calls it." {
+            remove field FORBIDDEN
+        }
+    }
+}
+
+step "The import of Gson moves up to the other imports, and the blank line before it goes. The imported names stay the same." {
+    file "http/src/main/java/retrofit/http/CallbackResponseHandler.java" {
+        move { import com.google.gson.Gson; } to before { import java.io.IOException; }
+    }
+}

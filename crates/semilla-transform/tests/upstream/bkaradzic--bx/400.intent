@@ -1,0 +1,21 @@
+step "buildFrustumPlanes now takes the depth range of the clip volume from the caller. The new _homogeneousNdc argument has no default, so each caller must pass it." {
+    step "The declaration adds the parameter and documents it: true means depth [-1,1] (OpenGL), false means [0,1] (D3D)." {
+        file "include/bx/bounds.h" {
+            replace { void buildFrustumPlanes($..params); } => { void buildFrustumPlanes($..params, bool _homogeneousNdc); }
+            text "4x4 view-projection matrix." => "4x4 view-projection matrix.\n/// @param[in] _homogeneousNdc True for [-1,1] NDC (OpenGL), false for [0,1] (D3D)."
+        }
+    }
+    step "The definition takes the same parameter." {
+        file "src/bounds.cpp" {
+            in fn buildFrustumPlanes { add { bool _homogeneousNdc } }
+        }
+    }
+}
+
+step "When _homogeneousNdc is false, _result[1] now comes from the z row alone, so it bounds clip z >= 0. The code names this plane far, but it is the near clip boundary when depth is not reversed. When true, it keeps the old w + z form for z >= -w." {
+    file "src/bounds.cpp" {
+        in fn buildFrustumPlanes {
+            add { if (!_homogeneousNdc) { … } } after { far.dist = ww + wz; }
+        }
+    }
+}

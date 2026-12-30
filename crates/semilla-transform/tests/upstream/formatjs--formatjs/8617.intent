@@ -1,0 +1,153 @@
+step "Best-fit matching now scores each pair of different `timeZoneName` values by name family and by length. Before, two different values of `shortOffset`, `longOffset`, `shortGeneric`, and `longGeneric` cost 0, so a pattern with the wrong zone style could win. The TypeScript and Rust matchers use the same penalties." {
+    step "In TypeScript, a wider format of the same family costs 3 and a narrower one costs 6. A different family costs 14 at equal length and 15 at different length. `short` against `long` keeps its old cost of 3 or 6. `short` or `long` against an offset or generic value cost 6 or 8 before and now costs 14 or 15." {
+        file "packages/ecma402-abstract/DateTimeFormat/BestFitFormatMatcher.ts" {
+            in fn bestFitFormatMatcherScore {
+                add { if (prop === 'timeZoneName') { … } else $rest } {
+                    move { if (isNumericType(optionsProp as 'numeric') !== isNumericType(formatProp as 'short')) { … } else { … } } to $rest
+                }
+                move comment "extra penalty for numeric vs non-numeric" to before { isNumericType(optionsProp as 'numeric') !== isNumericType(formatProp as 'short') }
+            }
+        }
+    }
+    step "In Rust, the new `best_fit_zone_penalty` returns 0 for equal widths and otherwise the same 3, 6, 14, or 15. `best_fit_score` calls it when the request and the format both have a zone. `basic_score` keeps its own `zone_penalty` table." {
+        file "crates/intl_datetimeformat/matching.rs" {
+            add fn best_fit_zone_penalty
+            in fn best_fit_score {
+                add { (Some(Value::Zone(requested)), Some(Value::Zone(actual))) => { … } }
+            }
+        }
+    }
+    step "The new unit test requests `shortOffset` with seconds and expects `O HH:mm:ss` to beat `vHH:mm:ss`. It also requests `longGeneric` without seconds and expects `H:mm (vvvv)` to beat `H:mm v`. In both cases the wrong candidate comes first in the list, so an equal score would select it." {
+        file "packages/intl-datetimeformat/tests/abstract/BestFitFormatMatcher.test.ts" {
+            add { test('bestFitFormatMatcherScore distinguishes extended timeZoneName widths', () => { … }) }
+        }
+    }
+}
+
+step "The locale data generator now puts the requested zone into the place of the zone in a CLDR pattern. Before, it removed the zone and appended the new one with `appendItems.Timezone`. Punctuation around the old zone stayed behind, such as an empty `[]` in `zh-Hant` times or a doubled comma in `sq` times." {
+    file "packages/intl-datetimeformat/scripts/extract-dates.ts" {
+        step "`withoutZone` becomes `withZone`, which replaces the first unquoted zone token and keeps all other text. It uses `appendItems.Timezone` only when the pattern has no zone token." {
+            rename fn withoutZone => withZone
+            step "The scan now finds all seven zone letters `zZOvVxX`. Before, it found only `z`, `v`, and `O`, so a pattern with `(Z)` got a second zone." {
+                add const ZONE_PATTERN_CHARS
+                in fn withoutZone { replace { 'zvO' } => { ZONE_PATTERN_CHARS } }
+            }
+            in fn withoutZone {
+                step "The function now receives the new zone token and the append pattern of the locale." {
+                    add { zone: string }
+                    add { appendZone: string }
+                }
+                step "The function no longer removes parentheses around the zone, and it no longer trims the result." {
+                    remove { let start = index }
+                    remove { if (pattern[index - 1] === '(' && pattern[end] === ')') { … } }
+                    replace { (pattern.slice(0, start) + $tail).trim() } => { pattern.slice(0, index) + zone + $tail }
+                    replace { return pattern } => { return appendZone.replace('{0}', pattern).replace('{1}', zone) }
+                }
+            }
+        }
+        step "`resolveZonedTemplate` selects the CLDR pattern that receives the zone. Before, the generator used only the `v` form of the same skeleton, or the pattern without a zone." {
+            step "With seconds, the zones `z`, `zzzz`, `O`, and `OOOO` prefer the locale's `long` or `full` time format. `vvvv` first tries the `vvvv` skeleton. All zones then fall back to the `v` skeleton and to the plain pattern. Without seconds, the function reads only the available formats." {
+                step "With seconds, `z` tries `long` before `full`, and `zzzz` tries `full` before `long`. `O` and `OOOO` use `full`, but they use a usable `long` when its clock text differs. Without seconds, the order is the exact zone skeleton, the two-digit-hour skeleton, the `v` skeleton, and the plain pattern. For zone `v`, the two-digit-hour skeleton comes before the exact one." {
+                    add fn resolveZonedTemplate
+                }
+                step "`longTimeFormat` and `fullTimeFormat` hold the two patterns, also when CLDR stores one as an object with `_value`. `longTimeFields` and `fullTimeFields` hold their parsed fields." {
+                    add { const rawTimeFormats = … }
+                    add { const unwrapPattern = … }
+                    add { const longTimeFormat = … const fullTimeFields = … }
+                }
+                step "`matchesTimeFormat` accepts a time format that has an hour, a minute, and a second. It rejects a flexible day period and a different 12-hour or 24-hour clock." {
+                    add { const matchesTimeFormat = … }
+                }
+                step "This view of `availableFormats` lets the function look up a computed skeleton name." {
+                    add { const availableFormatsMap = … }
+                }
+                step "`clockPartWithoutZone` removes unquoted zones, their parentheses, and outer commas and spaces. The `O` and `OOOO` rule compares the results for `full` and `long`." {
+                    add fn clockPartWithoutZone
+                }
+            }
+            step "A two-digit-hour template such as `HH:mm (v)` gets the hour width of the plain pattern, for example `H:mm (v)`. The width changes only when both patterns use the same hour letter." {
+                add fn matchHourWidth
+                add fn extractHourToken
+            }
+            step "The loop that generates zoned time patterns now selects a template for each zone and calls `withZone` on it. Existing skeleton keys are still not overwritten." {
+                in fn loadDatesFields {
+                    step "One template for all zones, with its zone removed, is no longer computed." {
+                        remove { const zoned = availableFormats[(skeleton + 'v') as 'Hmv'] }
+                        remove { const timePattern = typeof zoned === 'string' ? withoutZone(zoned) : pattern }
+                    }
+                    step "Each zone gets its own template, and the pattern keeps the punctuation of that template." {
+                        add { const template = resolveZonedTemplate(skeleton, pattern, fields, zone) }
+                        replace { appendZone.replace('{0}', timePattern).replace('{1}', zone) } => { withZone(template, zone, appendZone) }
+                    }
+                    step "The comment above the block names the ICU `DateTimePatternGenerator` as the model for the template order." {
+                        text "require appendItems rather" => "require a zoned template rather"
+                        text "skeleton has different widths." => "skeleton has different widths. Mirror ICU\nDateTimePatternGenerator template precedence and replace the zone token in\nplace so locale punctuation around the zone (e.g. [v], ', v', '(v)') stays\nintact."
+                    }
+                }
+            }
+        }
+        step "Time patterns for ranges now also replace the zone in place. Before, `rangeTimePattern` removed the zone of a candidate and appended the new one, so ranges had the same stray punctuation." {
+            in fn loadDatesFields {
+                step "The loop now stores a range pattern for each zoned skeleton that it generates. This pattern keeps the hour width of the template, so `HH:mm (v)` stays two-digit in ranges. `rangeTimePattern` returns the stored value and does no search for these skeletons." {
+                    move { const rangeTimePatterns = new Map<string, string>() } to before { for (const [skeleton, pattern, fields] of parsedAvailableFormats) { … } }
+                    add { const rangeTemplate = … }
+                    add { rangeTimePatterns.set(key, withZone(rangeTemplate, zone, appendZone)) }
+                }
+                step "For other zoned skeletons that differ from their pattern, `rangeTimePattern` still searches the available formats. A candidate with a different `timeZoneName` now costs one point, the same as a different minute or second width. The zone replaces the zone of the best candidate in place." {
+                    in fn rangeTimePattern {
+                        replace { Number(target.second !== candidate.second) } => { Number(target.second !== candidate.second) + Number(target.timeZoneName !== candidate.timeZoneName) }
+                        move { const zone = … } to before { let bestScore = Infinity }
+                        replace { appendZone.replace('{0}', withoutZone(candidatePattern)).replace('{1}', zone) } => { withZone(candidatePattern, zone, appendZone) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "New runtime tests check zoned times in ten locales with the time zone `Asia/Tokyo` and the `h23` clock." {
+    step "For `zh-Hant`, `yue`, `sq`, and `bg`, the suite checks the exact time for all six zone names, with and without seconds. It checks selected template cases for `zh-Hans`, `fa`, `eu`, `hr`, `ca`, and `cs`. Range tests reject `[]`, `,,`, and a doubled `ч.` in all ten locales. Two more range tests expect exact zoned times in `zh-Hans`, `zh-Hant`, `yue`, `sq`, and `bg`." {
+        file "packages/intl-datetimeformat/tests/format.test.ts" {
+            add { describe('timeZoneName punctuation and template precedence (#8613)', () => { … }) }
+        }
+    }
+    step "The test file loads the data of these ten locales. `fa` and `zh-Hans` were already generated for tests, but this file did not load them." {
+        file "packages/intl-datetimeformat/tests/format.test.ts" {
+            step "Each locale gets an import of its JSON file." {
+                add { import bg from … }
+                add { import ca from … import cs from … }
+                add { import eu from … import fa from … }
+                add { import hr from … }
+                add { import sq from … }
+                add { import yue from … import zhHant from … }
+            }
+            step "The call to `__addLocaleData` registers the imported data." {
+                replace { [bs, de, en, enGB, fi, hiLatn, ja, ko, ptPT, ru, th] } => { [bg, bs, ca, cs, de, en, enGB, eu, fa, fi, hiLatn, hr, ja, ko, ptPT, ru, sq, th, yue, zhHans, zhHant] }
+            }
+        }
+    }
+    step "The Bazel build now generates test data for `bg`, `ca`, `cs`, `eu`, `hr`, `sq`, `yue`, and `zh-Hant`." {
+        step "`TEST_LOCALES` creates one data target for each listed locale. The `hermes_package_tests` target also copies the new files." {
+            file "packages/intl-datetimeformat/BUILD.bazel" changed {
+                insert "    \"bg\",\n" after "TEST_LOCALES = [\n    \"ar\",\n    \"ar-EG\",\n"
+                insert "    \"ca\",\n    \"cs\",\n" after "    \"bn\",\n    \"bs\",\n"
+                insert "    \"eu\",\n" after "    \"en-GB\",\n    \"en-CA\",\n"
+                insert "    \"hr\",\n" after "    \"fr-CA\",\n    \"hi-Latn\",\n"
+                insert "    \"sq\",\n" after "    \"pt-PT\",\n    \"ru\",\n"
+                insert "    \"yue\",\n" before "    \"zh-Hans\",\n    \"fa\",\n"
+                insert "    \"zh-Hant\",\n" before "    \"fa\",\n    \"fi\",\n"
+            }
+        }
+        step "The target `intl-datetimeformat_test` lists the eight new data targets as sources, so the tests can import them." {
+            file "packages/intl-datetimeformat/BUILD.bazel" changed {
+                insert "        \":tests-locale-data-bg\",  # keep: generated locale data imported by tests\n" before "        \":tests-locale-data-bn\","
+                insert "        \":tests-locale-data-ca\",  # keep: generated locale data imported by tests\n        \":tests-locale-data-cs\",  # keep: generated locale data imported by tests\n" before "        \":tests-locale-data-de\",  # keep"
+                insert "        \":tests-locale-data-eu\",  # keep: generated locale data imported by tests\n" before "        \":tests-locale-data-fa\","
+                insert "        \":tests-locale-data-hr\",  # keep: generated locale data imported by tests\n" before "        \":tests-locale-data-ja\",  # keep"
+                insert "        \":tests-locale-data-sq\",  # keep: generated locale data imported by tests\n" before "        \":tests-locale-data-th\","
+                insert "        \":tests-locale-data-yue\",  # keep: generated locale data imported by tests\n" after "        \":tests-locale-data-th\",  # keep: generated locale data imported by tests\n"
+                insert "        \":tests-locale-data-zh-Hant\",  # keep: generated locale data imported by tests\n" before "        \"//packages/intl-numberformat:tests-locale-data-en\",  # keep"
+            }
+        }
+    }
+}

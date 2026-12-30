@@ -1,0 +1,13 @@
+step "Remove the clang -Wsign-conversion warnings in the signed 16, 32 and 64 bit byte swaps. Each function now casts its argument to unsigned and the result back to signed explicitly. Before, both conversions were implicit, so the returned values stay the same. The edit applies to both byte order branches." {
+    file "include/tao/pegtl/internal/endian_gcc.hpp" {
+        rewrite { std::$h1 convert( const std::$h1 n ) noexcept { return $h2( n ); } } => { std::$h1 convert( const std::$h1 n ) noexcept { return static_cast< std::$h1 >( $h2( static_cast< std::u${h1} >( n ) ) ); } } where $h1 in { int16_t, int32_t, int64_t }
+    }
+}
+
+step "In the little-endian branch, put the signed 64 bit overload of to_and_from_be< 8 > before the unsigned one. All other integer pairs already use the order signed, then unsigned, except the 8 bit pair of to_and_from_le< 1 >. The order of these two overloads does not change which one a call selects." {
+    file "include/tao/pegtl/internal/endian_gcc.hpp" {
+        in struct to_and_from_be {
+            move { [[nodiscard]] static std::uint64_t convert( const std::uint64_t n ) noexcept { … } } to after { [[nodiscard]] static std::int64_t convert( const std::int64_t n ) noexcept { … } }
+        }
+    }
+}

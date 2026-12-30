@@ -1,0 +1,154 @@
+step "Move the number formatting helpers from `benchmark.cc` to the new files `string_util.h` and `string_util.cc`. The move also makes the exponent signed, which changes the output for small values." {
+    step "Move the prefix tables and their size checks to an anonymous namespace in `string_util.cc`. `kUnitsSize` becomes an `int`, so the comparison with the new signed index has one type." {
+        file "src/benchmark.cc" {
+            move { const char kBigSIUnits[] = "kMGTPEZY"; … static const size_t kUnitsSize = arraysize(kBigSIUnits); } to namespace benchmark in file "src/string_util.cc" {
+                replace { static const size_t kUnitsSize } => { static const int kUnitsSize }
+            }
+        }
+    }
+    step "Use `int` for the exponent, so that a value below the threshold gets its small prefix. Before, the exponent -1 wrapped to a very large `size_t`, and `ExponentToPrefix` returned an empty string. `HumanReadableNumber(0.5)` returned `512` and now returns `512m`. These three functions leave the anonymous namespace and get external linkage, but `string_util.h` does not declare them." {
+        file "src/benchmark.cc" {
+            move fn ToExponentAndMantissa to namespace benchmark in file "src/string_util.cc" {
+                replace { size_t* exponent } => { int* exponent }
+                replace { pow(10.0, precision) } => { std::pow(10.0, precision) }
+            }
+            move fn ExponentToPrefix to namespace benchmark in file "src/string_util.cc" {
+                replace { size_t exponent } => { int exponent }
+                replace { const size_t index = …; } => { const int index = …; }
+            }
+            move fn ToBinaryStringFullySpecified to namespace benchmark in file "src/string_util.cc" {
+                replace { size_t exponent; } => { int exponent; }
+            }
+        }
+    }
+    step "Move the two helpers that `benchmark.cc` calls, and remove `inline` because their bodies are now in a `.cc` file. Benchmark names keep their text, because `AppendHumanReadable` gets an integer and never needs a small prefix. The byte rate, the item rate, and the peak memory use `HumanReadableNumber`, so they show the new small prefixes." {
+        file "src/benchmark.cc" {
+            move fn AppendHumanReadable to namespace benchmark in file "src/string_util.cc" { remove { inline } }
+            move fn HumanReadableNumber to namespace benchmark in file "src/string_util.cc" { remove { inline } }
+            add { #include "string_util.h" } after { #include "stat.h" }
+        }
+    }
+    step "Add the source file that receives the helpers. It uses `std::max` and `std::vsnprintf`, but it does not include `<algorithm>` or `<cstdio>` directly." {
+        add file "src/string_util.cc"
+    }
+    step "Compile `string_util.cc` into the library." {
+        file "src/CMakeLists.txt" changed {
+            insert "\"string_util.cc\" " before "\"sysinfo.cc\""
+            replace " " => "\n                 " after "\"sysinfo.cc\""
+        }
+    }
+}
+
+step "Add two general string builders, `StringPrintF` and `StrCat`. No code in this change calls them." {
+    step "The new code in this namespace is `StringPrintF` and its helper `StringPrintFImp`, which return `printf`-formatted text as a `std::string`. The helper formats into a 256-byte buffer first, and allocates a buffer of the exact size only for longer text. It does not handle an error from `vsnprintf`: a result of -1 makes the new size 0. The function then reads a string from an empty buffer, which is undefined behavior." {
+        file "src/string_util.cc" { add namespace benchmark }
+    }
+    step "The new header declares `AppendHumanReadable`, `HumanReadableNumber`, and `StringPrintF`. It also defines the template `StrCat`, which writes each argument with `<<` to one string stream and returns the text. `StrCat()` with no argument returns an empty string." {
+        add file "src/string_util.h"
+    }
+}
+
+step "Rename the accessors `sum`, `max`, and `min` of the statistics classes to `Sum`, `Max`, and `Min`. The values that they return stay the same." {
+    step "Rename the three definitions. The `<<` operator of `Stat1MinMax` already called `Min()` and `Max()`, which did not exist. Both `<<` operators still call `NumSamples()`, but the method is `numSamples()`, so a use of them still does not compile." {
+        file "src/stat.h" {
+            replace { VType sum() const } => { VType Sum() const }
+            replace { VType max() const } => { VType Max() const }
+            replace { VType min() const } => { VType Min() const }
+        }
+    }
+    step "`ComputeStats` reads the peak heap size with the new name." {
+        file "src/benchmark.cc" {
+            in fn ComputeStats { replace { max_heapbytes_used_stat.max() } => { max_heapbytes_used_stat.Max() } }
+        }
+    }
+}
+
+step "Include `internal_macros.h` in the files that test the platform macros it defines." {
+    step "`colorprint.cc` and `sleep.cc` test `OS_WINDOWS`, but no header that they included defined it. On Windows, the preprocessor selected the POSIX branches before and now selects the Windows branches. `colorprint.cc` does not include `<windows.h>`, which declares the console types and functions of its Windows branch." {
+        file "src/colorprint.cc" { add { #include "internal_macros.h" } after { #include "commandlineflags.h" } }
+        file "src/sleep.cc" { add { #include "internal_macros.h" } after { #include <time.h> } }
+    }
+    step "`cycleclock.h` tests `OS_MACOSX` and `COMPILER_MSVC`. It now includes the header that defines them before the first test, so it does not depend on the include order of its users. The include of `benchmark/macros.h` moves up with it." {
+        file "src/cycleclock.h" {
+            move { #include "benchmark/macros.h" } to after { #include <stdint.h> }
+            add { #include "internal_macros.h" } after { #include "benchmark/macros.h" }
+        }
+    }
+    step "`sysinfo.cc` includes `internal_macros.h` directly; before, it came through `check.h`. It also includes `arraysize.h`, because its macOS branch uses `arraysize` and no included header defined that macro." {
+        file "src/sysinfo.cc" {
+            add { #include "arraysize.h" } before { #include "check.h" }
+            add { #include "internal_macros.h" } after { #include "cycleclock.h" }
+        }
+    }
+}
+
+step "Clean up the standard includes in `src`. The code that uses them stays the same." {
+    step "Replace C headers with their C++ forms, such as `<stdint.h>` with `<cstdint>`. The code still uses the names without `std::`." {
+        file "src/commandlineflags.h", "src/cycleclock.h", "src/sleep.h" {
+            rewrite { #include <stdint.h> } => { #include <cstdint> }
+        }
+        file "src/colorprint.cc" { replace { #include <stdarg.h> } => { #include <cstdarg> } }
+        file "src/commandlineflags.cc" { replace { #include <string.h> } => { #include <cstring> } }
+    }
+    step "In `sleep.cc`, use the C++ forms and put them in alphabetical order." {
+        file "src/sleep.cc" {
+            replace { #include <errno.h> } => { #include <cerrno> }
+            move { #include <time.h> } to after { #include <errno.h> } { replace { #include <time.h> } => { #include <ctime> } }
+        }
+    }
+    step "In `sysinfo.cc`, use the C++ forms and move them below the system headers." {
+        file "src/sysinfo.cc" {
+            move { #include <errno.h> } to before { #include <iostream> } { replace { #include <errno.h> } => { #include <cerrno> } }
+            move {
+                #include <stdio.h>
+                #include <stdint.h>
+                #include <stdlib.h>
+                #include <string.h>
+            } to before { #include <iostream> } {
+                replace { #include <stdio.h> } => { #include <cstdio> }
+                replace { #include <stdint.h> } => { #include <cstdint> }
+                replace { #include <stdlib.h> } => { #include <cstdlib> }
+                replace { #include <string.h> } => { #include <cstring> }
+            }
+        }
+    }
+    step "`stat.h` includes `<cmath>` in place of `<math.h>`. It includes only `<ostream>` in place of `<iostream>`. The header uses `std::ostream` and no standard stream object." {
+        file "src/stat.h" {
+            replace { #include <math.h> } => { #include <cmath> }
+            replace { #include <iostream> } => { #include <ostream> }
+        }
+    }
+    step "`re_std.cc` no longer includes `benchmark/macros.h`. The file uses no macro of that header." {
+        file "src/re_std.cc" { remove { #include <benchmark/macros.h> } }
+    }
+}
+
+step "Remove the Windows CE branch of `GetEnv`, which returned `NULL` when `GTEST_OS_WINDOWS_MOBILE` was true. No file of this project defines that macro. The Borland and Solaris branch is now the first test, and its code stays the same." {
+    file "src/commandlineflags.cc" {
+        in fn GetEnv {
+            replace {
+                #if GTEST_OS_WINDOWS_MOBILE
+                // We are on Windows CE, which has no environment variables.
+                return NULL;
+                #elif $cond
+                $..body
+                #endif
+            } => {
+                #if $cond
+                $..body
+                #endif
+            }
+        }
+    }
+}
+
+step "Correct the comments that name a year or a namespace." {
+    step "Change the copyright year from 2014 to 2015 in eight source files and in `test/re_test.cc`. The test code stays the same." {
+        file "src/benchmark.cc", "src/colorprint.cc", "src/commandlineflags.cc", "src/re.h", "src/re_posix.cc", "src/re_std.cc", "src/sleep.cc", "src/sysinfo.cc", "test/re_test.cc" {
+            text "Copyright 2014" => "Copyright 2015"
+        }
+    }
+    step "The closing comment in `commandlineflags.h` now names the real namespace, `benchmark`, and not `gbenchmark`." {
+        file "src/commandlineflags.h" { text "end namespace gbenchmark" => "end namespace benchmark" }
+    }
+}

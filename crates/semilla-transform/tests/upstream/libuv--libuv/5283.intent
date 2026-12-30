@@ -1,0 +1,65 @@
+step "Fix a memory leak in macOS FSEvents stream rebuilds. `uv__fsevents_reschedule` now releases the CFArray, each created CFString and the C path buffer, also on success. Before, a successful rebuild released none of them, and a failed stream creation released only the array. Error reporting and the closing semaphore post stay the same." {
+    file "src/unix/fsevents.c" {
+        in fn uv__fsevents_reschedule {
+            comment "Deallocate all paths" => ""
+            replace {
+                /* Deallocate all paths in case of failure */
+                if (err != 0) {
+                    if (cf_paths == NULL) {
+                        $loop
+                        uv__free(paths);
+                    } else {
+                        /* CFArray takes ownership of both strings and original C-array */
+                        pCFRelease(cf_paths);
+                    }
+                    $..broadcast
+                }
+            } => {
+                /* The array has no callbacks and does not own the strings or C buffer. */
+                if (cf_paths != NULL)
+                    pCFRelease(cf_paths);
+                $loop
+                uv__free(paths);
+                if (err != 0) {
+                    $..broadcast
+                }
+            }
+        }
+    }
+}
+
+step "Add the macOS regression test `fs_event_no_leak` for the path buffer leak. It counts live libuv allocations and requires zero after the loop closes. It does not count Core Foundation objects, so it cannot detect a leaked CFString or CFArray." {
+    step "Compile the test helpers only for macOS builds that have FSEvents." {
+        file "test/test-fs-event.c" {
+            add { #if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(NO_FS_EVENTS) }
+            add { #endif }
+        }
+    }
+    step "Add allocator hooks that count live libuv allocations under a mutex. Each successful new allocation adds one, and each free of a non-null pointer subtracts one." {
+        file "test/test-fs-event.c" {
+            add { static uv_mutex_t fs_event_alloc_mutex; }
+            add { static unsigned int fs_event_allocations; }
+            add fn fs_event_count_allocation
+            add fn fs_event_malloc
+            add fn fs_event_calloc
+            add fn fs_event_realloc
+            add fn fs_event_free
+        }
+    }
+    step "Add an event callback that fails on an error status. It ignores events for names other than `file`. On an event for `file`, it counts the call and closes the handle." {
+        file "test/test-fs-event.c" {
+            add fn fs_event_no_leak_cb
+        }
+    }
+    step "The test keeps one watcher active and starts and stops a second one 16 times on the same directory. After each stop it runs the loop once, so a delivered rebuild error fails the test. It then requires one real event for `file` and zero live allocations after the loop closes. It skips with `NO_FS_EVENTS` and on systems other than macOS." {
+        file "test/test-fs-event.c" {
+            add fn fs_event_no_leak
+        }
+    }
+    step "Declare `fs_event_no_leak` and add its entry to the test list, so the test runner includes it." {
+        file "test/test-list.h" changed {
+            insert "TEST_DECLARE   (fs_event_no_leak)\n" before "TEST_DECLARE   (fs_event_getpath)\n"
+            insert "  TEST_ENTRY  (fs_event_no_leak)\n" before "  TEST_ENTRY  (fs_event_getpath)\n"
+        }
+    }
+}

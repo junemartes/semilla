@@ -1,0 +1,32 @@
+step "`display_width_of` finds the width of a code point in a sorted table of wide ranges, not in a fixed condition. Width, fill, alignment, and precision of `char` strings use this function. Before, emoji such as U+2705 and U+274C had width 1, so centered text was not in the center (issue 4851). Now they have width 2. The function stays `FMT_CONSTEXPR` and still returns only 1 or 2." {
+    file "include/fmt/format.h" {
+        in fn display_width_of {
+            step "The hard-coded condition goes away. A code point below U+1100 returns 1 before any search; its width was 1 before too. The local type `wide_cp_range` holds the first and the last code point of a range." {
+                remove { return to_unsigned(…); }
+                add { if (cp < 0x1100) return 1; struct wide_cp_range { … }; } before { return to_unsigned(…); }
+            }
+            step "A binary search in a new table finds the range that contains the code point. It returns 2 for a match and 1 when no range matches; the value for invalid UTF-8 also gives 1, as before. The table holds inclusive ranges, sorted and with no overlap. Its source is the Unicode property East_Asian_Width with the value W or F. Two blocks are wide as a whole, whatever the property says, because the C++ standard section [format.string.std] asks for it: U+1F300 to U+1F64F and U+1F900 to U+1F9FF. These two blocks and the ranges in planes 2 and 3 are as before. New wide code points include U+231A, U+2705, U+274C, U+1F680 to U+1F6C5, U+1FA70 to U+1FA7C, Hangul Jamo Extended-A, Tangut, and Kana Supplement. Some code points change from 2 to 1, because the old wide blocks had no gaps for them: for example U+3248 to U+324F, U+A4C7 to U+A4CF, and U+FF00. Regional indicators (U+1F1E6 to U+1F1FF) are not in the table and keep width 1." {
+                add { constexpr wide_cp_range wide_cp_ranges[] = { … }; … while (lo < hi) { … } return 1; } after { return to_unsigned(…); }
+            }
+        }
+    }
+}
+
+step "Eight new tests check the display width through `fmt::format`. No old test changes." {
+    file "test/format-test.cc" {
+        step "These tests check center alignment. U+2705 and U+274C take two columns alone and side by side. Some inputs add U+1F431, ASCII, `ü`, or a CJK character. The test for issue 4851 also has inputs whose result does not change: the number 12345, `normal string`, `Müller`, and `我`. The comment in `display_width_emoji` puts U+2705 and U+274C outside the East Asian Wide ranges. That is true only for the old condition: the new table lists both as wide." {
+            add { TEST(format_test, display_width_emoji) { … } } after { TEST(format_test, display_width_precision) { … } }
+            add { TEST(format_test, display_width_issue_4851) { … } } after { TEST(format_test, display_width_precision) { … } }
+            add { TEST(format_test, display_width_multiple_emoji) { … } } after { TEST(format_test, display_width_precision) { … } }
+            add { TEST(format_test, display_width_mixed_content) { … } } after { TEST(format_test, display_width_precision) { … } }
+        }
+        step "These tests check the other format options. The precisions 5 and 4 both cut three wide emoji to two. Left, right, and center alignment to width 10 add 8 fill characters to U+2705; the center case uses the fill `*`." {
+            add { TEST(format_test, display_width_precision_multiple_emoji) { … } } after { TEST(format_test, display_width_precision) { … } }
+            add { TEST(format_test, display_width_emoji_alignment) { … } } after { TEST(format_test, display_width_precision) { … } }
+        }
+        step "These tests check two other groups of code points. U+1F697 and U+1FAE0 now take two columns. A flag of two regional indicators takes two columns in total, one for each; the old code gave the same result." {
+            add { TEST(format_test, display_width_new_emoji_ranges) { … } } after { TEST(format_test, display_width_precision) { … } }
+            add { TEST(format_test, display_width_regional_indicator_pair) { … } } after { TEST(format_test, display_width_precision) { … } }
+        }
+    }
+}

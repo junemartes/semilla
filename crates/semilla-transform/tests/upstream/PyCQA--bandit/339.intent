@@ -1,0 +1,23 @@
+step "The HTML report now escapes issue code with `html.escape` on each Python version except Python 2. Before, it always used `cgi.escape`, which is deprecated and which Python 3.8 removed." {
+    file "bandit/formatters/html.py" {
+        step "Import the escape function as `html_escape`. If `six.PY2` is false, it is `html.escape`. On Python 2, it stays `cgi.escape`." {
+            remove { import cgi }
+            add { import six }
+            add {
+                if not six.PY2:
+                    from html import escape as html_escape
+                else:
+                    from cgi import escape as html_escape
+            }
+        }
+        step "Escape the code of a single issue and of each candidate with `html_escape`. With the default arguments, `html.escape` also escapes `\"` and `'`. `cgi.escape` did not, so the report source differs on Python 3 for code with quotes." {
+            rewrite { cgi.escape($a) } => { html_escape($a) }
+        }
+    }
+}
+
+step "Turn on absolute imports in the HTML formatter. This has an effect on Python 2 only." {
+    file "bandit/formatters/html.py" {
+        add { from __future__ import absolute_import }
+    }
+}

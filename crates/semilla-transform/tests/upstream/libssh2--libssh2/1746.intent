@@ -1,0 +1,114 @@
+step "The old file parser becomes the memory parser, and a new short file parser calls it. Both entry points therefore run the same decoding and decryption code. The new file parser frees its copy of the key file without wiping it." {
+    step "The old `_libssh2_pem_parse_memory` goes away. It did not decrypt keys." {
+        file "src/pem.c" {
+            remove { int _libssh2_pem_parse_memory(LIBSSH2_SESSION * session, …) { … } }
+        }
+    }
+    step "The old body of `_libssh2_pem_parse` takes the name `_libssh2_pem_parse_memory`. It now reads lines from a buffer with `readline_memory`, which treats CR and LF each as a line end. So an encrypted key with CRLF line ends is not recognized as encrypted. A line of more than 127 characters now loses one character at each split." {
+        file "src/pem.c" {
+            rename fn _libssh2_pem_parse => _libssh2_pem_parse_memory
+            in old fn _libssh2_pem_parse {
+                replace { FILE * fp } => { const char *filedata, size_t filedata_len }
+                add { size_t off = 0; } before { int ret; }
+                rewrite { readline(line, LINE_SIZE, fp) } => { readline_memory(line, LINE_SIZE, filedata, filedata_len, &off) }
+            }
+        }
+    }
+    step "The new `_libssh2_pem_parse` reads the whole file from its start and passes it, with the passphrase, to the memory parser. A failed allocation or a short read returns -1 with an error. On Windows, text mode converts CRLF, so a CRLF key file now fails as a short read. The OS/400 loop in `try_pem_load` can no longer continue to a later PEM block." {
+        file "src/pem.c" {
+            add fn _libssh2_pem_parse unlike { _libssh2_error ( session , LIBSSH2_ERROR_ALLOC , … ) }: "the wrapper needs its own allocation error for the file buffer; the removed parser reported a failed Base64 buffer"
+        }
+    }
+}
+
+step "The header search now ends at the first empty line, such as a blank line before the header, and parsing continues there. A missing footer now makes the parser loop forever, because `readline_memory` never fails. The old file parser returned -1 in that case, and the old memory parser also looped. So WinCNG now hangs on a DSA key file with LF line ends when it first tries the RSA armor." {
+    file "src/pem.c" {
+        in old fn _libssh2_pem_parse {
+            replace { do { $..search } while(strcmp(line, headerbegin) != 0); } => { do { $..search if(!*line) break; } while(strcmp(line, headerbegin) != 0); } unlike { strcmp ( line , headerbegin ) }: "this is the loop condition of the old file parser, which stays"
+        }
+    }
+}
+
+step "The parser now clears `line` after it has read the line that follows the header. In an unencrypted key with LF line ends, that line is the first Base64 line. The parser drops it, so the decoded key data is wrong. Both old parsers kept that line." {
+    file "src/pem.c" {
+        in old fn _libssh2_pem_parse {
+            replace { do { $..body } while(strcmp(line, headerend) != 0); } => { *line = '\0'; do { $..body } while(strcmp(line, headerend) != 0); } unlike { strcmp ( line , headerend ) }: "this is the loop condition of the old file parser, which stays"
+        }
+    }
+}
+
+step "The memory parser takes a `passphrase` parameter, and some callers pass their passphrase. A NULL passphrase skips the check for an encrypted key." {
+    step "The private header declares the new parameter before `filedata`." {
+        file "src/libssh2_priv.h" {
+            replace { const char *headerend, const char *filedata } => { const char *headerend, const unsigned char *passphrase, const char *filedata }
+        }
+    }
+    step "WinCNG now passes the passphrase when it loads an RSA or DSA private key from memory." {
+        file "src/wincng.c" {
+            in fn _libssh2_wincng_load_private_memory {
+                rewrite { _libssh2_pem_parse_memory(session, $h, $f, privatekeydata, $..r) } => { _libssh2_pem_parse_memory(session, $h, $f, passphrase, privatekeydata, $..r) }
+            }
+        }
+    }
+    step "OS/400 passes the passphrase for the two PKCS#8 armors in `_libssh2_rsa_new_private_frommemory`. Four other calls in `os400qc3.c` still use the old arguments, so that file cannot compile against the new prototype." {
+        file "src/os400qc3.c" {
+            in fn _libssh2_rsa_new_private_frommemory {
+                replace { _libssh2_pem_parse_memory(session, beginencprivkeyhdr, endencprivkeyhdr, filedata, $..r) } => { _libssh2_pem_parse_memory(session, beginencprivkeyhdr, endencprivkeyhdr, passphrase, filedata, $..r) }
+                replace { _libssh2_pem_parse_memory(session, beginprivkeyhdr, endprivkeyhdr, filedata, $..r) } => { _libssh2_pem_parse_memory(session, beginprivkeyhdr, endprivkeyhdr, passphrase, filedata, $..r) }
+            }
+        }
+    }
+}
+
+step "Two PEM decryption failures now set `LIBSSH2_ERROR_ALGO_UNSUPPORTED` with a message. Before, the parser returned -1 without setting this error." {
+    step "An encrypted key with no matching cipher now leaves through `out`, with the message \"unsupported algorithm\"." {
+        file "src/pem.c" {
+            in old fn _libssh2_pem_parse {
+                replace { if(!method) return -1; } => {
+                    if(!method) {
+                        _libssh2_error(session, LIBSSH2_ERROR_ALGO_UNSUPPORTED,
+                            "Unable to decrypt PEM, unsupported algorithm");
+                        ret = -1;
+                        goto out;
+                    }
+                }
+            }
+        }
+    }
+    step "A build without `LIBSSH2_MD5_PEM` now reports \"MD5 not enabled\" for a key that needs decryption." {
+        file "src/pem.c" {
+            in old fn _libssh2_pem_parse {
+                add { _libssh2_error(session, LIBSSH2_ERROR_ALGO_UNSUPPORTED, "Unable to decrypt PEM, MD5 not enabled"); } before { ret = -1; goto out; #endif }
+            }
+        }
+    }
+}
+
+step "WinCNG builds now enable MD5 and MD5-based PEM decryption. So they also offer the `hmac-md5` and `hmac-md5-96` MACs and give MD5 host key hashes." {
+    step "`wincng.h` defines `LIBSSH2_MD5_ENABLE` and `LIBSSH2_MD5_PEM_ENABLE`. `crypto_config.h` therefore no longer turns these features off." {
+        file "src/wincng.h" {
+            add { #define LIBSSH2_MD5_ENABLE }
+            add { #define LIBSSH2_MD5_PEM_ENABLE }
+        }
+    }
+    step "`pem.c` now includes `wincng.h` in WinCNG builds, with a comment that this gets the MD5 functions. `libssh2_priv.h` already includes it through `crypto.h`, so the new include adds no declarations." {
+        file "src/pem.c" {
+            add {
+                #ifdef LIBSSH2_WINCNG
+                #include "wincng.h"     // get MD5 functions
+                #endif
+            }
+        }
+    }
+}
+
+step "The `padding` variable in PEM decryption changes from `int` to `size_t`, the type of `*datalen`, which it is compared with." {
+    file "src/pem.c" {
+        in old fn _libssh2_pem_parse {
+            replace { int free_iv = 0, free_secret = 0, len_decrypted = 0, padding = 0; } => {
+                int free_iv = 0, free_secret = 0, len_decrypted = 0;
+                size_t padding = 0;
+            }
+        }
+    }
+}

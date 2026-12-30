@@ -1,0 +1,128 @@
+step "The encoder now writes a float32 or float64 with a large or very small exponent in exponent syntax, for example 5e+22. Before, it wrote 5e22 as 50000000000000000000000.0, so encoding did not give back the input text." {
+    step "Both float sizes now use the 'g' format of strconv.FormatFloat instead of 'f'. It writes exponent syntax when the decimal exponent is below -4 or at least 6. So 1000000.0 now becomes 1e+06, and 0.00001 becomes 1e-05." {
+        file "encode.go" {
+            in fn eElement {
+                rewrite { 'f' } => { 'g' }
+            }
+        }
+    }
+    step "floatAddDecimal now also returns a string with an e unchanged, so 1e+06 does not become 1e+06.0. It still adds .0 to a string with no e and no decimal point. Its old comment still says that all floats must have a decimal." {
+        file "encode.go" {
+            in fn floatAddDecimal {
+                replace {
+                    if !strings.Contains(fstr, ".") {
+                        return fstr + ".0"
+                    }
+                    return fstr
+                } => {
+                    for _, c := range fstr {
+                        if c == 'e' { // Exponent syntax
+                            return fstr
+                        }
+                        if c == '.' {
+                            return fstr
+                        }
+                    }
+                    return fstr + ".0"
+                }
+            }
+        }
+    }
+}
+
+step "The round trip test now starts from a fixed TOML document and includes the large float64 value 5e+22." {
+    file "encode_test.go" {
+        step "The test gets a shorter name." {
+            rename fn TestEncodeRoundTrip => TestRoundtrip
+        }
+        in fn TestEncodeRoundTrip {
+            step "The struct type is now scan, with a toml tag on each field. Ipaddress is now IP, and the new field LargeFloat holds a float64." {
+                rename Config => scan
+                replace {
+                    Age int
+                    Cats []string
+                    Pi float64
+                    Perfection []int
+                    DOB time.Time
+                    Ipaddress net.IP
+                } => {
+                    Age        int       `toml:"age"`
+                    Cats       []string  `toml:"cats"`
+                    Pi         float64   `toml:"pi"`
+                    Perfection []int     `toml:"perfection"`
+                    DOB        time.Time `toml:"dob"`
+                    IP         net.IP    `toml:"ip"`
+                    LargeFloat float64   `toml:"large_float"`
+                }
+            }
+            step "The expected value, now named want, uses a fixed UTC date instead of time.Now. The document doc holds the same values as TOML text." {
+                add { doc := … } before { var inputs = …; }
+                replace {
+                    var inputs = Config{Age: $age, Cats: $cats, Pi: $pi, Perfection: $perf, DOB: time.Now(), Ipaddress: $ip}
+                } => {
+                    want := scan{
+                        Age:        $age,
+                        Cats:       $cats,
+                        Pi:         $pi,
+                        Perfection: $perf,
+                        DOB:        time.Date(2012, 01, 02, 15, 16, 17, 0, time.UTC),
+                        IP:         $ip,
+                        LargeFloat: 5e+22,
+                    }
+                }
+            }
+        }
+        step "The test decodes doc and compares the result with want by reflect.DeepEqual. Then it requires that Marshal of the decoded value returns exactly doc. It no longer encodes twice with NewEncoder and compares the two outputs." {
+            add { "reflect" } after { "os" }
+            in fn TestEncodeRoundTrip {
+                replace {
+                    var (
+                        firstBuffer  bytes.Buffer
+                        secondBuffer bytes.Buffer
+                        outputs      Config
+                    )
+                    err := NewEncoder(&firstBuffer).Encode(inputs)
+                    if err != nil {
+                        t.Fatal(err)
+                    }
+                    _, err = Decode(firstBuffer.String(), &outputs)
+                    if err != nil {
+                        t.Logf("Could not decode:\n%s\n", firstBuffer.String())
+                        t.Fatal(err)
+                    }
+                    err = NewEncoder(&secondBuffer).Encode(outputs)
+                    if err != nil {
+                        t.Fatal(err)
+                    }
+                    if firstBuffer.String() != secondBuffer.String() {
+                        t.Errorf("%s\n\nIS NOT IDENTICAL TO\n\n%s", firstBuffer.String(), secondBuffer.String())
+                    }
+                    out, err := Marshal(inputs)
+                    if err != nil {
+                        t.Fatal(err)
+                    }
+                    if firstBuffer.String() != string(out) {
+                        t.Errorf("%s\n\nIS NOT IDENTICAL TO\n\n%s", firstBuffer.String(), string(out))
+                    }
+                } => {
+                    var s scan
+                    _, err := Decode(doc, &s)
+                    if err != nil {
+                        t.Fatal(err)
+                    }
+                    if !reflect.DeepEqual(s, want) {
+                        t.Errorf("\nhave: %v\nwant: %v", s, want)
+                    }
+
+                    out, err := Marshal(s)
+                    if err != nil {
+                        t.Fatal(err)
+                    }
+                    if string(out) != doc {
+                        t.Errorf("\nhave:\n%v\nwant:\n%v", string(out), doc)
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,97 @@
+step "Classify a failed `--json` publish from one normalized error with a code and a message. Before, the checks read the raw JSON fields, and only the log text went through `formatPublishError`." {
+    step "`formatPublishError` now returns `{ code, message }` instead of a string. The message still joins `detail` to the same main text: `message`, then `summary` for pnpm, and only `summary` for npm. When these fields are missing, the main text is `Unknown error` instead of `undefined`. An npm error with only `message` thus gives `Unknown error`." {
+        file "packages/cli/src/commands/publish/npm-utils.ts" {
+            in fn formatPublishError {
+                rename local summary => message
+                wrap { publishTool === "pnpm" ? (error.message ?? error.summary) : error.summary } => { (…) ?? "Unknown error" }
+                comment "pnpm 11 uses .message" => "// pnpm uses .message in tested versions; npm uses .summary"
+            }
+        }
+    }
+    step "An error without a `code` gets `E403` when its main text says that the version is already published. Each other error without a code gets `EUNKNOWN`. This check does not read `detail`, so the phrase in `detail` alone gives `EUNKNOWN`." {
+        file "packages/cli/src/commands/publish/npm-utils.ts" {
+            in fn formatPublishError {
+                add { code?: string; } before { summary?: string; }
+                replace {
+                    // .detail is npm-specific but for simplicity we handle it at all times
+                    return $t;
+                } => {
+                    return {
+                        code:
+                            error.code ??
+                            // npm 11 started to reject "already published" publish attempts *eagerly* based on the preflight check
+                            // https://github.com/npm/cli/commit/31455b2e177b721292f3382726e3f5f3f2963b1d
+                            //
+                            // .code comes from the registry's endpoint response though:
+                            // https://github.com/npm/npm-registry-fetch/blob/6b4159a2519ce5aab26cc4dd8d4596a0b47781d2/lib/errors.js#L29
+                            // so it's not available for such eager errors, we normalize it to the code the registry would return in the case of an actual publish attempt
+                            (isAlreadyPublishedError(message) ? "E403" : "EUNKNOWN"),
+                        // .detail is npm-specific but for simplicity we handle it at all times
+                        message: $t,
+                    };
+                }
+            }
+        }
+    }
+    step "`internalPublish` normalizes the JSON error once, before its checks. The error log prints the normalized code and message, so a missing code shows as `EUNKNOWN` and not as `undefined`." {
+        file "packages/cli/src/commands/publish/npm-utils.ts" {
+            in fn internalPublish {
+                move { formatPublishError(publishTool.name, json.error) } => { publishError.message } to let publishError before { if (json.error.code === "E403" && …) { … } }
+                rewrite { json.error.code } => { publishError.code }
+            }
+        }
+    }
+}
+
+step "Skip a package when the normalized error has code `E403` and its message says that the version is already published. An npm error with this text in `summary` and no `code` now returns `skipped`. Before, it was logged and returned `failed`. An `E403` error with this text only in `detail` now also returns `skipped`." {
+    step "The skip check reads the normalized message instead of the raw `summary`. A pnpm `E403` error with only `message` made the old check throw, because it called `includes` on a missing `summary`. When a pnpm error has a `message`, its `summary` is no longer read. The pull request text also names raw stdout and stderr, but this check does not search them." {
+        file "packages/cli/src/commands/publish/npm-utils.ts" {
+            in fn internalPublish {
+                replace { json.error.summary } => { publishError.message }
+            }
+        }
+    }
+    file "packages/cli/src/commands/publish/__tests__/index.test.ts" {
+        step "The npm test returns the already-published `summary` with no `code` on stderr. It expects no git tag and no `Published pkg-a@1.0.0!` message." {
+            add { it("skips npm already-published JSON errors without a code", …); }
+        }
+        step "The pnpm test returns `E403` with the already-published text in `message` and no `summary`. It expects no git tag and no `Published pkg-a@1.0.0!` message." {
+            add { it("skips already-published pnpm JSON errors from the message field", …); }
+        }
+    }
+}
+
+step "Retry a publish in delegated interactive mode when pnpm reports `ERR_PNPM_OTP_NON_INTERACTIVE` and stdin is a TTY. Before, this code was logged as a failure with no retry. Without a TTY, it still fails." {
+    step "The retry condition accepts the pnpm code next to `EOTP` and `E401`. For `E401`, it now looks for `--otp=<code>` in the full normalized message, not only in `detail`." {
+        file "packages/cli/src/commands/publish/npm-utils.ts" {
+            in fn internalPublish {
+                replace { $eotp || ($..e401) } => { $eotp || publishError.code === "ERR_PNPM_OTP_NON_INTERACTIVE" || ($..e401) }
+                replace { json.error.detail?.includes } => { publishError.message.includes }
+                comment "The first case is no 2fa provided" => "// Retry in delegated interactive mode when the publish tool reports that OTP/web auth is required:\n// - npm uses EOTP for missing auth, or E401 + an --otp hint for an invalid/expired OTP\n// - pnpm uses ERR_PNPM_OTP_NON_INTERACTIVE when the JSON-capturing child process cannot prompt"
+            }
+        }
+    }
+    file "packages/cli/src/commands/publish/__tests__/index.test.ts" {
+        step "The pnpm test fails the first publish with `ERR_PNPM_OTP_NON_INTERACTIVE` on a TTY. It expects a second publish without `--json`, then the tag `pkg-a@1.0.0`." {
+            add { it("retries interactively when pnpm reports a non-interactive OTP error", …); }
+        }
+        step "The npm test fails the first publish with `E401` and the `--otp=<code>` hint in `detail`. It expects the same retry and tag. The old condition already accepted this input, so the test guards existing behavior." {
+            add { it("retries interactively when npm puts the OTP hint in the detail field", …); }
+        }
+        step "`stubIsTTY` defines `isTTY` as configurable when stdin has no own `isTTY` property. Before, such a stub was not configurable, so the cleanup could not delete it. An existing descriptor still sets its own `configurable` value." {
+            in fn stubIsTTY { add { configurable: true } }
+        }
+    }
+}
+
+step "Add a comment that npm 9 prints `--json` errors to stdout again. The code already reads stderr first and then stdout, and this order stays." {
+    file "packages/cli/src/commands/publish/npm-utils.ts" {
+        in fn internalPublish {
+            text "1dbf0f9bb26ba70f4c6d0a807701d7652c31d7d4)\n" => "1dbf0f9bb26ba70f4c6d0a807701d7652c31d7d4)\n// - npm9 switched back to printing `--json` errors to stdout (https://github.com/npm/cli/commit/d3543e945e721783dcb83385935f282a4bb32cf3)\n"
+        }
+    }
+}
+
+step "Announce a patch release of `@changesets/cli`. The note names the npm 11 skip, the pnpm 11 skip, and the pnpm 11 interactive retry." {
+    add file ".changeset/fuzzy-publishers-skip.md"
+}

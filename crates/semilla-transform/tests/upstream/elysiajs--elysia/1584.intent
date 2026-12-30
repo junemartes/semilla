@@ -1,0 +1,7 @@
+step "The public property `ValidationError.customError` changes its declared type from `string` to `unknown`. An `error` function or a non-string `error` value in a schema can put a value that is not a string there. TypeScript code that uses the property as a `string` must now narrow it first. The runtime code does not change." {
+    file "src/error.ts" {
+        in class ValidationError {
+            replace { customError?: string } => { customError?: unknown }
+        }
+    }
+}

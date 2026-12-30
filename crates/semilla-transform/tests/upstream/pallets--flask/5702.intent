@@ -1,0 +1,12 @@
+step "Remove the `limit_loader` fixture, which patches the deprecated `pkgutil.get_loader`. Python 3.14 removes that function, so the patched run of the fixture would fail there. Flask does not call it, so the patch did not change how Flask loads modules." {
+    file "tests/conftest.py" {
+        remove fn limit_loader
+        remove { import pkgutil }
+    }
+}
+
+step "The three tests of installed module, package, and prefix paths no longer request `limit_loader`. Each test now runs once, not once with the patch and once without it. Their bodies and assertions stay the same." {
+    file "tests/test_instance_config.py" {
+        rewrite { limit_loader } => { }
+    }
+}

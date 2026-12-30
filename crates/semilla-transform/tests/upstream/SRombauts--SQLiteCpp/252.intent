@@ -1,0 +1,207 @@
+step "Travis CI runs the example and the unit tests under Valgrind in one new job. Each job now selects its build type, Address Sanitizer, and GCov by environment variables. Before, each job made a Debug build with both options ON." {
+    step "The configure command reads `BUILD_TYPE`, `ASAN`, and `GCOV` from the job. A job that does not set `ASAN` or `GCOV` passes an empty value, which CMake reads as OFF." {
+        file ".travis.yml" changed {
+            replace "Debug" => "$BUILD_TYPE" after "-DCMAKE_BUILD_TYPE="
+            replace "ON" => "$ASAN" after "-DSQLITECPP_USE_ASAN="
+            replace "ON" => "$GCOV" after "-DSQLITECPP_USE_GCOV="
+        }
+    }
+    step "The first bionic GCC job keeps the Debug build with Address Sanitizer, GCov, and the Coveralls upload. It is now the only job that sets `GCOV=ON`." {
+        file ".travis.yml" changed {
+            insert "    # GCC Debug build with GCov for coverage build\n" before "    - dist: bionic\n      env:\n        - cc=gcc\n"
+            replace "        - cc=gcc\n        - cxx=g++\n        - CXXFLAGS=\"\"\n        - COVERALLS=true\n      \n" => "        - cc=gcc cxx=g++\n        - BUILD_TYPE=Debug\n        - ASAN=ON GCOV=ON\n        - COVERALLS=true\n"
+        }
+    }
+    step "A new bionic GCC job makes a Debug build with `VALGRIND=true` and no Address Sanitizer. A second new job makes the only Release build, with no sanitizer and no Valgrind." {
+        file ".travis.yml" changed {
+            insert "\n    # GCC Debug build with Valgrind instead of Address Sanitizer\n    - dist: bionic\n      env:\n        - cc=gcc cxx=g++\n        - BUILD_TYPE=Debug\n        - VALGRIND=true\n\n    # GCC Release build\n    - dist: bionic\n      env:\n        - cc=gcc cxx=g++\n        - BUILD_TYPE=Release\n" before "\n    - dist: xenial\n      env:\n        - cc=gcc\n"
+        }
+    }
+    step "When `VALGRIND` is `true`, the job installs Valgrind. After `ctest`, it runs `SQLiteCpp_example1` and `SQLiteCpp_tests` under Valgrind with a full leak check. An error that Valgrind reports gives exit code 1, so the job fails." {
+        file ".travis.yml" changed {
+            insert "  - if [[ \"$VALGRIND\" == \"true\" ]]; then sudo apt-get install -qq valgrind ; fi\n" after "  - ${CXX} --version\n"
+            insert "  - if [[ \"$VALGRIND\" == \"true\" ]]; then valgrind --leak-check=full --error-exitcode=1 ./SQLiteCpp_example1 ; fi\n  - if [[ \"$VALGRIND\" == \"true\" ]]; then valgrind --leak-check=full --error-exitcode=1 ./SQLiteCpp_tests ; fi\n" after "  - ctest --verbose --output-on-failure\n"
+        }
+    }
+    step "The other GCC jobs and all Clang jobs keep Debug and Address Sanitizer, but they no longer request GCov. The empty `CXXFLAGS` entry goes away in each job." {
+        step "The xenial and trusty GCC jobs lose the GCov instrumentation that they had before." {
+            file ".travis.yml" changed {
+                replace "        - cc=gcc\n        - cxx=g++\n        - CXXFLAGS=\"\"\n" => "        - cc=gcc cxx=g++\n        - BUILD_TYPE=Debug\n        - ASAN=ON\n" after "    - dist: xenial\n      env:\n"
+                replace "        - cc=gcc\n        - cxx=g++\n        - CXXFLAGS=\"\"\n" => "        - cc=gcc cxx=g++\n        - BUILD_TYPE=Debug\n        - ASAN=ON\n" after "    - dist: trusty\n      env:\n"
+            }
+        }
+        step "The three Linux Clang jobs name the same settings. GCov had no effect there, because `CMakeLists.txt` reads that option only for GCC." {
+            file ".travis.yml" changed {
+                replace "        - cc=clang\n        - cxx=clang++\n        - CXXFLAGS=\"\"\n" => "        - cc=clang cxx=clang++\n        - BUILD_TYPE=Debug\n        - ASAN=ON\n" after "    - dist: bionic\n      env:\n"
+                replace "        - cc=clang\n        - cxx=clang++\n        - CXXFLAGS=\"\"\n" => "        - cc=clang cxx=clang++\n        - BUILD_TYPE=Debug\n        - ASAN=ON\n" after "    - dist: xenial\n      env:\n"
+                replace "        - cc=clang\n        - cxx=clang++\n        - CXXFLAGS=\"\"      \n" => "        - cc=clang cxx=clang++\n        - BUILD_TYPE=Debug\n        - ASAN=ON\n" after "    - dist: trusty\n      env:\n"
+            }
+        }
+        step "The two OSX jobs get the same settings as the Linux Clang jobs." {
+            file ".travis.yml" changed {
+                replace "        - cc=clang\n        - cxx=clang++\n        - CXXFLAGS=\"\"\n" => "        - cc=clang cxx=clang++\n        - BUILD_TYPE=Debug\n        - ASAN=ON\n" after "    - os: osx\n      env:\n"
+                replace "        - cc=clang\n        - cxx=clang++\n        - CXXFLAGS=\"\"\n" => "        - cc=clang cxx=clang++\n        - BUILD_TYPE=Debug\n        - ASAN=ON\n" after "      osx_image: xcode8.3\n      env:\n"
+            }
+        }
+    }
+}
+
+step "`Database::getHeaderInfo(aFilename)` now throws `SQLite::Exception` when the file has fewer than 100 bytes. Before, it ignored a short read and could parse header bytes that the read did not set." {
+    file "src/Database.cpp" {
+        in fn Database::getHeaderInfo {
+            step "The file stream now lives in its own block. After the read, a byte count below 100 throws \"File <name> is too short\"." {
+                wrap { std::ifstream fileBuffer(aFilename.c_str(), std::ios::in | std::ios::binary); if (fileBuffer.is_open()) { … } else { … } } => { { … } }
+                add { if (fileBuffer.gcount() < 100) { … } } after { fileBuffer.close(); }
+            }
+            step "The copy of the first 16 bytes into `headerStr` moves out of the read block. It now runs directly before the check of the magic string." {
+                move { strncpy(pHeaderStr, pBuf, 16); } to fn Database::getHeaderInfo
+                wrap { if (!strncmp(pHeaderStr, "SQLite format 3", 15) == 0) { … } } => {
+                    strncpy(pHeaderStr, pBuf, 16);
+                    …
+                }
+            }
+            step "Three exception messages change. The message for an empty name is shorter, the open error loses its colon, and the invalid header error now names the file." {
+                replace { "Could not open database, the aFilename parameter was empty." } => { "Filename parameter is empty" }
+                replace { "Error opening file: " } => { "Error opening file " }
+                replace { "Invalid or encrypted SQLite header" } => { "Invalid or encrypted SQLite header in file " + aFilename }
+            }
+        }
+    }
+}
+
+step "A `Database` object gets a `getHeaderInfo()` member with no argument. It calls the static function with the file name that opened the database. For an in-memory database it throws, because `:memory:` is not a file on disk. No test calls it." {
+    file "include/SQLiteCpp/Database.h" {
+        add fn getHeaderInfo
+    }
+}
+
+step "The `getHeaderInfo` test now covers a short file and a corrupt header as two separate cases. Before, the test wrote uninitialized bytes and did not close the stream before the read." {
+    file "tests/Database_test.cpp" {
+        step "A new case writes the 11 bytes of \"garbage...\" with its end zero to `short.db3`. It expects `SQLite::Exception`, which the new length check throws." {
+            add { { const unsigned char badData[] = "garbage..."; … } }
+        }
+        step "The corrupt header case gets its own block and removes an old `corrupt.db3` first. Its 100 bytes are now defined: \"garbage...\" and then zeros." {
+            replace {
+                //Simulate a corrupt header by writing garbage to a file
+                unsigned char badData[100];
+                $..body
+                remove("corrupt.db3");
+            } => {
+                // Simulate a corrupt header by writing garbage to a file
+                {
+                    const unsigned char badData[100] = "garbage...";
+                    $..body
+                    remove("corrupt.db3");
+                }
+            }
+            wrap { std::ofstream corruptDb; } => {
+                remove("corrupt.db3");
+                …
+            }
+        }
+        step "The corrupt header case closes the stream before the call. The call therefore reads the full 100 bytes and fails on the magic string, not on the length. The pointer to the bytes is now `const`, as the array is." {
+            replace { char* pBadData = reinterpret_cast<char*>($data); } => { const char* pBadData = reinterpret_cast<const char*>($data); }
+            replace { corruptDb.write(pBadData, 100); } => {
+                corruptDb.write(pBadData, sizeof(badData));
+                corruptDb.close();
+            }
+        }
+        step "Comments in this test get corrected spelling. Two of them also get a space after `//`." {
+            comment "Call without passing" => "// Call without passing a database file name"
+            comment "non existant" => "// Call with a non-existent database"
+            text "expliticly" => "explicitly"
+        }
+    }
+}
+
+step "The `backup` test of `Database` writes to `backup.db3` instead of `backup`. It now removes the file after the load, so the test leaves no file behind." {
+    file "tests/Database_test.cpp" {
+        rewrite { "backup" } => { "backup.db3" }
+        wrap { EXPECT_NO_THROW(db.backup("backup", SQLite::Database::Load)); } => {
+            …
+            remove("backup.db3");
+        }
+    }
+}
+
+step "Each of the four `Backup` tests now puts its database objects in an inner block. The connections close before the last `remove` calls delete the files. Before, at least the source database was still open at that point. The checks stay the same." {
+    file "tests/Backup_test.cpp" {
+        step "`initException` closes its source database before the cleanup." {
+            wrap { SQLite::Database srcDB(…); … EXPECT_THROW(SQLite::Backup backup(srcDB, name, srcDB, name), SQLite::Exception); } => {
+                {
+                    …
+                }
+            }
+        }
+        step "`executeStepOne` closes both databases, the backup, and the query before the cleanup." {
+            wrap { SQLite::Database srcDB(…); … SQLite::Backup backup(destDB, "main", srcDB, "main"); … EXPECT_STREQ("second", query.getColumn(1)); } => { { … } }
+        }
+        step "`executeStepAll` does the same." {
+            wrap { SQLite::Database srcDB(…); … const int res = backup.executeStep(); … EXPECT_STREQ("second", query.getColumn(1)); } => { { … } }
+        }
+        step "`executeStepException` closes the source database before the cleanup. Its two destination databases already had inner blocks." {
+            wrap { SQLite::Database srcDB(…); … { … (void)destDB; } { … } } => { { … } }
+        }
+    }
+}
+
+step "On compilers other than MSVC, the warning flags now apply to C++ only. The C code of the bundled `sqlite3` no longer compiles with them. `-Winline` and `-Wno-c++0x-compat` are removed. `-fstack-protector` still applies to C and C++." {
+    file "CMakeLists.txt" changed {
+        delete " -Wall -Wextra -Wpedantic -Wno-long-long -Wswitch-enum -Wshadow -Winline" after "add_compile_options(-fstack-protector"
+        replace "-Wno-c++0x-compat\") # C++ only" => "-Wall -Wextra -Wpedantic -Wswitch-enum -Wshadow -Wno-long-long\") # C++ only, don't bother with sqlite3"
+    }
+}
+
+step "The documents announce Valgrind and the state of version 3.0.0." {
+    step "The README lists the Valgrind memcheck tool among the test environments." {
+        file "README.md" changed {
+            insert "- Valgrind memcheck tool\r\n" after "- Github Actions\r\n"
+        }
+    }
+    step "The changelog of 3.0.0 adds entries for Github Actions and for Valgrind on Travis CI. It also rewords the C++11 and Googletest entries." {
+        file "CHANGELOG.md" changed {
+            replace "C++11 minimum" => "C++11 is now required"
+            replace "- Googletest 1.10\r\n" => "- Update Googletest to latest release 1.10\r\n- Add Github Actions continuous integration solution\r\n- Add Valgrind memcheck tool to Travis CI\r\n"
+        }
+    }
+    step "The entry about `Statement::isOk()` ended with LF alone. It now ends with CRLF, as all other lines of the file do. Its text stays the same." {
+        file "CHANGELOG.md" changed {
+            insert "\r" after "deprecated in 2.2.0 when renamed to Statement::hasRow()"
+        }
+    }
+    step "The TODO list drops the switch to C++11 for version 3.0.0." {
+        file "TODO.txt" changed {
+            delete "Switch to C++11 for v3.0.0\n\n"
+        }
+    }
+}
+
+step "The editor configuration sets the indentation of YAML files to 2 spaces instead of 4." {
+    file ".editorconfig" changed {
+        replace "4" => "2" after "[*.yml]\nindent_style = space\nindent_size = "
+    }
+}
+
+step "Spelling and wording corrections in comments and in old changelog entries change no behavior." {
+    step "Three old changelog entries get corrected spelling." {
+        file "CHANGELOG.md" changed {
+            replace "functionnal" => "functional"
+            replace "methode" => "method"
+            replace "Swith" => "Switch"
+        }
+    }
+    step "The comments of `CMakeLists.txt` get corrected spelling. They also write Google test, GCC, Linux, and googletest in place of the old forms." {
+        file "CMakeLists.txt" changed {
+            replace "usefull but not working with current google test and gcc 4.8" => "useful but not working with current Google test and GCC 4.8"
+            replace "explicittly modifing" => "explicitly modifying"
+            replace "linux" => "Linux" after "    add_executable(SQLiteCpp_example1 ${SQLITECPP_EXAMPLES})\n    target_link_libraries(SQLiteCpp_example1 SQLiteCpp sqlite3)\n    # Link target with pthread and dl for "
+            replace "gtest" => "googletest" after "# deactivate some warnings for compiling the "
+            replace "gtest" => "googletest" after "# add the subdirectory containing the CMakeLists.txt for the "
+        }
+    }
+    step "A comment of `build.sh` gets corrected spelling." {
+        file "build.sh" changed {
+            replace "firts" => "first"
+        }
+    }
+}

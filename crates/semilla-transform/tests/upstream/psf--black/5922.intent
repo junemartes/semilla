@@ -1,0 +1,76 @@
+step "`run_transformer` can now retry with forced optional parentheses after a string merge detached leaves of the input line. Before, any such detached leaf made it return the first result. So a long call with a raw string argument could change layout on the second pass and fail the stability check (#5905). Input lines with all leaves attached retry from the input line as before." {
+    file "src/black/linegen.py" {
+        in fn run_transformer {
+            step "The detached-leaf test leaves the early return and guards a new block for `string_processing`. The block returns the first result if a result line has a detached non-comma leaf, or comments keyed to a leaf it lacks. It also returns the first result when no merged raw string has custom splits. Otherwise it retries from the result lines and discards those splits, even if it later rejects the retry." {
+                replace {
+                    if ($others or $detached):
+                        return result
+                } => {
+                    if ($others):
+                        return result
+                    # A recursive transform can detach leaves from the original tree. In
+                    # particular, merging raw strings on a split line replaces the trailing
+                    # comma, preventing the retry that split the string in the first place
+                    # (#5905). In that case use the transformed leaves, if still attached.
+                    retry_lines = [line]
+                    if $detached:
+                        if Preview.string_processing not in mode or any(
+                            leaf.parent is None and leaf.type != token.COMMA
+                            for part in result
+                            for leaf in part.leaves
+                        ):
+                            return result
+                        # Lines produced by the string transformers can carry comments keyed by
+                        # leaves they no longer contain; append_leaves() would drop those.
+                        if any(
+                            leaf_id not in {id(leaf) for leaf in part.leaves}
+                            for part in result
+                            for leaf_id, comments in part.comments.items()
+                            if comments
+                        ):
+                            return result
+                        merger = StringMerger(mode.line_length, mode.string_normalization)
+                        merged_raw_strings = [
+                            leaf.value
+                            for part in result
+                            for leaf in part.leaves
+                            if leaf.type == token.STRING
+                            and "r" in get_string_prefix(leaf.value).lower()
+                            and merger.has_custom_splits(leaf.value)
+                        ]
+                        if not merged_raw_strings:
+                            return result
+                        # Retry as if the merged literals were the input. Keeping their old
+                        # split points could make an otherwise unsplittable string fit.
+                        for value in merged_raw_strings:
+                            merger.pop_custom_splits(value)
+                        retry_lines = result
+                }
+            }
+            step "The old comment on the detached-leaf test goes, since that test no longer always returns early." {
+                comment "If any leaves have no parents" => ""
+            }
+            step "The retry line now takes the leaves and comments of each retry source line, joined in order." {
+                replace { append_leaves($copy, line, line.leaves) } => {
+                    for part in retry_lines:
+                        append_leaves($copy, part, part.leaves)
+                }
+            }
+        }
+    }
+}
+
+step "New test cases run with `--unstable` at line length 32." {
+    step "`f` and `g` expect a split raw string inside wrapping parentheses. `h` has a merged raw string with no split point and expects no wrapping parentheses. `i` mixes a commented split string with a merged raw string and expects the `# why` comment to stay." {
+        add file "tests/data/cases/preview_raw_string_oscillation.py"
+    }
+    step "With `--skip-magic-trailing-comma`, `g` expects the same wrapped and split layout. This covers synthesized commas that have no parent." {
+        add file "tests/data/cases/preview_raw_string_oscillation_skip_mtc.py"
+    }
+}
+
+step "The changelog announces the fix for unstable formatting of raw string arguments under `string_processing`." {
+    file "CHANGES.md" changed {
+        insert "- Fix an unstable formatting error when splitting a raw string argument in a long call\n  when using the unstable `string_processing` feature (#5922)\n" after "before the closing parenthesis (#5916)\n"
+    }
+}

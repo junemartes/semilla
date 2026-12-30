@@ -1,0 +1,27 @@
+step "`variant` now makes its alternative list public as `types`, an alias of `std::tuple<Types...>`. It also declares a public nested `adapted_variant_tag`, which this change does not define. The pull request says this helps to adapt `variant` to `boost::spirit`. `private:` follows, so `first_type` stays private." {
+    file "include/mapbox/variant.hpp" {
+        in class variant {
+            // `first_type` also changes here: it now takes element 0 of `types`, which is the same type as before.
+            replace {
+                static const std::size_t data_align = $align;
+
+                using first_type = typename std::tuple_element<0, std::tuple<Types...>>::type;
+            } => {
+                static const std::size_t data_align = $align;
+            public:
+                struct adapted_variant_tag;
+                using types = std::tuple<Types...>;
+            private:
+                using first_type = typename std::tuple_element<0, types>::type;
+            } unlike { std : : tuple < Types }: "the new alias `types` defines this type; the move constructor stays in place and now names the alias"
+        }
+    }
+}
+
+step "The `noexcept` condition of the move constructor now names `types` instead of spelling `std::tuple<Types...>`. It tests the same type, so the exception specification does not change." {
+    file "include/mapbox/variant.hpp" {
+        in class variant {
+            in fn variant { replace { std::tuple<Types...> } => { types } }
+        }
+    }
+}

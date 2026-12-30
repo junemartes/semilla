@@ -1,0 +1,199 @@
+step "The library uses its own name, `struct libwebsocket_pollfd`, for a poll entry. On Windows this is a new struct, so the library no longer needs a `struct pollfd` there. On other systems the name is a macro for `pollfd`, so the types stay the same." {
+    step "On `_WIN32` the public header defines the struct with a `SOCKET` and two `SHORT` masks. On all other systems it defines `libwebsocket_pollfd` as `pollfd`." {
+        file "lib/libwebsockets.h" {
+            add {
+                #ifdef _WIN32
+                struct libwebsocket_pollfd {
+                	SOCKET fd;
+                	SHORT events;
+                	SHORT revents;
+                };
+                #else
+                #define libwebsocket_pollfd pollfd
+                #endif
+            } after { struct libwebsocket_pollargs { … }; }
+        }
+    }
+    step "Each `struct pollfd` in the library code becomes `struct libwebsocket_pollfd`. This includes the public function `libwebsocket_service_fd`. A Windows application that passes a `struct pollfd *` to it now passes a pointer to a different struct type." {
+        file "lib/client-handshake.c", "lib/client.c", "lib/libwebsockets.c", "lib/libwebsockets.h", "lib/private-libwebsockets.h", "lib/server.c" {
+            rewrite { struct pollfd } => { struct libwebsocket_pollfd }
+        }
+    }
+}
+
+step "The Windows compatibility files `websock-w32.h` and `websock-w32.c` are removed. The library keeps only the definitions that it uses, in its private header. A Windows application no longer gets the shim macros, such as `usleep`, `random`, and `MSG_NOSIGNAL`, from `libwebsockets.h`." {
+    step "The private header now defines `MSG_NOSIGNAL`, `SHUT_RDWR`, and `SOL_TCP` for Windows, with the values from the removed header." {
+        file "win32port/win32helpers/websock-w32.h" {
+            move {
+                #define MSG_NOSIGNAL 0
+                #define SHUT_RDWR SD_BOTH
+                #define SOL_TCP IPPROTO_TCP
+            } to file "lib/private-libwebsockets.h"
+        }
+    }
+    step "The private header defines four `POLL*` flags for MinGW and for Windows targets below `0x0600`. The values are the same as in the removed header. `POLLNVAL` is not kept, because only the removed `emulated_poll` used it." {
+        file "lib/private-libwebsockets.h" {
+            add {
+                #if defined(__MINGW32__) || defined(__MINGW64__) || _WIN32_WINNT < 0x0600
+                #define POLLIN  0x01
+                #define POLLOUT 0x04
+                #define POLLERR 0x08
+                #define POLLHUP 0x10
+                #endif
+            } after { #define LWS_INVALID_FILE INVALID_HANDLE_VALUE }
+        }
+    }
+    step "The library sources stop including the two files. The unused local variable `wsdll` in `libwebsocket_create_context` is also removed." {
+        file "lib/libwebsockets.h" { remove { #include "websock-w32.h" } }
+        file "lib/libwebsockets.c" {
+            remove {
+                #ifdef __MINGW32__
+                #include "../win32port/win32helpers/websock-w32.c"
+                #else
+                #ifdef __MINGW64__
+                #include "../win32port/win32helpers/websock-w32.c"
+                #endif
+                #endif
+            }
+            remove { HMODULE wsdll; }
+        }
+    }
+    step "On Windows, CMake no longer installs `websock-w32.h` as a public header. It also no longer compiles `websock-w32.c` into the library for compilers other than MinGW." {
+        file "CMakeLists.txt" changed {
+            delete "\n\tlist(APPEND HDR_PUBLIC\n\t\t${WIN32_HELPERS_PATH}/websock-w32.h\n\t\t)\n\tif (NOT MINGW)\n\t\tlist(APPEND SOURCES\n\t\t\t${WIN32_HELPERS_PATH}/websock-w32.c\n\t\t\t)\n\tendif()\n"
+        }
+    }
+    step "The header also turned off MSVC warning 4996 and defined `DEBUG` when `_DEBUG` was set. Without that `DEBUG`, a Windows debug build no longer writes each server handshake response to stderr, unless the build defines `DEBUG` itself." {
+        remove file "win32port/win32helpers/websock-w32.h"
+    }
+    step "The C file held `emulated_poll`, which no code called. It also held the function pointer `poll`, which was `NULL` and which no code set." {
+        remove file "win32port/win32helpers/websock-w32.c"
+    }
+}
+
+step "The test programs include `unistd.h`, `sys/time.h`, and `netdb.h` only when `_WIN32` is not defined. The Windows stand-ins for these headers are then not necessary, so they are removed." {
+    step "On Windows, `test-client` skips `unistd.h` and defines `random` as `rand`. The removed header supplied that macro before." {
+        file "test-server/test-client.c" {
+            add {
+                #ifdef _WIN32
+                $r
+                #else
+                $u
+                #endif
+            } after { #include <signal.h> } {
+                file "win32port/win32helpers/websock-w32.h" { move { #define random rand } to $r }
+                move { #include <unistd.h> } to $u
+            }
+        }
+    }
+    step "On Windows, `test-fraggle` skips `sys/time.h` and `unistd.h` and defines `random` as `rand`. The removed `websock-w32.h` supplied that macro before." {
+        file "test-server/test-fraggle.c" {
+            add {
+                #ifdef _WIN32
+                #define random rand
+                #else
+                $t
+                $u
+                #endif
+            } after { #include <string.h> } {
+                move { #include <sys/time.h> } to $t
+                move { #include <unistd.h> } to $u
+            } unlike macro random: "the one macro of the shim goes to test-client.c; this program needs its own definition"
+        }
+    }
+    step "In `test-echo`, `sys/time.h` and `unistd.h` join `syslog.h` in the block that Windows skips. The block now tests `_WIN32` instead of `WIN32`. The include of `signal.h` moves above it and stays unconditional." {
+        file "test-server/test-echo.c" {
+            replace {
+                #ifdef WIN32
+                #else
+                #include <syslog.h>
+            } => {
+                #ifndef _WIN32
+                #include <syslog.h>
+            }
+            move { #include <signal.h> } to after { #include <assert.h> }
+            move { #include <sys/time.h> } to after { #include <syslog.h> }
+            move { #include <unistd.h> } to after { #include <syslog.h> }
+        }
+    }
+    step "In `test-ping`, `netdb.h`, `sys/time.h`, and `unistd.h` move into the block that Windows skips. The block now tests `_WIN32` instead of `WIN32`. The file included `unistd.h` two times and now includes it once." {
+        file "test-server/test-ping.c" {
+            replace {
+                #include <sys/types.h>
+                #ifndef WIN32
+            } => {
+                #include <sys/types.h>
+                #ifndef _WIN32
+            }
+            move { #include <netdb.h> } to before { #include <sys/socket.h> }
+            move { #include <sys/time.h> } to after { #include <sys/socket.h> }
+            rewrite { #include <unistd.h> } => { }
+            replace { #include <poll.h> } => {
+                #include <poll.h>
+                #include <unistd.h>
+            }
+        }
+    }
+    step "CMake drops the parameters `WIN32_SRCS` and `WIN32_HDRS` of `create_test_app`. They passed the stand-in headers and `websock-w32.c` to the test programs. Each call now gives only the name and the main source." {
+        file "CMakeLists.txt" changed {
+            replace "TEST_NAME MAIN_SRC WIN32_SRCS WIN32_HDRS)" => "TEST_NAME MAIN_SRC)"
+            replace "\t${WIN32_SRCS})" => ")"
+            replace "\t${WIN32_HDRS})" => ")"
+            replace "test-server\n\t\t\t\t\"test-server/test-server.c\"\n\t\t\t\t\"\"\n\t\t\t\t\"${WIN32_HELPERS_PATH}/netdb.h;${WIN32_HELPERS_PATH}/strings.h;${WIN32_HELPERS_PATH}/unistd.h;${WIN32_HELPERS_PATH}/websock-w32.h\")" => "test-server \"test-server/test-server.c\")"
+            replace "test-server-extpoll\n\t\t\t\t\"test-server/test-server.c\"\n\t\t\t\t\"win32port/win32helpers/websock-w32.c\"\n\t\t\t\t\"${WIN32_HELPERS_PATH}/netdb.h;${WIN32_HELPERS_PATH}/strings.h;${WIN32_HELPERS_PATH}/unistd.h;${WIN32_HELPERS_PATH}/websock-w32.h\")" => "test-server-extpoll \"test-server/test-server.c\")"
+            replace "test-client\n\t\t\t\t\"test-server/test-client.c\"\n\t\t\t\t\"\"\n\t\t\t\t\"\")" => "test-client \"test-server/test-client.c\")"
+            replace "test-fraggle\n\t\t\t\t\"test-server/test-fraggle.c\"\n\t\t\t\t\"\"\n\t\t\t\t\"${WIN32_HELPERS_PATH}/unistd.h;${WIN32_HELPERS_PATH}/sys/time.h\")" => "test-fraggle \"test-server/test-fraggle.c\")"
+            replace "test-ping\n\t\t\t\t\"test-server/test-ping.c\"\n\t\t\t\t\"\"\n\t\t\t\t\"${WIN32_HELPERS_PATH}/unistd.h;${WIN32_HELPERS_PATH}/sys/time.h\")" => "test-ping \"test-server/test-ping.c\")"
+            replace "test-echo\n\t\t\t\t\"test-server/test-echo.c\"\n\t\t\t\t\"\"\n\t\t\t\t\"${WIN32_HELPERS_PATH}/unistd.h;${WIN32_HELPERS_PATH}/sys/time.h\")" => "test-echo \"test-server/test-echo.c\")"
+        }
+    }
+    step "The four removed headers had no code. `netdb.h` and `sys/time.h` held one comment each, and `strings.h` and `unistd.h` were empty." {
+        remove file "win32port/win32helpers/netdb.h"
+        remove file "win32port/win32helpers/strings.h"
+        remove file "win32port/win32helpers/sys/time.h"
+        remove file "win32port/win32helpers/unistd.h"
+    }
+}
+
+step "On Windows, `test-server` uses the Windows API directly instead of the removed shim." {
+    step "The external-poll build now calls `WSAPoll` for `poll`. Before, it called the function pointer `poll` from `websock-w32.c`, which was always `NULL`. The program still passes its `struct pollfd` entries to `libwebsocket_service_fd`, which takes `struct libwebsocket_pollfd *` on Windows. The tree no longer defines `struct pollfd` for old targets or MinGW, so this build needs it from the Windows headers." {
+        file "test-server/test-server.c" {
+            replace {
+                #ifndef WIN32_LEAN_AND_MEAN
+                #define WIN32_LEAN_AND_MEAN
+                #endif
+                #include <winsock2.h>
+                #include <ws2tcpip.h>
+                #include <stddef.h>
+                #include "websock-w32.h"
+            } => {
+                #define poll WSAPoll
+            }
+        }
+    }
+    step "The include block now tests `_WIN32` instead of `WIN32`. On Windows it adds `io.h`. The includes of `sys/time.h` and `unistd.h` were unconditional and now apply only to other systems. The include of `signal.h` moves up and stays unconditional." {
+        file "test-server/test-server.c" {
+            replace { #ifdef WIN32
+                #ifdef EXTERNAL_POLL } => { #ifdef _WIN32
+                #include <io.h>
+                #ifdef EXTERNAL_POLL }
+            comment "NOT WIN32" => ""
+            move { #include <sys/time.h> } to after { #include <syslog.h> }
+            move { #include <unistd.h> } to after { #include <syslog.h> }
+            move { #include <signal.h> } to after { #include <getopt.h> }
+        }
+    }
+    step "In the mirror protocol, the pause after each sent message is `Sleep(1)` on Windows, which is one millisecond. Before, the shim changed `usleep(1)` to `_sleep(1)` there. Other systems keep `usleep(1)`." {
+        file "test-server/test-server.c" {
+            in fn callback_lws_mirror {
+                wrap { usleep(1); } => {
+                    #ifdef _WIN32
+                    Sleep(1);
+                    #else
+                    …
+                    #endif
+                }
+            }
+        }
+    }
+}

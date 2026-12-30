@@ -1,0 +1,5 @@
+step "`lib/request.js` now creates its debug logger with the namespace `koa:request`, not `koa:context`. `lib/context.js` keeps `koa:context`, so the two modules no longer share a name. `lib/request.js` never calls this logger, so the debug output does not change." {
+    file "lib/request.js" {
+        replace { 'koa:context' } => { 'koa:request' }
+    }
+}

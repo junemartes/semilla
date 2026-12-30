@@ -1,0 +1,18 @@
+step "`Sub` now returns nil when `Get(key)` returns nil, for example for a missing key. Before, this input caused a panic, because `reflect.TypeOf(nil)` returns nil and the code called `Kind` on it. The package function `Sub` gets the same behavior, because it calls this method." {
+    file "viper.go" {
+        in fn Viper.Sub {
+            add { if data == nil { return nil } } before { if reflect.TypeOf(data).Kind() == reflect.Map { … } }
+        }
+    }
+}
+
+step "`TestSub` now calls `Sub(\"missing.key\")` on the YAML example config and expects a nil `*Viper`." {
+    file "viper_test.go" {
+        in fn TestSub {
+            add {
+                subv = v.Sub("missing.key")
+                assert.Equal(t, subv, (*Viper)(nil))
+            }
+        }
+    }
+}

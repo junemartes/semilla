@@ -1,0 +1,52 @@
+step "Let `crypt_and_hash` decrypt GCM files whose ciphertext length is not a multiple of the block size. Before, decryption rejected these files, although encryption already wrote them." {
+    file "programs/aes/crypt_and_hash.c" {
+        step "Skip the block size check for GCM. CTR and CFB get no exception, so decryption still rejects their partial blocks." {
+            replace { ( ( $size - $md ) % $block ) != 0 }
+                 => { cipher_info->mode != MBEDTLS_MODE_GCM && ( ( $size - $md ) % $block ) != 0 }
+        }
+        step "The decrypt loop sets `ilen` to the remaining ciphertext length, at most one block. The expression casts `filesize` to `unsigned int`. With 64-bit file offsets and over 4 GiB of ciphertext, `ilen` can exceed the 1024-byte `buffer`. `fread` can then overflow it before the HMAC check." {
+            in stmt { if( mode == MODE_DECRYPT ) } {
+                add { ilen = … ; } before { if( fread( buffer, 1, mbedtls_cipher_get_block_size( &cipher_ctx ), fin ) != … ) { … } }
+            }
+        }
+        step "The loop now reads, authenticates and decrypts `ilen` bytes instead of a full block. Thus a short last block does not take bytes from the HMAC. The `fread` error message still reports the full block size." {
+            in stmt { if( mode == MODE_DECRYPT ) } {
+                replace { fread( buffer, 1, mbedtls_cipher_get_block_size( &cipher_ctx ), fin ) != (size_t) mbedtls_cipher_get_block_size( &cipher_ctx ) }
+                     => { fread( buffer, 1, ilen, fin ) != ilen }
+                replace { mbedtls_md_hmac_update( &md_ctx, buffer, mbedtls_cipher_get_block_size( &cipher_ctx ) ); }
+                     => { mbedtls_md_hmac_update( &md_ctx, buffer, ilen ); }
+                replace { mbedtls_cipher_update( &cipher_ctx, buffer, mbedtls_cipher_get_block_size( &cipher_ctx ), output, &olen ) }
+                     => { mbedtls_cipher_update( &cipher_ctx, buffer, ilen, output, &olen ) }
+            }
+        }
+    }
+}
+
+step "Encryption no longer stores the file size modulo 16 in the low four bits of the last IV byte. The IV is now the first 16 digest bytes, so the output for the same input can differ. Old files still decrypt, because decryption takes the whole IV from the file." {
+    file "programs/aes/crypt_and_hash.c" {
+        step "Remove the `lastn` variable." {
+            replace { int mode, lastn; } => { int mode; }
+        }
+        step "Encryption does not change `IV[15]` before it writes the IV and derives the key." {
+            remove { lastn = (int)( filesize & 0x0F ); }
+            remove { IV[15] = … ; }
+        }
+        step "Decryption no longer extracts the value, which it never used. The comment before the IV read still mentions the file size modulo 16." {
+            remove { lastn = IV[15] & 0x0F; }
+        }
+    }
+}
+
+step "Correct the comments on the IV and the file format. The digest and the cipher are those that the user selects, not always SHA-256 and AES. The hash at the end of the file has a length of `n` bytes, not always 32." {
+    file "programs/aes/crypt_and_hash.c" {
+        text "IV = SHA-256(" => "IV = MD("
+        text "AES Encrypted" => "Encrypted"
+        text "+ 32   HMAC-SHA-256(" => "+ n    Hash("
+    }
+}
+
+step "Extend the copyright years of the program to 2016." {
+    file "programs/aes/crypt_and_hash.c" {
+        text "2006-2015" => "2006-2016"
+    }
+}

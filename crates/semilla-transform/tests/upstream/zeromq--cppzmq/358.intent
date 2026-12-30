@@ -1,0 +1,61 @@
+step "Add the generic functions `zmq::recv_multipart` and `zmq::send_multipart` to `zmq_addon.hpp`. Callers can use them instead of their own loop over the message parts. Both functions exist only when `ZMQ_CPP11` is defined. A successful `send_multipart` leaves the sent `message_t` elements of `msgs` empty." {
+    step "`recv_multipart` moves each part of one message to `out` and returns the number of parts. It returns an empty result on `EAGAIN`, which an assertion permits only before the first part. Any other receive error throws `error_t`. An exception from `out` passes to the caller and can leave later parts unread." {
+        file "zmq_addon.hpp" {
+            add { #ifdef ZMQ_CPP11 } before { #ifdef ZMQ_HAS_RVALUE_REFS }
+            add fn recv_multipart before { #ifdef ZMQ_HAS_RVALUE_REFS }
+        }
+    }
+    step "`send_multipart` sends each element of `msgs` as one part and returns the number of parts, which is 0 for an empty range. It adds `sndmore` to each part except the last, which gets only the flags of the caller. `EAGAIN` gives an empty result, which an assertion permits only for the first part. Any other send error throws `error_t` and can leave the message partly sent." {
+        file "zmq_addon.hpp" {
+            add fn send_multipart before { #ifdef ZMQ_HAS_RVALUE_REFS }
+            wrap { #ifdef ZMQ_HAS_RVALUE_REFS } => {
+                #endif
+
+                …
+            }
+        }
+    }
+    step "Add the trait `detail::is_buffer`, which is true only for exactly `const_buffer` and `mutable_buffer`. `send_multipart` uses it to accept only ranges of these two types or of `message_t`." {
+        file "zmq.hpp" {
+            wrap { template<class T> struct is_pod_like { … }; } => {
+                template<class T>
+                struct is_buffer
+                {
+                    static constexpr bool value =
+                        std::is_same<T, const_buffer>::value ||
+                        std::is_same<T, mutable_buffer>::value;
+                };
+
+                …
+            }
+        }
+    }
+}
+
+step "Add test files for the two functions to the `unit_tests` target. Each file tests `ZMQ_CPP11` in its first line, before it includes the header that defines this macro. The build files of the project do not define it. Thus both files compile to nothing, and their tests do not run." {
+    step "Compile the two new files into `unit_tests`." {
+        file "tests/CMakeLists.txt" changed {
+            insert "    recv_multipart.cpp\n    send_multipart.cpp\n" before "    monitor.cpp\n"
+        }
+    }
+    step "The receive cases expect the part count and part sizes for messages of one and two parts. With `dontwait`, they expect an empty result and no output when no message or only a partial message was sent. An empty `socket_ref` must throw `error_t`." {
+        add file "tests/recv_multipart.cpp"
+    }
+    step "The send cases expect the correct count for zero, one, and two `message_t` parts, and for two `const_buffer` or `mutable_buffer` parts. A vector, a forward list, and an initializer list of two parts must each return 2. A `dontwait` send on a `PUSH` socket with no peer must give an empty result. An empty `socket_ref` must throw `error_t`." {
+        add file "tests/send_multipart.cpp"
+    }
+}
+
+step "Show the multipart functions in the README." {
+    step "The C++11 requirement now covers both examples. The first example no longer includes `<string>`, which it does not use." {
+        file "README.md" changed {
+            replace "This example requires" => "These examples require"
+            delete "#include <string>\n"
+        }
+    }
+    step "The new example sends two string buffers from one `pair` socket to another with `send_multipart`. It receives them into a vector with `recv_multipart` and prints the count. It returns 1 when either result is empty." {
+        file "README.md" changed {
+            insert "This a more complex example where we send and receive multi-part messages.\n```c++\n#include <iostream>\n#include <zmq_addon.hpp>\n\nint main()\n{\n    zmq::context_t ctx;\n    zmq::socket_t sock1(ctx, zmq::socket_type::pair);\n    zmq::socket_t sock2(ctx, zmq::socket_type::pair);\n    sock1.bind(\"inproc://test\");\n    sock2.connect(\"inproc://test\");\n\n    std::array<zmq::const_buffer, 2> send_msgs = {\n        zmq::str_buffer(\"foo\"),\n        zmq::str_buffer(\"bar!\")\n    };\n    if (!zmq::send_multipart(sock1, send_msgs))\n        return 1;\n\n    std::vector<zmq::message_t> recv_msgs;\n    const auto ret = zmq::recv_multipart(\n        sock2, std::back_inserter(recv_msgs));\n    if (!ret)\n        return 1;\n    std::cout << \"Got \" << *ret\n              << \" messages\" << std::endl;\n    return 0;\n}\n```\n" before "\nContribution policy\n"
+        }
+    }
+}

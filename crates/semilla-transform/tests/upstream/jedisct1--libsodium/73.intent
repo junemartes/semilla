@@ -1,0 +1,5 @@
+step "Each static inline helper in portable-jane.h now has INLINE directly after static, before the return type. The old order made GCC warn under -Wold-style-declaration that inline is not at the beginning of the declaration. The names, parameters, return types and bodies of the functions stay the same." {
+    file "src/libsodium/crypto_onetimeauth/poly1305/donna/portable-jane.h" {
+        rewrite { static $t INLINE } => { static INLINE $t }
+    }
+}

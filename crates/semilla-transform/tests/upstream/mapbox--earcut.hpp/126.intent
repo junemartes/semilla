@@ -1,0 +1,117 @@
+step "ObjectPool now keeps its memory blocks when it is cleared, so later allocations can use them again. The template still takes an allocator as a parameter." {
+    file "include/mapbox/earcut.hpp" {
+        step "The pool now holds a list of owned blocks, a block index, a slot index and a count of live objects. It replaces the single current block and the list of raw pointers." {
+            in class ObjectPool {
+                remove { T* currentBlock = nullptr; }
+                move { std::size_t currentIndex = 1; } to after { typedef typename std::allocator_traits<Alloc> alloc_traits; } { replace { 1 } => { 0 } }
+                remove { std::size_t blockSize = 1; }
+                remove { std::vector<T*> allocations; }
+                add { std::vector<std::unique_ptr<T[], AllocDeleter>> memoryBlocks; }
+                add { std::vector<std::size_t> blockCapacities; }
+                add { std::size_t currentBlockIndex = 0; }
+                add { std::size_t totalObjects = 0; }
+                add { std::size_t baseBlockSize = 256; }
+            }
+        }
+        step "Each block has a deleter that frees it through a copy of the allocator, with its capacity. The new allocateNewBlock function makes the new block current. It also records the capacity in blockCapacities, which no code reads." {
+            in class ObjectPool {
+                add { struct AllocDeleter { … }; } after { typedef typename std::allocator_traits<Alloc> alloc_traits; }
+                add fn allocateNewBlock
+            }
+        }
+        step "The default constructor now allocates 256 slots immediately. Before, it allocated nothing, and the pool then allocated one object at a time." {
+            in class ObjectPool {
+                replace { ObjectPool() { } } => { ObjectPool() { allocateNewBlock(256); } }
+            }
+        }
+        step "The sized constructor allocates a first block of at least 256 slots. It stores the unclamped size as the size of later blocks and the use limit of each block. A size of 0 would make construct write past an empty block, but the one caller passes at least 256." {
+            in class ObjectPool {
+                replace { ObjectPool(std::size_t blockSize_) { reset(blockSize_); } }
+                    => { ObjectPool(std::size_t blockSize_) : baseBlockSize(blockSize_) { allocateNewBlock(std::max<std::size_t>(blockSize_, 256)); } }
+                    unlike { std : : max < std }: "a new minimum of 256 slots; the max in the old reset had a minimum of 1"
+            }
+        }
+        step "When the current block is full, construct moves to the next kept block. It allocates a new block only when no kept block remains. It now counts each object, so that clear can destroy it." {
+            in class ObjectPool {
+                in fn construct {
+                    replace {
+                        if (currentIndex >= blockSize) {
+                            currentBlock = alloc_traits::allocate(alloc, blockSize);
+                            allocations.emplace_back(currentBlock);
+                            currentIndex = 0;
+                        }
+                    } => {
+                        // If current block is full, move to next block or allocate new one
+                        if (currentIndex >= baseBlockSize) {
+                            currentBlockIndex++;
+                            if (currentBlockIndex < memoryBlocks.size()) {
+                                // Reuse existing block
+                                currentIndex = 0;
+                            } else {
+                                // Allocate a new one
+                                allocateNewBlock(baseBlockSize);
+                            }
+                        }
+                    }
+                    replace { T* object = &currentBlock[currentIndex++]; } => { T* object = memoryBlocks[currentBlockIndex].get() + currentIndex; }
+                    add { totalObjects++; currentIndex++; }
+                }
+            }
+        }
+        step "clear now calls the destructor of each constructed object and keeps all blocks. Before, it freed all blocks and called no destructor. The destructor of the pool calls clear, and then each block deleter frees its block." {
+            in class ObjectPool {
+                replace fn clear
+            }
+        }
+        step "reset no longer takes a new block size and no longer frees memory. It only calls clear, so the block size cannot change after construction." {
+            in class ObjectPool {
+                replace fn reset
+            }
+        }
+    }
+}
+
+step "Earcut now keeps one node pool across calls of the same object. The earcut() helper function still makes a new Earcut object for each call, so its users get no reuse." {
+    file "include/mapbox/earcut.hpp" {
+        step "The pool is now behind a unique_ptr that starts empty. As a result, an Earcut object can no longer be copied." {
+            replace { ObjectPool<Node> nodes; } => { std::unique_ptr<ObjectPool<Node>> nodes; }
+        }
+        step "Only the first call with a non-empty input creates the pool, with max(estimate, 256) slots per block. Later calls keep that block size, also for larger inputs. std::make_unique is C++14, but the CMake file sets C++11. libstdc++ and libc++ do not declare it in C++11 mode, so the header fails to compile there." {
+            replace { nodes.reset(len * 3 / 2); } => {
+                if (!nodes) {
+                    std::size_t estimatedNodes = len * 3 / 2;
+                    nodes = std::make_unique<ObjectPool<Node>>(std::max<std::size_t>(estimatedNodes, 256));
+                }
+            }
+            unlike { std : : max < std }: "a new minimum of 256 slots for the pool of Earcut; the max in the old reset had a minimum of 1"
+        }
+        step "The node accesses now go through the pointer." {
+            rewrite { nodes.construct($..a) } => { nodes->construct($..a) }
+        }
+        step "The pool is cleared only at the end of a full run. The early return for a degenerate outer ring skips this clear. The old code reset the pool at the next call, but now those nodes stay counted and the pool can grow over repeated calls." {
+            replace { nodes.clear(); } => { nodes->clear(); }
+        }
+    }
+}
+
+step "The hole queue is now a member of Earcut, so later calls can reuse its capacity." {
+    file "include/mapbox/earcut.hpp" {
+        step "The local vector queue of eliminateHoles is now the member holeQueue. eliminateHoles empties it before use, and the triangulation steps stay the same." {
+            move { std::vector<Node*> queue; } to after { ObjectPool<Node> nodes; }
+            in fn eliminateHoles { add { holeQueue.clear(); } before { for (…; i < len; …) { … } } }
+            rename local queue => holeQueue
+        }
+        step "A full run also empties the queue at its end." {
+            add { holeQueue.clear(); } after { nodes.clear(); }
+        }
+    }
+}
+
+step "earcutLinked now counts its loop iterations in a local variable. No code reads the count, so the result does not change." {
+    file "include/mapbox/earcut.hpp" {
+        in fn earcutLinked {
+            add { int iterations = 0; }
+            add { iterations++; }
+        }
+    }
+}

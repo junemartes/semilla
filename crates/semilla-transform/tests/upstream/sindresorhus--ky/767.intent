@@ -1,0 +1,198 @@
+step "Move the backoff and jitter calculation into the new private method `#calculateDelay`. The formula, the jitter fallback, and the `backoffLimit` cap stay the same. A forced retry of `shouldRetry` can then use the same delay as a default retry. A new comment states a rule that does not change: a `Retry-After` delay gets no jitter." {
+    file "source/core/Ky.ts" {
+        in fn #calculateRetryDelay {
+            move { const retryDelay = this.#options.retry.delay(this.#retryCount); … return Math.min(this.#options.retry.backoffLimit, jitteredDelay); } => { return this.#calculateDelay(); } to fn #calculateDelay
+            add comment "// Don't apply jitter when server provides explicit retry timing" before { return after < max ? after : max; }
+        }
+    }
+}
+
+step "Add the option `retry.retryOnTimeout`. With `true`, ky retries a request that timed out, within the limits of `retry.limit` and `retry.methods`. The default `false` keeps the old behavior: the `TimeoutError` rejects the call with no retry." {
+    step "Declare the option as an optional boolean and set its default to `false`." {
+        file "source/types/retry.ts" { in type RetryOptions { add { retryOnTimeout?: boolean; } } }
+        file "source/utils/normalize.ts" { in const defaultRetryOptions { add { retryOnTimeout: false } } }
+    }
+    step "Take the timeout test out of the limit check, which always threw a `TimeoutError`. A separate check now throws it only when `retryOnTimeout` is falsy. A timeout that passes this check waits for the normal backoff delay." {
+        file "source/core/Ky.ts" {
+            in fn #calculateRetryDelay {
+                replace { $count > $limit || isTimeoutError(error) } => { $count > $limit }
+                add { if (isTimeoutError(error) && !this.#options.retry.retryOnTimeout) { … } } before { if (isHTTPError(error)) { … } }
+            }
+        }
+    }
+    step "Give each attempt after a timeout a signal that is not aborted. A timeout aborts the internal controller, and the old code kept that controller for the whole life of the `Ky` object." {
+        step "Keep the signal of the caller in the new field `#userProvidedAbortSignal`. It comes from `options.signal`, or from the input `Request`. The combined signal of the first attempt does not change." {
+            file "source/core/Ky.ts" {
+                add { readonly #userProvidedAbortSignal?: AbortSignal; }
+                in fn constructor {
+                    replace { const originalSignal = $signal; } => { this.#userProvidedAbortSignal = $signal; }
+                    replace { originalSignal ? AbortSignal.any([originalSignal, $internal]) : $other } => { this.#userProvidedAbortSignal ? AbortSignal.any([this.#userProvidedAbortSignal, $internal]) : $other }
+                }
+            }
+        }
+        step "When the internal controller is aborted, `#fetch` makes a new controller, a new combined signal, and a new `Request` with that signal. This occurs before the `beforeRequest` hooks run. The `beforeRetry` hooks run earlier, so after a timeout they still receive the request with the aborted signal. The options object that hooks receive is cached, so its `signal` can also stay the aborted one." {
+            file "source/core/Ky.ts" {
+                replace { readonly #abortController?: AbortController; } => { #abortController?: AbortController; }
+                in fn #fetch { add { if (this.#abortController?.signal.aborted) { … } } unlike { { signal : this . #options … } }: "the new request takes the new combined signal; the wait in `#retry` stops using that signal" }
+            }
+        }
+        step "The wait between attempts now listens only to the signal of the caller. With the combined signal, the wait after a timeout would reject at once. Where `AbortSignal.any` exists, an abort by the caller still stops the wait. Without `AbortSignal.any`, the wait now ignores that abort." {
+            file "source/core/Ky.ts" {
+                in fn #retry {
+                    replace { delay(ms, {signal: this.#options.signal}) } => { delay(ms, this.#userProvidedAbortSignal ? {signal: this.#userProvidedAbortSignal} : {}) }
+                    add comment "// Only use user-provided signal for delay, not our internal abortController" before { await delay(…); }
+                }
+            }
+        }
+    }
+    step "Test `retryOnTimeout` against a server that answers later than the 500 ms timeout." {
+        file "test/retry.ts" {
+            step "The slow handlers wait with the promise version of `setTimeout`." {
+                add { import {setTimeout as delay} from 'node:timers/promises'; }
+            }
+            step "With no option, the call rejects with `TimeoutError` after one request." {
+                add { test('retryOnTimeout: false (default) - does not retry on timeout', …); }
+            }
+            step "With `true`, two timeouts and then a fast answer give the fixture after three requests." {
+                add { test('retryOnTimeout: true - retries on timeout', …); }
+            }
+            step "With `true` and `limit: 2`, a server that never answers in time gets three requests. The call then rejects with `TimeoutError`." {
+                add { test('retryOnTimeout: true - respects retry limit on timeout', …); }
+            }
+        }
+    }
+}
+
+step "Add the option `retry.shouldRetry`, a function that decides if ky retries after a failure. It can return its answer directly or as a promise. It takes precedence over the timeout, status code, and `Retry-After` checks, but not over `limit` or `methods`." {
+    step "Declare the option and the public type of its argument." {
+        step "`ShouldRetryState` holds the `error` and the `retryCount`, which is 1 for the first retry. The package exports the type. The doc comment of `shouldRetry` says that it runs before any other retry validation, but the limit check runs first." {
+            file "source/types/retry.ts" {
+                add type ShouldRetryState
+                in type RetryOptions { add { shouldRetry?: (state: ShouldRetryState) => boolean | undefined | Promise<boolean | undefined>; } }
+            }
+            file "source/types/options.ts" { replace { export type {RetryOptions} from './retry.js'; } => { export type {RetryOptions, ShouldRetryState} from './retry.js'; } }
+            file "source/index.ts" { in use "./types/options.js" { add { ShouldRetryState } } }
+        }
+        step "The normalized retry options stay fully required, except that `shouldRetry` can be absent. It has no default value." {
+            file "source/types/options.ts" { replace { retry: Required<RetryOptions> } => { retry: Required<Omit<RetryOptions, 'shouldRetry'>> & Pick<RetryOptions, 'shouldRetry'> } }
+            file "source/utils/normalize.ts" {
+                add type InternalRetryOptions
+                rewrite { Required<RetryOptions> } => { InternalRetryOptions }
+            }
+        }
+    }
+    step "Call `shouldRetry` after the limit check and before all other checks. Ky does not call it for a request whose method is not in `retry.methods`, because such a request never enters the retry code." {
+        step "`false` throws the original error. `true` returns the backoff delay at once, so it also ignores a `Retry-After` header. Any other value continues with the default checks. If the function throws or rejects, that error rejects the call in place of the request error." {
+            file "source/core/Ky.ts" {
+                in fn #calculateRetryDelay { add { if (this.#options.retry.shouldRetry !== undefined) { … } } after { if (this.#retryCount > …) { … } } }
+            }
+        }
+        step "`#calculateRetryDelay` becomes async so that it can await the function. `#retry` awaits the delay before it applies the `maxSafeTimeout` cap." {
+            file "source/core/Ky.ts" {
+                wrap { #calculateRetryDelay(error: unknown) { … } } => { async … }
+                in fn #retry { replace { this.#calculateRetryDelay(error) } => { await this.#calculateRetryDelay(error) } }
+            }
+        }
+    }
+    step "Wrap a thrown value that is not an `Error` instance in the new class `NonError`, so that `shouldRetry` always receives an `Error`. Only `shouldRetry` sees the wrapper. The caller and the `beforeRetry` hooks still get the original value." {
+        step "`NonError` keeps the thrown value in `value`. Its message is the thrown string, or the string `message` of a thrown object. For all other values, or when the property access throws, it is `Non-error value was thrown`." {
+            add file "source/errors/NonError.ts"
+        }
+        step "Make the wrapper before the `shouldRetry` check." {
+            file "source/core/Ky.ts" {
+                add { import {NonError} from '../errors/NonError.js'; }
+                in fn #calculateRetryDelay { add { const errorObject = error instanceof Error ? error : new NonError(error); } after { if (this.#retryCount > …) { … } } }
+            }
+        }
+        step "The package does not export `NonError`. A comment in the index file gives the reason: it is an implementation detail with no stable API yet." {
+            file "source/index.ts" {
+                add comment "// Intentionally not exporting this for now as it's just an implementation detail and we don't want to commit to a certain API yet at least.\n// export {NonError} from './errors/NonError.js';" after { export {isKyError, isHTTPError, isTimeoutError} from './utils/type-guards.js'; }
+            }
+        }
+    }
+    step "Test the return values, the argument, and the failures of `shouldRetry`. No new test covers `NonError`, a `Retry-After` header with `true`, or an abort by the caller." {
+        file "test/retry.ts" {
+            step "`true` retries, also after a timeout with `retryOnTimeout: false`. A plain function and an async function give the same result: the fixture after three requests." {
+                add { test('shouldRetry: returns true - forces retry bypassing all checks', …); }
+                add { test('shouldRetry: works with synchronous function', …); }
+                add { test('shouldRetry: handles Promise return value correctly', …); }
+            }
+            step "`false` stops after one request, both for status 500 and for a timeout with `retryOnTimeout: true`." {
+                add { test('shouldRetry: returns false - prevents retry', …); }
+                add { test('shouldRetry: precedence over retryOnTimeout', …); }
+            }
+            step "`undefined` and the number 42 use the default checks. Status 500 gets a retry, and status 404 rejects the call after the second request." {
+                add { test('shouldRetry: returns undefined - uses default retry logic', …); }
+                add { test('shouldRetry: non-boolean return values fall through to default logic', …); }
+                add { test('shouldRetry: combines with default status code logic when returning undefined', …); }
+            }
+            step "The argument holds an `HTTPError` that is an `Error` instance. Its `retryCount` is 1, 2, and 3 on successive failures." {
+                add { test('shouldRetry: receives correct state object', …); }
+                add { test('shouldRetry: receives proper Error instance even for HTTPError', …); }
+                add { test('shouldRetry: retryCount starts at 1 for first retry', …); }
+            }
+            step "The function can decide by the type of the error. One test forces a retry for status 429 and leaves status 500 to the default checks. The other test retries only a `TimeoutError`." {
+                add { test('shouldRetry: custom business logic with HTTPError', …); }
+                add { test('shouldRetry: works with TimeoutError', …); }
+            }
+            step "An error that the function throws, or a promise that it rejects, becomes the error of the ky call." {
+                add { test('shouldRetry: error propagates if shouldRetry throws', …); }
+                add { test('shouldRetry: error propagates if shouldRetry returns rejected Promise', …); }
+            }
+        }
+    }
+}
+
+step "Permit more time in existing tests that measure durations. The code comments give system overhead and slow CI as the reason." {
+    step "The two jitter tests permit 50 % above the longest expected delay, not 20 %. The limits become 450, 900, and 1800 ms for full jitter, and 750 ms with `backoffLimit: 500`." {
+        file "test/retry.ts" {
+            text "Add 20% tolerance for system overhead" => "Add 50% tolerance for system overhead and CI variability"
+            step "Raise the three limits of the full jitter test." {
+                replace { delays[0] <= 360 } => { delays[0] <= 450 }
+                replace { delays[1] <= 720 } => { delays[1] <= 900 }
+                replace { delays[2] <= 1440 } => { delays[2] <= 1800 }
+            }
+            step "Raise the one limit that the three delays share in the `backoffLimit` test." {
+                rewrite { delays[$i] <= 600 } => { delays[$i] <= 750 }
+            }
+        }
+    }
+    step "On CI, `withPerformance` permits an offset of 700 ms from Node.js 22 on. Before, it permitted 500 ms from Node.js 24 on, and 300 ms for Node.js 22 and 23. The offsets for older versions on CI (300 ms) and for local runs (200 ms) stay." {
+        file "test/helpers/with-performance.ts" {
+            replace { nodeVersion >= 24 ? 500 : 300 } => { nodeVersion >= 22 ? 700 : 300 }
+            text "Node.js 24 has higher overhead on CI (~400-450ms)" => "Node.js 22+ has higher overhead on CI (~400-650ms)"
+        }
+    }
+}
+
+step "Describe the two options in the `retry` section of the readme." {
+    step "List the defaults `false` and `undefined`. The sentence about the fields of `retry` now also names `backoffLimit`, `delay`, and `jitter`, which it left out before." {
+        file "readme.md" changed {
+            insert "- `retryOnTimeout`: `false`\n- `shouldRetry`: `undefined`\n" after "- `jitter`: `undefined`\n"
+            replace "`afterStatusCodes`, and `maxRetryAfter` fields" => "`afterStatusCodes`, `maxRetryAfter`, `backoffLimit`, `delay`, `jitter`, `retryOnTimeout`, and `shouldRetry` fields"
+        }
+        step "Name the purpose of each added field at the end of the sentence." {
+            file "readme.md" changed {
+                replace "time, and maximum [" => "time, maximum ["
+                insert ", backoff limit, delay calculation function, retry jitter, timeout retry behavior, and custom retry logic" before ".\n\nIf `retry` is a number"
+            }
+        }
+    }
+    step "Explain both options, and the difference between `shouldRetry` and the `beforeRetry` hook. The text says that `shouldRetry` is called before any other retry check. In the code, the `methods` and `limit` checks come first." {
+        file "readme.md" changed {
+            replace "Retries are not triggered following" => "The `retryOnTimeout` option determines whether to retry when a request times out. By default, retries are not triggered following"
+            insert "\nThe `shouldRetry` option provides custom retry logic that **takes precedence over all other retry checks**. This function is called first, before any other retry validation.\n\n**Note:** This is different from the `beforeRetry` hook:\n- `shouldRetry`: Controls WHETHER to retry (called before the retry decision is made)\n- `beforeRetry`: Called AFTER retry is confirmed, allowing you to modify the request\n\nThe function receives a state object with the error and retry count (starts at 1 for the first retry), and should return:\n- `true` to force a retry (bypasses `retryOnTimeout`, status code checks, and other validations)\n- `false` to prevent a retry (no retry will occur)\n- `undefined` to use the default retry logic (`retryOnTimeout`, status codes, etc.)\n" after "following a [timeout](#timeout).\n"
+        }
+    }
+    step "Add an example for each option, and give the two existing examples a title." {
+        file "readme.md" changed {
+            insert "\n**General example**\n" before "\n```js\nimport ky from 'ky';\n\nconst json = await ky('https://example.com', {\n\tretry: {\n\t\tlimit: 10,"
+            insert "\n**Retrying on timeout:**\n\n```js\nimport ky from 'ky';\n\nconst json = await ky('https://example.com', {\n\ttimeout: 5000,\n\tretry: {\n\t\tlimit: 3,\n\t\tretryOnTimeout: true\n\t}\n}).json();\n```\n\n**Using jitter to prevent thundering herd:**\n" after "\t\tbackoffLimit: 3000\n\t}\n}).json();\n```\n"
+        }
+        step "The `shouldRetry` example forces a retry for status 429 on the first two retries. It stops on all other 4xx failures and leaves the rest to the default checks." {
+            file "readme.md" changed {
+                insert "**Custom retry logic:**\n\n```js\nimport ky, {HTTPError} from 'ky';\n\nconst json = await ky('https://example.com', {\n\tretry: {\n\t\tlimit: 3,\n\t\tshouldRetry: ({error, retryCount}) => {\n\t\t\t// Retry on specific business logic errors from API\n\t\t\tif (error instanceof HTTPError) {\n\t\t\t\tconst status = error.response.status;\n\n\t\t\t\t// Retry on 429 (rate limit) but only for first 2 attempts\n\t\t\t\tif (status === 429 && retryCount <= 2) {\n\t\t\t\t\treturn true;\n\t\t\t\t}\n\n\t\t\t\t// Don't retry on 4xx errors except rate limits\n\t\t\t\tif (status >= 400 && status < 500) {\n\t\t\t\t\treturn false;\n\t\t\t\t}\n\t\t\t}\n\n\t\t\t// Use default retry logic for other errors\n\t\t\treturn undefined;\n\t\t}\n\t}\n}).json();\n```\n\n" before "> [!NOTE]\n> Chromium-based"
+            }
+        }
+    }
+}

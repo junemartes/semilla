@@ -1,0 +1,179 @@
+step "A seek outside the input now sets ARCHIVE_ERRNO_MISC and the message `Seek position is outside the input`. The check applies to SEEK_SET and SEEK_CUR, when the target is before the start or after the end of the input. The seek returned ARCHIVE_FATAL with no error before, and it still returns ARCHIVE_FATAL. The seekable zip reader reaches this error when a Zip64 locator or end record gives an offset after the end of the file." {
+    file "libarchive/archive_read.c" {
+        in fn __archive_read_filter_seek {
+            add { archive_set_error(&f->archive->archive, ARCHIVE_ERRNO_MISC, "Seek position is outside the input"); } before { r = ARCHIVE_FATAL; }
+        }
+    }
+}
+
+step "The rpm filter now reports `Truncated rpm file` with ARCHIVE_ERRNO_FILE_FORMAT when a look-ahead in the prologue finds too little input. This covers an incomplete header intro and an input that ends directly after a header or in its zero padding. Both cases returned ARCHIVE_FATAL with no error before. A failed upstream read at these places also gets this text, which replaces its own error." {
+    file "libarchive/archive_read_support_filter_rpm.c" {
+        rewrite { if (h == NULL) return (ARCHIVE_FATAL); } => {
+            if (h == NULL) {
+                archive_set_error(&f->archive->archive, ARCHIVE_ERRNO_FILE_FORMAT, "Truncated rpm file");
+                return (ARCHIVE_FATAL);
+            }
+        }
+    }
+}
+
+step "The ar reader now reports `Truncated input file` when the input ends inside the GNU filename table (the `//` entry). The code is ARCHIVE_ERRNO_MISC, not the ARCHIVE_ERRNO_FILE_FORMAT that most of this change uses. The header read still returns ARCHIVE_FATAL. A client read error or a failed buffer allocation at this place also gets this text, which replaces its own error." {
+    file "libarchive/archive_read_support_format_ar.c" {
+        in fn _ar_read_header {
+            replace { if ((b = __archive_read_ahead(a, strtab_size, NULL)) == NULL) return (ARCHIVE_FATAL); } => {
+                if ((b = __archive_read_ahead(a, strtab_size, NULL)) == NULL) {
+                    archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC, "Truncated input file");
+                    return (ARCHIVE_FATAL);
+                }
+            }
+        }
+    }
+}
+
+step "The cpio warning `Skipped N bytes before finding valid header` now has the code ARCHIVE_ERRNO_FILE_FORMAT, where archive_errno() was 0 before. This applies to the search for a newc header and to the search for an odc or afio header. The text and the ARCHIVE_WARN result stay the same. bsdcpio passes the code to lafe_errc, so its message now ends with the system text for that code." {
+    file "libarchive/archive_read_support_format_cpio.c" {
+        rewrite { archive_set_error(&a->archive, 0, $..message) } => { archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT, $..message) }
+    }
+}
+
+step "The RAR reader now reports `Truncated RAR file header` with ARCHIVE_ERRNO_FILE_FORMAT when the input ends inside a block header. This applies to the main header and to a comment, service, or end block with the HD_ADD_SIZE_PRESENT flag. Both cases returned ARCHIVE_FATAL with no error before. A client read error at these places also gets the new text." {
+    file "libarchive/archive_read_support_format_rar.c" {
+        in fn archive_read_format_rar_read_header {
+            rewrite { if ((h = __archive_read_ahead(a, skip, NULL)) == NULL) return (ARCHIVE_FATAL); } => {
+                if ((h = __archive_read_ahead(a, skip, NULL)) == NULL) {
+                    archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT, "Truncated RAR file header");
+                    return (ARCHIVE_FATAL);
+                }
+            }
+        }
+    }
+}
+
+step "The RAR5 reader now reports `Truncated or invalid number` with ARCHIVE_ERRNO_FILE_FORMAT when a variable-length number has no last byte. This happens when the input ends inside the number, or after 10 continuation bytes without an overflow. read_var returned ARCHIVE_FATAL with no error before. It still returns ARCHIVE_EOF with no error when no byte is left." {
+    file "libarchive/archive_read_support_format_rar5.c" {
+        in fn read_var {
+            replace {
+                /* Either all 10 bytes had their continuation bit set (a malformed
+                 * varint), or fewer than 10 bytes were available and none of them
+                 * terminated the value (a truncated archive). Both are errors. */
+                return ARCHIVE_FATAL;
+            } => {
+                /* Either all 10 bytes had their continuation bit set (a malformed
+                 * varint), or fewer than 10 bytes were available and none of them
+                 * terminated the value (a truncated archive). Both are errors. */
+                archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT, "Truncated or invalid number");
+                return ARCHIVE_FATAL;
+            }
+        }
+    }
+}
+
+step "The tar reader now sets ARCHIVE_ERRNO_FILE_FORMAT and a message on failures in the volume header, the sparse map, and the metadata lines. The return codes stay the same. One silent failure stays in gnu_sparse_10_read: a sparse map whose padding goes past the entry still returns ARCHIVE_FATAL with no message." {
+    file "libarchive/archive_read_support_format_tar.c" {
+        step "A GNU volume header (type `V`) with a negative size, or a size above pathname_limit, now reports `Invalid size in volume header`. The parameter `a` is now used, so its `UNUSED` cast goes." {
+            in fn header_volume {
+                remove { (void)a; }
+                add { archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT, "Invalid size in volume header"); } before { return (ARCHIVE_FATAL); }
+            }
+        }
+        step "A character that is not a decimal digit in a GNU sparse 1.0 map now reports `Invalid number in sparse map`. gnu_sparse_10_atol returns ARCHIVE_WARN, and its caller turns this into ARCHIVE_FATAL." {
+            in fn gnu_sparse_10_atol {
+                replace { if (*p < '0' || *p >= '0' + base) return (ARCHIVE_WARN); } => {
+                    if (*p < '0' || *p >= '0' + base) {
+                        archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT, "Invalid number in sparse map");
+                        return (ARCHIVE_WARN);
+                    }
+                }
+            }
+        }
+        step "The message `Missing end of line in sparse map` replaces a TODO comment after the digit loop. No input reaches this line now, because readline returns only lines that end with a newline." {
+            in fn gnu_sparse_10_atol {
+                replace {
+                    /* TODO: Error message. */
+                    return (ARCHIVE_WARN);
+                } => {
+                    archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT, "Missing end of line in sparse map");
+                    return (ARCHIVE_WARN);
+                }
+            }
+        }
+        step "readline now reports `Truncated tar archive detected while reading metadata` when the input ends before a line starts or in the middle of a line. A client read error also gets this text, which replaces the error of the client." {
+            in fn readline {
+                replace {
+                    if (tar_flush_unconsumed(a, unconsumed) != ARCHIVE_OK) { return (ARCHIVE_FATAL); }
+                    t = __archive_read_ahead(a, 1, &bytes_read);
+                    if ($no_data) return (ARCHIVE_FATAL);
+                } => {
+                    if (tar_flush_unconsumed(a, unconsumed) != ARCHIVE_OK) { return (ARCHIVE_FATAL); }
+                    t = __archive_read_ahead(a, 1, &bytes_read);
+                    if ($no_data) {
+                        archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT, "Truncated tar archive detected while reading metadata");
+                        return (ARCHIVE_FATAL);
+                    }
+                }
+                in stmt { for (;;) } {
+                    replace { if ($no_data) return (ARCHIVE_FATAL); } => {
+                        if ($no_data) {
+                            archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT, "Truncated tar archive detected while reading " "metadata");
+                            return (ARCHIVE_FATAL);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The zip reader now sets ARCHIVE_ERRNO_FILE_FORMAT and a message on three failures that returned ARCHIVE_FATAL with no error. Two silent failures stay in slurp_central_directory: an input that ends before the next record signature, or inside a 46-byte directory record." {
+    file "libarchive/archive_read_support_format_zip.c" {
+        step "A local file header with the flags for encryption, strong encryption, and an encrypted central directory now reports `Encrypted central directory is unsupported`. The entry is still marked as having encrypted metadata." {
+            in fn zip_read_local_file_header {
+                add { archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT, "Encrypted central directory is unsupported"); } after { archive_entry_set_is_metadata_encrypted(entry, 1); }
+            }
+        }
+        step "The streaming reader now reports `Truncated ZIP file header` when fewer than 4 bytes are left in its search for the next header. bsdtar printed `(null)` as the error for such a file before. A client read error at this place also gets this text." {
+            in fn archive_read_format_zip_streamable_read_header {
+                replace { if (p == NULL) return (ARCHIVE_FATAL); } => {
+                    if (p == NULL) {
+                        archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT, "Truncated ZIP file header");
+                        return (ARCHIVE_FATAL);
+                    }
+                }
+            }
+        }
+        step "The seekable reader now reports `Truncated ZIP central directory` when fewer than 20 bytes are left in its search for the start of the central directory. A client read error at this place also gets this text." {
+            in fn slurp_central_directory {
+                replace { if ((p = __archive_read_ahead(a, 20, &bytes_avail)) == NULL) return ARCHIVE_FATAL; } => {
+                    if ((p = __archive_read_ahead(a, 20, &bytes_avail)) == NULL) {
+                        archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT, "Truncated ZIP central directory");
+                        return ARCHIVE_FATAL;
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The new test test_read_error_state requires an error code and an error string after each failed read of a cut or damaged archive. It covers 31 archives: 15 that it writes and 16 reference files of other tests. A failure is a result of ARCHIVE_WARN or lower." {
+    step "The file holds the table of archives, and test_read_error_state calls sweep for each one. It skips a format that this build cannot write." {
+        add file "libarchive/test/test_read_error_state.c"
+        file "libarchive/test/test_read_error_state.c" { add { #include "test.h"
+            … enum { FMT_USTAR, … }; } }
+    }
+    step "write_sample writes four entries to an archive in memory: a file, a directory, a symlink, and a file with a name above 100 characters. It leaves out an entry that the format refuses. It returns NULL when set_format fails." {
+        file "libarchive/test/test_read_error_state.c" { add fn write_sample }
+    }
+    step "check_error ignores results above ARCHIVE_WARN, such as ARCHIVE_RETRY and ARCHIVE_EOF. For the others, it asserts that archive_errno() is not 0 and that archive_error_string() is not NULL." {
+        file "libarchive/test/test_read_error_state.c" { add fn check_error }
+    }
+    step "read_through checks open, next_header, the data read or skip, and close. It clears the error before each next_header and before close, so an old error cannot hide a missing one. It does not clear the error before a data operation, so an error from the header of the entry satisfies the check there." {
+        file "libarchive/test/test_read_error_state.c" { add fn read_through }
+    }
+    step "sweep cuts the archive at up to 300 lengths, and it inverts one byte at up to 300 positions. An archive below 300 bytes gets each length and each position. Each variant runs as a seekable buffer and as a stream that cannot seek, with the data read and with the data skipped. The first failure ends the sweep of that archive." {
+        file "libarchive/test/test_read_error_state.c" { add fn sweep }
+    }
+    step "The Automake and CMake builds compile the new test file into libarchive_test." {
+        file "Makefile.am" changed { insert "\tlibarchive/test/test_read_error_state.c \\\n" before "\tlibarchive/test/test_read_extract.c \\\n" }
+        file "libarchive/test/CMakeLists.txt" changed { insert "    test_read_error_state.c\n" before "    test_read_extract.c\n" }
+    }
+}

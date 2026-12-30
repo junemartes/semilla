@@ -1,0 +1,70 @@
+step "The parser result now records the value of an accepted AM/PM word. In fuzzy mode, later separate AM/PM words no longer change the hour. The first accepted word wins, so an English `a` after a time also blocks a later `PM`." {
+    file "dateutil/parser.py" {
+        step "The parser result gets an `ampm` field for this value." {
+            in class _result { add { "ampm" } after { "tzoffset" } }
+        }
+        step "Each AM/PM word starts as valid. In fuzzy mode, it becomes invalid when `ampm` is already set. Without fuzzy mode, a set `ampm` does not make a word invalid." {
+            in fn _parse {
+                add { val_is_ampm = True } before { if res.hour is None: … }
+                add { if fuzzy and res.ampm is not None: val_is_ampm = False } before { if res.hour is None: … }
+            }
+        }
+        step "Only a valid word changes the hour and sets `ampm`. A number directly followed by AM/PM, such as `3AM` or `3 AM`, does not set `ampm`. A later AM/PM word can therefore still change that hour in fuzzy mode." {
+            in fn _parse {
+                wrap {
+                    if value == 1 and res.hour < 12:
+                        res.hour += 12
+                    elif value == 0 and res.hour == 12:
+                        res.hour = 0
+                } => {
+                    if val_is_ampm:
+                        …
+                        res.ampm = value
+                }
+            }
+        }
+    }
+}
+
+step "Fuzzy mode now ignores an AM/PM word that has no usable hour, instead of raising `ValueError`. Without fuzzy mode, the parser still raises the same errors. The parser drops an ignored word and does not add it to the `fuzzy_with_tokens` tokens." {
+    file "dateutil/parser.py" {
+        step "In fuzzy mode, a word with no hour yet is now invalid, such as `a` in `I have a meeting`. The hour range check becomes an `elif`. In fuzzy mode, a word with an hour outside 0 to 12 is also invalid." {
+            in fn _parse {
+                replace {
+                    if res.hour is None:
+                        raise ValueError('No hour specified with AM or PM flag.')
+                    # If AM/PM is found, it's a 12 hour clock, so raise an error for invalid range
+                    if $c:
+                        raise ValueError('Invalid hour specified for 12-hour clock.')
+                } => {
+                    if res.hour is None:
+                        if fuzzy:
+                            val_is_ampm = False
+                        else:
+                            raise ValueError('No hour specified with ' +
+                                             'AM or PM flag.')
+                    elif $c:
+                        # If AM/PM is found, it's a 12 hour clock, so raise
+                        # an error for invalid range
+                        if fuzzy:
+                            val_is_ampm = False
+                        else:
+                            raise ValueError('Invalid hour specified for ' +
+                                             '12-hour clock.')
+                }
+            }
+        }
+    }
+}
+
+step "The `parse` docstring now lists an invalid date as a cause of `ValueError`. It also documents an overflow error for too large values, which it spells `OverFlowError`. The Python exception is `OverflowError`." {
+    file "dateutil/parser.py" {
+        doc fn parse in class parser
+    }
+}
+
+step "A new test parses four sentences in fuzzy mode. Two have `a` or `am` but no time, and expect only the date. Two have `3:00 AM` or `3:00AM` plus `AM/PM`, and expect 03:00." {
+    file "dateutil/test/test.py" {
+        add fn testFuzzyAMPMProblem
+    }
+}

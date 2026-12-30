@@ -1,0 +1,86 @@
+step "A required block with a tag such as `if` or a nested `block` could crash the parser with an internal error. The parser now rejects any body node that is not `Output`, with the usual `TemplateSyntaxError`. An empty body, whitespace, and comments stay valid. The `# type: ignore` comment that hid this error from mypy is gone." {
+    file "src/jinja2/parser.py" {
+        in fn parse_block {
+            replace {
+                if node.required and not all(
+                    isinstance(child, nodes.TemplateData) and child.data.isspace()
+                    for body in node.body
+                    for child in body.nodes  # type: ignore
+                ):
+                    $fail
+            } => {
+                if node.required:
+                    for body_node in node.body:
+                        if not isinstance(body_node, nodes.Output) or any(
+                            not isinstance(output_node, nodes.TemplateData)
+                            or not output_node.data.isspace()
+                            for output_node in body_node.nodes
+                        ):
+                            $fail
+            }
+        }
+    }
+}
+
+step "`test_invalid_required` now checks each accepted and rejected body separately. Before, the first render raised inside the shared `pytest.raises` block, so the later renders never ran." {
+    file "tests/test_inheritance.py" {
+        in fn test_invalid_required {
+            step "Each parent template now holds one kind of required block. They are empty, blank with a comment, text, nested `block`, and `if`. The `top` template extends the one that the variable `t` names." {
+                replace {
+                    {
+                        "default": "{% block x required %}data {# #}{% endblock %}",
+                        "default1": "{% block x required %}{% block y %}"
+                        "{% endblock %}  {% endblock %}",
+                        "default2": "{% block x required %}{% if true %}"
+                        "{% endif %}  {% endblock %}",
+                        "level1": "{% if default %}{% extends default %}"
+                        "{% else %}{% extends 'default' %}{% endif %}"
+                        "{%- block x %}CHILD{% endblock %}",
+                    }
+                } => {
+                    {
+                        "empty": "{% block x required %}{% endblock %}",
+                        "blank": "{% block x required %} {# c #}{% endblock %}",
+                        "text": "{% block x required %}data {# c #}{% endblock %}",
+                        "block": "{% block x required %}{% block y %}"
+                        "{% endblock %}{% endblock %}",
+                        "if": "{% block x required %}{% if true %}"
+                        "{% endif %}{% endblock %}",
+                        "top": "{% extends t %}{% block x %}CHILD{% endblock %}",
+                    }
+                }
+                replace { env.get_template("level1") } => { env.get_template("top") }
+            }
+            step "The test now asserts that the `empty` and `blank` parents render `CHILD`." {
+                add {
+                    assert t.render(t="empty") == "CHILD"
+                    assert t.render(t="blank") == "CHILD"
+                } after { t = env.get_template(…) }
+            }
+            step "The expected error and its message stay the same. The test stores this `pytest.raises` object in `required_block_check` to use it three times." {
+                move { pytest.raises(…) } => { required_block_check } to let required_block_check
+            }
+            step "Each of the `text`, `block`, and `if` templates must raise the error in its own `with` block. The renders no longer use `assert`." {
+                replace {
+                    assert t.render(default="default")
+                    assert t.render(default="default2")
+                    assert t.render(default="default3")
+                } => {
+                    t.render(t="text")
+                }
+                add {
+                    with required_block_check:
+                        t.render(t="block")
+                    with required_block_check:
+                        t.render(t="if")
+                } after { with pytest.raises(…): … }
+            }
+        }
+    }
+}
+
+step "The changelog for 3.1.3 announces the fix for the compiler error in the empty check of required blocks." {
+    file "CHANGES.rst" changed {
+        insert "-   Fix compiler error when checking if required blocks in parent templates are\n    empty. :pr:`1858`\n\n" before "\nVersion 3.1.2\n"
+    }
+}

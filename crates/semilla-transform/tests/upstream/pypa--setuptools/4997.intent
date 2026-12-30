@@ -1,0 +1,161 @@
+step "`_fetch_build_eggs` no longer resolves requirements with `pkg_resources.working_set`. It now fetches only the listed requirements, one by one. It does not resolve their dependencies or check the installed packages." {
+    file "setuptools/installer.py" {
+        step "The function skips a requirement when its environment marker is false. It passes each other requirement to `_fetch_build_egg_no_warn`, which runs pip with `--no-deps` on a cache miss." {
+            remove { from functools import partial }
+            in fn _fetch_build_eggs {
+                remove { import pkg_resources }
+                replace {
+                    resolved_dists = pkg_resources.working_set.resolve(
+                        _reqs.parse(requires, pkg_resources.Requirement),  # required for compatibility
+                        installer=partial(_fetch_build_egg_no_warn, dist),  # avoid warning twice
+                        replace_conflicting=True,
+                    )
+                } => {
+                    needed_reqs = (
+                        req for req in _reqs.parse(requires) if not req.marker or req.marker.evaluate()
+                    )
+                    resolved_dists = [_fetch_build_egg_no_warn(dist, req) for req in needed_reqs]
+                }
+            }
+        }
+        step "The function puts each egg directory at the front of `sys.path`. It no longer adds the distributions to `pkg_resources.working_set`." {
+            in fn _fetch_build_eggs {
+                replace { pkg_resources.working_set.add(dist, replace=True) } => {
+                    # dist.locate_file('') is the directory containing EGG-INFO, where the importabl
+                    # contents can be found.
+                    sys.path.insert(0, str(dist.locate_file('')))
+                }
+            }
+        }
+    }
+}
+
+step "The egg cache lookup now uses `importlib.metadata` and `packaging`. Bug: it passes each `EGG-INFO` directory as a search path, but `discover` looks for metadata inside a search path. So it finds no cached egg, and pip runs again." {
+    file "setuptools/installer.py" {
+        step "The old code returned a cached egg that fit the requirement and the environment. The new loop gets no candidates. A later fetch of the same egg unpacks over the cached directory, where the rename to `EGG-INFO` should fail." {
+            in fn _fetch_build_egg_no_warn {
+                remove { import pkg_resources }
+                comment "is too complex" => "# noqa: C901  # is too complex (16)  # FIXME\n# Ignore environment markers; if supplied, it is required."
+                comment "Ignore environment markers" => ""
+                replace { environment = pkg_resources.Environment() } => {
+                    cached_dists = metadata.Distribution.discover(
+                        path=glob.glob(f'{eggs_dir}/*.egg/EGG-INFO')
+                    )
+                }
+                replace { pkg_resources.find_distributions(eggs_dir) } => { cached_dists }
+                replace { egg_dist in req and environment.can_add(egg_dist) } => { _dist_matches_req(egg_dist, req) }
+            }
+        }
+        step "The new `_dist_matches_req` compares canonical project names and tests the version against the specifier. It does not check the Python version or the platform of the egg. Unlike the old test, it rejects a pre-release when the specifier names no pre-release." {
+            add fn _dist_matches_req
+            add { import packaging.utils }
+        }
+    }
+}
+
+step "`fetch_build_egg` and `fetch_build_eggs` now return `importlib.metadata` distributions, not `pkg_resources.Distribution` objects. Callers that use `pkg_resources` attributes such as `key` or `location` will fail." {
+    step "A new fetch returns the distribution that it reads from the `EGG-INFO` directory of the installed egg. `wheel.install_as_egg` still imports `pkg_resources`." {
+        file "setuptools/installer.py" {
+            in fn _fetch_build_egg_no_warn {
+                remove {
+                    dist_metadata = pkg_resources.PathMetadata(
+                        dist_location, os.path.join(dist_location, 'EGG-INFO')
+                    )
+                }
+                replace {
+                    return pkg_resources.Distribution.from_filename(
+                        dist_location, metadata=dist_metadata
+                    )
+                } => {
+                    return metadata.Distribution.at(dist_location + '/EGG-INFO')
+                }
+            }
+        }
+    }
+    step "The return annotations now name `metadata.Distribution`. The type-only imports of the `pkg_resources` class go away." {
+        file "setuptools/installer.py" {
+            in fn _fetch_build_eggs {
+                replace { _StrOrIter } => { _reqs._StrOrIter }
+                replace { Distribution } => { metadata.Distribution }
+            }
+            remove { from typing import TYPE_CHECKING }
+            remove { if TYPE_CHECKING: … }
+            replace { from ._reqs import _StrOrIter } => { from ._importlib import metadata }
+        }
+        file "setuptools/dist.py" {
+            remove { from pkg_resources import Distribution as _pkg_resources_Distribution }
+            in fn fetch_build_eggs {
+                replace { _pkg_resources_Distribution } => { metadata.Distribution }
+            }
+        }
+    }
+    step "`test_dist_fetch_build_egg` now compares the `name` of each result with the requirement strings, not the `key`." {
+        file "setuptools/tests/test_dist.py" {
+            in fn test_dist_fetch_build_egg { replace { dist.key } => { dist.name } }
+        }
+    }
+}
+
+step "`strip_marker` now parses the requirement with `packaging.requirements.Requirement`, not with `pkg_resources`. It still returns a copy with no marker." {
+    file "setuptools/installer.py" {
+        add { import packaging.requirements }
+        in fn strip_marker {
+            remove { import pkg_resources }
+            replace { pkg_resources.Requirement.parse(str(req)) } => { packaging.requirements.Requirement(str(req)) }
+        }
+    }
+}
+
+step "`_warn_wheel_not_available` now looks for `wheel` with `metadata.distribution`. It gives the same warning when the package is not found." {
+    file "setuptools/installer.py" {
+        in fn _warn_wheel_not_available {
+            remove { import pkg_resources }
+            replace { pkg_resources.get_distribution('wheel') } => { metadata.distribution('wheel') }
+            replace { pkg_resources.DistributionNotFound } => { metadata.PackageNotFoundError }
+        }
+    }
+}
+
+step "The installer deprecation warning had no due date. It now has the due date 2025-10-31. After that date, the warning is an error if `SETUPTOOLS_ENFORCE_DEPRECATION` is on." {
+    file "setuptools/installer.py" {
+        in class _DeprecatedInstaller {
+            comment "_DUE_DATE not decided yet" => ""
+            add { _DUE_DATE = 2025, 10, 31 }
+        }
+    }
+}
+
+step "The Cygwin path workaround moves from `normpath` to the new helper `_cygwin_patch`, which has a docstring that explains it. The comment that referred to `pkg_resources.normalize_path` goes away. The result of `normpath` stays the same." {
+    file "setuptools/_path.py" {
+        move { os.path.abspath(filename) if sys.platform == 'cygwin' else filename } => { _cygwin_patch(filename) } to fn _cygwin_patch {
+            wrap { os.path.abspath(filename) if sys.platform == 'cygwin' else filename } => {
+                """
+                Contrary to POSIX 2008, on Cygwin, getcwd (3) contains
+                symlink components. Using
+                os.path.abspath() works around this limitation. A fix in os.getcwd()
+                would probably better, in Cygwin even more so, except
+                that this seems to be by design...
+                """
+                return …
+            }
+            add comment "# pragma: nocover" before { os.path.abspath(filename) }
+        }
+        in fn normpath {
+            inline let file
+        }
+    }
+}
+
+step "Comments and a docstring no longer refer to `pkg_resources`. The code of these functions stays the same." {
+    file "setuptools/_normalization.py" {
+        comment "See pkg_resources.safe_name" => ""
+        comment "See pkg_resources._forgiving_version" => ""
+    }
+    file "setuptools/_reqs.py" {
+        text "Replacement for ``pkg_resources.parse_requirements`` that uses ``packaging``." => "Parse requirements."
+    }
+}
+
+step "A news fragment announces the removal of `pkg_resources` from the installer and the deadline 2025-10-31." {
+    add file "newsfragments/4997.feature.rst"
+}

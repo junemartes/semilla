@@ -1,0 +1,39 @@
+step "A shorthand with `NoOptDefVal` can now take the next argument as its value. Before, `-v explicit` set the default and left `explicit` as a positional argument. This applies when the shorthand is alone or last in its cluster." {
+    file "flag.go" {
+        in fn parseSingleShortArg {
+            step "The `NoOptDefVal` branch moves after the next-argument branch, so it applies only when no next argument is taken. The attached-value branch, as in `-farg`, now requires an empty `NoOptDefVal`. The bool test calls `IsBoolFlag()` on the value and does not read `NoOptDefVal`. So a Go bool flag that pflag wraps also takes a following word, because the wrapper has no `IsBoolFlag`." {
+                replace {
+                    if $optionalCond { $..optional } else if len(shorthands) > 1 { $..attached } else if len(args) > 0 { $..next } else { $..missing }
+                } => {
+                    if len(shorthands) > 1 && flag.NoOptDefVal == "" { $..attached } else if len(shorthands) == 1 && len(args) > 0 && (flag.NoOptDefVal == "" || (!strings.HasPrefix(args[0], "-") && !isNoOptBoolValue(flag.Value))) { $..next } else if $optionalCond { $..optional } else { $..missing }
+                }
+            }
+            step "A required-value flag still takes any next argument, also one that starts with `-`. An optional-value flag does not take it when it starts with `-` or its value reports `IsBoolFlag()` true. So a count flag now takes a following word, and fails when that word is not an integer." {
+                comment "// '-f arg'" => "// '-f arg' for required-value flags and eligible optional-value flags"
+            }
+            step "A flag with `NoOptDefVal` still uses that default inside a cluster such as `-fb`. The next letters are parsed as shorthands. The comment now says so." {
+                comment "// '-f' (arg was optional)" => "// '-f' (arg was optional), including '-fb' shorthand clusters"
+            }
+        }
+    }
+}
+
+step "The README describes the cluster behavior: `-abc` uses the default of `-a` and continues with `-b` and `-c`. It names `-a=value` and `-a value` to pass a value. The code does not accept `-a value` for flags that report `IsBoolFlag()` true or for values that start with `-`." {
+    file "README.md" changed {
+        replace "Boolean shorthand flags can be combined with other shorthand flags.\n" => "Boolean shorthand flags can be combined with other shorthand flags. A shorthand\nwith `NoOptDefVal` behaves the same way inside a cluster: for example, if `-a`\nhas a no-option default, `-abc` uses that default for `-a` and continues with\n`-b` and `-c`. To pass an explicit value to such a shorthand, use `-a=value`\nor `-a value`.\n"
+    }
+}
+
+step "New tests cover the explicit value, the cluster, and dash-prefixed values of required flags. No new test covers a bool, count, or Go flag followed by a word." {
+    file "flag_test.go" {
+        step "`-v explicit` must set a string flag that has `NoOptDefVal` to `explicit`." {
+            add fn TestShortFlagNoOptDefValWithExplicitValue
+        }
+        step "`-vb` must give `-v` its default and set the bool flag `-b`." {
+            add fn TestShortFlagNoOptDefValInClusterKeepsCurrentSemantics
+        }
+        step "`-n -1` must give the integer -1, and `-s -pattern` must give the string `-pattern`." {
+            add fn TestShortRequiredFlagAcceptsDashPrefixedValue
+        }
+    }
+}

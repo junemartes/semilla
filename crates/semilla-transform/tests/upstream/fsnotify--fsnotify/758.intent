@@ -1,0 +1,65 @@
+step "Test scripts get a `repeat n` command that runs the script n times to catch low-probability failures. Without it, a script still runs once, directly on the calling test." {
+    step "`repeat` takes exactly one integer. A value that does not parse, or 0, stops the test with an error. With several `repeat` lines, the last one wins." {
+        file "helpers_test.go" {
+            in fn parseScript {
+                add { repeat = 1 } before { do = make(…) }
+                add { case "repeat": … } before { case "skip", "require": … }
+            }
+        }
+    }
+    step "The script execution goes into a `run` function. For n above 1, each run is a subtest `#00`, `#01`, and so on, and the loop stops after the first failure. A negative n passes the zero check, so the script runs zero times and the test passes." {
+        file "helpers_test.go" {
+            in fn parseScript {
+                wrap { w.collect(t) … cmpEvents(t, tmp, ev, newEvents(t, want)) } => {
+                    run := func(t *testing.T) {
+                        …
+                    }
+                    if repeat == 1 {
+                        run(t)
+                    } else {
+                        for i := range repeat {
+                            t.Run(fmt.Sprintf("#%02d", i), run)
+                            if t.Failed() {
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "Each run now creates its own collector and watcher, but all runs share one temporary directory that is not cleared. A later run can fail on leftovers, for example when `mkdir` finds the directory already there. A `watchlist` path assertion also prefixes its arguments again on each run, so a second run compares wrong paths." {
+        file "helpers_test.go" {
+            in fn parseScript {
+                remove { w = newCollector(t) }
+                add { w := newCollector(t) } before { w.collect(t) }
+                replace { d() } => { d(w.w) }
+            }
+        }
+    }
+    step "The contributor guide documents `repeat n` and says that the runs stop on the first failure. No test script in the tree uses the command yet." {
+        file "CONTRIBUTING.md" changed {
+            insert "    repeat n            # Run this test n times; useful for testing low-probability test failures.\n                        # Tests abort on the first failure.\n" after "Platform doesn't support device nodes.\n"
+        }
+    }
+}
+
+step "Each queued script action now receives the watcher as a parameter, so one action list works with the new watcher of every run. The actions still capture the outer `t`, not the subtest `t`. With n above 1, their errors go to the parent test, and a fatal error calls `FailNow` on the parent from the subtest." {
+    file "helpers_test.go" {
+        in fn parseScript {
+            replace { make([]func(), 0, len(cmds)) } => { make([]func(*Watcher), 0, len(cmds)) }
+            rewrite { do = append(do, func() { $..b }) } => { do = append(do, func(w *Watcher) { $..b }) }
+            rewrite { w.w } => { w }
+        }
+    }
+}
+
+step "`cmpEvents` sorts both event lists with `slices.SortFunc` instead of `sort.Slice`. The order by event string changes from descending to ascending. Both lists use the same order, so only the order in the failure diff changes." {
+    file "helpers_test.go" {
+        in fn cmpEvents {
+            rewrite { sort.Slice($s, func(i, j int) bool { return $s[i].String() > $s[j].String() }) } => { slices.SortFunc($s, func(a, b Event) int { return cmp.Compare(a.String(), b.String()) }) }
+        }
+        add { "cmp" } before { "fmt" }
+        remove { "sort" }
+    }
+}

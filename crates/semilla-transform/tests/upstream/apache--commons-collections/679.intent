@@ -1,0 +1,32 @@
+step "Deserialization of `HashBag` and `TreeBag` now throws `InvalidObjectException` for an entry count below 1. Before, that count went into the map and into the total size. So `contains` was true even for a count of 0 or less. An `int` overflow in `add` can give such a count, and that bag now fails to deserialize." {
+    file "src/main/java/org/apache/commons/collections4/bag/AbstractMapBag.java" {
+        add { import java.io.InvalidObjectException; }
+        in fn doReadObject { add { if (count < 1) { … } } }
+    }
+}
+step "`HashMultiSet` gets the same check in its base class: an entry count below 1 in the stream now throws `InvalidObjectException`. Before, that count went into the map and into the total size. An `int` overflow in `add` can give such a count, and that multiset now fails to deserialize." {
+    file "src/main/java/org/apache/commons/collections4/multiset/AbstractMapMultiSet.java" {
+        add { import java.io.InvalidObjectException; }
+        in fn doReadObject { add { if (count < 1) { … } } }
+    }
+}
+step "New tests check that a patched stream with an entry count of 0 or -7 fails with `InvalidObjectException`. They cover `HashBag` and `HashMultiSet`, but not `TreeBag`." {
+    step "The `HashBag` test serializes one element with the count `0x11223344`. It overwrites those four bytes with each bad count before it reads the stream." {
+        file "src/test/java/org/apache/commons/collections4/bag/HashBagTest.java" {
+            add { import static org.junit.jupiter.api.Assertions.assertThrows; }
+            add { import java.io.ByteArrayInputStream; … import java.io.ObjectOutputStream; }
+            add { import org.junit.jupiter.api.Test; }
+            add fn replaceInt
+            add fn testDeserializeRejectsNonPositiveCount
+        }
+    }
+    step "The `HashMultiSet` test does the same for a multiset. Its own copy of `replaceInt` throws `IllegalStateException` when the stream does not contain the marker." {
+        file "src/test/java/org/apache/commons/collections4/multiset/HashMultiSetTest.java" {
+            add { import static org.junit.jupiter.api.Assertions.assertThrows; }
+            add { import java.io.ByteArrayInputStream; … import java.io.ObjectOutputStream; }
+            add { import org.junit.jupiter.api.Test; }
+            add fn replaceInt
+            add fn testDeserializeRejectsNonPositiveCount
+        }
+    }
+}

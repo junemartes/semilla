@@ -1,0 +1,42 @@
+step "Move the file loader out of `main.c` to prepare for a libjq. `slurp_file` becomes `jv_load_file` in the new file `jv_file.c`, with the same parameters and body." {
+    step "The body does not change. An open or read failure still returns an invalid value with a message. Non-raw mode still does not report JSON parse errors to the caller. It still passes `strlen(buf)` to the parser, although nothing NUL-terminates `buf`." {
+        file "main.c" {
+            move { jv slurp_file … } to file "jv_file.c" {
+                rename fn slurp_file => jv_load_file
+            }
+        }
+        add file "jv_file.c"
+    }
+    step "The prototype moves from `main.h` to the new header `jv_file.h` under the new name. The header has an include guard and includes only `jv.h`." {
+        file "main.h" {
+            move { jv slurp_file(const char*, int); } to file "jv_file.h" {
+                rename slurp_file => jv_load_file
+            }
+        }
+        add file "jv_file.h"
+    }
+    step "`--argfile`, `-f` program files and `~/.jq` loading now call `jv_load_file`, with the same raw flags as before." {
+        rewrite { slurp_file($..a) } => { jv_load_file($..a) }
+        file "main.c" {
+            add { #include "jv_file.h" } after { #include "jv.h" }
+        }
+    }
+}
+step "Delete `main.h`, whose only declaration was `slurp_file`. `builtin.c` includes `jv_file.h` in its place; it already includes `compile.h` directly." {
+    remove file "main.h"
+    file "builtin.c" {
+        add { #include "jv_file.h" } after { #include "jv_aux.h" }
+        remove { #include "main.h" }
+    }
+}
+step "Add `jv_file.c` and `jv_file.h` to the source lists of the build. `JQ_INCS` still names the deleted `main.h`, so `make dist` has no file to copy for that entry." {
+    file "Makefile.am" changed {
+        replace "jv_parse.h jv_unicode.h locfile.h opcode.h opcode_list.h parser.y\t\\\n  jv_utf8_tables.h" => "jv_file.h jv_parse.h jv_unicode.h locfile.h opcode.h opcode_list.h \t\\\n  parser.y jv_utf8_tables.h"
+        replace "builtin.c jv.c\t\t\\\n  jv_parse.c jv_print.c jv_dtoa.c jv_unicode.c jv_aux.c jv_alloc.c\t\\\n  jq_test.c" => "builtin.c \t\\\n  jv.c jv_parse.c jv_print.c jv_dtoa.c jv_unicode.c jv_aux.c jv_file.c\t\\\n  jv_alloc.c jq_test.c"
+    }
+}
+step "Add the missing newline at the end of `Makefile.am`." {
+    file "Makefile.am" changed {
+        insert "\n" at end
+    }
+}

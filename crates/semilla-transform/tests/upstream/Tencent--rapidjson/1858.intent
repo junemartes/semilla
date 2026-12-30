@@ -1,0 +1,528 @@
+step "Detect C++11 from `__cplusplus`, and change what the `noexcept` macros expand to." {
+    file "include/rapidjson/rapidjson.h" {
+        step "The new macro `RAPIDJSON_HAS_CXX11` is true when `__cplusplus` is at least 201103L. A user can define it first to override this test." {
+            add { #ifndef RAPIDJSON_HAS_CXX11 … #endif } before { #ifndef RAPIDJSON_HAS_CXX11_RVALUE_REFS }
+        }
+        step "When `RAPIDJSON_HAS_CXX11` is true, the rvalue reference and `noexcept` macros default to 1. The old compiler tests now run only when it is false." {
+            replace {
+                #ifndef RAPIDJSON_HAS_CXX11_RVALUE_REFS
+                #if defined(__clang__)
+                …
+                #endif
+                #endif
+            } => {
+                #ifndef RAPIDJSON_HAS_CXX11_RVALUE_REFS
+                #if RAPIDJSON_HAS_CXX11
+                #define RAPIDJSON_HAS_CXX11_RVALUE_REFS 1
+                #elif defined(__clang__)
+                …
+                #endif
+                #endif
+            }
+            replace {
+                #if defined(__clang__)
+                #define RAPIDJSON_HAS_CXX11_NOEXCEPT __has_feature(cxx_noexcept)
+            } => {
+                #if RAPIDJSON_HAS_CXX11
+                #define RAPIDJSON_HAS_CXX11_NOEXCEPT 1
+                #elif defined(__clang__)
+                #define RAPIDJSON_HAS_CXX11_NOEXCEPT __has_feature(cxx_noexcept)
+            }
+        }
+        step "Without `noexcept` support, `RAPIDJSON_NOEXCEPT` now expands to `throw()`. It was empty before. A definition that the user makes first is now kept." {
+            add { #ifndef RAPIDJSON_NOEXCEPT } before {
+                #if RAPIDJSON_HAS_CXX11_NOEXCEPT
+                #define RAPIDJSON_NOEXCEPT noexcept
+            }
+            replace {
+                #define RAPIDJSON_NOEXCEPT /* noexcept */
+                #endif
+            } => {
+                #define RAPIDJSON_NOEXCEPT throw()
+                #endif
+            }
+            add { #endif } before { #ifndef RAPIDJSON_HAS_CXX11_TYPETRAITS }
+        }
+        step "With `RAPIDJSON_ASSERT_THROWS`, `RAPIDJSON_NOEXCEPT_ASSERT(x)` is now always `assert(x)`. Before, it did nothing when the compiler had `noexcept`, so a failed condition passed silently." {
+            replace {
+                #ifdef RAPIDJSON_ASSERT_THROWS
+                #if RAPIDJSON_HAS_CXX11_NOEXCEPT
+                #define RAPIDJSON_NOEXCEPT_ASSERT(x)
+                #else
+                #include <cassert>
+                #define RAPIDJSON_NOEXCEPT_ASSERT(x) assert(x)
+                #endif // RAPIDJSON_HAS_CXX11_NOEXCEPT
+                #else
+                …
+                #endif
+            } => {
+                #ifdef RAPIDJSON_ASSERT_THROWS
+                #include <cassert>
+                #define RAPIDJSON_NOEXCEPT_ASSERT(x) assert(x)
+                #else
+                …
+                #endif
+            }
+        }
+    }
+}
+
+step "Make `CrtAllocator` comparable: any two instances are equal, because the class has no state. `StdAllocator` uses `==` of its base allocator. `Free` also gets the mark `RAPIDJSON_NOEXCEPT`." {
+    file "include/rapidjson/allocators.h" {
+        in class CrtAllocator {
+            replace { static void Free(void *ptr) { RAPIDJSON_FREE(ptr); } } => {
+                static void Free(void *ptr) RAPIDJSON_NOEXCEPT { RAPIDJSON_FREE(ptr); }
+
+                bool operator==(const CrtAllocator&) const RAPIDJSON_NOEXCEPT {
+                    return true;
+                }
+                bool operator!=(const CrtAllocator&) const RAPIDJSON_NOEXCEPT {
+                    return false;
+                }
+            }
+        }
+    }
+}
+
+step "Make `MemoryPoolAllocator` copyable: copies share one set of chunks through a reference count. Before, the copy operations were private and had no body. The count is a plain `size_t`, so copies in different threads need external locking." {
+    file "include/rapidjson/allocators.h" {
+        in class MemoryPoolAllocator {
+            step "The state that copies share moves out of the object into one block. The block holds `SharedData` and, directly after it, the first `ChunkHeader`." {
+                step "`ChunkHeader` moves to the top of the class, unchanged. After it come `SharedData`, the aligned sizes of both headers, and two helpers that compute addresses in the block. `kDefaultChunkCapacity` moves there too, and its type changes from `int` to `size_t`." {
+                    move { struct ChunkHeader { … }; } to before { public: } {
+                        replace { struct ChunkHeader { $..fields }; } => {
+                            struct ChunkHeader {
+                                $..fields
+                            };
+
+                            struct SharedData {
+                                ChunkHeader *chunkHead;  //!< Head of the chunk linked-list. Only the head chunk serves allocation.
+                                BaseAllocator* ownBaseAllocator; //!< base allocator created by this object.
+                                size_t refcount;
+                                bool ownBuffer;
+                            };
+
+                            static const size_t SIZEOF_SHARED_DATA = RAPIDJSON_ALIGN(sizeof(SharedData));
+                            static const size_t SIZEOF_CHUNK_HEADER = RAPIDJSON_ALIGN(sizeof(ChunkHeader));
+
+                            static inline ChunkHeader *GetChunkHead(SharedData *shared)
+                            {
+                                return reinterpret_cast<ChunkHeader*>(reinterpret_cast<uint8_t*>(shared) + SIZEOF_SHARED_DATA);
+                            }
+                            static inline uint8_t *GetChunkBuffer(SharedData *shared)
+                            {
+                                return reinterpret_cast<uint8_t*>(shared->chunkHead) + SIZEOF_CHUNK_HEADER;
+                            }
+
+                            static const size_t kDefaultChunkCapacity = RAPIDJSON_ALLOCATOR_DEFAULT_CHUNK_CAPACITY; //!< Default chunk capacity.
+                        }
+                    }
+                    remove { static const int kDefaultChunkCapacity = …; }
+                }
+                step "The members `chunkHead_` and `ownBaseAllocator_` become `chunkHead` and `ownBaseAllocator` of `SharedData`. The flag `ownBuffer` replaces the pointer `userBuffer_`: it tells whether the destructor frees the block." {
+                    remove { ChunkHeader *chunkHead_; }
+                    remove { BaseAllocator* ownBaseAllocator_; }
+                    remove { void *userBuffer_; }
+                }
+                step "The object keeps the chunk size and the base allocator pointer, and gets a pointer to the shared data." {
+                    add { SharedData *shared_; }
+                }
+            }
+            step "The constructors create the shared block, and the new public copy operations share it. In the constructor with a chunk size, `RAPIDJSON_ASSERT` fails if the base allocator or the block is null. The user buffer must hold both headers after its alignment. The parameter comment is not updated and still names only `sizeof(ChunkHeader)`." {
+                step "The constructor with a chunk size now allocates the block at once and is `explicit`. Before, the first `Malloc` made the first allocation. The user-buffer constructor puts both headers into the buffer, so less capacity remains. The copy constructor and the assignment take the pointers of `rhs` and add one reference." {
+                    replace {
+                        static const bool kNeedFree = false;    //!< Tell users that no need to call Free() with this allocator. (concept Allocator)
+
+    //! Constructor with chunkSize.
+    /*! \param chunkSize The size of memory chunk. The default is kDefaultChunkSize.
+        \param baseAllocator The allocator for allocating memory chunks.
+    */
+    MemoryPoolAllocator(size_t chunkSize = kDefaultChunkCapacity, BaseAllocator* baseAllocator = 0) :
+        chunkHead_(0), chunk_capacity_(chunkSize), userBuffer_(0), baseAllocator_(baseAllocator), ownBaseAllocator_(0)
+    {
+    }
+
+    //! Constructor with user-supplied buffer.
+    /*! The user buffer will be used firstly. When it is full, memory pool allocates new chunk with chunk size.
+
+        The user buffer will not be deallocated when this allocator is destructed.
+
+        \param buffer User supplied buffer.
+        \param size Size of the buffer in bytes. It must at least larger than sizeof(ChunkHeader).
+        \param chunkSize The size of memory chunk. The default is kDefaultChunkSize.
+        \param baseAllocator The allocator for allocating memory chunks.
+    */
+    MemoryPoolAllocator(void *buffer, size_t size, size_t chunkSize = kDefaultChunkCapacity, BaseAllocator* baseAllocator = 0) :
+        chunkHead_(0), chunk_capacity_(chunkSize), userBuffer_(buffer), baseAllocator_(baseAllocator), ownBaseAllocator_(0)
+    {
+        RAPIDJSON_ASSERT(buffer != 0);
+        RAPIDJSON_ASSERT(size > sizeof(ChunkHeader));
+        chunkHead_ = reinterpret_cast<ChunkHeader*>(buffer);
+        chunkHead_->capacity = size - sizeof(ChunkHeader);
+        chunkHead_->size = 0;
+        chunkHead_->next = 0;
+    }
+                    } => {
+                        static const bool kNeedFree = false;    //!< Tell users that no need to call Free() with this allocator. (concept Allocator)
+
+    //! Constructor with chunkSize.
+    /*! \param chunkSize The size of memory chunk. The default is kDefaultChunkSize.
+        \param baseAllocator The allocator for allocating memory chunks.
+    */
+    explicit
+    MemoryPoolAllocator(size_t chunkSize = kDefaultChunkCapacity, BaseAllocator* baseAllocator = 0) :
+        chunk_capacity_(chunkSize),
+        baseAllocator_(baseAllocator ? baseAllocator : RAPIDJSON_NEW(BaseAllocator)()),
+        shared_(static_cast<SharedData*>(baseAllocator_ ? baseAllocator_->Malloc(SIZEOF_SHARED_DATA + SIZEOF_CHUNK_HEADER) : 0))
+    {
+        RAPIDJSON_ASSERT(baseAllocator_ != 0);
+        RAPIDJSON_ASSERT(shared_ != 0);
+        if (baseAllocator) {
+            shared_->ownBaseAllocator = 0;
+        }
+        else {
+            shared_->ownBaseAllocator = baseAllocator_;
+        }
+        shared_->chunkHead = GetChunkHead(shared_);
+        shared_->chunkHead->capacity = 0;
+        shared_->chunkHead->size = 0;
+        shared_->chunkHead->next = 0;
+        shared_->ownBuffer = true;
+        shared_->refcount = 1;
+    }
+
+    //! Constructor with user-supplied buffer.
+    /*! The user buffer will be used firstly. When it is full, memory pool allocates new chunk with chunk size.
+
+        The user buffer will not be deallocated when this allocator is destructed.
+
+        \param buffer User supplied buffer.
+        \param size Size of the buffer in bytes. It must at least larger than sizeof(ChunkHeader).
+        \param chunkSize The size of memory chunk. The default is kDefaultChunkSize.
+        \param baseAllocator The allocator for allocating memory chunks.
+    */
+    MemoryPoolAllocator(void *buffer, size_t size, size_t chunkSize = kDefaultChunkCapacity, BaseAllocator* baseAllocator = 0) :
+        chunk_capacity_(chunkSize),
+        baseAllocator_(baseAllocator),
+        shared_(static_cast<SharedData*>(AlignBuffer(buffer, size)))
+    {
+        RAPIDJSON_ASSERT(size >= SIZEOF_SHARED_DATA + SIZEOF_CHUNK_HEADER);
+        shared_->chunkHead = GetChunkHead(shared_);
+        shared_->chunkHead->capacity = size - SIZEOF_SHARED_DATA - SIZEOF_CHUNK_HEADER;
+        shared_->chunkHead->size = 0;
+        shared_->chunkHead->next = 0;
+        shared_->ownBaseAllocator = 0;
+        shared_->ownBuffer = false;
+        shared_->refcount = 1;
+    }
+
+    MemoryPoolAllocator(const MemoryPoolAllocator& rhs) RAPIDJSON_NOEXCEPT :
+        chunk_capacity_(rhs.chunk_capacity_),
+        baseAllocator_(rhs.baseAllocator_),
+        shared_(rhs.shared_)
+    {
+        RAPIDJSON_NOEXCEPT_ASSERT(shared_->refcount > 0);
+        ++shared_->refcount;
+    }
+    MemoryPoolAllocator& operator=(const MemoryPoolAllocator& rhs) RAPIDJSON_NOEXCEPT
+    {
+        RAPIDJSON_NOEXCEPT_ASSERT(rhs.shared_->refcount > 0);
+        ++rhs.shared_->refcount;
+
+        this->~MemoryPoolAllocator();
+        baseAllocator_ = rhs.baseAllocator_;
+        chunk_capacity_ = rhs.chunk_capacity_;
+        shared_ = rhs.shared_;
+        return *this;
+    }
+                    }
+                }
+                step "The public definitions replace the private declarations. The assignment adds the new reference before it releases the old state, so a self-assignment is safe." {
+                    remove { MemoryPoolAllocator(const MemoryPoolAllocator& rhs); }
+                    remove { MemoryPoolAllocator& operator=(const MemoryPoolAllocator& rhs); }
+                }
+            }
+            step "The new `AlignBuffer` moves an unaligned user buffer up to the next multiple of `sizeof(void*)` and subtracts the skipped bytes from the size. It asserts that the buffer is not null." {
+                replace { bool AddChunk(size_t capacity) { $..body } } => {
+                    bool AddChunk(size_t capacity) {
+                        $..body
+                    }
+
+                    static inline void* AlignBuffer(void* buf, size_t &size)
+                    {
+                        RAPIDJSON_NOEXCEPT_ASSERT(buf != 0);
+                        const uintptr_t mask = sizeof(void*) - 1;
+                        const uintptr_t ubuf = reinterpret_cast<uintptr_t>(buf);
+                        if (RAPIDJSON_UNLIKELY(ubuf & mask)) {
+                            const uintptr_t abuf = (ubuf + mask) & ~mask;
+                            RAPIDJSON_ASSERT(size >= abuf - ubuf);
+                            buf = reinterpret_cast<void*>(abuf);
+                            size -= abuf - ubuf;
+                        }
+                        return buf;
+                    }
+                }
+            }
+            step "The destructor of a shared allocator only subtracts one reference. The last owner frees the added chunks, the shared block if `ownBuffer` is true, and the owned base allocator. The destructor also gets the mark `RAPIDJSON_NOEXCEPT`." {
+                in fn ~MemoryPoolAllocator {
+                    add { RAPIDJSON_NOEXCEPT }
+                    replace { Clear(); RAPIDJSON_DELETE(ownBaseAllocator_); } => {
+                        if (shared_->refcount > 1) {
+                            --shared_->refcount;
+                            return;
+                        }
+                        Clear();
+                        BaseAllocator *a = shared_->ownBaseAllocator;
+                        if (shared_->ownBuffer) {
+                            baseAllocator_->Free(shared_);
+                        }
+                        RAPIDJSON_DELETE(a);
+                    }
+                }
+            }
+            step "`Clear` frees every chunk except the first one and sets the size of that chunk to 0. It does this for all copies, so their memory blocks also become invalid. It gets the mark `RAPIDJSON_NOEXCEPT` and asserts that the reference count is above 0." {
+                replace {
+                    void Clear() {
+                        while (chunkHead_ && chunkHead_ != userBuffer_) {
+                            ChunkHeader* next = chunkHead_->next;
+                            baseAllocator_->Free(chunkHead_);
+                            chunkHead_ = next;
+                        }
+                        if (chunkHead_ && chunkHead_ == userBuffer_)
+                            chunkHead_->size = 0; // Clear user buffer
+                    }
+                } => {
+                    void Clear() RAPIDJSON_NOEXCEPT {
+                        RAPIDJSON_NOEXCEPT_ASSERT(shared_->refcount > 0);
+                        for (;;) {
+                            ChunkHeader* c = shared_->chunkHead;
+                            if (!c->next) {
+                                break;
+                            }
+                            shared_->chunkHead = c->next;
+                            baseAllocator_->Free(c);
+                        }
+                        shared_->chunkHead->size = 0;
+                    }
+                }
+                in fn Clear { text "the user-supplied buffer" => "the first/user one" }
+            }
+            step "The other functions reach the chunk list through `shared_`." {
+                step "`Capacity`, `Size`, `Realloc` and `AddChunk` use `shared_->chunkHead` in place of `chunkHead_`." {
+                    in fn Capacity { replace { chunkHead_ } => { shared_->chunkHead } }
+                    in fn Size { replace { chunkHead_ } => { shared_->chunkHead } }
+                    in fn Realloc { rewrite { chunkHead_->$f } => { shared_->chunkHead->$f } }
+                    in fn AddChunk { rewrite { chunkHead_ } => { shared_->chunkHead } }
+                }
+                step "`Malloc` drops the null test of the list head, because a first chunk now always exists. It marks the branch for a full chunk as unlikely." {
+                    in fn Malloc {
+                        replace { chunkHead_ == 0 || $full } => { RAPIDJSON_UNLIKELY($full) }
+                        rewrite { chunkHead_->$f } => { shared_->chunkHead->$f }
+                    }
+                }
+                step "`Malloc` and `Realloc` get the data address from `GetChunkBuffer`." {
+                    rewrite { reinterpret_cast<char *>(chunkHead_) + RAPIDJSON_ALIGN(sizeof(ChunkHeader)) } => { GetChunkBuffer(shared_) }
+                }
+                step "`AddChunk` still creates a missing base allocator, which now happens only after the user-buffer constructor. Only the copy that runs `AddChunk` gets the new pointer. If another copy with a null pointer adds a chunk later, it creates a second one, overwrites `ownBaseAllocator`, and leaks the first. If the last copy never got a pointer, its destructor frees the added chunks through a null `baseAllocator_`." {
+                    in fn AddChunk {
+                        replace { ownBaseAllocator_ } => { shared_->ownBaseAllocator }
+                        replace { reinterpret_cast<ChunkHeader*>(baseAllocator_->Malloc(RAPIDJSON_ALIGN(sizeof(ChunkHeader)) + capacity)) } => { static_cast<ChunkHeader*>(baseAllocator_->Malloc(SIZEOF_CHUNK_HEADER + capacity)) }
+                    }
+                }
+            }
+            step "`Capacity`, `Size`, `Malloc` and `Realloc` now assert that the reference count is above 0. `Realloc` does this only for a pointer that is not null, and otherwise leaves the check to `Malloc`." {
+                in fn Capacity {
+                    replace { size_t capacity = 0; } => {
+                        RAPIDJSON_NOEXCEPT_ASSERT(shared_->refcount > 0);
+                        size_t capacity = 0;
+                    }
+                }
+                in fn Size {
+                    replace { size_t size = 0; } => {
+                        RAPIDJSON_NOEXCEPT_ASSERT(shared_->refcount > 0);
+                        size_t size = 0;
+                    }
+                }
+                in fn Malloc {
+                    replace { if (!size) return NULL; } => {
+                        RAPIDJSON_NOEXCEPT_ASSERT(shared_->refcount > 0);
+                        if (!size)
+                            return NULL;
+                    }
+                }
+                in fn Realloc {
+                    replace { if (newSize == 0) return NULL; } => {
+                        RAPIDJSON_NOEXCEPT_ASSERT(shared_->refcount > 0);
+                        if (newSize == 0)
+                            return NULL;
+                    }
+                }
+            }
+            step "`Capacity`, `Size` and `Free` get the mark `RAPIDJSON_NOEXCEPT`, and new public functions tell whether two allocators share their chunks." {
+                step "`Capacity` gets only the mark." {
+                    replace { size_t Capacity() const { $..body } } => {
+                        size_t Capacity() const RAPIDJSON_NOEXCEPT {
+                            $..body
+                        }
+                    }
+                }
+                step "After `Size` comes the new `Shared()`. It returns true when the reference count is more than 1." {
+                    replace { size_t Size() const { $..body } } => {
+                        size_t Size() const RAPIDJSON_NOEXCEPT {
+                            $..body
+                        }
+
+    //! Whether the allocator is shared.
+    /*! \return true or false.
+    */
+                        bool Shared() const RAPIDJSON_NOEXCEPT {
+                            RAPIDJSON_NOEXCEPT_ASSERT(shared_->refcount > 0);
+                            return shared_->refcount > 1;
+                        }
+                    }
+                }
+                step "After `Free`, which still does nothing, come `==` and `!=`. Two allocators are equal only when they point to the same `SharedData`." {
+                    replace { static void Free(void *ptr) { (void)ptr; } } => { static void Free(void *ptr) RAPIDJSON_NOEXCEPT { (void)ptr; } }
+                    add {
+                        bool operator==(const MemoryPoolAllocator& rhs) const RAPIDJSON_NOEXCEPT { … }
+                        //! Compare (inequality) with another MemoryPoolAllocator
+                        bool operator!=(const MemoryPoolAllocator& rhs) const RAPIDJSON_NOEXCEPT { … }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Add `StdAllocator`, an allocator for STL containers and `std::basic_string` that takes its memory from a RapidJSON allocator." {
+    file "include/rapidjson/allocators.h" {
+        step "Three new public function templates allocate, resize and free arrays of `T` through `Realloc` of a RapidJSON allocator." {
+            step "`Realloc` takes counts of elements. It checks only by `RAPIDJSON_NOEXCEPT_ASSERT` that the byte sizes fit in `size_t`, so a build without assertions can overflow. `Malloc` resizes from a null pointer. `Free` resizes to 0, which releases memory for `CrtAllocator` and does nothing for `MemoryPoolAllocator`." {
+                replace {
+                    template <typename BaseAllocator = CrtAllocator>
+                    class MemoryPoolAllocator {
+                        $..body
+                    };
+                } => {
+                    template <typename BaseAllocator = CrtAllocator>
+                    class MemoryPoolAllocator {
+                        $..body
+                    };
+
+
+                    template<typename T, typename A>
+                    inline T* Realloc(A& a, T* old_p, size_t old_n, size_t new_n)
+                    {
+                        RAPIDJSON_NOEXCEPT_ASSERT(old_n <= SIZE_MAX / sizeof(T) && new_n <= SIZE_MAX / sizeof(T));
+                        return static_cast<T*>(a.Realloc(old_p, old_n * sizeof(T), new_n * sizeof(T)));
+                    }
+
+                    template<typename T, typename A>
+                    inline T *Malloc(A& a, size_t n = 1)
+                    {
+                        return Realloc<T, A>(a, NULL, 0, n);
+                    }
+
+                    template<typename T, typename A>
+                    inline void Free(A& a, T *p, size_t n = 1)
+                    {
+                        static_cast<void>(Realloc<T, A>(a, p, n, 0));
+                    }
+                }
+            }
+        }
+        step "`StdAllocator<T, BaseAllocator>` derives from `std::allocator<T>` and holds a copy of the base allocator. Two instances are equal when their base allocators are equal." {
+            step "`allocate` returns null when the base allocator fails, and does not throw `std::bad_alloc`. The class has `Malloc`, `Realloc` and `Free`, but not `kNeedFree`, which the RapidJSON Allocator concept also requires. It uses members of `std::allocator` that C++20 removes, such as `pointer` and `construct`. The specialization for `void`, in the same statement, defines no `allocate`, no `Malloc` and no comparison." {
+                add { #include <memory> }
+                add { template <typename T, typename BaseAllocator = CrtAllocator> class StdAllocator : public std::allocator<T> { … }; template <typename BaseAllocator> class StdAllocator<void, BaseAllocator> : public std::allocator<void> { … }; }
+            }
+            step "Compilers that define `__GNUC__` do not report `-Weffc++` for these classes. The code comment gives the reason: `std::allocator` can safely be inherited." {
+                add {
+                    #ifdef __GNUC__
+                    RAPIDJSON_DIAG_PUSH
+                    RAPIDJSON_DIAG_OFF(effc++) // std::allocator can safely be inherited
+                    #endif
+                }
+                add {
+                    #ifdef __GNUC__
+                    RAPIDJSON_DIAG_POP
+                    #endif
+                }
+            }
+        }
+    }
+}
+
+step "Test the comparison, the sharing, the user buffers and `StdAllocator`." {
+    file "test/unittest/allocatorstest.cpp" {
+        step "`TestStdAllocator` runs `StdAllocator` on a given base allocator." {
+            step "It checks equality, `address`, `max_size`, array allocation, `Malloc` and `Realloc`. It also builds the alphabet in a `std::basic_string` that uses `StdAllocator`." {
+                add { #include <string> }
+                add { #include <cstring> }
+                add fn TestStdAllocator
+            }
+            step "`TestStdAllocatorData` counts constructions and destructions. The test expects one of each for every object that it creates and destroys." {
+                add struct TestStdAllocatorData
+            }
+        }
+        step "The `CrtAllocator` test runs `TestStdAllocator`. It then expects two instances to be equal before and after an allocation." {
+            replace {
+                CrtAllocator a;
+                TestAllocator(a);
+            } => {
+                CrtAllocator a;
+                TestAllocator(a);
+                TestStdAllocator(a);
+                CrtAllocator a2;
+                EXPECT_TRUE(a == a2);
+                EXPECT_FALSE(a != a2);
+                a2.Free(a2.Malloc(1));
+                EXPECT_TRUE(a == a2);
+                EXPECT_FALSE(a != a2);
+            }
+        }
+        step "The `MemoryPoolAllocator` test covers the new behavior of the pool. It now passes the default chunk capacity explicitly." {
+            step "A new pool has capacity 0. A copy makes `Shared()` true for both. The memory that the copy allocates stays in the pool after the copy is gone, until `Clear`." {
+                replace { TEST(Allocator, MemoryPoolAllocator) { MemoryPoolAllocator<> a; $..rest } } => {
+                    TEST(Allocator, MemoryPoolAllocator) {
+                        const size_t capacity = RAPIDJSON_ALLOCATOR_DEFAULT_CHUNK_CAPACITY;
+                        MemoryPoolAllocator<> a(capacity);
+
+                        a.Clear(); // noop
+                        EXPECT_EQ(a.Size(), 0u);
+                        EXPECT_EQ(a.Capacity(), 0u);
+                        EXPECT_EQ(a.Shared(), false);
+                        {
+                            MemoryPoolAllocator<> a2(a);
+                            EXPECT_EQ(a2.Shared(), true);
+                            EXPECT_EQ(a.Shared(), true);
+                            EXPECT_TRUE(a == a2);
+                            EXPECT_FALSE(a != a2);
+                            a2.Free(a2.Malloc(1));
+                            EXPECT_TRUE(a == a2);
+                            EXPECT_FALSE(a != a2);
+                        }
+                        EXPECT_EQ(a.Shared(), false);
+                        EXPECT_EQ(a.Capacity(), capacity);
+                        EXPECT_EQ(a.Size(), 8u); // aligned
+                        a.Clear();
+                        EXPECT_EQ(a.Capacity(), 0u);
+                        EXPECT_EQ(a.Size(), 0u);
+
+                        $..rest
+                    }
+                }
+            }
+            step "The pool also passes `TestStdAllocator`." {
+                add { TestStdAllocator(a); } before { for (size_t i = 1; i < 1000; i++) { … } }
+            }
+            step "The test assigns a new pool with a base allocator from the caller to `a`. It expects capacity 0 before the first allocation and the full chunk capacity after it." {
+                add { CrtAllocator baseAllocator; … EXPECT_EQ(a.Size(), 8u); } after { for (size_t i = 1; i < 1000; i++) { … } }
+            }
+            step "Two pools use a buffer of 1024 bytes, one from its start and one from its second byte. Both report a capacity above 0, and the second one at least `sizeof(void*)` less than 1024. An allocation of 1 byte gives size 8." {
+                add { { a.Clear(); const size_t bufSize = 1024; char *buffer = (char *)a.Malloc(bufSize); MemoryPoolAllocator<> aligned_a(buffer, bufSize); … } }
+                add { { a.Clear(); const size_t bufSize = 1024; char *buffer = (char *)a.Malloc(bufSize); RAPIDJSON_ASSERT(bufSize % sizeof(void*) == 0); … } }
+            }
+        }
+    }
+}

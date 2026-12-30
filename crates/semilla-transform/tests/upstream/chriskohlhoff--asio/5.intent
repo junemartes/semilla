@@ -1,0 +1,5 @@
+step "Include <string> in error_code.ipp when neither ASIO_WINDOWS nor __CYGWIN__ is defined, for Clang with libc++. The file returns std::string from system_category::message and now includes its header directly. The Windows and Cygwin branch gets no new include." {
+    file "asio/include/asio/impl/error_code.ipp" {
+        add { # include <string> } after { # include <cstring> }
+    }
+}

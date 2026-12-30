@@ -1,0 +1,104 @@
+step "SORT now rejects a LIMIT offset or count that is not an integer in long range. Before, `atoi` converted such text without an error. The new error return does not free the `operations` list or drop the reference to the sorted object. The new parser still accepts an empty string as 0, here and in the other commands below." {
+    file "src/sort.c" {
+        in fn sortCommand {
+            step "The LIMIT values and the range bounds become `long`, the type that the parser writes." {
+                replace { int limit_start = 0, limit_count = -1, start, end; } => { long limit_start = 0, limit_count = -1, start, end; }
+            }
+            step "The first bad value sends an error and returns at once. Unlike the syntax error branch, this return leaks the list and one object reference." {
+                replace {
+                    limit_start = atoi(c->argv[j+1]->ptr);
+                    limit_count = atoi(c->argv[j+2]->ptr);
+                } => {
+                    if ((getLongFromObjectOrReply(c, c->argv[j+1], &limit_start, NULL) != REDIS_OK) ||
+                        (getLongFromObjectOrReply(c, c->argv[j+2], &limit_count, NULL) != REDIS_OK)) return;
+                }
+            }
+        }
+    }
+}
+
+step "LINDEX and LSET now reply with an error for an index that is not an integer in long range. Before, `atoi` converted it without an error. A missing key or a wrong type is still answered before the index is read." {
+    file "src/t_list.c" {
+        step "LINDEX returns the error and reads no element. The list functions still take an `int`, so a larger index is still truncated." {
+            in fn lindexCommand {
+                replace { int index = atoi(c->argv[2]->ptr); } => { long index; }
+                add { if ((…)) return; } before { if (o->encoding == REDIS_ENCODING_ZIPLIST) { … } else … }
+            }
+        }
+        step "LSET returns the error before it converts the list encoding or changes an element. The list functions also truncate its index to `int`." {
+            in fn lsetCommand {
+                replace { int index = atoi(c->argv[2]->ptr); } => { long index; }
+                add { if ((…)) return; } before { listTypeTryConversion(o,value); }
+            }
+        }
+    }
+}
+
+step "LRANGE and LTRIM now reject a start or end that is not an integer in long range. They parse both values before the key lookup. So a bad value gives an error also for a missing key or a key of another type." {
+    file "src/t_list.c" {
+        step "LRANGE stops at the first bad value. With a 64-bit `long`, values outside `int` range are no longer narrowed before the range is clamped." {
+            in fn lrangeCommand {
+                replace { int start = atoi(c->argv[2]->ptr); } => { long start; }
+                replace { int end = atoi(c->argv[3]->ptr); } => { long end; }
+                add { if ((…) || (…)) return; } before { if ((…) == NULL || checkType(c,o,REDIS_LIST)) return; }
+            }
+        }
+        step "LTRIM stops at the first bad value and leaves the list unchanged. Its start and end also become `long`." {
+            in fn ltrimCommand {
+                replace { int start = atoi(c->argv[2]->ptr); } => { long start; }
+                replace { int end = atoi(c->argv[3]->ptr); } => { long end; }
+                add { if ((…) || (…)) return; } before { if ((…) == NULL || checkType(c,o,REDIS_LIST)) return; }
+            }
+        }
+    }
+}
+
+step "LREM now rejects a count that is not an integer in long range. It parses the count before the key lookup, so a missing key with a bad count gives an error." {
+    file "src/t_list.c" {
+        in fn lremCommand {
+            replace { int toremove = atoi(c->argv[2]->ptr); } => { long toremove; }
+            add { if ((…)) return; } before { subject = lookupKeyWriteOrReply(c,c->argv[1],shared.czero); }
+        }
+    }
+}
+
+step "ZUNIONSTORE and ZINTERSTORE now reply with an integer error for a bad key count. Before, `atoi` read non-numeric text as 0, and `2abc` as 2. The overflow test `3+setnum > c->argc` stays, and it can still overflow." {
+    file "src/t_zset.c" {
+        in fn zunionInterGenericCommand {
+            step "`setnum` becomes `long`. A count near `LONG_MAX` can now pass the overflow test and reach the source array allocation." {
+                replace { int i, j, setnum; } => { int i, j; long setnum; }
+            }
+            step "A count that does not parse returns before the check for at least one input key." {
+                replace { setnum = atoi(c->argv[2]->ptr); } => {
+                    if ((getLongFromObjectOrReply(c, c->argv[2], &setnum, NULL) != REDIS_OK))
+                        return;
+                }
+            }
+        }
+    }
+}
+
+step "ZRANGEBYSCORE and ZREVRANGEBYSCORE now reject a LIMIT offset or count that is not an integer in long range. Before, `atoi` converted such text without an error." {
+    file "src/t_zset.c" {
+        in fn genericZrangebyscoreCommand {
+            step "`offset` and `limit` become `long`. Their defaults stay 0 and -1." {
+                replace { int offset = 0, limit = -1; } => { long offset = 0, limit = -1; }
+            }
+            step "The first bad value sends an error and returns before the key lookup." {
+                replace {
+                    offset = atoi(c->argv[pos+1]->ptr);
+                    limit = atoi(c->argv[pos+2]->ptr);
+                } => {
+                    if ((getLongFromObjectOrReply(c, c->argv[pos+1], &offset, NULL) != REDIS_OK) ||
+                        (getLongFromObjectOrReply(c, c->argv[pos+2], &limit, NULL) != REDIS_OK)) return;
+                }
+            }
+        }
+    }
+}
+
+step "A new SORT test runs for each of the six datasets. It checks that `BY weight_* LIMIT 5 5` returns elements 5 to 9 of the sorted result. No added test sends a non-integer argument." {
+    file "tests/unit/sort.tcl" changed {
+        insert "        test \"$title: SORT BY key with limit\" {\n            assert_equal [lrange $result 5 9] [r sort tosort BY weight_* LIMIT 5 5]\n        }\n\n" before "        test \"$title: SORT BY hash field\""
+    }
+}

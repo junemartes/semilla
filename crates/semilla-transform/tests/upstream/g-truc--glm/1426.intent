@@ -1,0 +1,48 @@
+step "The public vector `min`, `max`, `clamp` and `mix` already carried `GLM_CONSTEXPR`, but the helpers they call did not. This adds it to those helpers. `GLM_CONSTEXPR` expands to nothing in SIMD builds, so those builds see no change." {
+    file "glm/detail/func_common.inl" {
+        step "`TMin` and `TMax` call the scalar `min` and `max`. Their call operators can now run at compile time for vector `min` and `max`." {
+            in struct TMin { replace { GLM_FUNC_QUALIFIER T operator()(const T& a, const T& b) { … } } => { GLM_FUNC_QUALIFIER GLM_CONSTEXPR T operator()(const T& a, const T& b) { … } } }
+            in struct TMax { replace { GLM_FUNC_QUALIFIER T operator()(const T& a, const T& b) { … } } => { GLM_FUNC_QUALIFIER GLM_CONSTEXPR T operator()(const T& a, const T& b) { … } } }
+        }
+        step "The generic helpers for vector `min`, `max` and `clamp` become `GLM_CONSTEXPR`. The SIMD specializations for aligned vectors do not change." {
+            rewrite { GLM_FUNC_QUALIFIER static $r call(vec<L, T, Q> const& x, vec<L, T, Q> const& y) } => { GLM_FUNC_QUALIFIER GLM_CONSTEXPR static $r call(vec<L, T, Q> const& x, vec<L, T, Q> const& y) }
+            replace { GLM_FUNC_QUALIFIER static $r call($t const& x, $u const& minVal, $v const& maxVal) } => { GLM_FUNC_QUALIFIER GLM_CONSTEXPR static $r call($t const& x, $u const& minVal, $v const& maxVal) }
+        }
+        step "All six generic `mix` helpers become `GLM_CONSTEXPR`: scalar, vector with one interpolator, and vector with a vector of interpolators. Each form covers both the arithmetic and the `bool` selector version. The `bool` vector helper has a loop, so its compile-time evaluation needs C++14 `constexpr` rules." {
+            rewrite { GLM_FUNC_QUALIFIER static $r call($t const& x, $t const& y, $u const& a) } => { GLM_FUNC_QUALIFIER GLM_CONSTEXPR static $r call($t const& x, $t const& y, $u const& a) }
+        }
+    }
+}
+
+step "New compile-time tests check vector `min` and `max` with `static_assert`. All inputs are 1, so the asserts do not show which argument `min` or `max` selects. No new test covers `clamp` or `mix` at compile time." {
+    file "test/core/core_func_common.cpp" {
+        step "`min_::test_constexpr` exists only when `GLM_HAS_CONSTEXPR` is set. For `vec2` to `vec4`, it compares vector-vector `min` with vector-scalar `min`. For `vec1`, it checks only the vector-vector form." {
+            in namespace min_ {
+                add { #if GLM_HAS_CONSTEXPR } after { static int test() { … } }
+                add fn test_constexpr
+                add { #endif } before { static int min_tern(int a, int b) { … } }
+            }
+        }
+        step "`max_::test_constexpr` makes the same checks for `max`, under the same condition." {
+            in namespace max_ {
+                add { #if GLM_HAS_CONSTEXPR } after { static int test() { … } }
+                add fn test_constexpr
+                add { #endif } after { static int test() { … } }
+            }
+        }
+        step "`main` calls both new tests when `GLM_HAS_CONSTEXPR` is set. Each returns 0, so a failure shows only as a compile error." {
+            in fn main {
+                add {
+                #if GLM_HAS_CONSTEXPR
+                    Error += max_::test_constexpr();
+                #endif
+                } after { Error += max_::test(); }
+                add {
+                #if GLM_HAS_CONSTEXPR
+                    Error += min_::test_constexpr();
+                #endif
+                } after { Error += min_::test(); }
+            }
+        }
+    }
+}

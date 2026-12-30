@@ -1,0 +1,334 @@
+step "The internal hashtable identifies a key by its bytes and an explicit length, not by a terminating NUL. Keys that contain U+0000 or have no terminator can now be stored and found. Every hashtable function that takes a key also takes `key_len`." {
+    step "The hash covers exactly `key_len` bytes. Two keys match only when hash, length, and bytes are equal. Before, `strlen` and `strcmp` stopped at the first NUL." {
+        file "src/hashtable.c" {
+            replace { #define hash_str(key) ((size_t)hashlittle((key), strlen(key), hashtable_seed)) } => { #define hash_str(key, len) ((size_t)hashlittle((key), len, hashtable_seed)) }
+            in fn hashtable_find_pair {
+                replace { strcmp(pair->key, key) == 0 } => { pair->key_len == key_len && memcmp(pair->key, key, key_len) == 0 }
+            }
+        }
+    }
+    step "The lookup, set, delete, and `iter_at` functions take `key_len` after `key` and pass it to the hash and to the comparison." {
+        file "src/hashtable.c" {
+            rewrite { const char *key } => { const char *key, size_t key_len }
+            rewrite { hash_str(key) } => { hash_str(key, key_len) }
+            rewrite { hashtable_find_pair(hashtable, bucket, key, hash) } => { hashtable_find_pair(hashtable, bucket, key, key_len, hash) }
+        }
+        step "`hashtable_del` passes the length on to `hashtable_do_del`." {
+            file "src/hashtable.c" {
+                replace { hashtable_do_del(hashtable, key, hash) } => { hashtable_do_del(hashtable, key, key_len, hash) }
+            }
+        }
+        step "The prototypes in the header take the same parameter. The new comment lines name it `@key`, not `@key_len`." {
+            file "src/hashtable.h" {
+                rewrite { const char *key } => { const char *key, size_t key_len }
+                text "@key: The key\n" => "@key: The key\n@key: The length of key\n"
+                text "@key: The key that the iterator should point to\n" => "@key: The key that the iterator should point to\n@key: The length of key\n"
+            }
+        }
+    }
+    step "The creation of a new pair moves from `hashtable_set` to `init_pair`. `init_pair` copies `key_len` bytes, appends a NUL, and records the length in the pair. It returns NULL when the key is too long or the allocation fails, and `hashtable_set` still returns -1 then." {
+        file "src/hashtable.h" {
+            in struct hashtable_pair { add { size_t key_len; } }
+        }
+        file "src/hashtable.c" {
+            in fn hashtable_set {
+                move comment "offsetof(...) returns the size" to before { if (len >= …) { … } }
+                move { size_t len = strlen(key); … list_init(&pair->ordered_list); } => { pair = init_pair(value, key, key_len, hash); if (!pair) return -1; } to fn init_pair {
+                    replace { size_t len = strlen(key); } => { pair_t *pair; }
+                    add { return pair; }
+                    rewrite { return -1; } => { return NULL; }
+                    replace { len >= $limit } => { key_len >= $limit }
+                    replace { offsetof(pair_t, key) + len + 1 } => { offsetof(pair_t, key) + key_len + 1 }
+                    replace { strncpy(pair->key, key, len + 1); } => { memcpy(pair->key, key, key_len); pair->key[key_len] = '\0'; pair->key_len = key_len; }
+                }
+            }
+        }
+    }
+    step "`hashtable_iter_key_len` returns the stored length of the key at an iterator." {
+        file "src/hashtable.c" { add fn hashtable_iter_key_len }
+        file "src/hashtable.h" { add { size_t hashtable_iter_key_len(void *iter); } before { void *hashtable_iter_value(void *iter); } }
+    }
+}
+
+step "The check for circular references returns the length of its key, because the hashtable now needs the length to find and delete it. The set of detected cycles stays the same." {
+    step "`jsonp_loop_check` writes the `snprintf` result to `*key_len_out` when that pointer is not NULL. It uses the result as the key length with no check for an error or a truncated key." {
+        file "src/jansson_private.h" {
+            add { size_t *key_len_out } after { size_t key_size }
+        }
+        file "src/value.c" {
+            in fn jsonp_loop_check {
+                add { size_t *key_len_out } after { size_t key_size }
+                replace { snprintf(key, key_size, "%p", json); } => { size_t key_len = snprintf(key, key_size, "%p", json); if (key_len_out) *key_len_out = key_len; }
+                replace { hashtable_get(parents, key) } => { hashtable_get(parents, key, key_len) }
+                replace { hashtable_set(parents, key, json_null()) } => { hashtable_set(parents, key, key_len, json_null()) }
+            }
+        }
+    }
+    step "The recursive update, both deep copies, and the dump of an object keep the length in `loop_key_len`. They pass it when they remove the loop key." {
+        file "src/value.c" {
+            in fn do_object_update_recursive { add { size_t loop_key_len; } }
+            in fn json_object_deep_copy { add { size_t loop_key_len; } }
+            in fn json_array_deep_copy { add { size_t loop_key_len; } }
+        }
+        file "src/dump.c" {
+            in fn do_dump { add { size_t loop_key_len; } }
+        }
+        file "src/value.c", "src/dump.c" {
+            rewrite { jsonp_loop_check(parents, $json, loop_key, sizeof(loop_key)) } => { jsonp_loop_check(parents, $json, loop_key, sizeof(loop_key), &loop_key_len) }
+            rewrite { hashtable_del(parents, loop_key) } => { hashtable_del(parents, loop_key, loop_key_len) }
+        }
+    }
+    step "The dump of an array does the same with `key_len`, on the exit for an empty array and on the normal exit." {
+        file "src/dump.c" {
+            in fn do_dump {
+                add { size_t key_len; } after { char key[2 + (sizeof(json) * 2) + 1]; }
+                replace { jsonp_loop_check(parents, json, key, sizeof(key)) } => { jsonp_loop_check(parents, json, key, sizeof(key), &key_len) }
+                rewrite { hashtable_del(parents, key) } => { hashtable_del(parents, key, key_len) }
+            }
+        }
+    }
+}
+
+step "The public API gets object functions that take a key and its length. The key needs no terminating NUL and can contain U+0000. The functions for null-terminated keys now call them with `strlen(key)` and keep their results." {
+    step "`json_object_getn` takes over the lookup of `json_object_get`. It returns NULL for a NULL key or a value that is not an object. `json_object_get` checks for a NULL key before it calls `strlen`." {
+        file "src/value.c" {
+            in fn json_object_get {
+                move { json_object_t *object; … return hashtable_get(&object->hashtable, key); } => { if (!key) return NULL; return json_object_getn(json, key, strlen(key)); } to fn json_object_getn {
+                    replace { hashtable_get(&object->hashtable, key) } => { hashtable_get(&object->hashtable, key, key_len) }
+                }
+            }
+        }
+        file "src/jansson.h" {
+            add { json_t *json_object_getn(const json_t *object, const char *key, size_t key_len) JANSSON_ATTRS((warn_unused_result)); }
+        }
+    }
+    step "`json_object_setn_new_nocheck` takes over the insertion. It steals the reference to `value`, also when it fails. `json_object_set_new_nocheck` releases `value` and returns -1 for a NULL key." {
+        file "src/value.c" {
+            in fn json_object_set_new_nocheck {
+                move { json_object_t *object; … return 0; } => { if (!key) { json_decref(value); return -1; } return json_object_setn_new_nocheck(json, key, strlen(key), value); } to fn json_object_setn_new_nocheck {
+                    replace { hashtable_set(&object->hashtable, key, value) } => { hashtable_set(&object->hashtable, key, key_len, value) }
+                }
+            }
+        }
+        file "src/jansson.h" {
+            add { int json_object_setn_new_nocheck(json_t *object, const char *key, size_t key_len, json_t *value); }
+        }
+    }
+    step "`json_object_setn_new` takes over the UTF-8 check and applies it to `key_len` bytes. It releases `value` and returns -1 for a NULL key or invalid UTF-8. U+0000 passes the check." {
+        file "src/value.c" {
+            in fn json_object_set_new {
+                move { if (!key || !utf8_check_string(key, strlen(key))) { … } return json_object_set_new_nocheck(json, key, value); } => { if (!key) { json_decref(value); return -1; } return json_object_setn_new(json, key, strlen(key), value); } to fn json_object_setn_new {
+                    replace { utf8_check_string(key, strlen(key)) } => { utf8_check_string(key, key_len) }
+                    replace { json_object_set_new_nocheck(json, key, value) } => { json_object_setn_new_nocheck(json, key, key_len, value) }
+                }
+            }
+        }
+        file "src/jansson.h" {
+            add { int json_object_setn_new(json_t *object, const char *key, size_t key_len, json_t *value); }
+        }
+    }
+    step "`json_object_deln` takes over the deletion. It returns -1 for a NULL key, a value that is not an object, or a key that is not found." {
+        file "src/value.c" {
+            in fn json_object_del {
+                move { json_object_t *object; … return hashtable_del(&object->hashtable, key); } => { if (!key) return -1; return json_object_deln(json, key, strlen(key)); } to fn json_object_deln {
+                    replace { hashtable_del(&object->hashtable, key) } => { hashtable_del(&object->hashtable, key, key_len) }
+                }
+            }
+        }
+        file "src/jansson.h" {
+            add { int json_object_deln(json_t *object, const char *key, size_t key_len); }
+        }
+    }
+    step "The inline functions `json_object_setn` and `json_object_setn_nocheck` take a new reference to `value` and then call the matching `_new` function. The caller keeps its own reference." {
+        file "src/jansson.h" {
+            add fn json_object_setn
+            add fn json_object_setn_nocheck
+        }
+    }
+    step "A caller can read the key length during an iteration." {
+        step "`json_object_iter_key_len` returns the key length at an iterator, or 0 for a NULL iterator." {
+            file "src/value.c" { add fn json_object_iter_key_len }
+            file "src/jansson.h" { add { size_t json_object_iter_key_len(void *iter); } }
+        }
+        step "Two new loop macros also set `key_len` for each pair. The `_safe` form reads the next iterator before the body runs, so the body can delete the current key." {
+            file "src/jansson.h" {
+                add macro json_object_keylen_foreach
+                add macro json_object_keylen_foreach_safe
+            }
+        }
+        step "`json_object_iter_at` has no variant with a length. It passes `strlen(key)` and cannot find a key that contains U+0000." {
+            file "src/value.c" {
+                replace { hashtable_iter_at(&object->hashtable, key) } => { hashtable_iter_at(&object->hashtable, key, strlen(key)) }
+            }
+        }
+    }
+    step "The Windows export list gets the five new functions that are not inline." {
+        file "src/jansson.def" changed {
+            insert "    json_object_getn\n" after "    json_object_get\n"
+            insert "    json_object_setn_new\n" after "    json_object_set_new\n"
+            insert "    json_object_setn_new_nocheck\n" after "    json_object_set_new_nocheck\n"
+            insert "    json_object_deln\n" after "    json_object_del\n"
+            insert "    json_object_iter_key_len\n" after "    json_object_iter_key\n"
+        }
+    }
+}
+
+step "Two of the object merge functions use key lengths. `json_object_update`, `json_object_update_missing`, the copy functions, and `json_equal` still use null-terminated keys. They cut a key at its first U+0000." {
+    step "`json_object_update_existing` finds and replaces each key of `other` by its full length." {
+        file "src/value.c" {
+            in fn json_object_update_existing {
+                add { size_t key_len; }
+                replace { json_object_foreach(other, key, value) { $..body } } => { json_object_keylen_foreach(other, key, key_len, value) { $..body } }
+                step "Both calls in the loop pass `key_len`." {
+                    replace { json_object_get(object, key) } => { json_object_getn(object, key, key_len) }
+                    replace { json_object_set_nocheck(object, key, value) } => { json_object_setn_nocheck(object, key, key_len, value) }
+                }
+            }
+        }
+    }
+    step "The recursive update stores each key with its full length. It still looks up the existing value with `json_object_get`, which stops at the first U+0000. For a key with U+0000, it can thus overwrite a nested object instead of merging it, or merge into the value of the shorter key." {
+        file "src/value.c" {
+            in fn do_object_update_recursive {
+                add { size_t key_len; }
+                replace { json_object_foreach(other, key, value) { $..body } } => { json_object_keylen_foreach(other, key, key_len, value) { $..body } }
+                replace { json_object_set_nocheck(object, key, value) } => { json_object_setn_nocheck(object, key, key_len, value) }
+            }
+        }
+    }
+}
+
+step "The parser passes the key length that it already has to the duplicate check and to the insertion. The result of a parse stays the same, because `parse_object` still rejects a key that contains a NUL byte." {
+    file "src/load.c" {
+        in fn parse_object {
+            replace { json_object_get(object, key) } => { json_object_getn(object, key, len) }
+            replace { json_object_set_new_nocheck(object, key, value) } => { json_object_setn_new_nocheck(object, key, len, value) }
+        }
+    }
+}
+
+step "`json_unpack` passes `strlen(key)` to the set of unpacked keys. Results for keys without U+0000 stay the same. The strict check for unrecognized keys sees a key with U+0000 only up to the first NUL. Its error message shows the same shortened key." {
+    file "src/pack_unpack.c" {
+        in fn unpack_object {
+            step "Each unpacked key goes into the set with its `strlen` length." {
+                replace { hashtable_set(&key_set, key, json_null()) } => { hashtable_set(&key_set, key, strlen(key), json_null()) }
+            }
+            step "The strict check computes the length one time for each key and uses it for the lookup and the message." {
+                replace {
+                    const char *key;
+                    /* keys_res is 1 for uninitialized, 0 for success, -1 for error. */
+                    int keys_res = 1;
+                } => {
+                    const char *key;
+                    size_t key_len;
+                    /* keys_res is 1 for uninitialized, 0 for success, -1 for error. */
+                    int keys_res = 1;
+                }
+                replace { json_object_foreach(root, key, value) { if (!hashtable_get(&key_set, key)) { $..body } } } => {
+                    json_object_foreach(root, key, value) {
+                        key_len = strlen(key);
+                        if (!hashtable_get(&key_set, key, key_len)) {
+                            $..body
+                        }
+                    }
+                }
+                replace { strbuffer_append_bytes(&unrecognized_keys, key, strlen(key)) } => { strbuffer_append_bytes(&unrecognized_keys, key, key_len) }
+            }
+        }
+    }
+}
+
+step "The dump writes each object key with its full length, so U+0000 in a key appears as `\\u0000`. Before, it took the length from `strlen(key)`." {
+    step "Without `JSON_SORT_KEYS`, the dump reads the length from the iterator." {
+        file "src/dump.c" {
+            in fn do_dump {
+                add { const size_t key_len = json_object_iter_key_len(iter); }
+                replace { dump_string(key, strlen(key), $..out); if ($sep || do_dump(json_object_iter_value(iter), $..rest)) $fail } => { dump_string(key, key_len, $..out); if ($sep || do_dump(json_object_iter_value(iter), $..rest)) $fail }
+            }
+        }
+    }
+    step "With `JSON_SORT_KEYS`, the dump sorts an array of `struct key_len`, which holds a key pointer and its length." {
+        step "`compare_keys` compares the common length with `memcmp`. When these bytes are equal, the shorter key comes first. The order of keys without U+0000 stays the same." {
+            file "src/dump.c" {
+                add struct key_len
+                in fn compare_keys {
+                    replace { return strcmp(*(const char **)key1, *(const char **)key2); } => {
+                        const struct key_len *k1 = key1;
+                        const struct key_len *k2 = key2;
+                        const size_t min_size = k1->len < k2->len ? k1->len : k2->len;
+                        int res = memcmp(k1->key, k2->key, min_size);
+                        if (res) return res;
+                        return k1->len - k2->len;
+                    }
+                }
+            }
+        }
+        step "`do_dump` fills the array from the iterator. It stores the `size_t` length in an `int` field." {
+            file "src/dump.c" {
+                in fn do_dump {
+                    replace { const char **keys; } => { struct key_len *keys; }
+                    rewrite { sizeof(const char *) } => { sizeof(struct key_len) }
+                    replace { keys[i] = json_object_iter_key(iter); } => { struct key_len *keylen = &keys[i]; keylen->key = json_object_iter_key(iter); keylen->len = json_object_iter_key_len(iter); }
+                }
+            }
+        }
+        step "After the sort, `do_dump` gets each value and writes each key by pointer and length." {
+            file "src/dump.c" {
+                in fn do_dump {
+                    replace { const char *key; json_t *value; key = keys[i]; value = json_object_get(json, key); assert(value); dump_string(key, strlen(key), dump, data, flags); } => { const struct key_len *key; json_t *value; key = &keys[i]; value = json_object_getn(json, key->key, key->len); assert(value); dump_string(key->key, key->len, dump, data, flags); }
+                }
+            }
+        }
+    }
+}
+
+step "A new test program, `test_fixed_size`, checks the functions that take a key length." {
+    step "`test_keylen` gets, sets, and deletes the four keys `test1`, `test`, `tes\\0t`, and `test\\0` in one object, and iterates over them. `test_invalid_keylen` expects failure for a NULL object or key, and no match for length 0. `test_binary_keys` uses the bytes of two integers as keys, but its second lookup reads `key1` again and never `key2`. `test_dump_order` expects insertion order by default and byte order with `JSON_SORT_KEYS` for keys that differ after a U+0000." {
+        add file "test/suites/api/test_fixed_size.c"
+    }
+    step "Both build systems build and run the new test. `test_loadb` moves after `test_load_callback` in both lists, and `test_copy` moves after `test_chaos` in the CMake list. These moves change only the order." {
+        file "CMakeLists.txt" changed {
+            delete "         test_copy\n"
+            insert "         test_copy\n" before "         test_dump\n"
+            insert "         test_fixed_size\n" before "         test_load\n"
+            delete "         test_loadb\n"
+            insert "         test_loadb\n" before "         test_number\n"
+        }
+        file "test/suites/api/Makefile.am" changed {
+            insert "\ttest_fixed_size \\\n" before "\ttest_load \\\n"
+            delete "\ttest_loadb \\\n"
+            insert "\ttest_loadb \\\n" before "\ttest_memory_funcs \\\n"
+            insert "test_fixed_size_SOURCES = test_fixed_size.c util.h\n" before "test_load_SOURCES"
+        }
+    }
+}
+
+step "The documentation describes keys with a length and marks each new function and macro as added in 2.14." {
+    step "The API reference gets one entry for each new lookup, set, and delete function. Each entry names the function for null-terminated keys that it matches." {
+        file "doc/apiref.rst" changed {
+            insert ".. function:: json_t *json_object_getn(const json_t *object, const char *key, size_t key_len)\n\n   .. refcounting:: borrow\n\n   Like :func:`json_object_get`, but give the fixed-length *key* with length *key_len*.\n   See :ref:`fixed_length_keys` for details.\n\n   .. versionadded:: 2.14\n\n" before ".. function:: int json_object_set(json_t *object, const char *key, json_t *value)\n"
+            insert ".. function:: int json_object_setn(json_t *object, const char *key, size_t key_len, json_t *value)\n\n   Like :func:`json_object_set`, but give the fixed-length *key* with length *key_len*.\n   See :ref:`fixed_length_keys` for details.\n\n   .. versionadded:: 2.14\n\n" before ".. function:: int json_object_set_nocheck("
+            insert ".. function:: int json_object_setn_nocheck(json_t *object, const char *key, size_t key_len, json_t *value)\n\n   Like :func:`json_object_set_nocheck`, but give the fixed-length *key* with length *key_len*.\n   See :ref:`fixed_length_keys` for details.\n\n   .. versionadded:: 2.14\n\n" before ".. function:: int json_object_set_new(json_t *object"
+            insert ".. function:: int json_object_setn_new(json_t *object, const char *key, size_t key_len, json_t *value)\n\n   Like :func:`json_object_set_new`, but give the fixed-length *key* with length *key_len*.\n   See :ref:`fixed_length_keys` for details.\n\n   .. versionadded:: 2.14\n\n" before ".. function:: int json_object_set_new_nocheck("
+            insert ".. function:: int json_object_setn_new_nocheck(json_t *object, const char *key, size_t key_len, json_t *value)\n\n   Like :func:`json_object_set_new_nocheck`, but give the fixed-length *key* with length *key_len*.\n   See :ref:`fixed_length_keys` for details.\n\n   .. versionadded:: 2.14\n\n" before ".. function:: int json_object_del("
+            insert ".. function:: int json_object_deln(json_t *object, const char *key, size_t key_len)\n\n   Like :func:`json_object_del`, but give the fixed-length *key* with length *key_len*.\n   See :ref:`fixed_length_keys` for details.\n\n   .. versionadded:: 2.14\n\n" before ".. function:: int json_object_clear("
+        }
+    }
+    step "The iteration part describes the two new macros and `json_object_iter_key_len`. The notes about deletion during iteration now also name `json_object_deln`." {
+        file "doc/apiref.rst" changed {
+            insert " or ``json_object_deln(object, key, key_len)``" after "It's not safe to call ``json_object_del(object, key)``"
+            replace "during iteration. You need to pass\n   an extra ``void *``" => "or ``json_object_deln(object, key, key_len)`` during iteration.\n   You need to pass an extra ``void *``"
+            insert ".. function:: void json_object_keylen_foreach(object, key, key_len, value)\n\n   Like :c:func:`json_object_foreach`, but in *key_len* stored length of the *key*.\n   Example::\n\n       /* obj is a JSON object */\n       const char *key;\n       json_t *value;\n       size_t len;\n\n       json_object_keylen_foreach(obj, key, len, value) {\n            printf(\"got key %s with length %zu\\n\", key, len);\n       }\n\n   **Note:** It's not safe to call ``json_object_deln(object, key, key_len)``\n   during iteration. If you need to, use\n   :func:`json_object_keylen_foreach_safe` instead.\n\n   .. versionadded:: 2.14\n\n\n.. function:: void json_object_keylen_foreach_safe(object, tmp, key, key_len, value)\n\n   Like :func:`json_object_keylen_foreach()`, but it's safe to call\n   ``json_object_deln(object, key, key_len)`` during iteration.\n   You need to pass an extra ``void *`` parameter ``tmp`` that is used for temporary storage.\n\n   .. versionadded:: 2.14\n" before "\nThe following functions can be used to iterate through all key-value\n"
+            insert ".. function:: size_t json_object_iter_key_len(void *iter)\n\n   Extract the associated key length from *iter*.\n\n   .. versionadded:: 2.14\n\n" before ".. function:: json_t *json_object_iter_value("
+        }
+    }
+    step "A new section, \"Fixed-Length keys\", gives two uses: a key inside a larger buffer and a key with U+0000. It lists the new API. Its example gets a nested value by a path with dots and does not copy the path." {
+        file "doc/apiref.rst" changed {
+            insert "\n.. _fixed_length_keys:\n\nFixed-Length keys\n=================\n\nThe Jansson API allows work with fixed-length keys. This can be useful in the following cases:\n\n* The key is contained inside a buffer and is not null-terminated. In this case creating a new temporary buffer is not needed.\n* The key contains U+0000 inside it.\n\nList of API for fixed-length keys:\n\n* :c:func:`json_object_getn`\n* :c:func:`json_object_setn`\n* :c:func:`json_object_setn_nocheck`\n* :c:func:`json_object_setn_new`\n* :c:func:`json_object_setn_new_nocheck`\n* :c:func:`json_object_deln`\n* :c:func:`json_object_iter_key_len`\n* :c:func:`json_object_keylen_foreach`\n* :c:func:`json_object_keylen_foreach_safe`\n\n**Examples:**\n\nTry to write a new function to get :c:struct:`json_t` by path separated by ``.``\n\nThis requires:\n\n* string iterator (no need to modify the input for better performance)\n* API for working with fixed-size keys\n\nThe iterator::\n\n    struct string {\n        const char *string;\n        size_t length;\n    };\n\n    size_t string_try_next(struct string *str, const char *delimiter) {\n        str->string += strspn(str->string, delimiter);\n        str->length = strcspn(str->string, delimiter);\n        return str->length;\n    }\n\n    #define string_foreach(_string, _delimiter) \\\n            for (; string_try_next(&(_string), _delimiter); (_string).string += (_string).length)\n\n\nThe function::\n\n    json_t *json_object_get_by_path(json_t *object, const char *path) {\n        struct string str;\n        json_t *out = object;\n\n        str.string = path;\n\n        string_foreach(str, \".\") {\n            out = json_object_getn(out, str.string, str.length);\n            if (out == NULL)\n                return NULL;\n        }\n\n        return out;\n    }\n\nAnd usage::\n\n    int main(void) {\n        json_t *obj = json_pack(\"{s:{s:{s:b}}}\", \"a\", \"b\", \"c\", 1);\n\n        json_t *c = json_object_get_by_path(obj, \"a.b.c\");\n        assert(json_is_true(c));\n\n        json_decref(obj);\n    }\n" at end
+        }
+    }
+    step "The conformance page now says that U+0000 is allowed in object keys, but only for length-aware functions. The object section of the API reference still says that null bytes are not allowed in keys." {
+        file "doc/conformance.rst" changed {
+            replace "values. However, U+0000 is not allowed in object keys because of API\nrestrictions.\n" => "values. However, U+0000 is allowed in object keys only for length-aware functions.\n"
+        }
+    }
+}

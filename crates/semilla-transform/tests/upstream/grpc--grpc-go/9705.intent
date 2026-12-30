@@ -1,0 +1,92 @@
+step "Add a temporary setting for the request cardinality check of unary RPCs on the server, on by default. Only the value `false`, in any letter case, in `GRPC_GO_EXPERIMENTAL_ENABLE_UNARY_REQUEST_CARDINALITY_CHECK` turns the check off. It is an escape hatch for clients that do not half-close unary RPCs correctly. A TODO plans the removal of the variable in v1.92.0." {
+    file "internal/envconfig/envconfig.go" {
+        add { EnableUnaryRequestCardinalityCheck = boolFromEnv("GRPC_GO_EXPERIMENTAL_ENABLE_UNARY_REQUEST_CARDINALITY_CHECK", true) }
+    }
+}
+
+step "With the check off, the server runs a unary handler after the first request message, without a wait for the client half-close. It no longer fails the RPC with `Internal` when the client sends a second message. With the check on, the behavior does not change." {
+    file "stream.go" {
+        add { "google.golang.org/grpc/internal/envconfig" }
+        step "`RecvMsg` returns `nil` before the second read, which looks for the half-close. The condition excludes server-streaming RPCs, so they keep the check for both values. A unary RPC with no request message still fails with `Internal`, because the first read reports it. If the client has not half-closed when the server writes the status, the transport resets the stream, as its code already did." {
+            in fn serverStream.RecvMsg {
+                add { if !ss.desc.ServerStreams && !envconfig.EnableUnaryRequestCardinalityCheck { … } }
+            }
+        }
+    }
+}
+
+step "Test unary RPCs with the check on and off." {
+    file "test/end2end_test.go" {
+        step "With the check off, the client sends two messages and never half-closes. The test expects a response with the payload of the first message, then `io.EOF`. The handler waits until the second `SendMsg` returns, so the second message probably arrives before the RPC ends." {
+            add fn TestUnaryRPC_CardinalityCheckDisabled_ClientSendsMultipleMessages
+        }
+        step "With the check on, the client sends two messages. The test expects `Internal` from the client `RecvMsg`." {
+            add fn TestUnaryRPC_CardinalityCheckEnabled_ClientSendsMultipleMessages
+        }
+        step "With the check on, the client sends one message and does not half-close. The test fails if the handler runs within `defaultTestShortTimeout`. After `CloseSend`, it expects one response and then `io.EOF`." {
+            add fn TestUnaryRPC_CardinalityCheckEnabled_ServerWaitsForClientHalfClose
+        }
+        step "The client half-closes a unary RPC with no request message. The test expects `Internal` from the client `RecvMsg` for both values of the setting." {
+            add fn TestUnaryRPC_ClientSendsZeroRequests
+        }
+    }
+}
+
+step "Test that the setting does not change server-streaming RPCs. `TestServerStreaming_ClientSendsMultipleMessages` now runs as one subtest for each value of the setting. Both subtests expect `Internal` when the client sends two messages." {
+    file "test/end2end_test.go" {
+        text "misbehaves as Bidi-streaming\nand sends multiple messages." => "misbehaves as\nBidi-streaming and sends multiple messages. The RPC should fail with Internal\nerror, regardless of whether the unary request cardinality check is enabled."
+        in fn TestServerStreaming_ClientSendsMultipleMessages {
+            step "The old body moves into the subtest, which first sets the check to the value of the loop." {
+                wrap {
+                    ss := stubserver.StubServer{}
+                    …
+                    if err := stream.RecvMsg(&testpb.Empty{}); status.Code(err) != codes.Internal { … }
+                } => {
+                    for _, enableUnaryCheck := range []bool{true, false} {
+                        t.Run(fmt.Sprintf("EnableUnaryRequestCardinalityCheck=%v", enableUnaryCheck), func(t *testing.T) {
+                            testutils.SetEnvConfig(t, &envconfig.EnableUnaryRequestCardinalityCheck, enableUnaryCheck)
+                            …
+                        })
+                    }
+                }
+            }
+            step "A failed `SendMsg` now stops the subtest at once. Before, the test recorded the error and continued." {
+                rewrite { t.Errorf } => { t.Fatalf } except in stmt { if err := stream.RecvMsg(…) }
+            }
+        }
+    }
+}
+
+step "Enable `TestServerStreaming_ClientSendsZeroRequests`, which was skipped with the note `blocked on i/7286`. The test now expects `nil` from `CloseSend` and `Internal` from the next `RecvMsg`. Before, its code expected `Internal` from `CloseSend`." {
+    file "test/end2end_test.go" {
+        step "The test runs now, and its comment states the new expectations." {
+            text "behavior of client for server-side streaming RPC when client sends zero request messages." => "behavior for server-side streaming RPC when client sends zero\nrequest messages. CloseSend always returns nil, and the RPC should fail with\nInternal error when the client calls RecvMsg."
+            in fn TestServerStreaming_ClientSendsZeroRequests { remove { t.Skip("blocked on i/7286") } }
+        }
+        in fn TestServerStreaming_ClientSendsZeroRequests {
+            step "An error from `CloseSend` stops the test. The `Internal` check is now on a new `RecvMsg` call." {
+                replace { status.Code(err) != codes.Internal } => { err != nil }
+                replace { t.Errorf("stream.CloseSend() = %v, want error %v", status.Code(err), codes.Internal) } => { t.Fatalf("stream.CloseSend() = %v, want <nil>", err) }
+                add { if err := stream.RecvMsg(&testpb.Empty{}); status.Code(err) != codes.Internal { … } } after { if err := stream.CloseSend(); status.Code(err) != codes.Internal { … } }
+            }
+        }
+    }
+}
+
+step "Two existing tests now start their servers with `grpc.WaitForHandlers(true)`, so `Stop` waits for running handlers. The servers then read the setting before a later test changes it with `testutils.SetEnvConfig`. What the tests expect does not change." {
+    file "test/end2end_test.go" {
+        step "`TestUnaryRPC_ClientCallSendMsgTwice` passes the option to its one server." {
+            in fn TestUnaryRPC_ClientCallSendMsgTwice {
+                replace { ss.Start(nil) } => { ss.Start([]grpc.ServerOption{grpc.WaitForHandlers(true)}) }
+                add comment "// Wait for handlers on Stop, so that their reads of\n// envconfig.EnableUnaryRequestCardinalityCheck happen before tests that\n// modify it with testutils.SetEnvConfig." before { if err := ss.Start(nil); err != nil { … } }
+            }
+        }
+        step "`TestUnaryProxyDoesNotForwardMetadata` passes the option to its endpoint server and to its proxy server." {
+            in fn TestUnaryProxyDoesNotForwardMetadata {
+                rewrite { $server.Start(nil) } => { $server.Start([]grpc.ServerOption{grpc.WaitForHandlers(true)}) }
+                add comment "// Wait for handlers on Stop, so that their reads of\n// envconfig.EnableUnaryRequestCardinalityCheck happen before tests that\n// modify it with testutils.SetEnvConfig." before { if err := endpoint.Start(nil); err != nil { … } }
+                add comment "// Wait for handlers on Stop, so that their reads of\n// envconfig.EnableUnaryRequestCardinalityCheck happen before tests that\n// modify it with testutils.SetEnvConfig." before { if err := proxy.Start(nil); err != nil { … } }
+            }
+        }
+    }
+}

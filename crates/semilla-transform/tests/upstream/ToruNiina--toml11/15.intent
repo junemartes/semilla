@@ -1,0 +1,219 @@
+step "To speed up parsing, many failing parse_* attempts now return a short fixed message. Before, they built an underlined excerpt, which counts lines from the start of the input. These messages no longer give the file name, line number or excerpt." {
+    file "toml/parser.hpp" {
+        step "A non-boolean or non-float token gives a fixed message without the old example hint." {
+            in fn parse_boolean {
+                replace {
+                    return err(format_underline("[error] toml::parse_boolean", loc,
+                            "token is not boolean", {"boolean is `true` or `false`"}));
+                } => {
+                    return err(std::string("[error] toml::parse_boolean: "
+                                           "the next token is not a boolean"));
+                }
+            }
+            in fn parse_floating {
+                replace {
+                    return err(format_underline("[error] toml::parse_floating: ", loc,
+                                "token is not a float", {"floating point is like: -3.14e+1"}));
+                } => {
+                    return err(std::string("[error] toml::parse_floating: "
+                                           "the next token is not a float"));
+                }
+            }
+        }
+        step "All integer parsers now say \"not an integer\", also for binary, octal and hex, and drop their example hints. The binary and octal messages have no space after the colon. The hex message has no colon or space between the function name and the text." {
+            in fn parse_binary_integer {
+                replace {
+                    return err(format_underline("[error] toml::parse_binary_integer", loc,
+                            "token is not binary integer", {"binary integer is like: 0b0011"}));
+                } => {
+                    return err(std::string("[error] toml::parse_binary_integer:"
+                                           "the next token is not an integer"));
+                }
+            }
+            in fn parse_octal_integer {
+                replace {
+                    return err(format_underline("[error] toml::parse_octal_integer", loc,
+                            "token is not octal integer", {"octal integer is like: 0o775"}));
+                } => {
+                    return err(std::string("[error] toml::parse_octal_integer:"
+                                           "the next token is not an integer"));
+                }
+            }
+            in fn parse_hexadecimal_integer {
+                replace {
+                    return err(format_underline("[error] toml::parse_hexadecimal_integer", loc,
+                            "token is not hex integer", {"hex integer is like: 0xC0FFEE"}));
+                } => {
+                    return err(std::string("[error] toml::parse_hexadecimal_integer"
+                                           "the next token is not an integer"));
+                }
+            }
+            in fn parse_integer {
+                replace {
+                    return err(format_underline("[error] toml::parse_integer", loc,
+                            "token is not integer", {"integer is like: +42",
+                            "hex integer is like: 0xC0FFEE", "octal integer is like: 0o775",
+                            "binary integer is like: 0b0011"}));
+                } => {
+                    return err(std::string("[error] toml::parse_integer: "
+                                           "the next token is not an integer"));
+                }
+            }
+        }
+        step "A missing backslash or a non-string token now gives a fixed message. The basic string parsers call the escape check in each loop pass. So it fails at least once for each basic string without escapes." {
+            in fn parse_escape_sequence {
+                replace {
+                    return err(format_underline("[error]: "
+                        "toml::parse_escape_sequence: location does not points \"\\\"",
+                        loc, "should be \"\\\""));
+                } => {
+                    return err(std::string("[error]: toml::parse_escape_sequence: "
+                                "the next token is not an escape sequence \"\\\""));
+                }
+            }
+            in fn parse_string {
+                replace {
+                    return err(format_underline("[error] toml::parse_string: not a string",
+                               loc, "not a string"));
+                } => {
+                    return err(std::string("[error] toml::parse_string: "
+                                "the next token is not a string"));
+                }
+            }
+        }
+        step "When a date or time does not lex, the message no longer includes the lexer's error or an example. The iterator is still reset to the start. The offset datetime message wrongly says \"not a local_datetime\"." {
+            in fn parse_local_date {
+                replace {
+                    auto msg = format_underline("[error]: toml::parse_local_date: "
+                            "invalid format", loc, token.unwrap_err(),
+                            {"local date is like: 1979-05-27"});
+                    loc.iter() = first;
+                    return err(std::move(msg));
+                } => {
+                    loc.iter() = first;
+                    return err(std::string("[error]: toml::parse_local_date: "
+                                "the next token is not a local_date"));
+                }
+            }
+            in fn parse_local_time {
+                replace {
+                    auto msg = format_underline("[error]: toml::parse_local_time: "
+                            "invalid format", loc, token.unwrap_err(),
+                            {"local time is like: 00:32:00.999999"});
+                    loc.iter() = first;
+                    return err(std::move(msg));
+                } => {
+                    loc.iter() = first;
+                    return err(std::string("[error]: toml::parse_local_time: "
+                                "the next token is not a local_time"));
+                }
+            }
+            in fn parse_local_datetime {
+                replace {
+                    auto msg = format_underline("[error]: toml::parse_local_datetime: "
+                                "invalid format", loc, token.unwrap_err(),
+                                {"local datetime is like: 1979-05-27T00:32:00.999999"});
+                    loc.iter() = first;
+                    return err(std::move(msg));
+                } => {
+                    loc.iter() = first;
+                    return err(std::string("[error]: toml::parse_local_datetime: "
+                                "the next token is not a local_datetime"));
+                }
+            }
+            in fn parse_offset_datetime {
+                replace {
+                    auto msg = format_underline("[error]: toml::parse_offset_datetime: "
+                                "invalid format", loc, token.unwrap_err(),
+                                {"offset datetime is like: 1979-05-27T00:32:00-07:00",
+                                 "or in UTC (w/o offset) : 1979-05-27T00:32:00Z"});
+                    loc.iter() = first;
+                    return err(std::move(msg));
+                } => {
+                    loc.iter() = first;
+                    return err(std::string("[error]: toml::parse_offset_datetime: "
+                                "the next token is not a local_datetime"));
+                }
+            }
+        }
+        step "Key parse failures now return fixed text, and the parse_key message gains an \"[error]\" prefix. parse_key_value_pair passes this text on when the next token is not \"=\". So toml::parse can now report a bad key with no location." {
+            in fn parse_simple_key {
+                replace {
+                    return err(format_underline("[error] toml::parse_simple_key: "
+                        "the next token is not a simple key", loc, "not a key"));
+                } => {
+                    return err(std::string("[error] toml::parse_simple_key: "
+                        "the next token is not a simple key"));
+                }
+            }
+            in fn parse_key {
+                replace {
+                    return err(format_underline("toml::parse_key: the next token is not a key",
+                                loc, "not a key"));
+                } => {
+                    return err(std::string("[error] toml::parse_key: "
+                                           "the next token is not a key"));
+                }
+            }
+        }
+        step "parse_value tries the array and inline table parsers on other kinds of values. So a missing \"[\" or \"{\" now returns fixed text without an excerpt." {
+            in fn parse_array {
+                replace {
+                    return err(format_underline("[error] toml::parse_array: "
+                        "token is not an array", loc,  "should be ["));
+                } => {
+                    return err("[error] toml::parse_array: token is not an array");
+                }
+            }
+            in fn parse_inline_table {
+                replace {
+                    return err(format_underline("[error] toml::parse_inline_table: "
+                        "the next token is not an inline table", loc, "not `{`."));
+                } => {
+                    return err(std::string("[error] toml::parse_inline_table: "
+                                           "the next token is not an inline table"));
+                }
+            }
+        }
+    }
+}
+
+step "A missing separator or closing bracket in an array or inline table now throws syntax_error instead of returning an error. parse_value therefore stops trying other types. toml::parse reports this specific message, not the generic \"invalid value format\" one. Direct callers of these parsers must now handle the exception." {
+    file "toml/parser.hpp" {
+        step "In arrays, a missing \",\" between elements throws. Input that ends directly after \"[\" or a \",\" throws the \"not closed\" error. An element that fails to parse still returns an error. Input such as \"[1\" throws the missing separator error, not the \"not closed\" one." {
+            in fn parse_array {
+                replace {
+                    return err(format_underline("[error] toml::parse_array: "
+                        "missing array separator `,`", loc, "should be `,`"));
+                } => {
+                    throw syntax_error(format_underline("[error] toml::parse_array:"
+                        " missing array separator `,`", loc, "should be `,`"));
+                }
+                replace { return err(format_underline($text, loc, "should be closed")); }
+                    => { throw syntax_error(format_underline($text, loc, "should be closed")); }
+            }
+        }
+        step "In inline tables, a missing \",\" between pairs throws. Input that ends directly after \"{\" or a \",\" throws the \"not closed\" error. A key-value pair that fails to parse still returns an error." {
+            in fn parse_inline_table {
+                replace {
+                    return err(format_underline("[error] toml:::parse_inline_table:"
+                        " missing table separator `,` ", loc, "should be `,`"));
+                } => {
+                    throw syntax_error(format_underline("[error] "
+                        "toml:::parse_inline_table: missing table separator `,` ",
+                        loc, "should be `,`"));
+                }
+                replace { return err(format_underline($text, loc, "should be closed")); }
+                    => { throw syntax_error(format_underline($text, loc, "should be closed")); }
+            }
+        }
+    }
+}
+
+step "A new comment says that parsing from \"{\" onward treats the input as an inline table. A blank line is also added in parse_ml_table, with no effect on behavior." {
+    file "toml/parser.hpp" {
+        in fn parse_inline_table {
+            add comment "// it starts from \"{\". it should be formatted as inline-table" before { while (…) { … } }
+        }
+    }
+}

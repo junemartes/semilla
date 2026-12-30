@@ -1,0 +1,8 @@
+step "The write concern part of `test_aggregate` now runs a pipeline with only `$out`, to fix a failure on the latest MongoDB. Before, a `$project` stage that excluded `_id` ran first, so the output documents now keep `_id`. The pull request reports the server bug as SERVER-36598." {
+    file "test/test_collection.py" {
+        in fn test_aggregate {
+            remove { out_pipeline = [pipeline, {'$out': 'output-collection'}] } keep comment
+            replace { coll.aggregate(out_pipeline) } => { coll.aggregate([{'$out': 'output-collection'}]) }
+        }
+    }
+}

@@ -1,0 +1,7 @@
+step "Add GuiLoadIconsFromMemory() to load binary .rgi icons from a buffer, such as an rres chunk. For an \"rGI \" signature it loads the icons and returns their names if loadIconsName is true. Otherwise it returns NULL, and a wrong signature leaves the icons unchanged. The header gets no prototype for it in its declaration section." {
+    step "Unlike GuiLoadIcons(), it points guiIconsPtr to a new allocation sized by the file's icon count, and frees no earlier one. Drawing an icon id of iconCount or higher then reads past that buffer. A later GuiLoadIcons() with more icons writes past it. It never checks dataSize, so truncated data causes reads past the end of fileData." {
+        file "src/raygui.h" {
+            add fn GuiLoadIconsFromMemory
+        }
+    }
+}

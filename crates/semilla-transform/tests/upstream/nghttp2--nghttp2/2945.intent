@@ -1,0 +1,222 @@
+step "Subtract an outgoing DATA frame from the remote windows when its first bytes go out. Before, `session_after_frame_sent1` subtracted the length only after the complete frame was sent. A frame that `nghttp2_session_send` sent only in part was thus missing from both windows." {
+    step "The new helper `session_update_remote_window` takes over the subtraction. It always reduces the connection window. It reduces the stream window only when `nghttp2_session_get_stream` finds the stream, as before." {
+        file "lib/nghttp2_session.c" {
+            add fn session_update_remote_window
+            in fn session_after_frame_sent1 {
+                move { session->remote_window_size -= (int32_t)frame->hd.length; } to fn session_update_remote_window {
+                    replace { frame->hd.length } => { datalen }
+                    comment "We update flow control window" => ""
+                }
+                remove { if (stream) { stream->remote_window_size -= (int32_t)frame->hd.length; } }
+            }
+        }
+    }
+    step "`nghttp2_session_send` subtracts the full payload length after a send callback accepts at least one byte. The size comparison is true only while no byte of the frame is sent, so later calls for the rest subtract nothing. If the callback returns 0 or `NGHTTP2_ERR_WOULDBLOCK` for the first bytes, the windows do not change." {
+        file "lib/nghttp2_session.c" {
+            in fn nghttp2_session_send {
+                add { const nghttp2_frame *frame; }
+                add { if (sentlen > 0 && session->aob.item) { … } }
+            }
+        }
+    }
+    step "`nghttp2_session_mem_send2` subtracts the payload length when it returns a complete DATA frame. It does this before `session_after_frame_sent1` runs `on_frame_send_callback`, so the callback still sees the reduced windows. If it returns only the rest of a partly sent frame, it subtracts nothing." {
+        file "lib/nghttp2_session.c" {
+            in fn nghttp2_session_mem_send2 {
+                add { const nghttp2_frame *frame; }
+                add { frame = &session->aob.item->frame; }
+                add { if (frame->hd.type == NGHTTP2_DATA && …) { … } }
+            }
+        }
+    }
+    step "The no-copy path subtracts the payload length after `send_data_callback` returns 0 or `NGHTTP2_ERR_PAUSE`. After `NGHTTP2_ERR_WOULDBLOCK`, a temporal failure, or a fatal error, it subtracts nothing. As before, `on_frame_send_callback` runs after the subtraction." {
+        file "lib/nghttp2_session.c" {
+            in fn nghttp2_session_mem_send_internal {
+                add { session_update_remote_window(session, frame->hd.stream_id, frame->hd.length); }
+            }
+        }
+    }
+}
+
+step "Count a received DATA frame against the local windows when its frame header arrives. Before, each payload chunk was counted when it arrived. A frame that exceeds a window now ends the session with `NGHTTP2_FLOW_CONTROL_ERROR` before the application gets any of its data. An automatic WINDOW_UPDATE can now be queued before the payload arrives." {
+    step "The new helper `session_update_recv_window_on_data_hd` takes the window updates from the `NGHTTP2_IB_READ_DATA` state. It adds the full payload length, with padding, to the connection window and then to the stream window. It returns early for an empty frame. If the stream does not exist, only the connection window changes." {
+        file "lib/nghttp2_session.c" {
+            add fn session_update_recv_window_on_data_hd
+            in fn session_mem_recv {
+                in arm { NGHTTP2_IB_READ_DATA } {
+                    move { rv = nghttp2_session_update_recv_connection_window_size(session, readlen); if (nghttp2_is_fatal(rv)) { return rv; } if (iframe->state == NGHTTP2_IB_IGN_ALL) { return (nghttp2_ssize)inlen; } } to fn session_update_recv_window_on_data_hd {
+                        replace { readlen } => { datalen }
+                        replace { (nghttp2_ssize)inlen } => { 0 }
+                    }
+                }
+            }
+        }
+    }
+    step "The helper never queues a stream WINDOW_UPDATE for a frame with END_STREAM. Before, such a frame could queue one while a part of its payload was still missing. The helper also queues none for a stream in `NGHTTP2_STREAM_CLOSING`." {
+        file "lib/nghttp2_session.c" {
+            in fn session_mem_recv {
+                in arm { NGHTTP2_IB_READ_DATA } {
+                    move { rv = nghttp2_session_update_recv_stream_window_size(session, stream, readlen, …); if (nghttp2_is_fatal(rv)) { return rv; } } to fn session_update_recv_window_on_data_hd {
+                        replace { readlen } => { datalen }
+                        replace { iframe->payloadleft || ($end_stream) == 0 } => { !($end_stream) && stream->state != NGHTTP2_STREAM_CLOSING }
+                    }
+                    replace { if (iframe->state == NGHTTP2_IB_IGN_ALL) { return (nghttp2_ssize)inlen; } data_readlen = $e; } => { data_readlen = $e; }
+                }
+            }
+        }
+    }
+    step "`session_mem_recv` calls the helper for an accepted DATA frame before it reads the padding. It also calls the helper for a frame that it ignores without a connection error. An ignored frame on a closing stream now counts against the stream window too, so it can cause a flow control error there." {
+        file "lib/nghttp2_session.c" {
+            in fn session_mem_recv {
+                in arm { NGHTTP2_DATA } {
+                    add { rv = session_update_recv_window_on_data_hd(session); if (nghttp2_is_fatal(rv)) { return rv; } if (iframe->state == NGHTTP2_IB_IGN_ALL) { return (nghttp2_ssize)inlen; } } before { rv = inbound_frame_handle_pad(iframe, &iframe->frame.hd); } unlike { if ( nghttp2_is_fatal ( rv ) … ) }: "This checks the result of the new helper call; the removed check belonged to the update for each chunk."
+                    add { rv = session_update_recv_window_on_data_hd(session); if (nghttp2_is_fatal(rv)) { return rv; } if (iframe->state == NGHTTP2_IB_IGN_ALL) { return (nghttp2_ssize)inlen; } } before { iframe->state = NGHTTP2_IB_IGN_DATA; } unlike { if ( nghttp2_is_fatal ( rv ) … ) }: "This checks the result of the new helper call; the removed check belonged to the update for each chunk."
+                }
+            }
+        }
+    }
+    step "The states for the Pad Length field and for ignored DATA no longer add their bytes to the receive windows, because the frame header already did. With `NGHTTP2_OPTMASK_NO_AUTO_WINDOW_UPDATE`, both states still mark their bytes as consumed when they read them." {
+        file "lib/nghttp2_session.c" {
+            in fn session_mem_recv {
+                in arm { NGHTTP2_IB_READ_PAD_DATA } {
+                    remove { rv = nghttp2_session_update_recv_connection_window_size(session, readlen); if (nghttp2_is_fatal(rv)) { return rv; } if (iframe->state == NGHTTP2_IB_IGN_ALL) { return (nghttp2_ssize)inlen; } }
+                    remove { stream = nghttp2_session_get_stream(session, iframe->frame.hd.stream_id); if (stream) { … } }
+                }
+                in arm { NGHTTP2_IB_IGN_DATA } {
+                    remove { rv = nghttp2_session_update_recv_connection_window_size(session, readlen); if (nghttp2_is_fatal(rv)) { return rv; } if (iframe->state == NGHTTP2_IB_IGN_ALL) { return (nghttp2_ssize)inlen; } }
+                }
+            }
+        }
+    }
+}
+
+step "Send no automatic WINDOW_UPDATE while the local window size is 0 or negative. Before, half of such a window was 0 or less, so one received byte was enough to send one. The check covers the connection and each stream, also when the application consumes data itself." {
+    file "lib/nghttp2_helper.c" {
+        in fn nghttp2_should_send_window_update {
+            replace { $received && $half } => { $received && local_window_size > 0 && $half }
+        }
+    }
+}
+
+step "Test the remote windows on each send path." {
+    step "The new callback `block_count_fixed_bytes_send_callback` accepts at most `fixed_sendlen` bytes for each call. After `block_count` calls it returns `NGHTTP2_ERR_WOULDBLOCK`." {
+        file "tests/nghttp2_session_test.c" {
+            add fn block_count_fixed_bytes_send_callback
+            in fn test_nghttp2_session_flow_control {
+                replace { my_user_data ud; } => {
+                    static const nghttp2_session_callbacks wouldblock_callbacks = {
+                      .send_callback2 = block_count_fixed_bytes_send_callback,
+                      .on_frame_send_callback = on_frame_send_callback,
+                    };
+                    my_user_data ud;
+                }
+            }
+        }
+    }
+    step "The existing flow control test now also checks that both remote windows are 0 after the client sends the first 64 KiB." {
+        file "tests/nghttp2_session_test.c" {
+            in fn test_nghttp2_session_flow_control {
+                replace {
+                    assert_size(64 * 1024, ==, ud.data_source_length);
+
+                    /* Back 32KiB in stream window */
+                    nghttp2_frame_window_update_init($..args);
+                } => {
+                    assert_size(64 * 1024, ==, ud.data_source_length);
+                    assert_int32(0, ==, session->remote_window_size);
+
+                    stream = nghttp2_session_get_stream(session, 1);
+
+                    assert_not_null(stream);
+                    assert_int32(0, ==, stream->remote_window_size);
+
+                    /* Back 32KiB in stream window */
+                    nghttp2_frame_window_update_init($..args);
+                }
+            }
+        }
+    }
+    step "A new case blocks `nghttp2_session_send` in the middle of a DATA frame. Both windows drop by 16384 after the first 1024 bytes of a frame. They stay the same when the rest of that frame goes out and the first bytes of the next frame block." {
+        file "tests/nghttp2_session_test.c" {
+            in fn test_nghttp2_session_flow_control {
+                add { nghttp2_session_client_new(&session, &wouldblock_callbacks, &ud); … assert_int32(64 * 1024 - 32768, ==, stream->remote_window_size); nghttp2_session_del(session); }
+            }
+        }
+    }
+    step "A new case reads four full DATA frames with `nghttp2_session_mem_send2`. Both windows drop by 16384 after each call, and the call after the last frame returns 0." {
+        file "tests/nghttp2_session_test.c" {
+            in fn test_nghttp2_session_flow_control {
+                replace { nghttp2_mem *mem; } => {
+                    nghttp2_mem *mem;
+                    const uint8_t *data;
+                    nghttp2_ssize datalen;
+                    size_t i;
+                }
+                add { nghttp2_session_client_new(&session, &callbacks, &ud); … assert_ptrdiff(0, ==, datalen); nghttp2_session_del(session); } unlike { assert_null ( nghttp2_session_get_next_ob_item ( session ) … ) }: "This checks the empty queue of a new session in a different test."
+            }
+        }
+    }
+    step "The no-copy test now checks that both windows are 32767 after two DATA frames of 16384 bytes." {
+        file "tests/nghttp2_session_test.c" {
+            in fn test_nghttp2_session_send_data_callback {
+                replace { nghttp2_frame_hd hd; } => {
+                    nghttp2_frame_hd hd;
+                    nghttp2_stream *stream;
+                }
+                replace {
+                    assert_size((NGHTTP2_FRAME_HDLEN + NGHTTP2_DATA_PAYLOADLEN) * 2, ==,
+                                acc.length);
+                } => {
+                    assert_size((NGHTTP2_FRAME_HDLEN + NGHTTP2_DATA_PAYLOADLEN) * 2, ==,
+                                acc.length);
+                    assert_int32(32767, ==, session->remote_window_size);
+
+                    stream = nghttp2_session_find_stream(session, 1);
+
+                    assert_not_null(stream);
+                    assert_int32(32767, ==, stream->remote_window_size);
+                }
+            }
+        }
+    }
+}
+
+step "Test the local windows on the receive path." {
+    step "The stream WINDOW_UPDATE is now expected after the first accepted DATA frame of 4096 bytes, not after the second. The ignored frame on the closing stream before it already added 4096 bytes to the stream window. The test now also checks that the item is not null." {
+        file "tests/nghttp2_session_test.c" {
+            in fn test_nghttp2_session_recv_data {
+                remove { assert_null(nghttp2_session_get_next_ob_item(session)); }
+                move { item = nghttp2_session_get_next_ob_item(session); assert_uint8(NGHTTP2_WINDOW_UPDATE, ==, item->frame.hd.type); assert_int32(1, ==, item->frame.window_update.hd.stream_id); } to after { assert_null(nghttp2_session_get_next_ob_item(session)); } {
+                    replace { item = nghttp2_session_get_next_ob_item(session); } => {
+                        item = nghttp2_session_get_next_ob_item(session);
+
+                        assert_not_null(item);
+                    }
+                }
+                move comment "Now we got data more than initial-window-size / 2" to before { assert_null(nghttp2_session_get_next_ob_item(session)); }
+            }
+        }
+    }
+    step "The padding test sends three of its 357-byte frames in two parts. After the first part, both receive windows now already include the full frame: 714, 1071, and 1428 instead of 460, 816, and 1122. The expected consumed sizes do not change." {
+        file "tests/nghttp2_session_test.c" {
+            in fn test_nghttp2_session_flow_control_data_with_padding_recv {
+                rewrite { assert_int32(460, ==, $w->recv_window_size) } => { assert_int32(714, ==, $w->recv_window_size) }
+                rewrite { assert_int32(816, ==, $w->recv_window_size) } => { assert_int32(1071, ==, $w->recv_window_size) }
+                rewrite { assert_int32(1122, ==, $w->recv_window_size) } => { assert_int32(1428, ==, $w->recv_window_size) }
+            }
+        }
+    }
+    step "A new case receives one byte of DATA before the peer acknowledges an initial window size of 0. The acknowledgment then leaves a local window of 0 and a receive window of 1, and no WINDOW_UPDATE is queued. An empty DATA frame with END_STREAM also queues none and leaves both sizes unchanged." {
+        file "tests/nghttp2_session_test.c" {
+            in fn test_nghttp2_session_flow_control_data_recv {
+                replace { nghttp2_stream *stream; } => {
+                    nghttp2_stream *stream;
+                    nghttp2_settings_entry iv[1];
+                    nghttp2_ssize nread;
+                    nghttp2_frame frame;
+                    int rv;
+                }
+                add { iv[0] = (nghttp2_settings_entry){ … }; … assert_int32(1, ==, stream->recv_window_size); nghttp2_session_del(session); } unlike { assert_null ( nghttp2_session_get_next_ob_item ( session ) … ) }: "These check that the new case with a zero window queues no WINDOW_UPDATE."
+            }
+        }
+    }
+}

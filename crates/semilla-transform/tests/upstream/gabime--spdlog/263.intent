@@ -1,0 +1,94 @@
+step "A new SPDLOG_ENABLE_SYSLOG macro now controls all syslog support. It is also defined by default on Solaris, so Solaris builds now get the syslog sink and syslog_logger." {
+    step "common.h now includes tweakme.h, so its settings reach each file that includes common.h. If the macro is not defined, common.h defines it for Linux, macOS, FreeBSD and Solaris. The user cannot turn syslog off on these systems with this macro." {
+        file "include/spdlog/common.h" {
+            add {
+                #include <spdlog/tweakme.h>
+            } before {
+                #include <spdlog/fmt/fmt.h>
+            }
+            add {
+                #ifndef SPDLOG_ENABLE_SYSLOG
+                #if defined (__linux__) || defined(__APPLE__)  || defined(__FreeBSD__)
+                #define SPDLOG_ENABLE_SYSLOG
+                #elif defined(sun) || defined(__sun)
+                #define SPDLOG_ENABLE_SYSLOG
+                #endif
+                #endif
+            } before {
+                #include <spdlog/fmt/fmt.h>
+            }
+        }
+    }
+    step "A commented-out define in tweakme.h lets the user enable syslog support on any other system." {
+        file "include/spdlog/tweakme.h" {
+            comment "Under Linux, the much faster" => "///////////////////////////////////////////////////////////////////////////////\n// By default, syslog sink is only enabled on tested operating systems.\n// Uncomment to enable it unconditionally.\n//\n// #define SPDLOG_ENABLE_SYSLOG\n///////////////////////////////////////////////////////////////////////////////\n\n\n///////////////////////////////////////////////////////////////////////////////\n// Under Linux, the much faster CLOCK_REALTIME_COARSE clock can be used.\n// This clock is less accurate - can be off by dozens of millis - depending on the kernel HZ.\n// Uncomment to use it instead of the regular clock.\n//\n// #define SPDLOG_CLOCK_COARSE\n///////////////////////////////////////////////////////////////////////////////"
+        }
+    }
+    step "The syslog sink header now includes common.h before its guard, so the macro is known at the test. The sink is compiled only when the macro is defined." {
+        file "include/spdlog/sinks/syslog_sink.h" {
+            move {
+                #include <spdlog/common.h>
+            } to before {
+                #if defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
+            }
+            replace {
+                #if defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
+            } => {
+                #ifdef SPDLOG_ENABLE_SYSLOG
+            }
+        }
+    }
+    step "The declaration and the definition of syslog_logger now test the macro, not the list of systems." {
+        file "include/spdlog/spdlog.h", "include/spdlog/details/spdlog_impl.h" {
+            rewrite {
+                #if defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
+            } => {
+                #ifdef SPDLOG_ENABLE_SYSLOG
+            }
+        }
+    }
+    step "The syslog example now runs when the macro is defined, so it also runs on Solaris or after a user enables the macro." {
+        file "example/example.cpp" {
+            in fn syslog_example {
+                replace {
+                    #if defined (__linux__) || defined(__APPLE__)  || defined(__FreeBSD__)
+                    $..body
+                    #endif
+                } => {
+                    #ifdef SPDLOG_ENABLE_SYSLOG
+                    $..body
+                    #endif
+                }
+            }
+        }
+    }
+}
+step "utc_minutes_offset no longer reads tm_gmtoff on SunOS and Solaris, which do not have this field. Other non-Windows systems get the same result as before." {
+    step "The function now puts the offset in seconds into a variable and returns that variable divided by 60." {
+        file "include/spdlog/details/os.h" {
+            in fn utc_minutes_offset {
+                add {
+                    long int offset_seconds;
+                } before {
+                    return static_cast<int>(tm.tm_gmtoff / 60);
+                }
+                replace { tm.tm_gmtoff } => { offset_seconds }
+            }
+        }
+    }
+    step "On SunOS and Solaris, a local helper subtracts the current UTC time from tm. It does not use the UTC time of tm, so the result can be wrong when tm is not the current time. East of UTC, a tm one second old already gives one minute less, because the division truncates." {
+        file "include/spdlog/details/os.h" {
+            in fn utc_minutes_offset {
+                add {
+                    #if defined(sun) || defined(__sun)
+                    …
+                    #else
+                    offset_seconds = tm.tm_gmtoff;
+                    #endif
+                } before {
+                    return static_cast<int>(tm.tm_gmtoff / 60);
+                }
+            }
+        }
+    }
+}

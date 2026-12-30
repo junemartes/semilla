@@ -1,0 +1,108 @@
+step "The parser now copies `data-*` attributes into an `element.data` object, so `.data()` can read them. The attributes also stay in `attribs`." {
+    step "The new `camelCase` helper removes each `_`, `.`, or `-` before a word character. It makes that character upper case, and also removes such a separator at the end." {
+        file "lib/utils.js" {
+            add {
+                /**
+                 * Convert a string to camel case notation.
+                 * @param  {String} str String to be converted.
+                 * @return {String}     String in camel case notation.
+                 */
+
+                exports.camelCase = function(str) {
+                    return str.replace(/[_.-](\w|$)/g, function(_, x) {
+                        return x.toUpperCase();
+                    });
+                };
+            } after { exports.isTag = …; }
+        }
+    }
+    step "`lib/parse.js` imports `camelCase`. The line follows a `;`, so it assigns an undeclared, implicit global variable." {
+        file "lib/parse.js" {
+            add { camelCase = require('./utils').camelCase; }
+        }
+    }
+    step "The new exported `parseData` strips `data-` from each such attribute name and camel-cases the rest. It stores the raw value under that key in `elem.data`." {
+        file "lib/parse.js" {
+            add const parseData
+        }
+    }
+    step "`connect` now calls `parseData` for each parsed tag that has an `attribs` object. A tag without one still gets an empty `attribs`, but no `data`." {
+        file "lib/parse.js" {
+            in const connect {
+                replace {
+                    // If tag and no attributes, add empty object
+                    if ($keep1 && $keep2)
+                        elem.attribs = {};
+                } => {
+                    if ($keep1) {
+                        // If tag and no attributes, add empty object
+                        if ($keep2) {
+                            elem.attribs = {};
+                        } else {
+                            // If there are already attributes, add them to the data list.
+                            elem.data = parseData(elem);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Add the `.data(name, value)` method, which reads from the first matched element and writes to all matched elements. It returns `undefined`, also for a write, when the first element is missing or is not a tag." {
+    step "An object `name` is merged into `el.data` with no encoding, because the first line returns early. A string `name` with a `value` stores the XML-encoded value. The later object branch is unreachable." {
+        file "lib/api/attributes.js" {
+            add const setData
+        }
+    }
+    step "With no `name`, `.data()` decodes each stored value in place and returns the live `data` object. Each further read decodes again. A non-string value from an object write goes to `decode`, which expects a string." {
+        file "lib/api/attributes.js" {
+            add const data
+        }
+    }
+}
+
+step "The renderer now writes `data-*` output from `elem.data`, not from `attribs`. This has effects on the HTML output that the new tests do not check." {
+    step "`formatAttrs` now skips each attribute that starts with `data-`. So the output does not show a value that `.attr()` sets on a `data-*` attribute after parsing. `.removeAttr()` does not change `data`, so a parsed entry stays in the output while the tag keeps an attribute." {
+        file "lib/render.js" {
+            in const formatAttrs {
+                add {
+                    // Make sure it doesn't format data attributes.
+                    if (key.substr(0, 5) === 'data-') continue;
+                }
+            }
+        }
+    }
+    step "The new `formatData` writes `data-` plus the stored key, so `data-best-collection` comes out as `data-bestCollection`. It does not escape values, so a value with `\"` can break the markup." {
+        file "lib/render.js" {
+            add const formatData
+        }
+    }
+    step "`renderTag` writes the data entries before the other attributes, only when `attribs` is not empty. So `.data()` writes on a tag without attributes are not rendered. A tag with only `data-*` attributes gets a trailing space." {
+        file "lib/render.js" {
+            in const renderTag {
+                add { if (_.size(elem.data)) tag += ' ' + formatData(elem.data); }
+            }
+        }
+    }
+}
+
+step "New tests cover reads and writes with `.data()`." {
+    step "The new `chocolates` fixture has one item with `data-highlight` and `data-origin`. A second item has a hyphenated `data-best-collection`, and a third has no data attribute." {
+        file "test/fixtures.js" {
+            add { exports.chocolates = …; }
+        }
+    }
+    step "The tests expect all entries, an empty object, `undefined` for an unknown key, single values, and the camel-case key `bestCollection`. They also set values by string and by object. The object-map test reads `data` directly from the element." {
+        file "test/api.attributes.js" {
+            add { var chocolates = require('./fixtures').chocolates; }
+            add { describe('.data', …); }
+        }
+    }
+}
+
+step "The Readme documents `.data()`, with two claims that the code does not meet. It says that a set changes only the first element, but the code sets all matched elements. It shows `.data('data-apple-color')` returning `'red'`, but that call returns `undefined`." {
+    file "Readme.md" changed {
+        insert "#### .data( name, value )\nMethod for getting and setting data attributes. Gets or sets the data attribute value for only the first element in the matched set. \n\n```js\n$('<div data-apple-color=\"red\"></div>').data()\n//=> { appleColor: 'red' }\n\n$('<div data-apple-color=\"red\"></div>').data('data-apple-color')\n//=> 'red'\n\nvar apple = $('.apple').data('kind', 'mac')\napple.data('kind')\n//=> 'mac'\n```\n\n> See http://api.jquery.com/data/ for more information\n\n" before "#### .val( [value] )"
+    }
+}

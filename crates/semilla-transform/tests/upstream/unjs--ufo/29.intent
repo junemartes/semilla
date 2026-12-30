@@ -1,0 +1,18 @@
+step "`stringifyParsedURL` no longer writes `??` when `parsed.search` already starts with `?`. The `search` of `parsePath` keeps its `?`, so the old code added a second one. A non-empty `search` without `?` still gets one. `withQuery` now drops a leading `?` from the first query key, because `stringifyQuery` does not encode it." {
+    file "src/parse.ts" {
+        in fn stringifyParsedURL {
+            replace { '?' } => { (parsed.search.startsWith('?') ? '' : '?') }
+        }
+    }
+}
+
+step "A new test block passes the result of `parsePath` to `stringifyParsedURL` for eleven inputs. It expects each output to equal its input." {
+    file "test/utilities.test.ts" {
+        step "The import from `../src` now also brings in `parsePath` and `stringifyParsedURL`." {
+            in use "../src" { add { parsePath, stringifyParsedURL } after { isRelative } }
+        }
+        step "The inputs cover relative and absolute paths with query or hash, the malformed escapes `/%c` and `/%`, and full `http` strings. `parsePath` does not split off protocol or host, so the `http` cases do not test the protocol branch." {
+            add { describe('stringifyParsedURL', …) }
+        }
+    }
+}

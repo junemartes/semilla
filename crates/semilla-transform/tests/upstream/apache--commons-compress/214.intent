@@ -1,0 +1,20 @@
+step "`IOUtils.readRange(ReadableByteChannel, int)` now limits each read to the bytes still missing from `len`. Before, a short first read or a `len` above the 8024-byte buffer let a later read take too many bytes. Those extra bytes left the channel and were also in the returned array." {
+    file "src/main/java/org/apache/commons/compress/utils/IOUtils.java" {
+        in fn readRange {
+            add { b.limit(Math.min(len - read, b.capacity())); }
+        }
+    }
+}
+
+step "A new test covers short reads with a channel that returns at most 2 bytes for each call. It asks for 5 of 7 bytes and expects exactly the bytes 1 to 5." {
+    file "src/test/java/org/apache/commons/compress/utils/IOUtilsTest.java" {
+        add fn readRangeFromChannelDoesntReadMoreThanAskedForWhenItGotLessInFirstReadCall
+    }
+}
+
+step "A new test covers a `len` that is 1 byte larger than the copy buffer, on an input 10 bytes larger than the buffer. It expects `len` bytes in the result and a channel position of `len`. It gets the private `COPY_BUF_SIZE` by reflection, so it imports `Field`. Its comment cites COMPRESS-585, but the pull request title cites COMPRESS-584." {
+    file "src/test/java/org/apache/commons/compress/utils/IOUtilsTest.java" {
+        add fn readRangeMoreThanCopyBufferSize
+        add { import java.lang.reflect.Field; }
+    }
+}

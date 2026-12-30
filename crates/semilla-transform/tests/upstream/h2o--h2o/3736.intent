@@ -1,0 +1,18 @@
+step "`proceed_req` can synchronously call `do_write_req`, which appends request body data to the send buffer. Before, `*wrote_all` stayed 1, so quicly dropped the pending range for that data and later failed an assertion, says the pull request. Now `on_send_emit` sets `*wrote_all` to 0 when the buffer extends past `off + *len`. If the callback detached the stream (`qs->data == NULL`), it returns before reading `req` again." {
+    file "lib/common/http3client.c" {
+        in fn on_send_emit {
+            replace { if ($cond) $call; } => {
+                if ($cond) {
+                    $call;
+                    /* `proceed_req` might have synchronously either appended data by calling `do_write_req`, or raised an error:
+                     *  * in the case of an error the stream is detached and quicly sends a reset,
+                     *  * if data has been appended, notify quicly by clearing `*wrote_all`. */
+                    if (qs->data == NULL)
+                        return;
+                    if (req->sendbuf->size > off + *len)
+                        *wrote_all = 0;
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,36 @@
+step "`Conn.write` now takes exactly two byte slices, `buf0` and `buf1`, instead of a variadic list. Both existing callers already pass two arguments. `buf1` holds data only when a server sends message bytes that it did not copy into `writeBuf`." {
+    file "conn.go" {
+        in fn write { replace { bufs ...[]byte } => { buf0, buf1 []byte } }
+    }
+}
+step "`Conn.write` now writes `buf0` directly when `buf1` is empty, and calls the new `writeBufs` otherwise. Before, it skipped every empty slice, but now an empty `buf0` with an empty `buf1` reaches `Write`. An error from either path still goes through `writeFatal`." {
+    file "conn.go" {
+        in fn write {
+            replace {
+                for _, buf := range bufs {
+                    if len(buf) > 0 {
+                        _, err := c.conn.Write(buf)
+                        if err != nil {
+                            return c.writeFatal(err)
+                        }
+                    }
+                }
+            } => {
+                if len(buf1) == 0 {
+                    _, err = c.conn.Write(buf0)
+                } else {
+                    err = c.writeBufs(buf0, buf1)
+                }
+                if err != nil {
+                    return c.writeFatal(err)
+                }
+            }
+        }
+    }
+}
+step "Before Go 1.8, `writeBufs` runs the loop that was in `Conn.write`. It skips empty slices and stops at the first error. It returns that error to `write` instead of calling `writeFatal` itself." {
+    add file "conn_write_legacy.go" unlike { _ , err : = c }: "This is the old loop moved, not new logic. It is stated as a new file because a `move` into it loses the file header comment."
+}
+step "From Go 1.8, `writeBufs` wraps the slices in `net.Buffers` and writes them to the connection. Go can then use one vectored write on connections that support it. Other connections get one `Write` call for each slice." {
+    add file "conn_write.go"
+}

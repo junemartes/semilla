@@ -1,0 +1,266 @@
+step "`RecentlyUsedContainer` keeps its items in an ordered dictionary under one lock and can dispose of each value that leaves it. It is now a `MutableMapping` and no longer a `dict` subclass. The limit of `maxsize` keys and the eviction of the least recently used key stay." {
+    step "The class wraps an `OrderedDict`, whose order is the eviction order: the first key goes first. `isinstance(container, dict)` is now false. The class attribute `ContainerCls` lets a subclass choose a different ordered mapping." {
+        file "urllib3/_collections.py" {
+            replace { from collections import deque } => { from collections import MutableMapping }
+            replace { class RecentlyUsedContainer(dict): $..body } => { class RecentlyUsedContainer(MutableMapping): $..body }
+            in class RecentlyUsedContainer { add { ContainerCls = OrderedDict } }
+        }
+    }
+    step "The module takes `OrderedDict` from `collections`. When that import fails, it takes the new backport in `urllib3.packages.ordered_dict`." {
+        file "urllib3/_collections.py" {
+            add {
+                try: # Python 2.7+
+                    from collections import OrderedDict
+                except ImportError:
+                    from .packages.ordered_dict import OrderedDict
+            }
+        }
+    }
+    step "The new file is the `OrderedDict` backport by Raymond Hettinger, under the MIT License, as its header states. It is used only on a Python version without `collections.OrderedDict`. No test in this change imports it directly." {
+        add file "urllib3/packages/ordered_dict.py"
+    }
+    step "The constructor takes a new optional argument `dispose_func`, with the default `None`. With the default, values leave the container without a callback, as before. The class docstring describes the argument, but its last sentence is incomplete." {
+        file "urllib3/_collections.py" {
+            in class RecentlyUsedContainer {
+                in fn __init__ {
+                    add { dispose_func=None }
+                    add { self.dispose_func = dispose_func }
+                }
+            }
+            doc class RecentlyUsedContainer
+        }
+    }
+    step "One plain `Lock` now guards each access to the inner mapping. Before, an `RLock` guarded only the access log, and the dictionary calls ran outside it." {
+        file "urllib3/_collections.py" {
+            replace { from threading import RLock } => { from threading import Lock }
+            in fn __init__ in class RecentlyUsedContainer {
+                replace { self._container = {} } => { self._container = self.ContainerCls() }
+                replace { self.access_log_lock = RLock() } => { self._lock = Lock() }
+            }
+        }
+    }
+    step "The access log and its cleanup go away, because the ordered mapping holds the order itself." {
+        step "The constructor no longer creates the log, the lookup table of log entries, and the size limit of the log." {
+            file "urllib3/_collections.py" {
+                in fn __init__ in class RecentlyUsedContainer {
+                    remove { self.access_log = deque() }
+                    remove { self.access_lookup = {} }
+                    remove { self.access_log_limit = maxsize * self.CLEANUP_FACTOR }
+                }
+            }
+        }
+        step "The entry class, the cleanup factor, and the function that marked an old entry as invalid are removed." {
+            file "urllib3/_collections.py" {
+                remove class AccessEntry
+                in class RecentlyUsedContainer {
+                    remove { CLEANUP_FACTOR = 10 }
+                    remove fn _invalidate_entry
+                }
+            }
+        }
+        step "The functions that wrote and pruned the log are removed." {
+            file "urllib3/_collections.py" {
+                in class RecentlyUsedContainer {
+                    remove fn _push_entry
+                    remove fn _prune_entries
+                    remove fn _prune_invalidated_entries
+                }
+            }
+        }
+        step "The test helper that listed the keys by access is removed. `test_pruning` goes too, because it checked only the size of the log." {
+            file "urllib3/_collections.py" {
+                in class RecentlyUsedContainer { remove fn _get_ordered_access_keys }
+            }
+            file "test/test_collections.py" { remove fn test_pruning }
+        }
+        step "`test_same_key` no longer prunes the log and counts its entries. It checks that ten writes to one key leave a container of length 1." {
+            file "test/test_collections.py" {
+                in fn test_same_key {
+                    remove { d._prune_invalidated_entries() }
+                    replace { d.access_log } => { d }
+                }
+            }
+        }
+    }
+    step "A read removes the item and inserts it again at the end, so its key becomes the most recently used one. A missing key still raises `KeyError`. A stored value that is false, such as `0`, is now returned; before, the read raised `KeyError`." {
+        file "urllib3/_collections.py" {
+            in class RecentlyUsedContainer {
+                replace fn __getitem__
+            }
+        }
+    }
+    step "The override of `get` is removed. The inherited `get` also reads through `__getitem__` and returns the default on `KeyError`. The inherited `in` test also calls `__getitem__`, so `key in container` now marks the key as recently used. The `in` test of `dict` did not do this." {
+        file "urllib3/_collections.py" {
+            in class RecentlyUsedContainer { remove fn get }
+        }
+    }
+    step "A write can push out one value: the old value of the same key, or the least recently used value when the container exceeds `maxsize`. `dispose_func` gets that value after the lock is released. A write of the same object to its key also disposes of that object. A write to an existing key no longer makes the key recent; before, it did." {
+        file "urllib3/_collections.py" {
+            add const _Null
+            in class RecentlyUsedContainer {
+                replace fn __setitem__
+            }
+        }
+    }
+    step "`del` passes the removed value to `dispose_func` after the lock is released. The inherited `pop` uses `del`, so it returns a value that is already disposed of." {
+        file "urllib3/_collections.py" {
+            in class RecentlyUsedContainer {
+                replace fn __delitem__
+            }
+        }
+    }
+    step "The new `clear` empties the mapping under the lock and then calls `dispose_func` for each old value. An exception from one call stops the loop, and the later values are not disposed of." {
+        file "urllib3/_collections.py" {
+            in class RecentlyUsedContainer { add fn clear }
+        }
+    }
+    step "The other methods replace the ones that `dict` supplied." {
+        step "`len` counts the items under the lock. `keys` returns the keys from the least to the most recently used. On Python 3, `keys` returns a live view, and a loop over it runs outside the lock." {
+            file "urllib3/_collections.py" {
+                in class RecentlyUsedContainer {
+                    add fn __len__
+                    add fn keys
+                }
+            }
+        }
+        step "Iteration over the container now raises `NotImplementedError`. The inherited `values`, `items`, `popitem`, and `==` with a mapping need this iteration, so they fail when they are used. All of these worked on the `dict` subclass. `test_iter` checks a `for` loop over an empty container." {
+            file "urllib3/_collections.py" {
+                in class RecentlyUsedContainer { add fn __iter__ }
+            }
+            file "test/test_collections.py" { add fn test_iter }
+        }
+    }
+    step "The tests check the order through the public `keys`." {
+        step "After reads of key 0 and a write of key 5, `test_expire` expects `[2, 3, 4, 0, 5]`. Before, it expected `[0, 2, 3, 4, 5]`, which did not show the access order." {
+            file "test/test_collections.py" {
+                in fn test_expire { replace { [0, 2, 3, 4, 5] } => { [2, 3, 4, 0, 5] } }
+            }
+        }
+        step "`test_access_ordering` now expects the oldest key first. It reads the keys in the listed order and expects `keys` to return that order. The removed helper returned the newest key first." {
+            file "test/test_collections.py" {
+                in fn test_access_ordering {
+                    replace { self.assertEqual(d._get_ordered_access_keys(), [9,8,7,6,5]) } => {
+                        # Keys should be ordered by access time
+                        self.assertEqual(list(d.keys()), [5, 6, 7, 8, 9])
+                    }
+                    replace { reversed(new_order) } => { new_order }
+                    replace { self.assertEqual(d._get_ordered_access_keys(), new_order) } => { self.assertEqual(list(d.keys()), new_order) }
+                }
+            }
+        }
+        step "`test_disposal` records each value that `dispose_func` gets. It checks an eviction at `maxsize`, a `del`, and a `clear`. It does not check a write to an existing key." {
+            file "test/test_collections.py" { add fn test_disposal }
+        }
+    }
+}
+
+step "A connection pool can be closed, and `_put_conn` closes each connection that it cannot store." {
+    step "The new `HTTPConnectionPool.close` sets `self.pool` to `None` and closes each connection in the old queue. Connections in use stay open until they come back. A second `close` raises `AttributeError`, because the old queue is then `None`. A thread that already waits for a connection in a blocking pool is not woken." {
+        file "urllib3/connectionpool.py" { add fn close }
+    }
+    step "The new public exception `ClosedPoolError` is a `PoolError`. `_get_conn` raises it when the pool is closed." {
+        file "urllib3/exceptions.py" { add class ClosedPoolError }
+        file "urllib3/connectionpool.py" {
+            add { ClosedPoolError } before { EmptyPoolError, }
+            in fn _get_conn {
+                replace {
+                    try:
+                        $..get
+                    except Empty:
+                        $..empty
+                } => {
+                    try:
+                        $..get
+                    except AttributeError: # self.pool is None
+                        raise ClosedPoolError(self, "Pool is closed.")
+                    except Empty:
+                        $..empty
+                }
+            }
+        }
+    }
+    step "The check for a dropped connection moves behind the `try` statement with no change to its code. An `AttributeError` from this check is thus not reported as a closed pool." {
+        file "urllib3/connectionpool.py" {
+            in fn _get_conn {
+                move { if conn and is_connection_dropped(conn): … } to before { return conn or self._new_conn() }
+            }
+        }
+    }
+    step "`_put_conn` returns after a successful `put`. When the pool is full or closed, it now closes the connection. Before, a full pool only logged a warning and dropped the reference." {
+        step "On a closed pool, `put` raises `AttributeError`, which the new handler ignores. The new `conn.close()` does not check for `None`, but `urlopen` passes `None` after a failed attempt. On a closed pool, `urlopen` with `release_conn` true thus raises `AttributeError` in place of `ClosedPoolError`. On a full pool, a broken connection has the same result in place of a retry." {
+            file "urllib3/connectionpool.py" {
+                in fn _put_conn {
+                    replace {
+                        try:
+                            $..put
+                        except Full:
+                            $..full
+                    } => {
+                        try:
+                            $..put
+                            return # Everything is dandy, done.
+                        except AttributeError:
+                            # self.pool is None.
+                            pass
+                        except Full:
+                            $..full
+                        # Connection never got put back into the pool, close it.
+                        conn.close()
+                    }
+                }
+            }
+        }
+        step "The docstring says that a full pool and a closed pool both close and discard the connection." {
+            file "urllib3/connectionpool.py" { doc fn _put_conn }
+        }
+    }
+    step "`test_pool_close` checks that `_get_conn` raises `ClosedPoolError` after `close`, also after a late `_put_conn`. It checks that the old queue is empty. It does not check that the connections are closed, and it does not call `urlopen`." {
+        file "test/test_connectionpool.py" {
+            in use urllib3.exceptions { add { ClosedPoolError } }
+            add fn test_pool_close
+        }
+    }
+}
+
+step "`PoolManager` closes each pool that leaves its container. The TODO comment about possible memory leaks is removed." {
+    step "The manager passes a `dispose_func` that calls `close` on the pool. Before, an evicted pool was only dropped, with no explicit close of its connections. A caller that still holds an evicted pool can no longer get a connection from it. If two threads create a pool for the same host at once, the second write closes the first pool." {
+        file "urllib3/poolmanager.py" {
+            in fn __init__ in class PoolManager {
+                replace { RecentlyUsedContainer(num_pools) } => { RecentlyUsedContainer(num_pools, dispose_func=lambda p: p.close()) }
+            }
+            comment "TODO: Make sure there are no memory leaks here." => ""
+        }
+    }
+    step "The new `PoolManager.clear` removes and closes all pools. The manager stays usable and makes a new pool for the next request. A connection in use is not interrupted, and it closes when it returns to its pool." {
+        file "urllib3/poolmanager.py" { add fn clear in class PoolManager }
+    }
+    step "`test_manager_clear` checks that `clear` leaves no pools. It also checks that `_get_conn` on the old pool raises `ClosedPoolError`, before and after a connection returns." {
+        file "test/test_poolmanager.py" {
+            add { from urllib3.exceptions import ClosedPoolError }
+            add fn test_manager_clear
+        }
+    }
+}
+
+step "Two unused names leave `urllib3/poolmanager.py`. `PoolManager.handle_redirect` had an empty body and no caller in the repository. `HostChangedError` stays in `urllib3.exceptions`, but an import of it from `urllib3.poolmanager` now fails." {
+    file "urllib3/poolmanager.py" {
+        remove { from .exceptions import HostChangedError }
+        remove fn handle_redirect in class PoolManager
+    }
+}
+
+step "A new comment says that the handler for `ImportError` and `AttributeError` covers a platform without SSL. The code does not change." {
+    file "urllib3/connectionpool.py" {
+        in arm { (ImportError, AttributeError) } { add comment "# Platform-specific: No SSL." before { pass } }
+    }
+}
+
+step "The change log announces the explicit close on eviction and `urllib3.PoolManager.clear()`. It does not name `ClosedPoolError` or the new behavior of `RecentlyUsedContainer`." {
+    file "CHANGES.rst" changed "leaking connections (Issue #76).\n" => "leaking connections (Issue #76). Added\n  explicit connection closing on pool eviction. Added\n  ``urllib3.PoolManager.clear()``.\n"
+}
+
+step "The contributor list credits Shivaram Lingamneni for the explicit close of pooled connections." {
+    file "CONTRIBUTORS.txt" changed {
+        insert "* Shivaram Lingamneni <slingamn@cs.stanford.edu>\n  * Support for explicitly closing pooled connections\n\n" before "* [Your name or handle]"
+    }
+}

@@ -1,0 +1,53 @@
+step "Add an `exceptions` output level, so a user can see tracebacks without the other debug output. It is off by default. The `everything` alias now includes it, so `show('everything')` turns `exceptions` on and `hide('everything')` turns it off." {
+    file "fabric/state.py" {
+        add { 'exceptions': False } before { 'debug': False }
+        replace { ['warnings', 'running', 'user', 'output'] } => { ['warnings', 'running', 'user', 'output', 'exceptions'] }
+    }
+}
+
+step "`error()` now appends the traceback when `output.exceptions` or `output.debug` is on. Before, only `debug` did this. This also applies when `error()` only warns." {
+    file "fabric/utils.py" {
+        step "`exceptions` turns the traceback on, and `debug` still does. While either is on, `error()` ignores its `exception` argument, as `debug` did before." {
+            replace { fabric.state.output.debug } => { fabric.state.output.exceptions or fabric.state.output.debug }
+            comment "If debug printing is on" => "# If exception printing is on, append a traceback to the message"
+        }
+        step "`error()` now appends the `format_exc()` result only when it is not empty. With no active exception, Python 2 `format_exc()` returns the string \"None\\n\", which passes this check. So the message can still end with `None`." {
+            replace { message += "\n\n" + format_exc() } => {
+                exception_message = format_exc()
+                if exception_message:
+                    message += "\n\n" + exception_message
+            }
+        }
+    }
+}
+
+step "Three new tests replace `format_exc` with a fake and check the message that `error()` passes to `abort`." {
+    file "tests/test_utils.py" {
+        step "The fake returns `dummy_string`. One test turns on `exceptions` and one turns on `debug`. Both check that the output contains that string." {
+            in class TestErrorHandling {
+                add { dummy_string = 'test1234!' }
+                add fn test_includes_traceback_if_exceptions_logging_is_on
+                add fn test_includes_traceback_if_debug_logging_is_on            }
+        }
+        step "The third fake returns `None`, and the test checks that the output has no `None`. A real Python 2 `format_exc()` returns a string instead, so this test does not cover that case." {
+            in class TestErrorHandling {
+                add fn test_doesnt_print_None_when_no_traceback_present
+            }
+        }
+        step "The imports add `assert_not_contains` for the third test. They also add `traceback`, which the new tests do not use." {
+            add { import traceback } after { import sys }
+            in use utils { add { assert_not_contains } after { assert_contains } }
+        }
+    }
+}
+
+step "The docs describe the new level, and the changelog announces it as a feature for issue 1200. The new docs entry names only aborts, but the code also adds tracebacks to warnings. The docs entry for `everything` does not change, so it does not list `exceptions`." {
+    file "sites/docs/usage/output_controls.rst" changed {
+        replace "save for ``debug``, are" => "save for ``debug`` and ``exceptions``, are"
+        insert "  \n* **exceptions**: Includes full Python tracebacks during aborts.\n" after "`~fabric.utils.puts` functions.\n"
+        replace "aborts." => "aborts (as if ``exceptions`` output was enabled)." after "  "
+    }
+    file "sites/www/changelog.rst" changed {
+        insert "* :feature:`1200` Introduced ``exceptions`` output level, so users don't have to\n  deal with the debug output just to see tracebacks.\n" before "* :support:`1239`"
+    }
+}

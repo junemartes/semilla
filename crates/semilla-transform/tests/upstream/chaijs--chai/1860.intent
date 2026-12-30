@@ -1,0 +1,88 @@
+step "`change`, `increase`, `decrease` and their aliases now read a property named `0` or `''`. Only `undefined` or `null` as `prop` now means that `subject` is a getter function." {
+    step "Before, any falsy `prop` made these assertions require a function `subject` and call it for the initial value. Now other falsy values go to the `property` assertion, also `false` and `NaN`. The later read already used this `undefined` or `null` test." {
+        file "lib/chai/core/assertions.js" {
+            rewrite { !prop } => { prop === null || prop === undefined }
+        }
+    }
+    step "New `expect` tests check `change` on index `0` of an array: it changes, changes by 1, and stays the same. They also check `increase` and `decrease` with `by`, and their negations. No new test uses `''`." {
+        file "test/expect.js" {
+            add { const zeroArr = [1]; … expect(sameFn).to.not.change(zeroArr, 0); }
+            add { const zeroArr = [10]; … expect(zeroInc).to.not.decrease(zeroArr, 0); }
+        }
+    }
+    step "New `should` tests make the same checks on index `0` in the `should` style." {
+        file "test/should.js" {
+            add { const zeroArr = [1]; … sameFn.should.not.change(zeroArr, 0); }
+            add { const zeroArr = [10]; … zeroInc.should.not.decrease(zeroArr, 0); }
+        }
+    }
+    step "New `assert` tests pass index `0` to `changes`, `changesBy`, `doesNotChange`, `increasesBy`, `doesNotIncrease`, `decreasesBy` and `doesNotDecrease`." {
+        file "test/assert.js" {
+            add { const zeroArr = [1]; … assert.doesNotChange(smFn, zeroArr, 0); }
+            add { const zeroArr = [10]; … assert.doesNotDecrease(zeroInc, zeroArr, 0); }
+        }
+    }
+}
+
+step "The three assertion functions now declare `fn`, `flagMsg` and `ssfi` as separate `const` variables, not one `let`. Their values stay the same. `fn` also gets a JSDoc type cast to a function." {
+    file "lib/chai/core/assertions.js" {
+        rewrite {
+            let fn = flag(this, 'object'),
+                flagMsg = flag(this, 'message'),
+                ssfi = flag(this, 'ssfi');
+        } => {
+            const fn = /** @type {() => void} */ (flag(this, 'object'));
+            const flagMsg = flag(this, 'message');
+            const ssfi = flag(this, 'ssfi');
+        }
+    }
+}
+
+step "The JSDoc types now describe `subject` as an object or a getter function. These edits change only comments and parentheses, not behavior." {
+    step "The doc comments add `@this {Assertion}` and mark `prop` and `msg` as optional strings. Before, `subject` was typed `string` for `change`, and `string | Function` for the other two." {
+        file "lib/chai/core/assertions.js" {
+            doc fn assertChanges
+            doc fn assertIncreases
+            doc fn assertDecreases
+        }
+    }
+    step "In `change`, casts type the getter result and the property value as `unknown`." {
+        file "lib/chai/core/assertions.js" {
+            in fn assertChanges {
+                replace { initial = subject(); } => { initial = /** @type {() => unknown} */ (subject)(); }
+                replace { initial = subject[prop]; } => { initial = /** @type {Record<PropertyKey, unknown>} */ (subject)[prop]; }
+                replace { let final = $c ? subject() : subject[prop]; } => {
+                    let final = $c
+                        ? /** @type {() => unknown} */ (subject)()
+                        : /** @type {Record<PropertyKey, unknown>} */ (subject)[prop];
+                }
+            }
+        }
+    }
+    step "In `increase`, casts type the getter result and the property value as `number`." {
+        file "lib/chai/core/assertions.js" {
+            in fn assertIncreases {
+                replace { initial = subject(); } => { initial = /** @type {() => number} */ (subject)(); }
+                replace { initial = subject[prop]; } => { initial = /** @type {Record<PropertyKey, number>} */ (subject)[prop]; }
+                replace { let final = $c ? subject() : subject[prop]; } => {
+                    let final = $c
+                        ? /** @type {() => number} */ (subject)()
+                        : /** @type {Record<PropertyKey, number>} */ (subject)[prop];
+                }
+            }
+        }
+    }
+    step "In `decrease`, the same `number` casts apply." {
+        file "lib/chai/core/assertions.js" {
+            in fn assertDecreases {
+                replace { initial = subject(); } => { initial = /** @type {() => number} */ (subject)(); }
+                replace { initial = subject[prop]; } => { initial = /** @type {Record<PropertyKey, number>} */ (subject)[prop]; }
+                replace { let final = $c ? subject() : subject[prop]; } => {
+                    let final = $c
+                        ? /** @type {() => number} */ (subject)()
+                        : /** @type {Record<PropertyKey, number>} */ (subject)[prop];
+                }
+            }
+        }
+    }
+}

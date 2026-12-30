@@ -1,0 +1,44 @@
+step "GuiSliderPro now computes the knob or fill after the input update and the range clamp. Before, it used the value from the start of the call. Thus a drag drew the previous value." {
+    file "src/raygui.h" {
+        in fn GuiSliderPro {
+            step "sliderValue now uses the updated value. A Slider scales it to bounds.width minus sliderWidth and one border width. A SliderBar scales it to bounds.width minus one border width. Before, both subtracted two border widths." {
+                move { int sliderValue = …; } to before { if (sliderWidth > 0) { if (…) … } else if (sliderWidth == 0) { if (…) … } } {
+                    replace { bounds.width - 2*GuiGetStyle(SLIDER, BORDER_WIDTH) } => { bounds.width - sliderWidth - GuiGetStyle(SLIDER, BORDER_WIDTH) }
+                }
+            }
+            step "The lines that set the Slider knob move into the branch that limits the knob to the bounds. The knob now starts at bounds.x plus sliderValue, without the old shift of half sliderWidth. During a drag inside the track, its center stays within about one border width of the mouse." {
+                replace { if (slider.x <= $a) $s; else if ($b) $t; } => {
+                    slider.x += sliderValue;
+                    slider.width = (float)sliderWidth;
+                    if (slider.x <= $a) $s;
+                    else if ($b) $t;
+                } unlike { slider . width = ( float … ) }: "this line moved here unchanged from the removed block; written as text because the checker loses a line break after a move"
+            }
+            step "The two lines that set the SliderBar fill move unchanged into the branch that limits its width. At the maximum value, the fill now covers a right border of nonzero width. It starts one border width inside, but sliderValue subtracts only one border width. Before, the fill ended inside the border." {
+                replace { if (slider.width > bounds.width) $s; } => {
+                    slider.x += GuiGetStyle(SLIDER, BORDER_WIDTH);
+                    slider.width = (float)sliderValue;
+                    if (slider.width > bounds.width) $s;
+                } unlike { slider . x + = GuiGetStyle }: "these two lines moved here unchanged from the removed block; written as text because the checker loses a line break after a move"
+            }
+            step "The code removes the earlier block that set the knob or fill before the input update. Thus the slider rectangle has width 0 when a new press tests for a hit on it. Thus a press on the knob or fill now sets the value in the same call. Before, the value changed only in a later call, during the drag." {
+                remove { if (sliderWidth > 0) { slider.x += (…); … } else if (sliderWidth == 0) { … } }
+            }
+            step "A new press no longer sets slider.x or slider.width itself. The code after the range clamp now sets them from the new value." {
+                remove { if (sliderWidth > 0) slider.x = …; else if (sliderWidth == 0) slider.width = …; }
+            }
+            step "The code removes the comment of the limit checks." {
+                comment "Bar limits check" => ""
+            }
+        }
+    }
+}
+step "A new press and a drag write the formula from mouse x to value in a new form. It still subtracts half sliderWidth and divides by bounds.width minus sliderWidth. Only float rounding can differ. A shorter comment replaces the old one." {
+    file "src/raygui.h" {
+        in fn GuiSliderPro {
+            rewrite { *value = ((maxValue - minValue)*(mousePoint.x - (float)(bounds.x + sliderWidth/2)))/(float)(bounds.width - sliderWidth) + minValue; }
+                => { *value = (maxValue - minValue)*((mousePoint.x - bounds.x - sliderWidth/2)/(bounds.width-sliderWidth)) + minValue; }
+            comment "Get equivalent value and slider position" => "// Translate Mouse X to Slider Label Value"
+        }
+    }
+}

@@ -1,0 +1,12 @@
+step "An empty binary packet no longer turns off the `maxPayload` check for the packets after it in the polling write buffer. Before, `byteLength()` returned `NaN` for a `byteLength` of 0, because `||` fell through to the missing `size`. Now `??` keeps the 0, and an object without `byteLength`, such as a `Blob`, still uses `size`." {
+    file "packages/engine.io-client/lib/util.ts" {
+        in fn byteLength {
+            replace { obj.byteLength || obj.size } => { obj.byteLength ?? obj.size }
+        }
+    }
+}
+step "A new Node test sends an empty `Buffer` and then two 60-character strings over polling, while a first message is in flight. It fails if the socket closes, and it passes when the second string comes back. The test server limits a request to 100 bytes, so the two strings must go in separate requests." {
+    file "packages/engine.io-client/test/node.js" {
+        add { it("should respect the maxPayload value after an empty binary packet", …); }
+    }
+}

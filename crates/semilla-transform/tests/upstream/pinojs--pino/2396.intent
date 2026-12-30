@@ -1,0 +1,99 @@
+step "The browser logger now applies the `redact` option to the log objects that it builds. Before, `browser.js` ignored this option and wrote the sensitive values. Logs that do not pass through `asObject()` stay unredacted." {
+    step "`buildRedactFn` turns the option into one redaction function from `@pinojs/redact`, which `package.json` already lists as a dependency. It returns `null` when `redact` is not set. `serialize: false` asks the library for an object, not a JSON string." {
+        file "browser.js" {
+            add { const Redact = require('@pinojs/redact') }
+            add fn buildRedactFn
+        }
+    }
+    step "`handleRedactOpts` accepts an array of paths or an object with `paths`, `censor`, and `remove`. The default censor is `[Redacted]`, and a truthy `remove` clears the censor. An object whose `paths` is not an array throws the same error text as `lib/redaction.js`." {
+        file "browser.js" {
+            add const CENSOR
+            add fn handleRedactOpts
+        }
+    }
+    step "`pino()` builds the function once and stores it in `setOpts`, so invalid `paths` throw when the logger is created. Child loggers share `setOpts` and thus use the redaction of the root logger. A `redact` value in the options of `child()` has no effect in the browser, unlike in Node.js." {
+        file "browser.js" {
+            in fn pino {
+                add { const redactFn = buildRedactFn(opts.redact) }
+                add { redactFn } after { onChild: opts.onChild || noop }
+            }
+        }
+    }
+    step "Both return paths of `asObject()` redact the merged object after `formatters.log` runs, so paths must match the formatted object. `LOG` calls `asObject()` only when `browser.asObject`, `browser.write`, or `browser.formatters` is set. In the default console mode, or with only `asObjectBindingsOnly`, the values stay visible. `transmit.send` also still receives the original, unredacted arguments. Values in the `msg` text and in extra `write` arguments stay unredacted." {
+        file "browser.js" {
+            in fn asObject {
+                rewrite { const formattedLogObject = logObjectFormatter(logObject) } => {
+                    let formattedLogObject = logObjectFormatter(logObject)
+                    if (opts.redactFn) {
+                        formattedLogObject = opts.redactFn(formattedLogObject)
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The redaction guide no longer says that the browser has no support. The same edit damages its three code examples." {
+    step "The note with the link to issue #670 goes away. The guide does not name the browser modes in which redaction has no effect." {
+        file "docs/redaction.md" changed {
+            delete "> Redaction is not supported in the browser [#670](https://github.com/pinojs/pino/issues/670)\n\n"
+        }
+    }
+    step "In each example, the line break after `require('.')({` becomes the two literal characters `\\n`. The examples are now invalid JavaScript when a reader copies them." {
+        file "docs/redaction.md" changed {
+            replace "\n  redact: ['key'" => "\\n  redact: ['key'"
+            replace "\n  redact: {\n    paths: ['key', 'path.to.key', 'stuff.thats[*].secret'],\n    censor" => "\\n  redact: {\n    paths: ['key', 'path.to.key', 'stuff.thats[*].secret'],\n    censor"
+            replace "\n  redact: {\n    paths: ['key', 'path.to.key', 'stuff.thats[*].secret'],\n    remove" => "\\n  redact: {\n    paths: ['key', 'path.to.key', 'stuff.thats[*].secret'],\n    remove"
+        }
+    }
+}
+
+step "A new browser test file has 14 tests: 12 for redaction and two for `formatters.level`. Every test that logs uses a `browser.write` function. No test covers the default console mode, `transmit`, a function censor, or a `redact` option on a child." {
+    step "The file loads `tape` and `../browser`. An unrelated first statement reads `arguments.callee` when a global `$1` exists, which throws in strict mode." {
+        add file "test/browser-redaction.test.js"
+    }
+    step "These tests check the forms of the option. An array gives `[Redacted]`, and an object can set its own censor. With `remove: true`, the test reads `undefined` for the key but does not check that the key is absent." {
+        file "test/browser-redaction.test.js" {
+            add { test('redact option as array redacts specified paths', …) }
+            add { test('redact option as object with custom censor', …) }
+            add { test('redact with remove option removes the key entirely', …) }
+        }
+    }
+    step "A string as the value of `redact.paths` must make `pino()` throw `pino – redact must contain an array of strings`." {
+        file "test/browser-redaction.test.js" {
+            add { test('redact throws on invalid paths option', …) }
+        }
+    }
+    step "These tests check the path syntax: `user.password`, `items[*].secret`, and `[\"api-key\"]`. One more test redacts three top-level keys in one call. Each test also checks that a key outside the paths keeps its value." {
+        step "Nested and wildcard paths redact only the named key in each object." {
+            file "test/browser-redaction.test.js" {
+                add { test('redact nested paths', …) }
+                add { test('redact with wildcard paths', …) }
+            }
+        }
+        step "Several paths and a hyphenated key in brackets work at the top level." {
+            file "test/browser-redaction.test.js" {
+                add { test('redact multiple paths', …) }
+                add { test('redact with bracket notation for hyphenated keys', …) }
+            }
+        }
+    }
+    step "A child logger must redact with the paths of its parent and keep its own binding." {
+        file "test/browser-redaction.test.js" {
+            add { test('redact works with child loggers', …) }
+        }
+    }
+    step "With `asObjectBindingsOnly`, the merged object must be redacted. The remaining arguments must reach `write` unchanged. Bindings from two levels of child loggers must be in the same redacted object." {
+        file "test/browser-redaction.test.js" {
+            add { test('redact works with asObjectBindingsOnly mode', …) }
+            add { test('redact works with asObjectBindingsOnly mode and object message', …) }
+            add { test('redact with asObjectBindingsOnly and child logger merges multiple bindings', …) }
+        }
+    }
+    step "Two tests do not use `redact`. They check that the fields from `formatters.level` appear in the output for a string message and for an object message. This change does not alter that behavior." {
+        file "test/browser-redaction.test.js" {
+            add { test('formatters.level works with asObject mode', …) }
+            add { test('formatters.level with asObject and object message', …) }
+        }
+    }
+}

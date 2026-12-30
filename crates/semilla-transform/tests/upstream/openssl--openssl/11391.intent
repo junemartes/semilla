@@ -1,0 +1,80 @@
+step "A new helper `ec_curve_nid2curve` returns the `curve_list` entry for a NID, or NULL. `ec_curve_nid2name` now uses it and returns the same names as before." {
+    file "crypto/ec/ec_curve.c" {
+        step "The search loop of `ec_curve_nid2name` moves into the helper, which returns the entry instead of its name. The loop index changes from `int` to `size_t`." {
+            move { int i; for (…) {…} return NULL; } => {
+                /*
+                 * TODO(3.0) Figure out if we should try to find the nid with
+                 * EC_curve_nid2nist() first, i.e. make it a priority to return
+                 * NIST names if there is one for the NID.  This is related to
+                 * the TODO comment in ec_curve_name2nid().
+                 */
+                const ec_list_element *curve = ec_curve_nid2curve(nid);
+
+                if (curve != NULL)
+                    return curve->name;
+                return NULL;
+            } to fn ec_curve_nid2curve after { #define curve_list_length OSSL_NELEM(curve_list) } {
+                replace { int i; } => { size_t i; }
+                replace { (int)curve_list_length } => { curve_list_length }
+                replace { return curve_list[i].name; } => { return &curve_list[i]; }
+            }
+        }
+        step "The helper takes the early NULL return for `nid <= 0` from `EC_GROUP_new_by_curve_name_ex`." {
+            move { if (nid <= 0) return NULL; } to before { for (i = 0; i < (int)curve_list_length; i++) { if (curve_list[i].nid == nid) return curve_list[i].name; } }
+        }
+    }
+}
+
+step "`ec_curve_name2nid` now also accepts NIST names such as `P-256`. It first calls `EC_curve_nist2nid`, which is case-sensitive. A NIST name gives its NID even when this build's `curve_list` lacks that curve. Other names still match `curve_list` without regard to case." {
+    file "crypto/ec/ec_curve.c" {
+        // The search moves into the new helper `ec_curve_name2curve`, which returns the entry or NULL.
+        // The new `#ifndef FIPS_MODE` block holds only a TODO comment, so FIPS builds also search `curve_list`.
+        in fn ec_curve_name2nid { move { int i; for (…) {…} } => {
+            const ec_list_element *curve = NULL;
+            int nid;
+
+            if ((nid = EC_curve_nist2nid(name)) != NID_undef)
+                return nid;
+
+        #ifndef FIPS_MODE
+            /*
+             * TODO(3.0) Figure out if we can use other names than the NIST names
+             * ("B-163", "K-163" & "P-192") in the FIPS module, or if other names
+             * are allowed as well as long as they lead to the same curve data.
+             * If only the NIST names are allowed in the FIPS module, we should
+             * move '#endif' to just before 'return NID_undef'.
+             */
+        #endif
+            if ((curve = ec_curve_name2curve(name)) != NULL)
+                return curve->nid;
+        } to fn ec_curve_name2curve {
+            replace { int i; } => { size_t i; }
+            replace { (int)curve_list_length } => { curve_list_length }
+            replace { return curve_list[i].nid; } => { return &curve_list[i]; }
+            add { return NULL; } after { for (…) {…} }
+        } }
+    }
+}
+
+step "`EC_GROUP_new_by_curve_name_ex` finds the curve with `ec_curve_nid2curve` instead of its own loop. A NID of zero or less now raises `EC_R_UNKNOWN_GROUP`. Before, it returned NULL without an error." {
+    file "crypto/ec/ec_curve.c" {
+        in fn EC_GROUP_new_by_curve_name_ex {
+            step "The new `curve` pointer replaces the loop index." {
+                remove { size_t i; }
+                add { const ec_list_element *curve; } after { EC_GROUP *ret = NULL; }
+            }
+            step "The separate FIPS check with `EC_curve_nid2nist` goes away. The FIPS `curve_list` holds only curves that have a NIST name. A FIPS build still returns NULL for other NIDs, now with `EC_R_UNKNOWN_GROUP`." {
+                remove {
+                #ifdef FIPS_MODE
+                    if (…) return NULL;
+                #endif
+                }
+            }
+            step "One condition now covers an unknown NID and a failed group construction. Both raise `EC_R_UNKNOWN_GROUP`." {
+                remove { for (…) …  }
+                replace { ret == NULL } => { (curve = ec_curve_nid2curve(nid)) == NULL
+                    || (ret = ec_group_new_from_data(libctx, *curve)) == NULL }
+            }
+        }
+    }
+}

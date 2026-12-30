@@ -1,0 +1,11 @@
+step "The unit test now covers all five metrics that the xDS client registers, not only `grpc.xds_client.connected`. This change edits only test code." {
+    file "internal/xds/xdsclient/metrics_test.go" {
+        step "`TestMetricUnits` replaces `TestConnectedMetricUnit`. It expects `{resource}` for `resource_updates_valid`, `resource_updates_invalid` and `resources`. It expects `{failure}` for `server_failure` and `{bool}` for `connected`. Each metric runs as a subtest with its name, and a wrong unit fails that subtest." {
+            remove fn TestConnectedMetricUnit
+            add fn TestMetricUnits
+        }
+        step "The import of `experimental/stats` as `estats` gives the test table the `MetricDescriptor` type." {
+            add { estats "google.golang.org/grpc/experimental/stats" } before { "google.golang.org/grpc/internal/testutils" }
+        }
+    }
+}

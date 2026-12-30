@@ -1,0 +1,45 @@
+step "`$fetch` now takes `withBase` and `withQuery` from the local module `src/utils.url.ts`, not from `ufo`. The calls for `baseURL` and `query` stay the same. `package.json` still lists `ufo` as a dependency, although the pull request says it removes the dependency." {
+    file "src/fetch.ts" {
+        replace { import { withBase, withQuery } from "ufo"; } => { import { withBase, withQuery } from "./utils.url.ts"; }
+    }
+}
+
+step "The new module declares its own query types. A query value can be a string, number, boolean, array, object, `null`, or `undefined`." {
+    add file "src/utils.url.ts"
+    file "src/utils.url.ts" {
+        add type QueryValue
+        add type QueryObject
+    }
+}
+
+step "The new `joinURL` adds a slash between base and path if neither has one, and drops one if both do. An empty or `/` base returns the path, or `/` if the path is empty. An empty or `/` path returns the base." {
+    file "src/utils.url.ts" {
+        add fn joinURL
+    }
+}
+
+step "The new `withBase` puts `baseURL` before the request. An empty or `/` base leaves the request unchanged." {
+    step "A request that starts with the base, without its trailing slash, stays unchanged. The check ignores path boundaries, so base `/api` also leaves `/apiv2` unchanged. Each other request is appended to the base, even an absolute URL such as `https://other.host/x`." {
+        file "src/utils.url.ts" {
+            add fn withBase
+        }
+    }
+    step "The private helper removes one trailing slash from the base before the prefix check and the join." {
+        file "src/utils.url.ts" {
+            add fn withoutTrailingSlash
+        }
+    }
+}
+
+step "The new `withQuery` adds the `query` option to the request URL with `URLSearchParams`. A missing or empty query object leaves the URL unchanged." {
+    step "For a URL without `?`, it omits `undefined` values and repeats the key for each array item. For a URL with `?`, it parses and writes again the existing query. There, a single value replaces the key, array items append to it, and `undefined` deletes it. It ignores `#`, so the query lands inside a fragment, or a fragment becomes part of a value." {
+        file "src/utils.url.ts" {
+            add fn withQuery
+        }
+    }
+    step "The private helper turns `null` into an empty string and an object into JSON. It turns other values into text with `String`, so an `undefined` array item becomes `\"undefined\"`." {
+        file "src/utils.url.ts" {
+            add fn normalizeQueryValue
+        }
+    }
+}

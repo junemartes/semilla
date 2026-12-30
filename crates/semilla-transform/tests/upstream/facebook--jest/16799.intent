@@ -1,0 +1,77 @@
+step "`_addUntestedFiles` now removes already covered files from the candidates before it creates any worker. A file is covered when it has a V8 result URL or an entry in the coverage map. Before, each per-file callback made this check after the worker farm existed." {
+    file "packages/jest-reporters/src/CoverageReporter.ts" {
+        in fn _addUntestedFiles {
+            move { const filesWithV8Coverage = …; } to after { if (candidateConfigsByPath.size === 0) { return; } }
+            add {
+                for (const filename of candidateConfigsByPath.keys()) {
+                    if (
+                        filesWithV8Coverage.has(filename) ||
+                        this._coverageMap.data?.[filename]
+                    ) {
+                        candidateConfigsByPath.delete(filename);
+                    }
+                }
+            }
+            replace {
+                if (!filesWithV8Coverage.has(filename) && (!this._coverageMap.data || !this._coverageMap.data[filename]) && 'worker' in worker) { $..body }
+            } => {
+                if ('worker' in worker) { $..body }
+            }
+        }
+    }
+}
+
+step "When no uncovered file remains, the method now returns early. It starts no workers and does not show \"Running coverage on untested files...\". Before, it started the workers and showed the message in this case too." {
+    file "packages/jest-reporters/src/CoverageReporter.ts" {
+        in fn _addUntestedFiles {
+            add { if (candidateConfigsByPath.size === 0) { return; } } before { if (isInteractive) { process.stderr.write(…); } }
+        }
+    }
+}
+
+step "The worker farm now gets the smaller of `maxWorkers` and the number of uncovered files. Before, it always got `maxWorkers`. With one uncovered file and a `maxWorkers` above 1, it still creates a farm, with one worker." {
+    file "packages/jest-reporters/src/CoverageReporter.ts" {
+        in fn _addUntestedFiles {
+            replace { numWorkers: $max } => { numWorkers: Math.min($max, candidateConfigsByPath.size) }
+        }
+    }
+}
+
+step "The test file now mocks `jest-util` and `jest-worker` for all its tests, so the new tests can control and inspect them." {
+    file "packages/jest-reporters/src/__tests__/CoverageReporter.test.js" {
+        step "`isInteractive` now reads `mockIsInteractive`, which is `false` unless a test changes it." {
+            wrap { jest. … .mock('../CoverageWorker', …); } => {
+                let mockIsInteractive = false;
+                …
+            }
+            replace { jest.mock('istanbul-lib-source-maps') } => {
+                jest.mock('jest-util', () => ({
+                    ...jest.requireActual('jest-util'),
+                    get isInteractive() {
+                        return mockIsInteractive;
+                    },
+                })).mock('istanbul-lib-source-maps')
+            }
+        }
+        step "Each mocked `Worker` instance has an `end` mock and a `worker` mock that resolves to `null`." {
+            wrap { jest. … .mock('../CoverageWorker', …) } => {
+                ….mock('jest-worker', () => ({
+                    Worker: jest.fn(() => ({
+                        end: jest.fn(),
+                        worker: jest.fn(async () => null),
+                    })),
+                }))
+            }
+        }
+    }
+}
+
+step "The new `workers for untested files` tests run `onRunComplete` and check when workers start and how many. Full Babel or full V8 coverage creates no farm, and one covered file of three gives two workers for the other two paths. Three uncovered files with `maxWorkers` 2 give two workers, and the interactive message shows only with uncovered files. With no candidates, the V8 results are not flattened." {
+    file "packages/jest-reporters/src/__tests__/CoverageReporter.test.js" {
+        add { describe('workers for untested files', …); }
+    }
+}
+
+step "A changeset announces a patch release of `@jest/reporters` for this change." {
+    add file ".changeset/coverage-workers-for-uncovered-files.md"
+}

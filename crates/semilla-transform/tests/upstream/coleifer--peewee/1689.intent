@@ -1,0 +1,15 @@
+step "`FlaskDB` accepts a `model_class` argument, so an application can choose the base of `FlaskDB.Model`. A caller can pass `playhouse.signals.Model` to use signals. The default is peewee's `Model`, the base that `FlaskDB` always used before." {
+    file "playhouse/flask_utils.py" {
+        step "The constructor takes `model_class` as a new third parameter and stores it as `self.base_model_class`. It does not check the value." {
+            in fn __init__ in class FlaskDB {
+                add { model_class=Model }
+                add { self.base_model_class = model_class }
+            }
+        }
+        step "`get_model_class` now derives its `BaseModel` from the stored class instead of always from `Model`. `BaseModel` still sets `Meta.database` to the database of the wrapper." {
+            in fn get_model_class in class FlaskDB {
+                in class BaseModel { replace { Model } => { self.base_model_class } }
+            }
+        }
+    }
+}

@@ -1,0 +1,121 @@
+step "`Range.parseRange` removes the whitespace after a comparator operator with a scanner instead of the `COMPARATORTRIM` regex. `> 1.2.3` still becomes `>1.2.3`. Before, the unbounded `[v=\\s]*` of the safe regex read a long run of `v` with no version again from each character. The regex and `comparatorTrimReplace` stay exported from `internal/re.js`, but range parsing no longer uses them." {
+    file "classes/range.js" {
+        in fn parseRange in class Range {
+            replace { range.replace(re[t.COMPARATORTRIM], comparatorTrimReplace) } => { trimComparatorWhitespace(range) }
+        }
+        add const trimComparatorWhitespace
+        replace { t, comparatorTrimReplace, tildeTrimReplace } => { t, tildeTrimReplace }
+    }
+}
+
+step "The new module `internal/trim-comparator-whitespace.js` exports `trimComparatorWhitespace(range)`. It returns the text that the safe `COMPARATORTRIM` replacement returns, but it runs no regex. It does not validate the version. The pull request reports that ordinary uncached ranges parse about 6 to 7 % slower in local benchmarks." {
+    step "The main loop reads an optional `<` or `>`, then the full run of `v`, `=`, and whitespace, then a version. When no version follows, the loop continues after the run and removes nothing, so `> invalid` stays the same. After a match, the scan resumes at the end of the version. The `v` at the end of `1.2.3-dev` thus cannot start a new match." {
+        add file "internal/trim-comparator-whitespace.js"
+        file "internal/trim-comparator-whitespace.js" {
+            add const trimComparatorWhitespace
+        }
+    }
+    step "The module takes its two length limits and the whitespace list from `internal/constants.js`. A table with one byte for each UTF-16 code unit answers whether a character is whitespace. A type comment describes the digit cache that the functions share during one call." {
+        file "internal/trim-comparator-whitespace.js" {
+            add { const { MAX_LENGTH, … } = require('./constants') … const whitespace = new Uint8Array(0x10000) }
+        }
+    }
+    step "A match loses at most one whitespace character: the one directly after the optional operator. One leading whitespace character stays, so ` > 1` becomes ` >1`. Whitespace later in the prefix also stays, so `>= v = 1` becomes `>=v = 1`." {
+        file "internal/trim-comparator-whitespace.js" { add const findRemovableWhitespaceIndex }
+    }
+    step "The end of a version comes from two forms, in the order of the regex. The first form is a loose version with three numbers, such as `01.02.03beta`. The second form is a partial or wildcard version, such as `1.x`, with strict rules for leading zeros." {
+        file "internal/trim-comparator-whitespace.js" {
+            add const findVersionEndIndex
+            add const findLooseFullVersionEndIndex
+            add const findPartialVersionEndIndex
+        }
+    }
+    step "A component of a partial version is a number or one of `x`, `X`, and `*`. A strict number that starts with `0` ends after that zero. Other numbers keep the length limits of the safe regex: `MAX_LENGTH` digits in loose form and `MAX_LENGTH + 1` in strict form." {
+        file "internal/trim-comparator-whitespace.js" {
+            add const findPartialVersionComponentEndIndex
+            add const findVersionNumberEndIndex
+        }
+    }
+    step "A cache keeps the start and the end of the last two digit runs. A second read inside one of these runs uses the stored end and does not scan the digits again. Two runs are necessary because a failed three-number match goes back from its second run to its first." {
+        file "internal/trim-comparator-whitespace.js" { add const findDigitsEndIndex }
+    }
+    step "A prerelease needs a `-` in strict form, but not in loose form. Each identifier is tried as a name with a letter or a hyphen before it is tried as a number. A dot with no identifier after it is not part of the match." {
+        file "internal/trim-comparator-whitespace.js" {
+            add const findPrereleaseEndIndex
+            add const findPrereleaseIdentifierEndIndex
+        }
+    }
+    step "Build metadata is a `+` with one or more identifiers. A `+` alone is not part of the match. Each identifier ends after at most `MAX_SAFE_BUILD_LENGTH` characters, as in the safe regex." {
+        file "internal/trim-comparator-whitespace.js" {
+            add const findBuildEndIndex
+            add const findBuildIdentifierEndIndex
+        }
+    }
+}
+
+step "`internal/constants.js` exports `WHITESPACE_CHARACTERS`, a list of the 25 characters that `\\s` matches. The scanner builds its lookup table from this list, and the scanner tests use the same list." {
+    step "The list holds the ASCII whitespace, the Unicode spaces, the two Unicode line separators, and `\\ufeff`. The module adds it to its exports. The public `index.js` does not export it." {
+        file "internal/constants.js" {
+            add const WHITESPACE_CHARACTERS
+            add { WHITESPACE_CHARACTERS, } after { MAX_SAFE_INTEGER, }
+        }
+    }
+    file "test/internal/constants.js" {
+        step "The test checks that the constant is an array. It also tests `\\s` on each UTF-16 code unit and expects exactly the characters of the list, in the same order." {
+            add { WHITESPACE_CHARACTERS: Array, } after { MAX_SAFE_INTEGER: Number, }
+            add { t.test('whitespace characters match JavaScript \\s', …) } after { t.match(constants, …) }
+        }
+    }
+}
+
+step "The integration tests parse ranges with 500,000 `v` characters. With no version after the prefix, `Range` and `minVersion` throw, `validRange`, `minSatisfying`, and `maxSatisfying` return null, and `satisfies` returns false. With `>= ` before the prefix and `1` after it, the range is `>=1.0.0`. A separate assertion expects `new Range('> invalid')` to throw." {
+    file "test/integration/whitespace.js" {
+        step "The new imports and constants give the long prefix and the `satisfies` function to the test." {
+            add const satisfies
+            add const versionPrefixLarge
+        }
+        step "The new test covers the long prefix. The new assertion in the whitespace test covers an operator with no valid version." {
+            add { test('range with repeated version prefix', …) }
+            add { t.throws(() => new Range('> invalid')) }
+        }
+    }
+}
+
+step "A test checks that the token, both regexes, the source, and `comparatorTrimReplace` stay available. It then makes `exec` of both `COMPARATORTRIM` regexes throw. `>= 1.2.3 < 2.0.0` must still parse to `>=1.2.3 <2.0.0` with each combination of `loose` and `includePrerelease`." {
+    file "test/internal/re.js" {
+        add { t: tokens, comparatorTrimReplace } after { safeSrc }
+        add { test('comparator trim regexes stay exported but are not used by range parsing', …) }
+    }
+}
+
+step "The unit tests of the scanner use the safe `COMPARATORTRIM` replacement as the expected result for most inputs." {
+    step "The main comparison combines each whitespace character with 7 operators, 16 prefixes, 9 versions, and 4 layouts. It reports at most 20 mismatches." {
+        add file "test/internal/trim-comparator-whitespace.js"
+        file "test/internal/trim-comparator-whitespace.js" {
+            add { test('matches comparator trim behavior', …) }
+        }
+    }
+    step "Two tests use short inputs. The first compares the ranges of the `range-parse` fixture with the regex. The second has fixed results, such as `>= vvv1` to `>=vvv1` and `> invalid` with no change." {
+        file "test/internal/trim-comparator-whitespace.js" {
+            add { test('matches legacy comparator trimming for range fixtures', …) }
+            add { test('removes operator whitespace without rewriting version prefixes', …) }
+        }
+    }
+    step "Two tests check where a match ends. One uses text after a prerelease, such as `1.2.3-dev = 1.2.3-dev`. The other uses incomplete versions and identifiers with lengths near `MAX_LENGTH` and `MAX_SAFE_BUILD_LENGTH`." {
+        file "test/internal/trim-comparator-whitespace.js" {
+            add { test('preserves the preceding regex match boundary', …) }
+            add { test('preserves partial versions and bounded identifier fragments', …) }
+        }
+    }
+    step "Two tests cover long inputs. A prefix of 300,000 characters checks only the result, not the time. For digit runs, a proxy counts the character reads and permits at most 40 for each input character." {
+        file "test/internal/trim-comparator-whitespace.js" {
+            add { test('skips long prefixes without retrying overlapping suffixes', …) }
+            add { test('digit-run lookahead does not repeatedly read overlapping suffixes', …) }
+        }
+    }
+    step "The last test sets `lastIndex` of the shared regex to 3. The scanner must return the correct text and leave `lastIndex` at 3." {
+        file "test/internal/trim-comparator-whitespace.js" {
+            add { test('does not share regex iteration state', …) }
+        }
+    }
+}

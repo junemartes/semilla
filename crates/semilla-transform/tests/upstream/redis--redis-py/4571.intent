@@ -1,0 +1,73 @@
+step "A timedelta given as a millisecond expiry is now converted with integer arithmetic. Before, the float product could be 1 ms low, for example 1000 for 1001 ms. The seconds conversions stay as they are." {
+    step "The new private helper `_timedelta_to_ms` floor-divides the timedelta by one millisecond. It negates twice for a negative value, so it still truncates toward zero as `int()` did." {
+        file "redis/utils.py" {
+            add const _ZERO_TIMEDELTA
+            add const _ONE_MILLISECOND
+            add fn _timedelta_to_ms
+        }
+    }
+    step "`pexpire`, `psetex`, `spexpire` and `hpexpire` now send the result of the helper for a timedelta argument." {
+        file "redis/commands/core.py" {
+            in use redis.utils { add { _timedelta_to_ms } before { experimental_args } }
+            rewrite { int($t.total_seconds() * 1000) } => { _timedelta_to_ms($t) }
+        }
+    }
+    step "`extract_expire_flags` uses the helper for a timedelta `px`. This changes the `PX` value of commands that build their expiry options with it, such as `set` and `getex`." {
+        file "redis/utils.py" {
+            in fn extract_expire_flags {
+                replace { int(px.total_seconds() * 1000) } => { _timedelta_to_ms(px) }
+            }
+        }
+    }
+}
+
+step "New unit tests check the `px` path of `extract_expire_flags` with timedelta values." {
+    step "A timedelta of 1001 ms must give `PX` 1001." {
+        file "tests/test_utils.py" {
+            in class TestExtractExpireFlags { add fn test_px_as_timedelta_is_exact }
+        }
+    }
+    step "Negative values must truncate toward zero: -1001 ms gives -1001, -1500.3 ms gives -1500, and -500 µs gives 0." {
+        file "tests/test_utils.py" {
+            in class TestExtractExpireFlags { add fn test_px_as_negative_timedelta_truncates_toward_zero }
+        }
+    }
+}
+
+step "New sync and async tests for `pexpire`, `psetex` and `hpexpire` pass 1001 ms. With `execute_command` mocked, they require 1001 in the sent arguments. They then run the command on the server and require a remaining TTL above 0 and at most 1001." {
+    step "The `pexpire` tests first set key `a`, so the real command has a key to expire." {
+        file "tests/test_commands.py" {
+            in class TestRedisCommands { add fn test_pexpire_timedelta_is_exact }
+        }
+        file "tests/test_asyncio/test_commands.py" {
+            in class TestRedisCommands { add fn test_pexpire_timedelta_is_exact }
+        }
+    }
+    step "The `psetex` tests need no earlier write, because the real `psetex` call stores the value with its expiry." {
+        file "tests/test_commands.py" {
+            in class TestRedisCommands { add fn test_psetex_timedelta_is_exact }
+        }
+        file "tests/test_asyncio/test_commands.py" {
+            in class TestRedisCommands { add fn test_psetex_timedelta_is_exact }
+        }
+    }
+    step "The `hpexpire` tests recreate a hash field before the calls and need server 7.3.240 or later. Both hash test files now import `mock` for them." {
+        file "tests/test_hash.py" {
+            add { from unittest import mock }
+            add fn test_hpexpire_timedelta_is_exact
+        }
+        file "tests/test_asyncio/test_hash.py" {
+            add { from unittest import mock }
+            add fn test_hpexpire_timedelta_is_exact
+        }
+    }
+}
+
+step "New sync and async `spexpire` tests only check that the mocked `execute_command` receives 1001 for a 1001 ms timedelta. They send nothing to the server, so they run without `SPEXPIRE` support." {
+    file "tests/test_commands.py" {
+        in class TestRedisCommands { add fn test_spexpire_timedelta_is_exact }
+    }
+    file "tests/test_asyncio/test_commands.py" {
+        in class TestRedisCommands { add fn test_spexpire_timedelta_is_exact }
+    }
+}

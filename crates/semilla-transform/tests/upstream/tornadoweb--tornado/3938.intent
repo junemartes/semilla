@@ -1,0 +1,40 @@
+step "With `expect_100_continue=True`, only the first `100 Continue` response now sends the request body. Before, each one called `_write_body` again, which repeated the `body_producer` call and the write. With chunked encoding the server got a second body and terminator. With a `Content-Length`, the request failed." {
+    file "tornado/simple_httpclient.py" {
+        step "Each `_HTTPConnection` starts with a new `_body_written` flag set to `False`." {
+            in fn __init__ in class _HTTPConnection {
+                add { self._body_written = False }
+            }
+        }
+        step "`_write_body` sets the flag first, before it writes the body or calls `body_producer`. Without `expect_100_continue`, `headers_received` does not read the flag." {
+            in fn _write_body {
+                add { self._body_written = True }
+            }
+        }
+        step "`headers_received` calls `_write_body` for a `100` only when the flag is not set. It still returns for each later `100`, so that response does not become the request's status." {
+            in fn headers_received {
+                wrap { await self._write_body(False) } => {
+                    # A server may send several 1xx responses (RFC 9110 section 15.2),
+                    # including more than one 100 Continue. Only the first one
+                    # releases the body; writing it again would send a second copy
+                    # of the body (and a second chunked terminator).
+                    if not self._body_written:
+                        …
+                }
+            }
+        }
+    }
+}
+
+step "`Repeated100ContinueTestCase` checks that a POST with `expect_100_continue=True` gets status success and response body `A`. It also checks that the server receives the `Expect` header and exactly one copy of the body. A raw `TCPServer` sends the chosen 1xx responses and records the bytes that it receives." {
+    file "tornado/test/simple_httpclient_test.py" {
+        step "The tests repeat `100 Continue` 1, 2, and `_MAX_1XX_RESPONSES` times for a chunked `body_producer`, a `body_producer` with `Content-Length`, and a plain `body`. The producer tests also require exactly one producer call. One test sends a second `100` after the chunked body arrives. Another mixes `103 Early Hints` with two `100` responses." {
+            add class Repeated100ContinueTestCase
+        }
+    }
+}
+
+step "The 6.7.0 release notes announce the fix and the old failures for chunked and `Content-Length` requests." {
+    file "docs/releases/v6.7.0.rst" changed {
+        insert "- With ``expect_100_continue=True``, a server that sends more than one ``100 Continue``\n  response no longer makes the client send the request body again. Previously each\n  ``100 Continue`` re-ran the ``body_producer`` and wrote the body (and, for chunked\n  bodies, the final chunk) again; with a ``Content-Length`` the request failed instead.\n" after "milliseconds per request on Linux and 20-40ms on Windows.\n"
+    }
+}

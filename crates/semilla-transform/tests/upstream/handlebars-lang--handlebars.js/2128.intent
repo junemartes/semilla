@@ -1,0 +1,166 @@
+step "Build before the task tests in `publish:aws`. The script ran `test:tasks` first, but the `bin` tests among them execute `bin/handlebars.js`, which loads `dist/cjs/precompiler`. A clean checkout has no `dist`, so the tests could not pass in the release workflow. Now `grunt` creates `dist` first, and a failed test still stops the upload." {
+    file "package.json" changed "npm run test:tasks && grunt && grunt publish-to-aws" => "grunt && npm run test:tasks && grunt publish-to-aws"
+}
+
+step "Replace the deprecated `equals` and `equal` helpers with direct vitest assertions. Both helpers were one function that called `expect(a).toBe(b)` and ignored its message argument." {
+    step "Calls with an actual value and then an expected value become `expect(actual).toBe(expected)`. The comparison stays the same." {
+        file "spec/ast.js", "spec/blocks.js", "spec/helpers.js", "spec/regressions.js", "spec/security.js", "spec/strict.js", "spec/tokenizer.js", "spec/utils.js" {
+            rewrite { equals($actual, $expected) } => { expect($actual).toBe($expected) } where $expected != { undefined } and $actual not in { !!handlebarsEnv.decorators.foo, !!handlebarsEnv.decorators.bar, 'value' in options.hash }
+        }
+        file "spec/partials.js", "spec/require.js", "spec/runtime.js" {
+            rewrite { equal($actual, $expected) } => { expect($actual).toBe($expected) }
+        }
+        file "spec/precompiler.js" {
+            rewrite { equal($actual, $expected) } => { expect($actual).toBe($expected) } where $expected not in { undefined, true, false }
+        }
+    }
+    step "The precompiler version check, its option checks, and the source position checks also keep their strict comparison with `toBe`." {
+        file "spec/precompiler.js" {
+            replace { equals(log, Handlebars.VERSION) } => { expect(log).toBe(Handlebars.VERSION) }
+            rewrite { equal($option, true) } => { expect($option).toBe(true) } where $option in { options.data, options.knownHelpers.foo }
+        }
+        file "spec/source-map.js" {
+            rewrite { equal(mapped.$key, $expected) } => { expect(mapped.$key).toBe($expected) }
+        }
+    }
+    step "The compiler tests keep `toBe` for the result of the `equals` method of compiled programs and for the output of a compiled template." {
+        file "spec/compiler.js" {
+            rewrite { equal($left.equals($right), $same) } => { expect($left.equals($right)).toBe($same) }
+            rewrite { equal(Handlebars.compile($input)(), $output) } => { expect(Handlebars.compile($input)()).toBe($output) }
+        }
+    }
+    step "The log tests passed the expected value first. The new assertions put the actual value in `expect`, so a failure now labels the two values correctly." {
+        file "spec/builtins.js" {
+            rewrite { equals($expected, $actual) } => { expect($actual).toBe($expected) }
+            replace { equals(1, levelArg, 'should call log with 1') } => { expect(levelArg).toBe(1) }
+            replace { equals('whee', logArg, "should call log with 'whee'") } => { expect(logArg).toBe('whee') }
+        }
+    }
+    step "The remaining calls with a message lose this text, which the helper never showed. The `SafeString` value, the error message, the column, the row, and the enumerable `column` property are still compared with `toBe`." {
+        step "The `SafeString` test still expects `testing 1, 2, 3`." {
+            file "spec/utils.js" {
+                replace { equals($actual, $expected, 'SafeString is equivalent to its underlying string') } => { expect($actual).toBe($expected) }
+            }
+        }
+        step "The parse error tests still expect column 5 and row 2 for the mismatch of `if` and `def`. They also still require that `column` is an enumerable property of the error." {
+            file "spec/compiler.js" {
+                replace { equal($actual, $expected, 'Checking error message') } => { expect($actual).toBe($expected) }
+                rewrite { equal($actual, $expected, 'Checking error column') } => { expect($actual).toBe($expected) }
+                replace { equal($actual, $expected, 'Checking error row') } => { expect($actual).toBe($expected) }
+            }
+        }
+    }
+}
+
+step "Use a more specific matcher where the old test first reduced the value to a boolean, a string, or a comparison with `undefined`." {
+    step "A comparison with `undefined` becomes `toBeUndefined()`. The accepted value stays the same." {
+        file "spec/blocks.js", "spec/helpers.js", "spec/partials.js", "spec/strict.js" {
+            rewrite { equals($actual, undefined) } => { expect($actual).toBeUndefined() }
+        }
+        file "spec/precompiler.js" {
+            replace { equal($actual, undefined) } => { expect($actual).toBeUndefined() }
+        }
+    }
+    step "A registered decorator is checked with `toBeTruthy()` instead of `!!value` and `true`." {
+        file "spec/blocks.js" {
+            rewrite { equals(!!$actual, true) } => { expect($actual).toBeTruthy() }
+        }
+    }
+    step "The source map test still requires generated code. It requires a map outside the browser and no map in the browser, now in two explicit branches." {
+        file "spec/source-map.js" {
+            replace { equal(!!template.code, true) } => { expect(template.code).toBeTruthy() }
+            replace { equal(!!template.map, !CompilerContext.browser); } => {
+                if (CompilerContext.browser) {
+                    expect(template.map).toBeFalsy();
+                } else {
+                    expect(template.map).toBeTruthy();
+                }
+            }
+        }
+    }
+    step "Tests of generated text use `toMatch` on the text instead of the boolean result of `RegExp.test`. The patterns stay the same. The test of multiple AMD partials still requires that no single partial is returned, now with `not.toMatch`." {
+        file "spec/precompiler.js" {
+            rewrite { equal($pattern.test($text), true) } => { expect($text).toMatch($pattern) }
+            replace { equal($pattern.test($text), false) } => { expect($text).not.toMatch($pattern) }
+        }
+        file "spec/compiler.js" {
+            rewrite { equal($pattern.test($text), true) } => { expect($text).toMatch($pattern) }
+        }
+    }
+    step "The strict mode test checks the `value` key of `options.hash` with `toHaveProperty` instead of the `in` operator." {
+        file "spec/strict.js" {
+            replace { equals('value' in options.hash, true) } => { expect(options.hash).toHaveProperty('value') }
+        }
+    }
+    step "The two GH-1327 tests compare `options` itself with `toStrictEqual`, not its JSON text. An added property with the value `undefined` now fails the test, because JSON omitted it. The key order no longer matters." {
+        file "spec/compiler.js" {
+            rewrite { equal(JSON.stringify(options, 0, 2), JSON.stringify($expected, 0, 2)) } => { expect(options).toStrictEqual($expected) }
+        }
+    }
+    step "The `each` test with an object still accepts both iteration orders. It now looks for the output in the list of the two expected strings, so a failure can show the output." {
+        file "spec/builtins.js" {
+            replace { equals(actual === expected1 || actual === expected2, true, 'each with object argument iterates over the contents when not empty') } => { expect([expected1, expected2]).toContain(actual) }
+        }
+    }
+    step "The two error location tests call `expect.unreachable` when the compiled template does not throw. The call is inside the `try`, as the old assertion was. The `catch` block therefore receives its error, and the assertions there fail." {
+        file "spec/compiler.js" {
+            rewrite { equal(true, false, 'Statement must throw exception. This line should not be executed.') } => { expect.unreachable('Statement must throw exception') }
+        }
+    }
+}
+
+step "Replace `shouldThrow(callback, type, message)` with `expect(callback).toThrow(message)`. The new tests are weaker in two ways. They no longer check the error class, and a string message only has to be a part of the error message. The old helper required the class and the full string." {
+    step "These tests no longer require a `Handlebars.Exception`. They cover parsing, partial registration, precompiler options, and a missing helper." {
+        file "spec/ast.js", "spec/partials.js", "spec/precompiler.js", "spec/regressions.js" {
+            rewrite { shouldThrow($callback, Handlebars.Exception, $message) } => { expect($callback).toThrow($message) }
+        }
+    }
+    step "These tests named only the general `Error` class. The version mismatch tests in `spec/runtime.js` use a regular expression, so their message check does not change." {
+        file "spec/blocks.js", "spec/compiler.js", "spec/helpers.js", "spec/precompiler.js", "spec/runtime.js" {
+            rewrite { shouldThrow($callback, Error, $message) } => { expect($callback).toThrow($message) }
+        }
+    }
+}
+
+step "Replace the last calls of the deprecated template helpers. The templates, the inputs, and the expected outputs stay the same." {
+    step "The test of a hash argument named `length` uses the `expectTemplate` chain instead of `shouldCompileTo` with an array of input and helpers." {
+        file "spec/regressions.js" {
+            replace { shouldCompileTo('{{helpa length="foo"}}', [obj, helpers], 'foo') } => { expectTemplate('{{helpa length="foo"}}').withInput(obj).withHelpers(helpers).toCompileTo('foo') }
+        }
+    }
+    step "The `each` test needs the output itself, because two outputs are valid. It calls `CompilerContext.compile` directly, as `compileWithPartials` did for this input." {
+        file "spec/builtins.js" {
+            replace { compileWithPartials(string, hash) } => { CompilerContext.compile(string)(hash) }
+        }
+    }
+}
+
+step "Remove the deprecated global test helpers, which no spec calls now. A new spec must use `expectTemplate` or the vitest `expect` API." {
+    step "Remove the three template helpers and the two assertion helpers from the shared test setup. `equal` and `equals` were two names of one function." {
+        file "spec/env/common.js" {
+            step "The template helpers go. `expectTemplate` stays as the replacement that their comments named." {
+                remove { global.shouldCompileTo = …; }
+                remove { global.shouldCompileToWithPartials = …; }
+                remove { global.compileWithPartials = …; }
+            }
+            step "The assertion helpers go. Their comments named the vitest `expect` API as the replacement." {
+                remove { global.equals = …; }
+                remove { global.shouldThrow = …; }
+            }
+        }
+    }
+    step "Remove the six names from the ESLint globals of `spec/`, so ESLint no longer accepts them as defined." {
+        file "spec/.eslintrc.js" {
+            step "Drop `shouldCompileTo`, `shouldCompileToWithPartials`, and `compileWithPartials`, which compiled a template." {
+                remove { shouldCompileTo: true }
+                remove { shouldCompileToWithPartials: true }
+                remove { compileWithPartials: true }
+            }
+            step "Drop `shouldThrow`, `equal`, and `equals`, which made an assertion." {
+                remove { shouldThrow: true }
+                remove { equal: true }
+                remove { equals: true }
+            }
+        }
+    }
+}

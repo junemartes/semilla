@@ -1,0 +1,21 @@
+step "PowerShell activation now fails when the environment directory contains the platform's PATH separator. Before, a POSIX symlink name with `:` could split that directory into separate `PATH` entries." {
+    step "`activate.ps1` checks `$VenvDir`, whether it comes from `-VenvDir` or from the script location. On a match it throws `Environment directory '…' contains the PATH separator.` The check runs before `PATH` and other environment variables change, and before an active environment is deactivated. The script still defines `global:deactivate` before the check." {
+        file "src/virtualenv/activation/powershell/activate.ps1" changed {
+            insert "if ($VenvDir.Contains([string][IO.Path]::PathSeparator)) {\n    throw \"Environment directory '$VenvDir' contains the PATH separator.\"\n}\n\n" before "$pyvenvCfg = Get-PyVenvConfig"
+        }
+    }
+    step "A new test dot-sources `activate.ps1` through a directory symlink named `alias:qa`. It expects exit code 1 and `contains the PATH separator` on stderr. It does not check that the environment stays unchanged. It is skipped on Windows and where symlinks are not supported, so it does not cover the Windows `;` case." {
+        file "tests/unit/activation/test_powershell.py" {
+            in use virtualenv.info { add { fs_supports_symlink } after { IS_WIN } }
+            add fn test_powershell_rejects_path_separator_in_activation_path
+        }
+    }
+    step "The PowerShell usage docs now say that the path to `Activate.ps1` cannot contain the separator, also in a symlink name. They tell the user to use a different path. They do not mention `-VenvDir`, which the script checks too." {
+        file "docs/how-to/usage.rst" changed {
+            insert "    The path used to reach ``Activate.ps1`` cannot contain the ``PATH`` separator (``;`` on Windows, ``:`` on POSIX),\n    including in a symlink name. Use a different path if activation reports this error.\n\n" before ".. tab:: CMD"
+        }
+    }
+    step "A bugfix changelog fragment announces the rejection." {
+        add file "docs/changelog/+powershell-path-separator.bugfix.rst"
+    }
+}

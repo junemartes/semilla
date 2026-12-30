@@ -1,0 +1,56 @@
+step "Change how a bulk `NamedExec` or `NamedQuery` finds the `VALUES` group that it repeats for each slice element. The group must now end the query and can end with `now()`. Before, it was the first match that held a `?`, and it stopped at the next `)`." {
+    step "The pattern now matches only at the very end of the query, so a final `;`, newline, or `ON CONFLICT DO NOTHING` stops the repetition. The `(b, 0)` of a final `coalesce(b, 0)` in a later clause gets repeated instead of the `VALUES` group. A one-column `(?)` group alone no longer matches. After a column list, the match starts at that list and the repeated text breaks the SQL." {
+        file "named.go" {
+            replace { `\([^(]*\?+[^)]*\)` } => { `\([^(]*.[^(]\)$` }
+        }
+    }
+}
+
+step "Give the tests a current-time SQL expression for each database, so that an insert can use it inside `VALUES`." {
+    step "Each `Schema` method now also returns that expression. Postgres and MySQL return `now()`, and SQLite returns `CURRENT_TIMESTAMP`." {
+        file "sqlx_test.go" {
+            rewrite { (string, string) } => { (string, string, string) }
+            in fn Postgres { replace { return s.create, s.drop } => { return s.create, s.drop, `now()` } }
+            in fn MySQL { replace { return …, s.drop } => { return …, s.drop, `now()` } }
+            in fn Sqlite3 { replace { return …, s.drop } => { return …, s.drop, `CURRENT_TIMESTAMP` } }
+        }
+    }
+    step "`RunWithSchema` takes the expression from the method of each enabled database. It passes the expression to the test callback as the new `now` argument." {
+        file "sqlx_test.go" {
+            in fn RunWithSchema {
+                replace { test func(db *DB, t *testing.T) } => { test func(db *DB, t *testing.T, now string) }
+                replace { create, drop string } => { create, drop, now string }
+                replace { test(db, t) } => { test(db, t, now) }
+                rewrite { create, drop := $s.$m() } => { create, drop, now := $s.$m() }
+                rewrite { runner($db, t, create, drop) } => { runner($db, t, create, drop, now) }
+            }
+        }
+    }
+    step "Each callback of `RunWithSchema` takes the new `now string` parameter." {
+        rewrite { func(db *DB, t *testing.T) { $..body } } => { func(db *DB, t *testing.T, now string) { $..body } }
+    }
+    step "`RunWithSchemaContext` accepts the third result and passes it to its `runner`. Its test callback keeps the old signature, so its callbacks do not get `now`." {
+        file "sqlx_context_test.go" {
+            in fn RunWithSchemaContext {
+                replace { create, drop string } => { create, drop, now string }
+                rewrite { create, drop := $s.$m() } => { create, drop, now := $s.$m() }
+                rewrite { runner(ctx, $db, t, create, drop) } => { runner(ctx, $db, t, create, drop, now) }
+            }
+        }
+    }
+}
+
+step "`TestNamedQueries` now bulk-inserts the slice with an `added_at` column set to `now`. On Postgres and MySQL, the `VALUES` group thus ends with `now()`, which the old pattern cut short." {
+    file "named_test.go" {
+        add { "fmt" } after { "database/sql" }
+        in fn TestNamedQueries {
+            replace {
+                _, err = db.NamedExec(`INSERT INTO person (first_name, last_name, email)
+			VALUES (:first_name, :last_name, :email)`, sls)
+            } => {
+                insert := fmt.Sprintf("INSERT INTO person (first_name, last_name, email, added_at) VALUES (:first_name, :last_name, :email, %v)", now)
+                _, err = db.NamedExec(insert, sls)
+            }
+        }
+    }
+}

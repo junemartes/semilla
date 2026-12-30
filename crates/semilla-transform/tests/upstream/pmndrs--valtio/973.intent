@@ -1,0 +1,13 @@
+step "Export the operation type as `INTERNAL_Op`, with a name that marks it as internal. The package entry point re-exports this module, so package users can now import the type. `Op` itself stays unexported." {
+    file "src/vanilla.ts" {
+        add type INTERNAL_Op
+    }
+}
+
+step "Mark the operations argument of the `subscribe` callback as unstable by its name, `unstable_ops` instead of `ops`. This changes only the parameter name in the type signature. The argument type and the runtime behavior stay the same." {
+    file "src/vanilla.ts" {
+        in fn subscribe {
+            replace { callback: (ops: $t) => void } => { callback: (unstable_ops: $t) => void }
+        }
+    }
+}

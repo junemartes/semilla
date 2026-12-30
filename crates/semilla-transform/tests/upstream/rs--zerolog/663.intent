@@ -1,0 +1,135 @@
+step "Add the global `FloatingPointPrecision` to set how JSON output writes floats. The default is -1, which keeps the old format. Any other value of 0 or more is the number of digits after the decimal point. The new comment and README text only say \"number of digits\"." {
+    file "globals.go" {
+        add { FloatingPointPrecision = -1 } after { TriggerLevelWriterBufferReuseLimit = 64 * 1024 }
+    }
+    file "README.md" changed {
+        insert "* `zerolog.FloatingPointPrecision`: If set to a value other than -1, controls the number\nof digits when formatting float numbers in JSON. See\n[strconv.FormatFloat](https://pkg.go.dev/strconv#FormatFloat)\nfor more details.\n" after "This handler must be thread safe and non-blocking.\n"
+    }
+}
+step "The JSON encoder now takes a precision for each float it writes. NaN and infinite values stay the strings `\"NaN\"`, `\"+Inf\"` and `\"-Inf\"`." {
+    step "`appendFloat` gives the precision to `strconv.AppendFloat`, which got a fixed -1 before. A value such as 2 rounds or pads each float to 2 decimals." {
+        file "internal/json/types.go" {
+            in fn appendFloat {
+                replace { bitSize int } => { bitSize, precision int }
+                replace { strconv.AppendFloat(dst, val, strFmt, -1, bitSize) } => { strconv.AppendFloat(dst, val, strFmt, precision, bitSize) }
+            }
+        }
+    }
+    step "Exponent notation for very small or very large values now applies only when the precision is -1. With a precision of 0 or more, a tiny value can round to zero and a huge value is written in full. A value below -1 gives the shortest digits and never uses exponent notation." {
+        file "internal/json/types.go" {
+            in fn appendFloat {
+                wrap { if abs := math.Abs(val); abs != 0 { … } } => {
+                    // If precision is set to a value other than -1, we always just format the float using that precision.
+                    if precision == -1 {
+                        …
+                    }
+                }
+            }
+        }
+    }
+    step "The four float methods take a new `precision` argument and pass it to `appendFloat` for each element." {
+        file "internal/json/types.go" {
+            in fn AppendFloat32 { add { precision int } after { val float32 } }
+            in fn AppendFloats32 { add { precision int } after { vals []float32 } }
+            in fn AppendFloat64 { add { precision int } after { val float64 } }
+            in fn AppendFloats64 { add { precision int } after { vals []float64 } }
+            rewrite { appendFloat($d, $v, $s) } => { appendFloat($d, $v, $s, precision) }
+        }
+    }
+    step "`AppendDuration` and `AppendDurations` take a `precision` argument too. It affects durations written as floats, not the integers written when `useInt` is true." {
+        file "internal/json/time.go" {
+            in fn AppendDuration {
+                add { precision int } after { useInt bool }
+                replace { e.AppendFloat64($d, $v) } => { e.AppendFloat64($d, $v, precision) }
+            }
+            in fn AppendDurations {
+                add { precision int } after { useInt bool }
+                rewrite { e.AppendDuration($d, $v, $u, $i) } => { e.AppendDuration($d, $v, $u, $i, precision) }
+            }
+        }
+    }
+}
+step "Events, contexts, arrays and field lists now pass `FloatingPointPrecision` to the encoder. In JSON output, a changed global affects float and duration fields added after the change. Context fields are encoded when added, so they keep the earlier precision." {
+    step "The `encoder` interface adds a precision argument to its float and duration methods." {
+        file "encoder.go" {
+            replace { AppendDuration(dst []byte, d time.Duration, unit time.Duration, useInt bool) []byte } => { AppendDuration(dst []byte, d time.Duration, unit time.Duration, useInt bool, precision int) []byte }
+            replace { AppendDurations(dst []byte, vals []time.Duration, unit time.Duration, useInt bool) []byte } => { AppendDurations(dst []byte, vals []time.Duration, unit time.Duration, useInt bool, precision int) []byte }
+            replace { AppendFloat32(dst []byte, val float32) []byte } => { AppendFloat32(dst []byte, val float32, precision int) []byte }
+            replace { AppendFloat64(dst []byte, val float64) []byte } => { AppendFloat64(dst []byte, val float64, precision int) []byte }
+            replace { AppendFloats32(dst []byte, vals []float32) []byte } => { AppendFloats32(dst []byte, vals []float32, precision int) []byte }
+            replace { AppendFloats64(dst []byte, vals []float64) []byte } => { AppendFloats64(dst []byte, vals []float64, precision int) []byte }
+        }
+    }
+    step "Each float call passes the global, for single values, pointers and slices." {
+        file "array.go", "context.go", "event.go", "fields.go" {
+            rewrite { enc.AppendFloat32($d, $v) } => { enc.AppendFloat32($d, $v, FloatingPointPrecision) }
+            rewrite { enc.AppendFloat64($d, $v) } => { enc.AppendFloat64($d, $v, FloatingPointPrecision) }
+        }
+        file "context.go", "event.go", "fields.go" {
+            rewrite { enc.AppendFloats32($d, $v) } => { enc.AppendFloats32($d, $v, FloatingPointPrecision) }
+            rewrite { enc.AppendFloats64($d, $v) } => { enc.AppendFloats64($d, $v, FloatingPointPrecision) }
+        }
+    }
+    step "Each duration call passes the global, including the one in `Event.TimeDiff`." {
+        file "array.go", "context.go", "event.go", "fields.go" {
+            rewrite { enc.AppendDuration($d, $v, $u, $i) } => { enc.AppendDuration($d, $v, $u, $i, FloatingPointPrecision) }
+        }
+        file "context.go", "event.go", "fields.go" {
+            rewrite { enc.AppendDurations($d, $v, $u, $i) } => { enc.AppendDurations($d, $v, $u, $i, FloatingPointPrecision) }
+        }
+    }
+}
+step "The CBOR encoder takes the same new arguments to satisfy the shared interface, but the precision has no effect on its bytes. The CBOR-to-JSON decoder does not change, so it also ignores `FloatingPointPrecision`." {
+    step "The float methods accept an `unused` argument. The slice methods only hand it to the single-value methods." {
+        file "internal/cbor/types.go" {
+            in fn AppendFloat32 { add { unused int } after { val float32 } }
+            in fn AppendFloats32 {
+                add { unused int } after { vals []float32 }
+                replace { e.AppendFloat32($d, $v) } => { e.AppendFloat32($d, $v, unused) }
+            }
+            in fn AppendFloat64 { add { unused int } after { val float64 } }
+            in fn AppendFloats64 {
+                add { unused int } after { vals []float64 }
+                replace { e.AppendFloat64($d, $v) } => { e.AppendFloat64($d, $v, unused) }
+            }
+        }
+    }
+    step "The duration methods accept the same argument and pass it down. The float timestamp helper passes -1." {
+        file "internal/cbor/time.go" {
+            in fn AppendDuration {
+                add { unused int } after { useInt bool }
+                replace { e.AppendFloat64($d, $v) } => { e.AppendFloat64($d, $v, unused) }
+            }
+            in fn AppendDurations {
+                add { unused int } after { useInt bool }
+                replace { e.AppendDuration($d, $v, $u, $i) } => { e.AppendDuration($d, $v, $u, $i, unused) }
+            }
+            in fn appendFloatTimestamp { replace { e.AppendFloat64(dst, val) } => { e.AppendFloat64(dst, val, -1) } }
+        }
+    }
+}
+step "The tests follow the new signatures, and two new JSON cases check a precision of 1. No test sets the global `FloatingPointPrecision`." {
+    step "`TestAppendType` adds `AppendFloat32SmallPrecision` and `AppendFloat64SmallPrecision`. Both expect `-1.1` for the input -1.123." {
+        file "internal/json/types_test.go" {
+            in fn TestAppendType {
+                add { "AppendFloat32SmallPrecision": func(v interface{}) []byte { return enc.AppendFloat32([]byte{}, v.(float32), 1) }, "AppendFloat64SmallPrecision": func(v interface{}) []byte { return enc.AppendFloat64([]byte{}, v.(float64), 1) } } after { "AppendFloat64": func(v interface{}) []byte { … } }
+                add { {"AppendFloat32SmallPrecision(-1.123)", …} }
+                add { {"AppendFloat64SmallPrecision(-1.123)", …} }
+            }
+        }
+    }
+    step "The existing JSON tests, fuzz tests and benchmarks pass -1, so their expected values stay the same." {
+        file "internal/json/types_test.go" {
+            rewrite { enc.AppendFloat32([]byte{}, v.(float32)) } => { enc.AppendFloat32([]byte{}, v.(float32), -1) }
+            rewrite { enc.AppendFloat64([]byte{}, v.(float64)) } => { enc.AppendFloat64([]byte{}, v.(float64), -1) }
+            rewrite { (Encoder{}).AppendFloat32($d, $v) } => { (Encoder{}).AppendFloat32($d, $v, -1) }
+            rewrite { (Encoder{}).AppendFloat64($d, $v) } => { (Encoder{}).AppendFloat64($d, $v, -1) }
+        }
+    }
+    step "The CBOR test and benchmark also pass -1, with the same expected bytes." {
+        file "internal/cbor/types_test.go" {
+            rewrite { enc.AppendFloat32($d, $v) } => { enc.AppendFloat32($d, $v, -1) }
+            rewrite { enc.AppendFloat64($d, $v) } => { enc.AppendFloat64($d, $v, -1) }
+        }
+    }
+}

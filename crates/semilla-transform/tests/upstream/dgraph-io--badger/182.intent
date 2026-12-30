@@ -1,0 +1,502 @@
+step "The new public package `options` names the file loading modes. The typed option `TableLoadingMode` replaces `MapTablesTo`. The default stays: tables load into RAM." {
+    step "The type `options.FileLoadingMode` replaces the untyped constants of package `table`. `FileIO` is the new name of `Nothing`. The numbers change: `LoadToRAM` goes from 2 to 1, and `MemoryMap` goes from 1 to 2." {
+        add file "options/options.go"
+        file "table/table.go" { remove { const ( Nothing = iota … ) } }
+    }
+    step "`Options`, `DefaultOptions`, and `estimateSize` move from `kv.go` to the new file `options.go`. The other fields and the default values stay the same." {
+        step "The new file has its own imports." {
+            add file "options.go"
+        }
+        step "The field `MapTablesTo` with the type `int` becomes `TableLoadingMode` with the type `options.FileLoadingMode`. Code that sets `MapTablesTo` no longer compiles." {
+            file "kv.go" {
+                move { type Options struct { … } } to file "options.go" {
+                    replace { MapTablesTo int; } => { TableLoadingMode options.FileLoadingMode; }
+                }
+            }
+        }
+        step "The default uses the new name of the field and of the mode." {
+            file "kv.go" {
+                move { var DefaultOptions = Options{ … } } to file "options.go" {
+                    replace { MapTablesTo: table.LoadToRAM } => { TableLoadingMode: options.LoadToRAM }
+                    step "The new comment lists loading modes for the value log, but no such option exists. The older comment still names `table.MemoryMap` and `table.Nothing`, which are gone." {
+                        add comment "// Nothing to read/write value log using standard File I/O\n// MemoryMap to mmap() the value log files" before { ValueGCRunInterval: 10 * time.Minute }
+                    }
+                }
+            }
+        }
+        step "`estimateSize` moves with no change." {
+            file "kv.go" { move { func (opt *Options) estimateSize(entry *Entry) int { … } } to file "options.go" }
+        }
+    }
+    step "The memtable flush, the load of the levels at the start, and the compaction pass `TableLoadingMode` to `table.OpenTable`." {
+        file "kv.go", "levels.go" { rewrite { $o.MapTablesTo } => { $o.TableLoadingMode } }
+    }
+    step "`OpenTable` takes an `options.FileLoadingMode` instead of an `int`. The behavior of each mode stays the same." {
+        file "table/table.go" {
+            step "The table keeps its mode in the field `loadingMode`. As before, it unmaps its data on close or delete only in the mode `MemoryMap`." {
+                add { "github.com/dgraph-io/badger/options" } before { "github.com/dgraph-io/badger/y" }
+                replace { mapTableTo int; mmap []byte } => { loadingMode options.FileLoadingMode; mmap []byte }
+                rewrite { t.mapTableTo == MemoryMap } => { t.loadingMode == options.MemoryMap }
+            }
+            in fn OpenTable {
+                step "The parameter gets the new type and the new name, and the table stores it." {
+                    replace { mapTableTo int } => { loadingMode options.FileLoadingMode }
+                    replace { mapTableTo: mapTableTo } => { loadingMode: loadingMode }
+                }
+                step "`MemoryMap` still maps the file, and `LoadToRAM` still reads the full file. Each other mode reads from the file on demand." {
+                    replace { mapTableTo == MemoryMap } => { loadingMode == options.MemoryMap }
+                    replace { mapTableTo == LoadToRAM } => { loadingMode == options.LoadToRAM }
+                }
+            }
+        }
+    }
+    step "The tests open each table in the same mode as before, under its new name." {
+        step "In the table tests, `Nothing` becomes `options.FileIO`." {
+            file "table/table_test.go" {
+                add { "github.com/dgraph-io/badger/options" } before { "github.com/dgraph-io/badger/y" }
+                step "The other two modes keep their names in the new package." {
+                    rewrite { MemoryMap } => { options.MemoryMap }
+                    rewrite { LoadToRAM } => { options.LoadToRAM }
+                }
+                rewrite { Nothing } => { options.FileIO }
+            }
+        }
+        step "`TestOverlappingKeyRangeError` still opens its two tables with a memory map." {
+            file "manifest_test.go" {
+                add { "github.com/dgraph-io/badger/options" } before { "github.com/dgraph-io/badger/protos" }
+                rewrite { table.MemoryMap } => { options.MemoryMap }
+            }
+        }
+    }
+}
+
+step "The memory map helpers move from package `table` to package `y` and become public, so that the value log can use them too. Tables still get a read-only map." {
+    step "On Unix, the helpers `Mmap` and `Munmap` go to `y/mmap_unix.go`." {
+        file "table/mmap_unix.go" => "y/mmap_unix.go" {
+            replace { package table } => { package y }
+            step "`Mmap` gets the parameter `writable`, which adds write access to the map. With `false`, the map is read-only as before." {
+                rename fn mmap => Mmap
+                in fn mmap {
+                    add { writable bool } after { fd *os.File }
+                    add { mtype := unix.PROT_READ … if writable { … } } before { return … }
+                    replace { unix.PROT_READ } => { mtype }
+                }
+            }
+            step "`Munmap` does the same as `munmap`. Its result has no name now." {
+                rename fn munmap => Munmap
+                replace { (err error) } => { error }
+            }
+            step "The new `Madvise` asks for random access when `readahead` is false, and for the normal policy otherwise." {
+                add fn Madvise
+            }
+        }
+    }
+    step "On Windows, the helpers go to `y/mmap_windows.go`." {
+        file "table/mmap_windows.go" => "y/mmap_windows.go" {
+            replace { package table } => { package y }
+            step "The two helpers become public." {
+                rename fn mmap => Mmap
+                rename fn munmap => Munmap
+            }
+            step "`Mmap` gets the parameter `write`, which selects the page protection and the access of the view. With `false`, both are read-only as before." {
+                in fn mmap {
+                    step "The new parameter chooses the two values." {
+                        add { write bool } after { fd *os.File }
+                        add { protect := syscall.PAGE_READONLY … if write { … } } before { handler, err := … }
+                    }
+                    step "The two system calls take the chosen values." {
+                        replace { syscall.PAGE_READONLY } => { uint32(protect) }
+                        replace { syscall.FILE_MAP_READ } => { uint32(access) }
+                    }
+                }
+            }
+            step "`Madvise` does nothing on Windows and returns nil." {
+                add fn Madvise
+            }
+        }
+    }
+    step "The tables call the public helpers and ask for a map that is not writable." {
+        file "table/table.go" {
+            rewrite { munmap(t.mmap) } => { y.Munmap(t.mmap) }
+            replace { mmap(fd, fileInfo.Size()) } => { y.Mmap(fd, false, fileInfo.Size()) }
+        }
+    }
+    step "The error for a read past the end of a map moves from `table.EOF` to `y.ErrEOF`. Its text stays the same." {
+        step "The variable gets its new name and a comment in `y/y.go`." {
+            file "table/table.go" {
+                move { var EOF = errors.New("End of mapped region") } to file "y/y.go" {
+                    replace { EOF } => { ErrEOF }
+                    add comment "// ErrEOF indicates an end of file when trying to read from a memory mapped file\n// and encountering the end of slice." before { var EOF = … }
+                }
+            }
+            file "y/y.go" { add { "github.com/pkg/errors" } }
+        }
+        step "`Table.read` returns the error under its new name." {
+            file "table/table.go" { replace { return nil, EOF } => { return nil, y.ErrEOF } }
+        }
+    }
+}
+
+step "The read of one log entry uses a memory map when the store no longer writes to the log file. The file that it currently writes has no map, so such a read still uses `ReadAt`." {
+    file "value.go" {
+        step "`openReadOnly` maps the full file read-only and turns readahead off. If one of the two calls fails, it closes the file and returns the error. No code unmaps the file, neither when the store closes nor when garbage collection removes the file." {
+            in struct logFile { add { mmap []byte } }
+            in fn openReadOnly {
+                add { lf.mmap, err = y.Mmap(lf.fd, false, fi.Size()) … if err != nil { _ = lf.fd.Close(); return y.Wrapf(err, "madvise: Unable to disable readahead") } } after { lf.size = uint32(fi.Size()) }
+            }
+        }
+        step "`logFile.read` takes a value pointer and returns the bytes, instead of filling a buffer of the caller." {
+                step "The caller passes the pointer and a slice for the bytes. The function returns the bytes together with the error." {
+                    in fn logFile.read {
+                        replace { (buf []byte, offset int64) } => { (p valuePointer, s *y.Slice) }
+                        replace { error } => { (buf []byte, err error) }
+                        replace { return err } => { return buf, err }
+                    }
+                }
+                step "With a map, it returns a part of the map without a copy, or `y.ErrEOF` when the range passes the end. Without a map, it reads into `s` as `valueLog.Read` did before." {
+                    in fn logFile.read { remove { nbr, err := lf.fd.ReadAt(buf, offset) } }
+                    in fn logFile.read { add {
+                        var nbr int64
+                        offset := int64(p.Offset)
+                        if len(lf.mmap) > 0 {
+                            size := int64(len(lf.mmap))
+                            valsz := int64(p.Len)
+                            if offset >= size || offset+valsz > size {
+                                err = y.ErrEOF
+                            } else {
+                                buf = lf.mmap[offset : offset+valsz]
+                                nbr = valsz
+                            }
+                        } else {
+                            buf = $resize
+                            var n int
+                            n, err = $readat
+                            nbr = int64(n)
+                        }
+                    } before { y.NumReads.Add(1) } {
+                        move { lf.fd.ReadAt(buf, offset) } to $readat
+                        file "value.go" { in fn valueLog.Read {
+                            move { s.Resize(int(p.Len)) } to $resize
+                        } }
+                    } }
+                    move { if s == nil { s = new(y.Slice) } } to before { y.NumReads.Add(1) }
+                }
+                step "The read metrics also count the reads from a map." {
+                    in fn logFile.read { replace { int64(nbr) } => { nbr } }
+                }
+        }
+        step "Nothing uses the new variable `errTooFewBytes`." {
+            add var errTooFewBytes
+        }
+    }
+}
+
+step "`ErrRetry` replaces the public error `ErrCorrupt` when the log file of a value is not in the file map. Garbage collection may have removed the file, so the text now asks for a retry. The store itself does not retry." {
+    file "value.go" {
+        step "The variable gets a new name and a new text." {
+            rename ErrCorrupt => ErrRetry
+            replace { "Unable to find log. Potential data corruption" } => { "Unable to find log file. Please retry" }
+        }
+        step "The comments give the likely cause, which is garbage collection and not corruption." {
+            text "ErrCorrupt is returned when a value log file is corrupted." => "ErrRetry is returned when a log file containing the value is not found.\n// This usually indicates that it may have been garbage collected, and the\n// operation needs to be retried."
+            add comment "// log file has gone away, will need to retry the operation." before { return nil, ErrCorrupt }
+        }
+    }
+}
+
+step "`valueLog.Read` passes the value to a `consumer` function instead of returning an `Entry`." {
+    file "value.go" {
+        step "`Read` calls `consumer` with the value bytes, or with nil for a tombstone. On a read error, it returns the error and does not call `consumer`." {
+            replace fn valueLog.Read
+        }
+        step "`readValueBytes` takes over the lock and the read from the old `Read`, and returns the raw bytes of one entry. It wraps each error with the text that `fillItem` added before. It releases the file lock on return, so `consumer` runs without the lock." {
+            add {
+                func (vlog *valueLog) readValueBytes(vp valuePointer, slice *y.Slice) ([]byte, error) {
+                    $..lock
+                    var buf []byte
+                    if buf, err = lf.read(vp, slice); err != nil {
+                        return nil, errors.Wrapf(err, "Unable to read from value log: %+v", vp)
+                    }
+                    return buf, nil
+                }
+            } {
+                move { lf, err := vlog.getFileRLocked(p.Fid) … defer lf.fdLock.RUnlock() } to $lock {
+                    replace { p.Fid } => { vp.Fid }
+                    replace { return e, err } => { return nil, errors.Wrapf(err, "Unable to read from value log: %+v", vp) } unlike { errors . Wrapf ( … ) }: "fillItem wrapped every error of Read in one place; this wrap is only for a missing log file"
+                }
+            } unlike { errors . Wrapf ( … ) }: "fillItem wrapped every error of Read in one place; this wrap is only for a failed read of the bytes"
+        }
+        step "`valueBytesToEntry` holds the old code that decodes an `Entry`. Its comment calls it a test helper, but `doRunGC` uses it too." {
+            add {
+                func valueBytesToEntry(buf []byte) (e Entry) {
+                    $..decode
+                    return
+                }
+            } { move { var h header … e.Value = buf[n : n+h.vlen] } to $decode }
+        }
+        step "Garbage collection reads the raw bytes and decodes them itself. A read error still stops the iteration. The debug line now says `Latest Entry Header in LSM`." {
+            in fn doRunGC {
+                replace { ne, err := vlog.Read(vp, nil) } => { s := new(y.Slice); buf, err := vlog.readValueBytes(vp, s) }
+                add { ne := valueBytesToEntry(buf) }
+                replace { "Latest Entry in LSM" } => { "Latest Entry Header in LSM" }
+            }
+        }
+    }
+    step "`TestValueBasic` and `BenchmarkReadWrite` read with `readValueBytes` and decode with `valueBytesToEntry`. `TestValueBasic` now checks the error of each of the two reads. Before, the second error replaced the first." {
+        file "value_test.go" {
+            in fn TestValueBasic {
+                replace { e, err := log.Read($first, nil); e2, err := log.Read($second, nil); require.NoError(t, err); readEntries := []Entry{e, e2} } => {
+                    buf1, err1 := log.readValueBytes($first, new(y.Slice))
+                    buf2, err2 := log.readValueBytes($second, new(y.Slice))
+                    require.NoError(t, err1)
+                    require.NoError(t, err2)
+                    readEntries := []Entry{valueBytesToEntry(buf1), valueBytesToEntry(buf2)}
+                }
+            }
+            in fn BenchmarkReadWrite {
+                replace { e, err := vl.Read(ptrs[idx], nil) } => { buf, err := vl.readValueBytes(ptrs[idx], new(y.Slice)) }
+                add { e := valueBytesToEntry(buf) }
+            }
+        }
+    }
+}
+
+step "`KVItem.Value` takes a `consumer` function and returns an error, instead of returning the value. It reads the value on demand, so it can now report a failed read." {
+    file "iterator.go" {
+        step "Without a prefetched value, `Value` reads the value and calls `consumer` once. With one, it calls `consumer` and then reads again, so `consumer` runs twice. If this second read fails, `Value` returns an error although `consumer` already ran." {
+            in fn Value {
+                add { consumer func([]byte) }
+                replace { []byte } => { error }
+                replace { return item.val } => {
+                    if item.status == prefetched {
+                        if item.err != nil {
+                            return item.err
+                        }
+                        consumer(item.val)
+                    }
+                    return item.kv.yieldItemValue(item, consumer)
+                }
+            }
+        }
+        step "The comment forbids a change of the slice and warns of a panic. It also says that `consumer` does not run on an error, which is not true for the second read." {
+            text "Value returns the value, generally fetched from the value log. This call can block while the\n// value is populated asynchronously via a disk read. Remember to parse or copy it if you need to\n// reuse it. DO NOT modify or append to this slice; it would result in internal data overwrite." => "Value retrieves the value of the item from the value log. It calls the\n// consumer function with a slice argument representing the value. In case\n// of error, the consumer function is not called\n//\n// Remember to parse or copy it if you need to reuse it. DO NOT modify or\n// append to this slice; it would result in a panic."
+        }
+        step "The item holds its store for the later read." {
+            in struct KVItem { add { kv *KV } }
+            in fn newItem { add { kv: it.kv } }
+        }
+        step "The item also holds the state and the error of a prefetch. The first state is `empty`." {
+            step "The type has the two states `empty` and `prefetched`." {
+                add type prefetchStatus
+                add { const ( empty prefetchStatus = iota; prefetched ) }
+            }
+            in struct KVItem {
+                add { status prefetchStatus }
+                add { err error }
+            }
+        }
+    }
+    file "kv.go" {
+        step "`fillItem` becomes `yieldItemValue`, which passes the value to `consumer` instead of storing it in the item." {
+            step "The function gets the parameter `consumer`." {
+                rename fn fillItem => yieldItemValue
+                in fn fillItem { add { consumer func([]byte) } }
+            }
+            step "A missing or deleted key gives nil to `consumer`. A value from the LSM tree is copied into the buffer of the item first." {
+                in fn fillItem {
+                    in stmt { if !item.hasValue() } { replace { item.val = nil } => { consumer(nil) } }
+                    replace { item.val = item.slice.Resize($n); copy(item.val, item.vptr) } => {
+                        val := item.slice.Resize($n)
+                        copy(val, item.vptr)
+                        consumer(val)
+                    }
+                }
+            }
+            step "For a value in the value log, `valueLog.Read` calls `consumer`, also for a tombstone. The error is returned as it is, because `readValueBytes` already wraps it." {
+                in fn fillItem {
+                    step "The read gets `consumer`." {
+                        replace { entry, err := s.vlog.Read(vp, item.slice) } => { err := s.vlog.Read(vp, item.slice, consumer) }
+                        replace { errors.Wrapf(err, "Unable to read from value log: %+v", vp) } => { err }
+                    }
+                    step "The code that stored the value in the item goes away." {
+                        remove { if (entry.Meta & BitDelete) != 0 { … } }
+                        remove { item.val = entry.Value }
+                    }
+                }
+            }
+        }
+        step "The public method `FillValue` goes away. After a key-only iteration, `Value` itself reads the value." {
+            remove fn FillValue
+        }
+        step "`Get` no longer reads the value. An error of the value log now comes from `Value` and not from `Get`." {
+            in fn KV.Get {
+                remove { if item.slice == nil { … } }
+                add { item.kv = s }
+                remove { if err := s.fillItem(item); err != nil { … } }
+            }
+        }
+        step "`NewKV` copies the stored head pointer out of `consumer`. A failed read stops the start with the error `Retrieving head value`." {
+            in fn NewKV {
+                replace { val := item.Value() } => {
+                    var val []byte
+                    err = item.Value(func(v []byte) {
+                        val = make([]byte, len(v))
+                        copy(val, v)
+                    })
+                    if err != nil {
+                        return nil, errors.Wrap(err, "Retrieving head value")
+                    }
+                }
+            }
+        }
+    }
+    step "The tests read values with the new helper `getItemValue`. The expected values stay the same." {
+        step "The helper returns a copy of the value and keeps nil for a missing value. It reports a read error to the test." {
+            file "kv_test.go" { add fn getItemValue }
+        }
+        step "In `kv_test.go`, two tests pass the pointer that the iterator returns. The others pass the address of a local item." {
+            file "kv_test.go" {
+                rewrite { item.Value() } => { getItemValue(t, &item) } except in fn TestConcurrentWrite, in fn TestIterate2Basic, in fn BenchmarkExists, in fn TestFillItem
+                in fn TestConcurrentWrite { rewrite { item.Value() } => { getItemValue(t, item) } }
+                in fn TestIterate2Basic { rewrite { item.Value() } => { getItemValue(t, item) } }
+            }
+        }
+        step "The manifest test and the value log tests use the same helper." {
+            file "manifest_test.go" { replace { item.Value() } => { getItemValue(t, &item) } }
+            file "value_test.go" {
+                rewrite { item.Value() } => { getItemValue(t, &item) }
+                rewrite { it.Value() } => { getItemValue(t, it) }
+            }
+        }
+    }
+    step "`TestFillItem` goes away together with `FillValue`." {
+        file "kv_test.go" { remove fn TestFillItem }
+    }
+    step "`BenchmarkExists` copies the value with `make`, so `val` is never nil after a successful read. The variable `found` is then always false, also for a missing key." {
+        file "kv_test.go" {
+            in fn BenchmarkExists {
+                replace { found := item.Value() == nil } => {
+                    var val []byte
+                    err = item.Value(func(v []byte) {
+                        val = make([]byte, len(v))
+                        copy(val, v)
+                    })
+                    if err != nil {
+                        b.Error(err)
+                    }
+                    found := val == nil
+                }
+            }
+        }
+    }
+    step "The public example copies each value inside `consumer` and returns when the read of a value fails. It now also returns when the first `Get` fails." {
+        file "doc_test.go" {
+            in fn Example {
+                in stmt { if err := kv.Get(key, &item) } { add { return } }
+                replace { fmt.Printf("GET %s %s\n", key, item.Value()) } => {
+                    var val []byte
+                    err := item.Value(func(v []byte) {
+                        val = make([]byte, len(v))
+                        copy(val, v)
+                    })
+                    if err != nil {
+                        fmt.Printf("Error while getting value for key: %q", key)
+                        return
+                    }
+                    fmt.Printf("GET %s %s\n", key, val)
+                }
+                replace { fmt.Printf("Set to %s\n", item.Value()) } => {
+                    err := item.Value(func(v []byte) {
+                        val = make([]byte, len(v))
+                        copy(val, v)
+                    })
+                    if err != nil {
+                        fmt.Printf("Error while getting value for key: %q", key)
+                        return
+                    }
+                    fmt.Printf("Set to %s\n", val)
+                }
+            }
+        }
+    }
+}
+
+step "The iterator option `PrefetchValues` replaces `FetchValues`, and its default is false. The default of `FetchValues` was true. Without a prefetch, `Value` now reads the value on demand." {
+    step "The options and their comments change. The usage comment of `NewIterator` still names `FetchValues` and the old form of `Value`." {
+        file "iterator.go" {
+            step "The comment now says that `PrefetchSize` is valid only with `PrefetchValues`." {
+                in struct IteratorOptions {
+                    comment "Controls whether the values" => ""
+                    replace { PrefetchSize int; FetchValues bool } => {
+                        // Indicates whether we should prefetch values during iteration and store them.
+                        PrefetchValues bool
+                        // How many KV pairs to prefetch while iterating. Valid only if PrefetchValues is true.
+                        PrefetchSize int
+                    }
+                }
+            }
+            step "`DefaultIteratorOptions` turns the prefetch of values off and keeps the size 100." {
+                in var DefaultIteratorOptions {
+                    replace { PrefetchSize: 100, FetchValues: true } => { PrefetchValues: false, PrefetchSize: 100 }
+                }
+            }
+            step "The comment of `EstimatedSize` no longer names the old option." {
+                text "key-value pair.  This can be called with\n// FetchValues=false, to quickly iterate through and estimate the size of a range of key-value\n// pairs (without fetching the corresponding values)." => "key-value pair.\n//\n// This can be called while iterating through a store to quickly estimate the\n// size of a range of key-value pairs (without fetching the corresponding\n// values)."
+            }
+        }
+    }
+    step "Without `PrefetchValues`, `prefetch` loads two items and ignores `PrefetchSize`. Before, `PrefetchSize` also set the number for a key-only iteration. With `PrefetchValues`, a `PrefetchSize` above 1 still sets the number, and a smaller one gives two." {
+        file "iterator.go" {
+            in fn Iterator.prefetch {
+                replace {
+                    prefetchSize := it.opt.PrefetchSize
+                    if it.opt.PrefetchSize <= 1 {
+                        // Try prefetching atleast the first two items to put into it.item and it.data.
+                        prefetchSize = 2
+                    }
+                } => {
+                    prefetchSize := 2
+                    if it.opt.PrefetchValues && it.opt.PrefetchSize > 1 {
+                        prefetchSize = it.opt.PrefetchSize
+                    }
+                }
+            }
+        }
+    }
+    step "The prefetch goroutine calls the new `prefetchValue`, which copies the value into the buffer of the item and sets `status` to `prefetched`. A failed read stores its error in `item.err` and does not change `status`. `fill` does not reset `status` when the iterator uses an item again." {
+        file "iterator.go" {
+            add fn prefetchValue
+            in fn fill {
+                replace { it.opt.FetchValues } => { it.opt.PrefetchValues }
+                replace { it.kv.fillItem(item) } => {
+                    // FIXME we are not handling errors here.
+                    item.prefetchValue()
+                }
+            }
+        }
+    }
+    step "The iterator tests set `PrefetchValues` to the value that `FetchValues` had. `TestChecksums` now uses `DefaultIteratorOptions`, so it reads its values without a prefetch." {
+        file "kv_test.go" {
+            rewrite { $o.FetchValues } => { $o.PrefetchValues } except in fn TestFillItem
+        }
+        file "value_test.go" { replace { IteratorOptions{FetchValues: true} } => { DefaultIteratorOptions } }
+    }
+}
+
+step "Three long comment lines in `value.go` become shorter. The code beside them stays the same." {
+    file "value.go" {
+        step "The comment in `doneWriting` gets one more line break." {
+            in fn doneWriting { text "use fcntl to change permissions." => "use fcntl to change\npermissions." }
+        }
+        step "The comment about the CAS check goes above its line in `rewrite`." {
+            in fn valueLog.rewrite {
+                move comment "CAS counter check. Do not rewrite" to before { ne.CASCounterCheck = vs.CASCounter }
+            }
+        }
+        step "The comment about the offset goes above its line in `write`." {
+            in fn valueLog.write {
+                move comment "Use the offset including buffer" to before { p.Offset = curlf.offset + uint32(vlog.buf.Len()) }
+            }
+        }
+    }
+}

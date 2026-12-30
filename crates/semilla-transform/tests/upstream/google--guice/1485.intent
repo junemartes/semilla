@@ -1,0 +1,8 @@
+step "For a non-public factory with javac-generated default methods and no `withLookups`, `FactoryProvider2` now logs at INFO, not WARNING. It still logs this at most once for each `FactoryProvider2`, with the same text. The message says the warning causes some test failures through unexpected log messages. A new TODO (b/179303203) marks the lower level as temporary." {
+    file "extensions/assistedinject/src/com/google/inject/assistedinject/FactoryProvider2.java" {
+        in fn FactoryProvider2 {
+            replace { Level.WARNING } => { Level.INFO }
+            add comment "// TODO(b/179303203): Upgrade this back to WARNING level" before { logger.log(…); }
+        }
+    }
+}

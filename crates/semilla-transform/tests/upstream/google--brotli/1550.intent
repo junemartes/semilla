@@ -1,0 +1,28 @@
+step "When `RingBufferWrite` allocates the full ring buffer, it now copies the first `min(pos_, tail_size_)` bytes into the tail. These bytes come from a short first write, which did not fill the tail. Before, the tail did not get a copy of them, and its first byte was set to 241. With no earlier write, nothing is copied, and `RingBufferWriteTail` fills the whole tail from the input." {
+    file "c/enc/ringbuffer.h" {
+        in fn RingBufferWrite {
+            replace {
+                /* Initialize tail; might be touched by "best_len++" optimization when
+                   ring buffer is "full". */
+                rb->buffer_[rb->size_] = 241;
+            } => {
+                /* Mirror the bytes written by the "first write" shortcut (see above) into
+                   the tail.  That deliberately avoids initializing the ring buffer tail,
+                   but that requires that we copy the bytes here. */
+                memcpy(&rb->buffer_[rb->size_], rb->buffer_,
+                       BROTLI_MIN(size_t, rb->pos_, rb->tail_size_));
+            }
+        }
+    }
+}
+
+step "Remove the debug assertion that the search length from the current position does not pass the ring buffer end. Debug and log builds no longer stop on this condition in the changed match finders and in `UpdateNodes`. `FindCompoundDictionaryMatchOpt` keeps the same assertion. The pull request gives no reason." {
+    file "c/enc/backward_references_hq.c" {
+        in fn UpdateNodes {
+            remove { BROTLI_DCHECK(cur_ix_masked + max_len <= ringbuffer_mask + 1); }
+        }
+    }
+    file "c/enc/hash.h", "c/enc/hash_forgetful_chain_inc.h", "c/enc/hash_longest_match64_inc.h", "c/enc/hash_longest_match64_simd_inc.h", "c/enc/hash_longest_match_inc.h", "c/enc/hash_longest_match_quickly_inc.h", "c/enc/hash_longest_match_simd_inc.h", "c/enc/hash_longest_match_simd_opt_inc.h" {
+        rewrite { BROTLI_DCHECK(cur_ix_masked + max_length <= ring_buffer_mask + 1); } => { } except in fn FindCompoundDictionaryMatchOpt
+    }
+}

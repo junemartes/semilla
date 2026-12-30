@@ -1,0 +1,14 @@
+step "When `wp` is NULL, `window_pane_float_geometry` now skips the saved float position and size. It then computes them from the `-x`, `-y`, `-X`, `-Y` arguments and the defaults. Before, it crashed because it read `wp->flags` through the NULL pointer. The pull request says this occurs when all other panes are minimised." {
+    file "window.c" {
+        in fn window_pane_float_geometry {
+            replace { if ($a && $..r) $b } => { if (wp != NULL && $a && $..r) $b }
+        }
+    }
+}
+
+step "Add a final period to two comments about the default size and position. The behavior does not change." {
+    file "window.c" {
+        text "Default size" => "Default size."
+        text "when not defined" => "when not defined."
+    }
+}

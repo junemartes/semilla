@@ -1,0 +1,201 @@
+step "Add the internal class `TraversalState`, which selects the subcases that each run of a test case enters. It adds no public API. The amalgamated `doctest.h` gets the same code as `doctest/parts/private`." {
+    step "Declare the state in `traversal.h`. `m_decisionPath` holds the selected sibling index for each depth and survives a rerun. Each run rebuilds `m_discoveredDecisionPath`, the siblings that it encounters at each depth." {
+        add file "doctest/parts/private/traversal.h"
+    }
+    step "Define the member functions. `tryEnterSubcase` records a new signature as the next sibling at the current depth. It enters the subcase only when the sibling index equals the selected index, which starts at 0 for a new depth. An equal signature keeps its index, so a loop can enter one subcase again in the same run. Only the index carries over to the next run, so subcases that change between runs can be skipped or repeated." {
+        step "`advance` selects the next sibling at the deepest depth that has one, and drops the deeper selections. It uses only the siblings that the last run discovered. It returns `false` when no depth has a next sibling, also when the run ended before its first subcase." {
+            add file "doctest/parts/private/traversal.cpp"
+        }
+        step "Compile the new file into the static library with `main`." {
+            file "CMakeLists.txt" changed {
+                insert "        ${doctest_parts_folder}/private/traversal.cpp\n" after "        ${doctest_parts_folder}/private/path.cpp\n"
+            }
+        }
+    }
+    step "Put the same code into the amalgamated `doctest.h`." {
+        file "doctest/doctest.h" {
+            step "The declarations stand before `ContextState`, which has a member of the new type." {
+                add {
+                    #ifndef DOCTEST_PARTS_PRIVATE_TRAVERSAL
+                    …
+                    #endif
+                }
+            }
+            step "The definitions stand after the `Timer` functions. `resetForTestCase` clears all state, and `resetForRun` keeps only `m_decisionPath`. `unwindActiveSubcases` leaves each active subcase and returns their number." {
+                add {
+                    DOCTEST_SUPPRESS_PRIVATE_WARNINGS_POP
+                    #include <algorithm>
+                    …
+                    #endif
+                }
+            }
+        }
+    }
+}
+step "Keep the subcase state of a test case in one `TraversalState` member of `ContextState`. It replaces the leaf flag, the two subcase stacks, the set of traversed hashes, and the depth counter." {
+    file "doctest/doctest.h", "doctest/parts/private/context_state.h" {
+        in struct ContextState {
+            rewrite {
+                // stuff for subcases
+                bool reachedLeaf;
+                std::vector<SubcaseSignature> subcaseStack;
+                std::vector<SubcaseSignature> nextSubcaseStack;
+                std::unordered_set<unsigned long long> fullyTraversedSubcases;
+                size_t currentSubcaseDepth;
+            } => {
+                // Backtrack traversal state for SUBCASE reruns.
+                TraversalState traversal;
+            }
+        }
+    }
+    file "doctest/parts/private/context_state.h" { add { #include "doctest/parts/private/traversal.h" } }
+}
+step "Rerun a test case only when the last run discovered a next path (issue #782). Before, a run that threw before it reached the pending subcase left `nextSubcaseStack` set, so `Context::run` tried the same path again. A test case that threw there on each rerun could rerun forever. Now such a run can end the test case, and the subcases that remain do not run." {
+    file "doctest/doctest.h", "doctest/parts/private/context.cpp" {
+        in fn Context::run {
+            step "Clear all traversal state before a test case. Before each run, keep only the selected path." {
+                rewrite { p->fullyTraversedSubcases.clear(); } => { p->traversal.resetForTestCase(); }
+                rewrite {
+                    // reset some of the fields for subcases (except for the set of fully passed ones)
+                    p->reachedLeaf = false;
+                    // May not be empty if previous subcase exited via exception.
+                    p->subcaseStack.clear();
+                    p->currentSubcaseDepth = 0;
+                } => {
+                    // Reset per-run traversal data while keeping the current decision path prefix.
+                    p->traversal.resetForRun();
+                }
+            }
+            step "Call `advance` after a run. Its result controls the `test_case_reenter` event and the end of the loop. When the `abort_after` limit stops the test case, the loop does not call `advance`." {
+                rewrite {
+                    if (!p->nextSubcaseStack.empty() && run_test)
+                        $reenter;
+                    if (p->nextSubcaseStack.empty())
+                        $stop;
+                } => {
+                    const bool has_next_path = run_test ? p->traversal.advance() : false;
+
+                    if (has_next_path && run_test)
+                        $reenter;
+                    if (!has_next_path)
+                        $stop;
+                }
+            }
+        }
+    }
+}
+step "Let `TraversalState` decide in the `Subcase` constructor and destructor which subcase is entered. The reporters still get `subcase_start` and `subcase_end` for each entered subcase." {
+    file "doctest/doctest.h", "doctest/parts/private/subcase.cpp" {
+        step "The constructor now applies the name filters first, to each subcase that it meets. A filtered subcase does not become a sibling, so no run is scheduled for it. Before, after the first leaf, the constructor read `subcaseStack[currentSubcaseDepth]` with no bounds check. A new nested subcase in a subcase that a loop entered again could read past the end." {
+            in fn Subcase::Subcase {
+                rewrite {
+                    if (!g_cs->reachedLeaf) {
+                        if (g_cs->nextSubcaseStack.size() <= g_cs->subcaseStack.size() ||
+                            g_cs->nextSubcaseStack[g_cs->subcaseStack.size()] == m_signature) {
+                            // Going down.
+                            if (checkFilters()) { $leave; }
+                            g_cs->subcaseStack.push_back(m_signature);
+                            g_cs->currentSubcaseDepth++;
+                            $..enter
+                        }
+                    } else {
+                        if (g_cs->subcaseStack[g_cs->currentSubcaseDepth] == m_signature) {
+                            // This subcase is reentered via control flow.
+                            g_cs->currentSubcaseDepth++;
+                            m_entered = true;
+                            DOCTEST_ITERATE_THROUGH_REPORTERS(subcase_start, m_signature);
+                        } else if (
+                            g_cs->nextSubcaseStack.size() <= g_cs->currentSubcaseDepth &&
+                            g_cs->fullyTraversedSubcases.find(
+                                hash(hash(g_cs->subcaseStack, g_cs->currentSubcaseDepth), hash(m_signature))
+                            ) == g_cs->fullyTraversedSubcases.end()
+                        ) {
+                            if (checkFilters()) {
+                                return;
+                            }
+                            // This subcase is part of the one to be executed next.
+                            g_cs->nextSubcaseStack.clear();
+                            g_cs->nextSubcaseStack.insert(
+                                g_cs->nextSubcaseStack.end(),
+                                g_cs->subcaseStack.begin(),
+                                g_cs->subcaseStack.begin() + g_cs->currentSubcaseDepth
+                            );
+                            g_cs->nextSubcaseStack.push_back(m_signature);
+                        }
+                    }
+                } => {
+                    if (checkFilters())
+                        $leave;
+                    if (!g_cs->traversal.tryEnterSubcase(m_signature))
+                        return;
+                    $..enter
+                }
+            }
+        }
+        step "Compare `subcase_filter_levels` with the number of subcases that are active now. Before, the stack kept its full path after the first leaf. With a low `--subcase-filter-levels`, a later outer subcase could then skip the filter and be scheduled." {
+            in fn Subcase::checkFilters {
+                rewrite { g_cs->subcaseStack.size() } => { g_cs->traversal.activeSubcaseDepth() }
+            }
+        }
+        step "For the traversal state, the destructor only leaves the current depth.It no longer marks leaves and finished parents." {
+            in fn Subcase::~Subcase {
+                rewrite {
+                    g_cs->currentSubcaseDepth--;
+                    if (!g_cs->reachedLeaf) {
+                        // Leaf.
+                        g_cs->fullyTraversedSubcases.insert(hash(g_cs->subcaseStack));
+                        g_cs->nextSubcaseStack.clear();
+                        g_cs->reachedLeaf = true;
+                    } else if (g_cs->nextSubcaseStack.empty()) {
+                        // All children are finished.
+                        g_cs->fullyTraversedSubcases.insert(hash(g_cs->subcaseStack));
+                    }
+                } => { g_cs->traversal.leaveSubcase(); }
+            }
+        }
+        step "Remove the five `hash` overloads, which only the set of traversed subcases used. `TraversalState` compares full signatures, so a hash collision can no longer hide a subcase." {
+            rewrite {
+                #ifndef DOCTEST_CONFIG_DISABLE
+                namespace detail { DOCTEST_NO_SANITIZE_INTEGER … }
+                #endif
+            } => { }
+        }
+    }
+}
+step "After a fatal signal or a Windows structured exception, unwind the active subcases through `TraversalState`. `reportFatal` still sends one `subcase_end` event for each active subcase. The active depth is now 0 afterwards; before, only the stack was cleared." {
+    file "doctest/doctest.h", "doctest/parts/private/assert/handler.cpp" {
+        in fn reportFatal {
+            rewrite {
+                for (size_t i = 0; i < g_cs->currentSubcaseDepth; i++) { $end; }
+                g_cs->subcaseStack.clear();
+            } => {
+                for (size_t i = g_cs->traversal.unwindActiveSubcases(); i > 0; --i)
+                    $end;
+            }
+        }
+    }
+}
+step "Test `TraversalState` directly, without the `SUBCASE` macro. Three cases check the order of nested paths, the unwind of two active subcases to depth 0, and `advance`. The last one expects `false` after a rerun that meets no subcase." {
+    add file "tests/doctest/test_traversal.cpp"
+    file "tests/CMakeLists.txt" changed {
+        insert "doctest_add_unit_test(WITH_MAIN SOURCE doctest/test_traversal.cpp)\n" before "doctest_add_unit_test(WITH_MAIN SOURCE doctest/test_xml.cpp)\n"
+    }
+}
+step "Add a regression test for issue #782: a test case with three subcases throws at the start of its second run. The new loop ends the test case there, so the subcases `2` and `3` never run. The old loop ran them after the exception." {
+    step "The test case throws only when its static counter is 2. Without exceptions, it fails with a fixed message instead." {
+        add file "tests/regression/test.782.cpp"
+    }
+    step "CTest passes the test when the output has the exception report or the message for disabled exceptions. The expression does not check which subcases run. The old loop prints the same exception report, so this test does not separate the old behavior from the new one." {
+        file "tests/CMakeLists.txt" changed {
+            insert "doctest_add_unit_test(          SOURCE regression/test.782.cpp)\n" before "doctest_add_unit_test(WITH_MAIN SOURCE regression/test.786.cpp)\n"
+            insert "\nset_tests_properties(\n    regression/test.782.cpp\n    PROPERTIES\n        PASS_REGULAR_EXPRESSION\n            \".*ERROR: test case THREW exception: #782 repro exception.*|Exceptions disabled, cannot run this test\"\n)\n" at end
+        }
+    }
+}
+step "In the introduction of the test case guide, add a missing comma and put each sentence on its own line. The content stays the same." {
+    file "doc/markdown/testcases.md" changed {
+        replace "methods this" => "methods, this"
+        replace " Instead" => "\nInstead"
+        replace " For a more" => "\nFor a more"
+    }
+}

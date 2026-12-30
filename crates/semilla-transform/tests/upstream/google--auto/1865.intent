@@ -1,0 +1,25 @@
+step "Generated builder setters keep the type-use annotations of the declared parameter type, such as `@Nullable T`. Before, the setter code got only the resolved type, which could lose these annotations." {
+    step "The classifier now passes the whole annotated parameter type to `PropertySetter`. Before, it passed only the resolved `TypeMirror`." {
+        file "value/src/main/java/com/google/auto/value/processor/BuilderMethodClassifier.java" {
+            in fn classifyMethodOneArg { replace { TypeMirror parameterType = $type.getType(); } => { AnnotatedTypeMirror parameterType = $type; } }
+        }
+    }
+    step "`PropertySetter` now encodes a non-varargs parameter from the annotated type. Its top-level annotations now come from the declared type, not from the resolved type." {
+        file "value/src/main/java/com/google/auto/value/processor/BuilderSpec.java" {
+            in fn PropertySetter { replace { TypeMirror parameterType } => { AnnotatedTypeMirror parameterType } }
+            in fn parameterTypeString { replace { TypeMirror parameterType } => { AnnotatedTypeMirror parameterType } }
+        }
+    }
+    step "The nullable annotation check and the varargs branch still get the resolved type. So a varargs setter does not get the declared annotations through this change." {
+        file "value/src/main/java/com/google/auto/value/processor/BuilderSpec.java" {
+            replace { nullableAnnotationFor(parameterElement, parameterType) } => { nullableAnnotationFor(parameterElement, parameterType.getType()) }
+            replace { MoreTypes.asArray(parameterType) } => { MoreTypes.asArray(parameterType.getType()) }
+        }
+    }
+}
+
+step "A new test compiles a generic record whose `@AutoBuilder` setter takes `@Nullable T`. It checks that the generated `setAT` parameter keeps `@Nullable`. It runs only on Java 16 or later." {
+    file "value/src/test/java/com/google/auto/value/processor/AutoBuilderCompilationTest.java" {
+        add fn recordWithNullableTypeVariableComponents
+    }
+}

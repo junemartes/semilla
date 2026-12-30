@@ -1,0 +1,94 @@
+step "`defineMessages` now gives each entry the message extracted from that same entry. Before, the transform numbered only the extracted messages, so a skipped entry shifted the ids of later entries. Without `removeDefaultMessage`, it could also throw a `TypeError`." {
+    file "packages/ts-transformer/transform.ts" {
+        in fn extractMessagesFromCallExpression {
+            step "`msgByProp` holds one result for each property, at the same index. It holds `undefined` for a spread, a shorthand, a shared descriptor reference, or a message that extraction skips. `msgs`, which `onMsgExtracted` receives, still holds only the extracted messages." {
+                replace {
+                    const msgs = properties
+                        .filter((prop): prop is PropertyAssignment => isPropertyAssignment(prop))
+                        .map(prop => {
+                            const descriptor = unwrapObjectLiteralExpression(prop.initializer)
+                            return descriptor && extractMessageDescriptor(descriptor, opts, sf)
+                        })
+                        .filter((msg): msg is MessageDescriptor => !!msg)
+                } => {
+                    // Not every property is a message, so keep the result at the index of its property
+                    const msgByProp = properties.map(prop => {
+                        const descriptor = isPropertyAssignment(prop) && unwrapObjectLiteralExpression(prop.initializer)
+                        return descriptor ? extractMessageDescriptor(descriptor, opts, sf) : undefined
+                    })
+                    const msgs = msgByProp.filter((msg): msg is MessageDescriptor => !!msg)
+                }
+            }
+            step "The rewrite returns an entry unchanged when it has no extracted message. Before, under `removeDefaultMessage`, an object literal entry at an index with no message got `id: ''`. A message that extraction skips now also keeps its `defaultMessage`." {
+                replace { !isPropertyAssignment(prop) || !isObjectLiteralExpression(prop.initializer) } => { !descriptor }
+                add {
+                    const msg = msgByProp[i]
+                    const descriptor = msg && isPropertyAssignment(prop) && unwrapObjectLiteralExpression(prop.initializer)
+                } before { if (!isPropertyAssignment(prop) || …) { return prop } }
+                replace { msgs[i].defaultMessage } => { msg.defaultMessage }
+                replace { msgs[i] ? msgs[i].id : '' } => { msg.id }
+            }
+            step "The rewrite now unwraps the entry value as extraction does. Entries with `as const` or `satisfies` now get their id and lose `defaultMessage` under `removeDefaultMessage`. Before, they stayed unchanged. The output now drops the `as const` or `satisfies` wrapper." {
+                replace { setAttributesInObject(prop.initializer, $msg, opts.ast) } => { setAttributesInObject(descriptor, $msg, opts.ast) }
+            }
+        }
+    }
+}
+
+step "`setAttributesInObject` now keeps more of the descriptor properties that extraction cannot read. Before, it dropped spreads, shorthands, methods and accessors. This affects both `defineMessages` entries and `formatMessage` descriptors." {
+    file "packages/ts-transformer/transform.ts" {
+        step "The import adds `isSpreadAssignment` for the new spread check." {
+            in use "typescript/ast" { add { isSpreadAssignment } }
+        }
+        in fn setAttributesInObject {
+            step "The output list now starts empty, and the extracted properties collect in a separate `msgProps` list." {
+                replace { const newProps: PropertyAssignment[] = [$a, ...(msg.defaultMessage ? [$b] : [])] } => { const newProps: ObjectLiteralElementLike[] = [] }
+                add { const msgProps: PropertyAssignment[] = [] } after { for (…) { … } }
+            }
+            step "A spread stays in place. The extracted properties go after the last spread, so they override its values. Without a spread, they stay first." {
+                add { let insertAt = 0 } before { for (…) { … } }
+                add {
+                    if (isSpreadAssignment(prop)) {
+                        newProps.push(prop)
+                        // Extracted values must win over whatever the spread contains
+                        insertAt = newProps.length
+                        hasRuntimeId = true
+                        continue
+                    }
+                } before { if (isPropertyAssignment(prop) && …) { continue } }                add { newProps.splice(insertAt, 0, ...msgProps) }
+            }
+            step "A property assignment named `id`, `defaultMessage` or `description` is still removed. Another form of `id` or `defaultMessage`, such as `{id}`, stays unless the new message has a value for that key. Another form of `description` is always removed. `removeDefaultMessage` passes no value, so a shorthand `defaultMessage` then stays. The loop now keeps each other property, not only property assignments." {
+                add { const key = prop.name && isIdentifier(prop.name) ? prop.name.text : '' } before { if (isPropertyAssignment(prop) && …) { continue } }
+                replace {
+                    if (isPropertyAssignment(prop) && isIdentifier(prop.name) && MESSAGE_DESC_KEYS.includes(prop.name.text as keyof MessageDescriptor)) { continue }
+                } => {
+                    if (MESSAGE_DESC_KEYS.includes(key as keyof MessageDescriptor)) {
+                        // `{id}` and `{defaultMessage}` are not extracted, so keep them unless
+                        // there is an extracted value to replace them with
+                        if (isPropertyAssignment(prop) || key === 'description' || msg[key as keyof MessageDescriptor]) {
+                            continue
+                        }
+                        hasRuntimeId ||= key === 'id'
+                    }
+                }
+                replace { if (isPropertyAssignment(prop)) { $keep1 } } => { $keep1 }
+            }
+            step "The function omits `id` only when the message has no id and a spread or a kept `id` can supply one at run time. It still adds `defaultMessage` only when the message has one." {
+                add { let hasRuntimeId = false } before { for (…) { … } }
+                add { if (msg.id || !hasRuntimeId) { msgProps.push($a) } } { move { f.createPropertyAssignment(undefined, f.createIdentifier('id'), …) } to $a }
+                add { if (msg.defaultMessage) { msgProps.push($b) } } { move { f.createPropertyAssignment(undefined, f.createIdentifier('defaultMessage'), …) } to $b }
+            }
+        }
+    }
+}
+
+step "New tests check the key matching and the kept properties." {
+    file "packages/ts-transformer/tests/index.test.ts" {
+        step "With `removeDefaultMessage`, `foo`, `bar` and `qux` keep their own ids between a spread, a shorthand and a reference. The `bar` entry uses `as const`, and the output drops it." {
+            add { it('defineMessages keeps each message with its own key', …) }
+        }
+        step "Five descriptors with a spread, shorthands or a getter must keep those properties. Each runs as an `as const` `defineMessages` entry and as a `formatMessage` argument, without `removeDefaultMessage`. The shorthand `id` case expects `defaultMessage` before `id` in the output." {
+            add { it.each(…)('keeps properties it cannot extract from %s', …) }
+        }
+    }
+}

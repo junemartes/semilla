@@ -1,0 +1,59 @@
+step "The per-type identifier macros now contain the identifier of their own schema as a literal. Before, they expanded to `flatbuffers_identifier`, which each included schema header with a `file_identifier` redefines. A table or struct could thus get the identifier of a different schema. The checked-in reflection headers are not regenerated." {
+    file "src/compiler/codegen_c_reader.c" {
+        in fn print_type_identifier {
+            step "New local variables hold the identifier text, its length, and the quote character." {
+                add { const char *file_identifier; }
+                add { int file_identifier_len; }
+                add { const char *quote; }
+            }
+            step "With a `file_identifier` in the schema, the generator writes it in quotes. Without one, it writes an unquoted `0`. A user definition of `flatbuffers_identifier` thus no longer reaches the per-type macros." {
+                add { if (out->S->file_identifier.type == vt_string) { … } else { … } }
+            }
+            step "`_file_identifier` and the deprecated `_identifier` alias both get this value. The alias is still omitted when the table or struct has a member named `identifier`." {
+                text "%sidentifier" => "%s%.*s%s"
+                rewrite { fprintf(out->fp, $f, $..a, nsc); } => { fprintf(out->fp, $f, $..a, quote, file_identifier_len, file_identifier, quote); }
+            }
+        }
+    }
+}
+
+step "The reader header now defines a `_file_extension` macro for each table and struct, which users can override. Before, the generator wrote no such macro, although the README described a per-type extension macro." {
+    file "src/compiler/codegen_c_reader.c" {
+        step "The new function writes the schema `file_extension`, or else the configured default binary extension, inside an `#ifndef` guard. It does not check for a member named `file_extension`, whose accessor would have the same name as the macro." {
+            add fn print_file_extension
+        }
+        step "The reader generator calls it right after it writes the identifiers of each table and struct." {
+            in fn fb_gen_c_reader {
+                add { print_file_extension(out, (fb_compound_type_t *)sym); }
+            }
+        }
+    }
+}
+
+step "The extension macros no longer start with a dot, because schema extensions have no dot by convention. Code that appends such a macro to a file name must now add the dot itself. `codegen_schema.c` does not, so regenerated reflection headers make `flatcc` drop the dot in binary schema file names." {
+    step "For a schema with `file_extension`, the schema-wide `extension` macro of the reader and builder headers changes from `\".ext\"` to `\"ext\"`." {
+        file "src/compiler/codegen_c_reader.c", "src/compiler/codegen_c_builder.c" {
+            text ".%.*s" => "%.*s"
+        }
+    }
+    step "The default binary extension changes from `\".bin\"` to `\"bin\"`. A new comment in the configuration gives the convention." {
+        file "config/config.h" {
+            replace { ".bin" } => { "bin" }
+            add comment "/* Schema file extensions do not carry a dot by convention, do the same here. */" before { #ifndef FLATCC_DEFAULT_BIN_EXT … #endif }
+        }
+    }
+    step "The generator drops the old comment, which said that configured extensions include the dot." {
+        file "src/compiler/codegen_c_reader.c", "src/compiler/codegen_c_builder.c" {
+            comment "Configured extensions include dot" => ""
+        }
+    }
+}
+
+step "The README now shows the `_file_identifier` and `_file_extension` macro names with literal example values. It removes the statement that `flatbuffers_identifier` is redefined for each reader header." {
+    file "README.md" changed {
+        replace "    #ifndef MyGame_Example_Monster_identifier\n    #define MyGame_Example_Monster_identifier flatbuffers_identifier\n" => "    #ifndef MyGame_Example_Monster_file_identifier\n    #define MyGame_Example_Monster_file_identifier \"MONS\"\n"
+        delete "The `flatbuffers_identifier` is the schema specific `file_identifier`\nand is undefined and redefined for each generated `_reader.h` file.\n\n"
+        replace "#define MyGame_Example_Vec3_identifier" => "#define MyGame_Example_Vec3_file_identifier"
+        replace "    #ifndef MyGame_Example_Monster_extension\n    #define MyGame_Example_Monster_extension flatbuffers_extension\n" => "    #ifndef MyGame_Example_Monster_file_extension\n    #define MyGame_Example_Monster_file_extension \"mon\"\n"
+    }
+}

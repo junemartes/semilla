@@ -1,0 +1,5 @@
+step "Rename the internal tag `concepts::detail::Nil` to `KnightsWhoSayNil`, because a `Nil` macro in Apple system headers breaks range-v3. The `CPP_*` constraint macros and the `CPP_true_fn` overloads now name the new type, with the same behavior. The `xNil` name stays, including its separate `enum class` under `CPP_WORKAROUND_MSVC_779763`." {
+    file "include/concepts/concepts.hpp" {
+        rename Nil => KnightsWhoSayNil
+    }
+}

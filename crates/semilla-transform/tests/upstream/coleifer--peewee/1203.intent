@@ -1,0 +1,97 @@
+step "`ClosureTable` can now build the closure of a many-to-many self-relation that an intermediate model stores. Before, the parent key had to be on the node model itself." {
+    step "The new optional parameters `referencing_class` and `id_column` name the intermediate model and its child-node field. With no `foreign_key`, the factory still searches only `model_class`, so a many-to-many caller must pass it." {
+        file "playhouse/sqlite_ext.py" {
+            in fn ClosureTable {
+                add { referencing_class=None }
+                add { id_column=None }
+            }
+        }
+    }
+    step "With no `referencing_class`, the factory uses `model_class`, as before." {
+        file "playhouse/sqlite_ext.py" {
+            in fn ClosureTable {
+                add { if referencing_class is None: … }
+            }
+        }
+    }
+    step "With no `id_column`, the factory uses the primary key of `model_class`, also when `referencing_class` is set. An intermediate model then needs a column of that name, so a many-to-many caller normally passes `id_column`." {
+        file "playhouse/sqlite_ext.py" {
+            in fn ClosureTable {
+                add { if id_column is None: … }
+            }
+        }
+    }
+}
+
+step "The virtual table now reads its tree from `referencing_class`. With the default arguments, these options keep their old values." {
+    step "The closure model uses the database of `referencing_class`." {
+        file "playhouse/sqlite_ext.py" {
+            in fn ClosureTable {
+                replace { database = model_class._meta.database } => { database = referencing_class._meta.database }
+            }
+        }
+    }
+    step "The `tablename` option is the table of `referencing_class`. The `idcolumn` option is the column of `id_column`." {
+        file "playhouse/sqlite_ext.py" {
+            in fn ClosureTable {
+                replace { model_class._meta.db_table } => { referencing_class._meta.db_table }
+                replace { model_class._meta.primary_key.db_column } => { id_column.db_column }
+            }
+        }
+    }
+}
+
+step "The closure model fields `idcolumn` and `parentcolumn` change from integer to character fields. They stand for column names, so a value read through them now converts to text, not to an integer." {
+    file "playhouse/sqlite_ext.py" {
+        in fn ClosureTable {
+            replace { idcolumn = VirtualIntegerField() } => { idcolumn = VirtualCharField() }
+            replace { parentcolumn = VirtualIntegerField() } => { parentcolumn = VirtualCharField() }
+        }
+    }
+}
+
+step "With an intermediate model, `siblings` returns the `model_class` rows that share a direct parent with `node`. A node with no parent gets an empty result, also with `include_node=True`. When `referencing_class` is `model_class`, the query stays the same." {
+    file "playhouse/sqlite_ext.py" {
+        in fn siblings {
+            wrap { fk_value = node._data.get(foreign_key.name)
+                   query = model_class.select().where(foreign_key == fk_value) } => {
+                if referencing_class is model_class:
+                    # self-join
+                    …
+                else:
+                    # siblings as given in reference_class
+                    siblings = (referencing_class
+                            .select(id_column)
+                            .join(cls, on=(foreign_key == cls.root))
+                            .where((cls.id == node) & (cls.depth == 1)))
+
+                    # the according models
+                    query = (model_class
+                         .select()
+                         .where(primary_key << siblings)
+                         .naive())
+            }
+        }
+    }
+}
+
+step "The documentation of `ClosureTable` describes the many-to-many form." {
+    step "The signature and the parameter list add `referencing_class` and `id_column`." {
+        file "docs/peewee/playhouse.rst" changed {
+            insert "[, referencing_class=None, id_column=None]" after "ClosureTable(model_class[, foreign_key=None"
+            insert "    :param referencing_class: The intermediate table for a many-to-many relationship.\n    :param id_column: For a many-to-many relationship: the originating side of the relation.\n" before "    :return: Returns a :py:class:`VirtualModel` for working with a closure table."
+        }
+    }
+    step "A new example builds a closure of users through a `UserRelations` model. It passes `UserRelations.knows` as the parent key and `UserRelations.user` as `id_column`." {
+        file "docs/peewee/playhouse.rst" changed {
+            insert "       The self-referentiality can also be achieved via an intermediate table (for a many-to-many relation).\n\n       .. code-block:: python\n\n           class User(Model):\n               name = CharField()\n\n           class UserRelations(Model):\n               user = ForeignKeyField(User)\n               knows = ForeignKeyField(User, related_name='_known_by')\n\n               class Meta:\n                   primary_key = CompositeKey('user', 'knows') # Alternatively, a unique index on both columns.\n\n           # Generate a model for the closure virtual table, specifying the UserRelations as the referencing table\n           UserClosure = ClosureTable(User, referencing_class=UserRelations, foreign_key=UserRelations.knows, id_column=UserRelations.user)\n\n" before "    4. In your application code, make sure you load the extension"
+        }
+    }
+}
+
+step "Step 3 of the setup instructions gets a spelling fix and a grammar fix." {
+    file "docs/peewee/playhouse.rst" changed {
+        replace "heirarchical" => "hierarchical" after "3. Create a model for your "
+        replace "have" => "has" after "The only requirement here is that the model "
+    }
+}

@@ -1,0 +1,93 @@
+step "`Run` becomes `Serve(lis net.Listener)`, so the caller gives the listener to each serve call. One server can then accept connections on more than one listener." {
+    step "`Serve` accepts from its argument `lis`, not from a listener that the server got at construction. It still returns the error when `Accept` fails. The new doc comment says `Service returns`, but it means `Serve`." {
+        file "rpc/server.go" {
+            rename fn Run => Serve
+            in fn Run {
+                add { lis net.Listener }
+                replace { s.lis.Accept() } => { lis.Accept() }
+            }
+            text "Run makes the server start to accept connections on s.lis. Upon each received\nconnection request, it creates a ServerTransport and starts receiving gRPC\nrequests from it. Non-nil error returns if something goes wrong." => "Serve accepts incoming connections on the listener lis, creating a new\nServerTransport and service goroutine for each. The service goroutines\nread gRPC request and then call the registered handlers to reply to them.\nService returns when lis.Accept fails."
+        }
+    }
+    step "After `Stop`, `Serve` returns the error `the server has been stopped`. In this case it does not close `lis`, so the listener stays open." {
+        file "rpc/server.go" {
+            in fn Run {
+                add { s.mu.Lock(); if s.lis == nil { … } } before { for { … } }
+            }
+        }
+    }
+    step "`Serve` records `lis` in the server, so that `Stop` can close it. When `Serve` returns after it recorded `lis`, it closes `lis` and removes it from the record." {
+        file "rpc/server.go" {
+            in fn Run {
+                add { s.lis[lis] = true; s.mu.Unlock(); defer func() { … }() } before { for { … } }
+            }
+        }
+    }
+    step "The field `lis` changes from one listener to a set of listeners. `NewServer` makes the set empty." {
+        file "rpc/server.go" {
+            in struct Server {
+                move { lis net.Listener } to after { mu sync.Mutex } {
+                    replace { net.Listener } => { map[net.Listener]bool }
+                }
+            }
+            in fn NewServer {
+                replace { lis: lis } => { lis: make(map[net.Listener]bool) }
+            }
+        }
+    }
+}
+step "`Stop` closes each listener that is in the set, not only one. It sets the set to nil under the lock, which makes later `Serve` calls fail. It closes the listeners after it releases the lock." {
+    file "rpc/server.go" {
+        in fn Stop {
+            remove { s.lis.Close() }
+            add { listeners := s.lis; s.lis = nil } before { cs := s.conns }
+            add { for lis := range listeners { … } } before { for c := range cs { … } }
+        }
+    }
+}
+step "`NewServer` no longer takes a listener or a TLS option. A caller that wants TLS must now wrap the listener with `creds.NewListener` before `Serve`." {
+    step "`NewServer` loses its `lis` parameter. It also no longer wraps a listener with the configured credentials." {
+        file "rpc/server.go" {
+            in fn NewServer {
+                remove { lis net.Listener }
+                remove { if opts.connCreds != nil { … } }
+            }
+        }
+    }
+    step "The public option `WithServerTLS` is removed, with the `connCreds` field that it set. The `credentials` import has no other use and goes too." {
+        file "rpc/server.go" {
+            remove fn WithServerTLS
+            remove field connCreds in struct options
+            remove { "github.com/google/grpc-go/rpc/credentials" }
+        }
+    }
+}
+step "The `RegisterService` comment now says that callers must register services before they call `Serve`. The code does not enforce this rule." {
+    file "rpc/server.go" {
+        text "server. Called from the IDL generated code." => "server. Called from the IDL generated code. This must be called before\ninvoking Serve."
+    }
+}
+step "The interop server and the test setup use the new API. They register the service directly after `NewServer`, then pass a plain or a TLS listener to `Serve`." {
+    step "The interop server creates the server once, before the TLS branch. Each branch calls `Serve`, which blocks `main` as `Run` did." {
+        file "rpc/interop/server/server.go" {
+            in fn main {
+                replace { var server *rpc.Server } => { server := rpc.NewServer() }
+                move { testpb.RegisterService(server, &testServer{}) } to before { if *useTLS { … } else { … } }
+                replace { server = rpc.NewServer(lis, rpc.WithServerTLS($c)) } => { server.Serve($c.NewListener(lis)) }
+                replace { server = rpc.NewServer(lis) } => { server.Serve(lis) }
+                remove { server.Run() }
+            }
+        }
+    }
+    step "`setUp` creates the server once with the `maxStream` limit, for TLS and for plain connections. Each branch starts `Serve` in a goroutine." {
+        file "rpc/test/end2end_test.go" {
+            in fn setUp {
+                add { s = rpc.NewServer(rpc.MaxConcurrentStreams(maxStream)) } before { if useTLS { creds, err := credentials.NewServerTLSFromFile(…); … } else { … } }
+                move { ms := &mathServer{}; testpb.RegisterService(s, ms) } to before { if useTLS { creds, err := credentials.NewServerTLSFromFile(…); … } else { … } }
+                replace { s = rpc.NewServer(lis, rpc.MaxConcurrentStreams(maxStream), rpc.WithServerTLS($c)) } => { go s.Serve($c.NewListener(lis)) }
+                replace { s = rpc.NewServer(lis, rpc.MaxConcurrentStreams(maxStream)) } => { go s.Serve(lis) }
+                remove { go s.Run() }
+            }
+        }
+    }
+}

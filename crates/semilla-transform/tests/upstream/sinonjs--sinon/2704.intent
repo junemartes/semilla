@@ -1,0 +1,57 @@
+step "`createSandbox` on the API object is now `createConfiguredSandbox` itself, so the root sandbox no longer tracks new sandboxes. Before, root `restore()`, `reset()`, `resetHistory()`, `resetBehavior()`, `verify()` and `verifyAndRestore()` also reached each sub-sandbox. Now a caller must clean up each sub-sandbox through that sub-sandbox. This fixes the 21.1.0 regression in #2701." {
+    file "src/create-sinon-api.js" {
+        replace {
+            createSandbox: function createSandbox(config) {
+                const s = createConfiguredSandbox(config);
+                sandbox.getFakes().push(s);
+                return s;
+            }
+        } => {
+            // `createSandbox` returns an isolated sandbox: its fakes are tracked
+            // on its own collection so consumers can rely on `subSandbox.restore()`
+            // (and only that) for cleanup. Don't push it into the global sandbox's
+            // collection — doing so caused `sinon.restore()` to cascade-restore
+            // sub-sandboxes (regression in 21.1.0, see #2701).
+            createSandbox: createConfiguredSandbox
+        }
+    }
+}
+
+step "The API tests now require that the root sandbox does not track or restore sub-sandboxes." {
+    file "test/src/create-sinon-api-test.js" {
+        step "The collection test now expects that a new sandbox is absent from the root fakes. Before, it expected the sandbox to be there." {
+            replace { "tracks created sandboxes in the root sandbox collection" } => { "does not track created sandboxes in the root sandbox collection" }
+            add comment "// Sub-sandboxes are isolated by design: pushing them into the root\n// sandbox's collection caused `sinon.restore()` to cascade-restore\n// sub-sandbox stubs (regression in 21.1.0, see #2701)." before { const sinon = createApi(); const fakes = sinon.getFakes(); const sandbox = sinon.createSandbox(); }
+            replace { assert.equals($a !== -1, true); } => { assert.equals($a, -1); }
+        }
+        step "A new test repeats the failure of #2701: a sub-sandbox stub must still return `\"stubbed\"` after `sinon.restore()`." {
+            add { it("does not restore sub-sandboxes when the root sandbox is restored", …); }
+        }
+    }
+}
+
+step "The four nested sandbox tests now expect that a parent from `createApi()` leaves its child sandbox unchanged. Before, they expected the parent call to reach the child." {
+    file "test/src/sandbox-test.js" {
+        step "A new comment says that parent `restore()`, `resetHistory()` and `verifyAndRestore()` must not touch child fakes or timers." {
+            add comment "// Sub-sandboxes returned by `parent.createSandbox()` are isolated:\n// the parent's `restore()` / `resetHistory()` / `verifyAndRestore()`\n// must not touch the child's fakes or timers. Cascading was a\n// regression in 21.1.0 (see #2701) and is now reverted." before { it("should restore nested sandboxes when the parent is restored", …); }
+        }
+        step "After parent `restore()`, the child stub must still be active. The test then calls `child.restore()` and expects the original method." {
+            replace { "should restore nested sandboxes when the parent is restored" } => { "should not restore nested sandboxes when the parent is restored" }
+            replace { parent.restore(); assert.equals(myObj.method(), "original"); } => { parent.restore(); assert.equals(myObj.method(), "stubbed"); child.restore(); assert.equals(myObj.method(), "original"); }
+        }
+        step "After parent `resetHistory()`, the child spy must still report `calledOnce`. Before, the test expected `called` to be false." {
+            replace { "should reset history of nested sandboxes when the parent resetHistory is called" } => { "should not reset history of nested sandboxes when the parent resetHistory is called" }
+            replace { assert.isFalse(spy.called); } => { assert.isTrue(spy.calledOnce); }
+        }
+        step "The `verifyAndRestore()` test now expects `\"stubbed\"` after the parent call. Only the added `child.restore()` must bring back `\"original\"`." {
+            replace { "should restore nested sandboxes when the parent verifyAndRestore is called" } => { "should not restore nested sandboxes when the parent verifyAndRestore is called" }
+            in stmt { it("should restore nested sandboxes when the parent verifyAndRestore is called", …) } {
+                add { assert.equals(myObj.method(), "stubbed"); child.restore(); } after { parent.verifyAndRestore(); }
+            }
+        }
+        step "After parent `restore()`, the child fake `Date` must stay installed. The test then calls `child.restore()` and expects the original `Date`." {
+            replace { "should restore fake timers when the parent sandbox is restored" } => { "should not restore fake timers when the parent sandbox is restored" }
+            replace { parent.restore(); assert.same(globalContext.Date, originalDate); } => { parent.restore(); refute.same(globalContext.Date, originalDate); child.restore(); assert.same(globalContext.Date, originalDate); }
+        }
+    }
+}

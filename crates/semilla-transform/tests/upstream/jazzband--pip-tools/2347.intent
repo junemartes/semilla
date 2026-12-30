@@ -1,0 +1,249 @@
+step "Add a local coverage plugin, `piptools_coverage`, that gives a meaning to comments such as `# pragma: pip>=25.3 cover`. The installed `pip` version decides which marked lines coverage leaves out of its report." {
+    step "The new module lives in `tests/_plugins/_coverage/`, not in `plugins/coverage/` as the message says. It reads TOML with `tomllib`, or with `tomli` before Python 3.11." {
+        add file "tests/_plugins/_coverage/piptools_coverage.py"
+    }
+    step "`coverage_init` registers `PipVersionPragmas`. Its `configure` adds the computed patterns to `report:exclude_lines` and keeps the patterns that are already there. It also adds one pattern for every pip pragma to `report:partial_branches`. A marked branch therefore never counts as partial, with any pip version." {
+        file "tests/_plugins/_coverage/piptools_coverage.py" {
+            add class PipVersionPragmas
+            add fn coverage_init
+            add const ANY_PIP_VERSION_PRAGMA
+        }
+    }
+    step "When a comparison is true for the installed pip, the plugin excludes its `no cover` form. When it is false, the plugin excludes its `cover` form. `MIN` and `MAX` stand for the lowest and the highest supported major version. A pragma for a version outside the supported list excludes nothing, except `==` with the installed version and `no cover`." {
+        file "tests/_plugins/_coverage/piptools_coverage.py" {
+            add fn compute_pip_version_exclude_pragmas
+            add const COMPARATORS
+        }
+    }
+    step "The installed version is the major and minor number of the base version of `pip`. A development version such as `26.3.dev0` counts as 26.3." {
+        file "tests/_plugins/_coverage/piptools_coverage.py" { add fn get_pip_major_minor }
+    }
+    step "The supported list holds the minors 0 to 3 of each major version. The highest major version is the current year minus 2000, so the list grows each year without an edit." {
+        file "tests/_plugins/_coverage/piptools_coverage.py" {
+            add fn list_supported_pip_versions
+            add fn get_max_pip_major_version
+        }
+    }
+    step "The lowest major version comes from the `pip` dependency in the `pyproject.toml` of the current directory. The plugin raises `UnrecognizedPipDependency` unless there is exactly one `pip` dependency with a single `>=` specifier." {
+        file "tests/_plugins/_coverage/piptools_coverage.py" {
+            add fn get_min_supported_pip_major_version
+            add fn read_project_pyproject_dependencies
+            add class UnrecognizedPipDependency
+        }
+    }
+}
+
+step "Load the plugin in the coverage runs of the test suite, and keep the plugin itself out of the measurement." {
+    step "Coverage now loads `piptools_coverage` after `covdefaults`. It omits all files under `tests/_plugins/`." {
+        file ".coveragerc" changed {
+            replace "plugins = covdefaults\n" => "plugins =\n    covdefaults\n    piptools_coverage\n"
+            insert "    # any local plugins we use aren't part of normal testing/coverage\n    tests/_plugins/*\n" after "    piptools/_compat/*\n"
+        }
+    }
+    step "The pytest option `pythonpath` makes the plugin importable, not the `PYTHONPATH` variable that the message names. A `coverage` command outside pytest does not read this option. Pytest does not collect tests in `tests/_plugins`." {
+        file "pyproject.toml" changed {
+            insert "pythonpath = \"tests/_plugins/_coverage\"\n" after "[tool.pytest.ini_options]\n"
+            insert " tests/_plugins" after "test_data piptools/_compat/*"
+        }
+    }
+    step "Codecov ignores the files of the plugin directory." {
+        file ".codecov.yml" changed {
+            insert "ignore:\n  - \"tests/_plugins/_coverage/*\"\n\n" after "comment: false # avoid spamming reviews\n\n"
+        }
+    }
+    step "The `mypy` pre-commit hook also installs `coverage==7.15.4`. The plugin imports its base class and types from `coverage`." {
+        file ".pre-commit-config.yaml" changed {
+            insert "          - coverage==7.15.4\n" after "          - pytest==7.4.2\n"
+        }
+    }
+}
+
+step "Exclude tests with the decorator `@pytest.mark.xfail` from coverage. The `[report]` options `include` and `fail_under = 99` move below `exclude_also` with the same values. The comment with links to the default exclusions goes away." {
+    file ".coveragerc" changed {
+        delete "include = piptools/*, tests/*\nfail_under = 99\n\n# custom excludes extend baselines from coverage + covdefaults\n# for reference, see\n# coverage: https://coverage.readthedocs.io/en/latest/excluding.html#default-exclusions\n# covdefaults: https://github.com/asottile/covdefaults/blob/8d8712c26ad505f1269851a7c8431b8c1fedaa62/covdefaults.py#L86-L105\n"
+        insert "    ^\\s*@pytest\\.mark\\.xfail\n" after "exclude_also =\n"
+        insert "include = piptools/*, tests/*\nfail_under = 99\n" at end
+    }
+}
+
+step "Test the plugin through a direct import. The module is skipped when `piptools_coverage` cannot be imported, for example without `coverage`." {
+    step "The version lookup of the plugin must agree with `_pip_api.PIP_VERSION_MAJOR_MINOR`. With a mocked date, the years 2002 and 2076 must give the major versions 2 and 76." {
+        add file "tests/test_local_coverage_plugin.py"
+    }
+    step "`pip >= 19.1` must give the lowest major version 19. `pip >= 44.3.2dev9` must give 44." {
+        file "tests/test_local_coverage_plugin.py" { add fn test_get_min_pip_major_version_uses_pyproject_data }
+    }
+    step "Two `pip` dependencies, two specifiers, or a specifier that is not `>=` must raise `UnrecognizedPipDependency`." {
+        file "tests/test_local_coverage_plugin.py" { add fn test_get_min_pip_major_version_raises_error_on_unrecognized_data }
+    }
+    step "For the installed version, the excluded set must hold the `==` pragma with `no cover` and not the one with `cover`." {
+        file "tests/test_local_coverage_plugin.py" { add fn test_computed_pragmas_include_cover_of_exact_current_version }
+    }
+    step "For the next major version, the `==` and `>=` pragmas with `cover` must be in the excluded set. Their `no cover` forms must not be there. The test skips itself when the installed major version is at or above the computed maximum." {
+        file "tests/test_local_coverage_plugin.py" { add fn test_computed_pragmas_state_no_cover_above_next_major_version }
+    }
+    step "For the previous major version, the `==` and `<=` pragmas with `cover` must be in the excluded set. Their `no cover` forms must not be there. The test skips itself when the installed major version is at or below the minimum." {
+        file "tests/test_local_coverage_plugin.py" { add fn test_computed_pragmas_state_no_cover_below_previous_major_version }
+    }
+}
+
+step "Correct the pragmas that tested the Python version on a pip version check. `# pragma: <3.9 cover` and `# pragma: >=3.9 cover` become pragmas with the pip version of the condition. The project needs Python 3.9 or later, so the old forms could not tell pip versions apart. The conditions do not change." {
+    step "`copy_install_requirement` copies `use_pep517` and `global_options` before pip 25.3, and removes them from 25.3. Each of the two branches gets its own pip pragma." {
+        file "piptools/_internal/_pip_api/install_requirements.py" {
+            text "pragma: <3.9 cover" => "pragma: pip<25.3 cover"
+            text "pragma: >=3.9 cover" => "pragma: pip>=25.3 cover"
+        }
+    }
+    file "piptools/resolver.py", "tests/test_cli_compile.py" {
+        step "`BacktrackingResolver` passes `use_pep517` to the resolver only before pip 25.3, and its pragma now says so." {
+            in class BacktrackingResolver { text "pragma: <3.9 cover" => "pragma: pip<25.3 cover" }
+        }
+        step "In `test_forwarded_args_filter_deprecated`, each branch of the check now counts only with the pip versions that run it." {
+            in fn test_forwarded_args_filter_deprecated {
+                text "pragma: >=3.9 cover" => "pragma: pip>=25.3 cover"
+                add comment "# pragma: pip>=25.3 no cover" before { assert set(first_posarg) & pip_option_keys }
+            }
+        }
+    }
+}
+
+step "Mark more pip version branches of `piptools` that had no pragma.Coverage expects each branch only with a pip version that can run it. Only comments change." {
+    step "Three branches have no `else`. The check of the release control options runs from pip 26.0. The `allow_editables` argument is passed from pip 26.2. The `install_options` are copied up to pip 23.0." {
+        file "piptools/_internal/_pip_api/cli_options.py" {
+            add comment "# pragma: pip>=26.0 cover" before { cmdoptions.check_release_control_exclusive(options) }
+        }
+        file "piptools/_internal/_pip_api/command_methods.py" {
+            add comment "# pragma: pip>=26.2 cover" before { pip_version_specific_kwargs["allow_editables"] = allow_editables }
+        }
+        file "piptools/_internal/_pip_api/install_requirements.py" {
+            add comment "# pragma: pip<=23.0 cover" before { kwargs["install_options"] = template.install_options }
+        }
+    }
+    step "`get_pip_request_failed_exception_types` has one branch before pip 26.2 and one from 26.2." {
+        file "piptools/_internal/_pip_api/package_finder.py" {
+            in fn get_pip_request_failed_exception_types {
+                add comment "# pragma: pip<26.2 cover" before { return (RequestException,) }
+                add comment "# pragma: pip<26.2 no cover" before { return (RequestException, _pip_internal_exceptions.ConnectionFailedError, …) }
+            }
+        }
+    }
+    step "The two prerelease helpers read `allow_all_prereleases` before pip 26.0 and `release_control` from 26.0." {
+        file "piptools/_internal/_pip_api/package_finder.py" {
+            in fn finder_allows_prereleases_of_req {
+                add comment "# pragma: pip<26.0 cover" before { return finder.allow_all_prereleases }
+                add comment "# pragma: pip<26.0 no cover" before { return finder.release_control.allows_prereleases(…) }
+            }
+            in fn finder_allows_all_prereleases {
+                add comment "# pragma: pip<26.0 cover" before { return bool(finder.allow_all_prereleases) }
+                add comment "# pragma: pip<26.0 no cover" before { return ":all:" in finder.release_control.all_releases }
+            }
+        }
+    }
+    step "`PyPIRepository` clears the candidate caches as dicts from pip 25.1, and through `cache_clear()` before it." {
+        file "piptools/repositories/pypi.py" {
+            add comment "# pragma: pip>=25.1 cover" before { self.finder._all_candidates.clear() }
+            add comment "# pragma: pip>=25.1 no cover" before { self.finder.find_all_candidates.cache_clear() }
+        }
+    }
+}
+
+step "Mark some pip version branches and version-specific tests in the test suite.No assertion and no skip condition changes." {
+    step "Two compile tests with editables in constraints are skipped from pip 26.0. Their bodies are now out of the coverage report there." {
+        file "tests/test_cli_compile.py" {
+            replace { def test_editable_package_constraint_without_non_editable_duplicate($..p):
+                $..b
+            } => { def test_editable_package_constraint_without_non_editable_duplicate($..p):  # pragma: pip>=26.0 no cover
+                $..b
+            }
+            replace { def test_editable_package_in_constraints($..p):
+                $..b
+            } => { def test_editable_package_in_constraints($..p):  # pragma: pip>=26.0 no cover
+                $..b
+            }
+        }
+    }
+    step "The cache directory test expects `http-v2` from pip 23.3 and `http` before it. The relative path test recomputes its output path only before pip 24.3." {
+        file "tests/test_cli_compile.py" {
+            add comment "# pragma: pip>=23.3 cover" before { pip_http_cache_dir = "http-v2" }
+            add comment "# pragma: pip>=23.3 no cover" before { pip_http_cache_dir = "http" }
+            replace { if not pip_produces_absolute_paths:
+                $..b
+            } => { if not pip_produces_absolute_paths:  # pragma: pip<24.3 cover
+                $..b
+            }
+        }
+    }
+    step "The tests of `copy_install_requirement` are skipped before pip 25.3 (options removed) or from 25.3 (options preserved). Each body leaves the report where its test is skipped." {
+        file "tests/unit/_internal/pip_api/test_install_requirements.py" {
+            in fn test_copy_install_requirement_removes_pip_25_3_unsupported_opts {
+                add comment "# pragma: pip<25.3 no cover" before { req = … }
+            }
+            in fn test_copy_install_requirement_preserves_pip_25_3_unsupported_opts {
+                add comment "# pragma: pip>=25.3 no cover" before { req = … }
+            }
+        }
+    }
+    step "The `from_line` fixture handles `hash_options` only up to pip 23.0. The import tests ignore the `pkg_resources` warning before pip 25.3, and two more warnings up to 22.2." {
+        file "tests/conftest.py" {
+            add comment "# pragma: pip<=23.0 cover" before { hash_options = kwargs.pop("hash_options", {}) }
+        }
+        file "tests/test_circular_imports.py" {
+            add comment "# pragma: pip<25.3 cover" before { flags.extend(("-W", "ignore:pkg_resources is deprecated as an API.:DeprecationWarning:")) }
+            add comment "# pragma: pip<=22.2 cover" before { flags.extend(("-W", ("ignore:path is deprecated. Use files() instead." ":DeprecationWarning:"), …)) }
+        }
+    }
+}
+
+step "Mark two branches that run only before Python 3.12 with `# pragma: <3.12 cover`. This is the Python version form, not a pip pragma. They are the older build backends in `_DEV_PKGS` and the extra ignored packages in `test_diff_should_not_uninstall`." {
+    file "piptools/sync.py" {
+        comment "older python build backend inclusions" => "# pragma: <3.12 cover\n# older python build backend inclusions"
+    }
+    file "tests/test_sync.py" {
+        in fn test_diff_should_not_uninstall {
+            add comment "# pragma: <3.12 cover" before { ignored += … }
+        }
+    }
+}
+
+step "Exclude three environment-dependent parts of `tests/conftest.py` from coverage with every pip version. The fixtures and the hook behave as before." {
+    step "The `flaky` marker for network tests is added only in CI." {
+        file "tests/conftest.py" {
+            comment "Mark network tests as flaky" => "# Mark network tests as flaky\n# marked as no cover because this only applies in CI"
+            add comment "# pragma: no cover" before { item.add_marker(…) }
+        }
+    }
+    step "The loop that deletes `PIP_*` variables has no work when the environment holds none." {
+        file "tests/conftest.py" {
+            add comment "# marked as no-cover because there's no guarantee that there are any such vars" before { for env_var in …: … }
+            add comment "# pragma: no cover" before { mp.delenv(env_var) }
+        }
+    }
+    step "The `runner` branch for Click before 8.2 leaves the report. The new comment gives the reason: the project tests only with the latest Click." {
+        file "tests/conftest.py" {
+            add comment "# Coverage is excluded because we only test with the latest Click" before { if Version(version_of("click")) < Version("8.2"): … }
+            add comment "# pragma: no cover" before { cli_runner = CliRunner(mix_stderr=False) }
+        }
+    }
+}
+
+step "Split `filter_deprecated_pip_args` so that one pip pragma can cover the filter code. The table of deprecated options and the filter loop move into the new `_filter_args_deprecated_in_pip_25_3`. The behavior stays the same. From pip 25.3 the deprecated arguments are dropped with a warning, and before it all arguments come back." {
+    file "piptools/scripts/_deprecations.py" {
+        in fn filter_deprecated_pip_args {
+            replace {
+                if $v < $limit:  # pragma: <3.9 cover
+                    return $keep
+            } => {
+                if $v >= $limit:  # pragma: pip>=25.3 cover
+                    args = _filter_args_deprecated_in_pip_25_3(args)
+                return $keep
+            }
+            move { deprecation_mapping = … return supported_args } => { } to fn _filter_args_deprecated_in_pip_25_3 {
+                add comment "# pragma: pip>=25.3 cover" before { deprecation_mapping = … }
+            }
+        }
+    }
+}
+
+step "Announce the plugin in the changelog as a change for contributors." {
+    add file "changelog.d/2264.contrib.md"
+}

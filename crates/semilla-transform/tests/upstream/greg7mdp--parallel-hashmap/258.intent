@@ -1,0 +1,58 @@
+step "The flat and node hash table base, raw_hash_set, no longer rejects allocators with custom pointer types, such as Boost Interprocess offset_ptr. Before, a static_assert rejected them at compile time. The node policies still assign the allocator's result to a raw pointer, so node containers cannot insert with offset_ptr." {
+    step "Remove the two static_asserts that required pointer and const_pointer to be raw pointers. The same asserts stay in parallel_hash_set, so the parallel containers still reject custom pointers." {
+        file "parallel_hashmap/phmap.h" {
+            in class raw_hash_set {
+                remove { static_assert(std::is_same<pointer, value_type*>::value, …); }
+                remove { static_assert(std::is_same<const_pointer, const value_type*>::value, …); }
+            }
+        }
+    }
+    step "Allocate now turns the allocator's result into a raw void* with &*. The table still stores raw ctrl_ and slots_ addresses, so a table in a mapped file holds stale addresses after a remap elsewhere." {
+        file "parallel_hashmap/phmap_base.h" {
+            in fn Allocate {
+                replace { void* p = AT::allocate($a, $b); } => {
+                    void* p = &*AT::allocate($a, $b); // `&*` to support custom pointers such as boost offset_ptr.
+                }
+            }
+        }
+    }
+}
+
+step "Add an example that puts flat_hash_map objects in a Boost Interprocess memory-mapped file with offset_ptr allocators. It opens or creates map_iv.dat, with a size of 1,000,000 bytes, in the current directory." {
+    step "main runs a map with a plain struct value, then a map with vector values. The file also declares type aliases. It never uses mmap_file_t and scoped_alloc_t." {
+        add file "examples/custom_pointer.cc"
+    }
+    step "simple_map finds or creates the map node_store, emplaces 1,000 entries and prints entry 10. A later run reuses the stored map, whose raw table addresses can be invalid then." {
+        file "examples/custom_pointer.cc" { add fn simple_map }
+    }
+    step "scoped_map fills the map ways_store with 1,000 vectors in the mapped file and prints entry 10. A later run also reuses this map. It uses std::scoped_allocator_adaptor to pass the allocator to each vector." {
+        file "examples/custom_pointer.cc" { add fn scoped_map }
+    }
+}
+
+step "CMake now builds ex_llil when Boost is found, also without OpenMP. It links ex_llil to the thread library." {
+    step "Move ex_llil out of the OpenMP block into a new Boost_FOUND block. The new block does not check for C++20, but ex_llil still requires cxx_std_20. The llil_utils copy stays in the OpenMP block, so a build without OpenMP does not copy it." {
+        file "CMakeLists.txt" changed {
+            insert "       file(COPY examples/llil_utils DESTINATION \"${CMAKE_CURRENT_BINARY_DIR}\")\n    endif()\n\n    if (Boost_FOUND)\n" before "       add_executable(ex_llil examples"
+        }
+    }
+    step "Link ex_llil to Threads::Threads. The same edit removes the llil_utils copy line from after ex_llil." {
+        file "CMakeLists.txt" changed {
+            replace "       \n       file(COPY examples/llil_utils DESTINATION \"${CMAKE_CURRENT_BINARY_DIR}\")\n" => "       target_link_libraries(ex_llil Threads::Threads)\n"
+        }
+    }
+}
+
+step "CMake builds the new ex_custom_pointer example when Boost 1.70.0 or later is found. It adds the Boost include directories and sets no C++ standard for this target." {
+    file "CMakeLists.txt" changed {
+        insert "       add_executable(ex_custom_pointer examples/custom_pointer.cc phmap.natvis)\n       target_include_directories(ex_custom_pointer PRIVATE ${Boost_INCLUDE_DIRS})\n\n" before "       add_executable(ex_llil examples"
+    }
+}
+
+step "Test the OpenMP_FOUND variable instead of OPENMP_FOUND before the ex_llil4map target." {
+    file "CMakeLists.txt" changed "OPENMP_FOUND" => "OpenMP_FOUND"
+}
+
+step "Remove the include of <execution> from the llil example." {
+    file "examples/llil.cc" { remove { #include <execution> } }
+}

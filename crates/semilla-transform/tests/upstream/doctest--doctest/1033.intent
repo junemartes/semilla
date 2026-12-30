@@ -1,0 +1,96 @@
+step "Build one test executable for each unit-test source. Before, all sources were linked into one `unit_tests` executable. A source can now bring its own doctest implementation without duplicate symbols." {
+    step "`doctest_add_unit_test` replaces the source list, the shared executable and the `foreach` loop. A call without `SOURCE` stops the configuration with a fatal error. The executable name is `TEST_NAME`, or `SOURCE` when that is absent, changed to a C identifier. A false `IF` or a true `EXCEPT` skips the source, so no executable and no test exist for it." {
+        file "tests/CMakeLists.txt" changed {
+            delete "set(unit_test_sources\n    doctest/assert/test_expression.cpp\n    doctest/assert/test_message.cpp\n    doctest/assert/test_type.cpp\n    doctest/matchers/test_approx.cpp\n    doctest/matchers/test_contains.cpp\n    doctest/matchers/test_is_nan.cpp\n    doctest/test_exception_translator.cpp\n    doctest/test_path.cpp\n    doctest/test_string.cpp)\n"
+            replace "add_executable(unit_tests ${unit_test_sources})\n" => "function(doctest_add_unit_test)\n    set(options            WITH_MAIN)\n    set(one_value_keywords SOURCE TEST_NAME IF EXCEPT)\n    set(multi_value_keywords)\n    cmake_parse_arguments(ARG \"${options}\" \"${one_value_keywords}\" \"${multi_value_keywords}\" ${ARGN})\n\n    if(NOT ARG_SOURCE)\n        message(FATAL_ERROR \"must specify a SOURCE\")\n    endif()\n\n    if(NOT ARG_TEST_NAME)\n        set(ARG_TEST_NAME ${ARG_SOURCE})\n    endif()\n    string(MAKE_C_IDENTIFIER \"${ARG_TEST_NAME}\" EXE_NAME)\n\n    if(DEFINED ARG_IF AND NOT ARG_IF)\n        return()\n    endif()\n\n    if(DEFINED ARG_EXCEPT AND ARG_EXCEPT)\n        return()\n    endif()\n\n    add_executable(${EXE_NAME} ${ARG_SOURCE})\n"
+            insert "endfunction()\n" after "    add_compiler_flags(/wd5263)\n"
+        }
+    }
+    step "Each executable links the new `common` target. With `WITH_MAIN` it also links `doctest_with_main`, as `unit_tests` did. Without `WITH_MAIN` it links only `doctest`, so the source must supply the implementation and `main`." {
+        file "tests/CMakeLists.txt" changed {
+            replace "target_link_libraries(unit_tests doctest_with_main)\n" => "    target_link_libraries(${EXE_NAME} common)\n\n    if(ARG_WITH_MAIN)\n        target_link_libraries(${EXE_NAME} doctest_with_main)\n    else()\n        target_link_libraries(${EXE_NAME} doctest)\n    endif()\n"
+        }
+    }
+    step "The CTest name stays the source path, also when a call gives `TEST_NAME`. The test runs its whole executable, so the `-sf` source-file filter is gone. Without `DOCTEST_INTERNAL_COVERAGE`, the arguments still exclude the stringification cases." {
+        file "tests/CMakeLists.txt" changed {
+            replace "foreach(f ${unit_test_sources})\n    set(args)\n" => "    set(TEST_ARGS)\n"
+            replace "        set(args\n" => "        set(TEST_ARGS\n"
+            replace "\n    add_test(NAME \"${f}\" COMMAND unit_tests \"-sf=*${f}\" ${args})\nendforeach()\n" => "    add_test(NAME \"${ARG_SOURCE}\" COMMAND ${EXE_NAME} ${TEST_ARGS})\n"
+        }
+    }
+    step "The warning flags move into the function, so each executable gets them. The flags for GNU, Clang and MSVC do not change." {
+        step "`add_compiler_flags` now sets the options on the executable of the current call, not on `unit_tests`." {
+            file "tests/CMakeLists.txt" changed {
+                replace "# For unit-tests, we don't want to enforce the same level of warning-correctness\n# as with our examples. So, we inhibit some extras here\nmacro(add_compiler_flags)\n    foreach(flag ${ARGV})\n        target_compile_options(unit_tests PRIVATE ${flag})\n    endforeach()\nendmacro()\n" => "    # For unit-tests, we don't want to enforce the same level of warning-correctness\n    # as with our examples. So, we inhibit some extras here\n    macro(add_compiler_flags)\n        foreach(flag ${ARGV})\n            target_compile_options(${EXE_NAME} PRIVATE ${flag})\n        endforeach()\n    endmacro()\n"
+            }
+        }
+        step "The three compiler branches only get a deeper indent." {
+            file "tests/CMakeLists.txt" changed {
+                replace "if(CMAKE_CXX_COMPILER_ID MATCHES \"GNU\")\n    add_compiler_flags(-Wno-address)\n    add_compiler_flags(-Wno-effc++)\n" => "    if(CMAKE_CXX_COMPILER_ID MATCHES \"GNU\")\n        add_compiler_flags(-Wno-address)\n        add_compiler_flags(-Wno-effc++)\n"
+                replace "    if(CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 9)\n        add_compiler_flags(-Wno-pessimizing-move)\n" => "        if(CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 9)\n            add_compiler_flags(-Wno-pessimizing-move)\n"
+                insert "        endif()\n" before "    endif()\nendif()\n\nif(CMAKE_CXX_COMPILER_ID MATCHES \"Clang\")"
+                delete "endif()\n" before "\nif(CMAKE_CXX_COMPILER_ID MATCHES \"Clang\")"
+                replace "if(CMAKE_CXX_COMPILER_ID MATCHES \"Clang\")\n    add_compiler_flags(-Wno-double-promotion)\n    add_compiler_flags(-Wno-exit-time-destructors)\n    add_compiler_flags(-Wno-global-constructors)\n    add_compiler_flags(-Wno-missing-variable-declarations)\n    add_compiler_flags(-Wno-padded)\n    add_compiler_flags(-Wno-pessimizing-move)\nendif()\n" => "    if(CMAKE_CXX_COMPILER_ID MATCHES \"Clang\")\n        add_compiler_flags(-Wno-double-promotion)\n        add_compiler_flags(-Wno-exit-time-destructors)\n        add_compiler_flags(-Wno-global-constructors)\n        add_compiler_flags(-Wno-missing-variable-declarations)\n        add_compiler_flags(-Wno-padded)\n        add_compiler_flags(-Wno-pessimizing-move)\n    endif()\n"
+                replace "if(MSVC)\n    add_compiler_flags(/wd5263)\n" => "    if(MSVC)\n        add_compiler_flags(/wd5263)\n    endif()\n"
+            }
+        }
+    }
+    step "Fourteen calls register the sources: the nine old ones and five new ones. The three color sources omit `WITH_MAIN`, because each one compiles its own doctest implementation. `GCC_4_8` is `ON` for GNU versions from 4.8 up to, but not including, 4.9. With such a compiler, `test_xml.cpp` is not built or run." {
+        file "tests/CMakeLists.txt" changed {
+            insert "\nset(GCC_4_8 OFF)\nif(CMAKE_CXX_COMPILER_ID MATCHES \"GNU\")\n    if(CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL \"4.8\" AND\n       CMAKE_CXX_COMPILER_VERSION VERSION_LESS          \"4.9\")\n        set(GCC_4_8 ON)\n    endif()\n" after "    add_compiler_flags(/wd5263)\n"
+            insert "\ndoctest_add_unit_test(WITH_MAIN SOURCE doctest/assert/test_expression.cpp)\ndoctest_add_unit_test(WITH_MAIN SOURCE doctest/assert/test_message.cpp)\ndoctest_add_unit_test(WITH_MAIN SOURCE doctest/assert/test_type.cpp)\ndoctest_add_unit_test(WITH_MAIN SOURCE doctest/matchers/test_approx.cpp)\ndoctest_add_unit_test(WITH_MAIN SOURCE doctest/matchers/test_contains.cpp)\ndoctest_add_unit_test(WITH_MAIN SOURCE doctest/matchers/test_is_nan.cpp)\ndoctest_add_unit_test(          SOURCE doctest/test_color.ansi.cpp)\ndoctest_add_unit_test(          SOURCE doctest/test_color.none.cpp)\ndoctest_add_unit_test(          SOURCE doctest/test_color.win32.cpp)\ndoctest_add_unit_test(WITH_MAIN SOURCE doctest/test_exception_translator.cpp)\ndoctest_add_unit_test(WITH_MAIN SOURCE doctest/test_filters.cpp)\ndoctest_add_unit_test(WITH_MAIN SOURCE doctest/test_path.cpp)\ndoctest_add_unit_test(WITH_MAIN SOURCE doctest/test_string.cpp)\ndoctest_add_unit_test(WITH_MAIN SOURCE doctest/test_xml.cpp EXCEPT ${GCC_4_8})\n" at end
+        }
+    }
+}
+
+step "Add test helpers that the unit tests include as `<utils/…>`." {
+    step "The interface library `common` compiles nothing. It puts `tests/common` on the include path of each target that links it." {
+        file "tests/CMakeLists.txt" changed { insert "add_subdirectory(common)\n" at start }
+        add file "tests/common/CMakeLists.txt"
+    }
+    step "`utils::callback<Fn>` wraps a `std::function` and stores a decayed copy of the arguments of each call before it runs the handler. The default handler ignores its arguments and returns a value-initialized result. A new handler keeps the old call history. `latest_call()` has no check for an empty history, so a call to it before any recorded call is undefined behavior." {
+        add file "tests/common/utils/callback.h"
+    }
+    step "`split` cuts a text at each delimiter, by default a newline, and keeps the delimiter unless `keep_ends` is false. `dedent` drops at most one blank line at each end. It then removes the smallest count of leading spaces from every remaining line. Tabs do not count, and an empty line in the middle makes that count zero." {
+        add file "tests/common/utils/text.h"
+    }
+}
+
+step "Compare text in the `Building messages` test. `m_file` is a `const char*`, so the old check compared its address with the address of a second `\"file.c\"` literal. It passed only when the compiler merged the two literals. The `m_string` check already compared text and now names the `doctest::String` conversion." {
+    file "tests/doctest/assert/test_message.cpp" {
+        wrap { "ERROR: 42 == 24 was FALSE" } => { doctest::String(…) }
+        in stmt { CHECK(mb.m_file == "file.c") } { wrap { "file.c" } => { doctest::String(…) } }
+    }
+}
+
+step "Test the color output of each backend. Each source includes the doctest implementation with `main`. The ANSI and no-color sources select their backend with a macro, and the Win32 source uses the platform default. Each one checks the same twelve `Color` values." {
+    step "The ANSI test sets `force_colors`, because the backend writes nothing when stdout is not a terminal. It expects the escape code of each color, for example `[0;31m` for `Red`. `None` and `White` both expect the reset code `[0m`. The helper `escape` removes a leading ESC only when it is present, so the test does not detect a missing ESC." {
+        add file "tests/doctest/test_color.ansi.cpp"
+    }
+    step "With `DOCTEST_CONFIG_COLORS_NONE`, the test expects that each color writes an empty string." {
+        add file "tests/doctest/test_color.none.cpp"
+    }
+    step "The Win32 test exists only when doctest selects `DOCTEST_CONFIG_COLORS_WINDOWS`, which is its default on Windows. On other platforms the executable has no test case. The fake console reports handle 42 and a bright red background. Each check expects `SetConsoleTextAttribute` to get that handle and the foreground bits of the color, with the background bits kept." {
+        step "The file defines its own `GetStdHandle`, `GetConsoleScreenBufferInfo` and `SetConsoleTextAttribute`, which forward to the live `callbacks` fixture. They do not check that a fixture exists. If stdout is a terminal, the reporter by default prints colors outside the test case. These functions then use a null pointer." {
+            add file "tests/doctest/test_color.win32.cpp"
+        }
+    }
+}
+
+step "Test the private filter functions `wildcmp` and `matchesAny` directly. `wildcmp` must return 1 when a string matches a glob and 0 when it does not. `matchesAny` compares one string with a list of globs." {
+    add file "tests/doctest/test_filters.cpp"
+    step "For `wildcmp`, `?` must match exactly one character and `*` any run, also an empty one. The glob must cover the whole string, so `test` does not match `retesting`. Without case sensitivity, `test` also matches `Test`." {
+        file "tests/doctest/test_filters.cpp" { add { TEST_SUITE("Comparing a single string to a glob") { … } } }
+    }
+    step "For `matchesAny`, one matching filter is enough. An empty filter list returns the value of the `matchEmpty` argument." {
+        file "tests/doctest/test_filters.cpp" { add { TEST_SUITE("Comparing a single string to multiple globs") { … } } }
+    }
+}
+
+step "Test the private `XmlWriter` and `XmlEncode` classes. The writer tests compare the full output text, including line ends and indentation." {
+    step "`XmlWriter` must leave out a non-boolean attribute with an empty value or an empty name. Several `writeText` calls join into one line. After a newline inside the data, the next lines get no indent. When a writer goes out of scope with open elements, its destructor must close each of them." {
+        step "`XmlEncode` must always escape `<` and `&`, but `>` only after `]]` and a double quote only in attributes. The tested control characters and each byte of the invalid UTF-8 samples become hexadecimal text, such as `\\x01`. Valid UTF-8 stays. The comment for the bytes `EE 83 84` names U+30C3, but they encode U+E0C4." {
+            add file "tests/doctest/test_xml.cpp"
+        }
+    }
+}

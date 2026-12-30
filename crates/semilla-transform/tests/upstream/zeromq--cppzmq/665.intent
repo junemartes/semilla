@@ -1,0 +1,68 @@
+step "`message_t::str` now prints the first `max_size` bytes of a large message. `max_size` defaults to 1000. Before, a message of 1000 bytes or more showed no content." {
+    file "zmq.hpp" {
+        in fn str {
+            step "`str` gets the optional parameter `max_size`. Calls without an argument use 1000. `operator<<` for `message_t` calls `str()`, so its output changes too." {
+                add { size_t max_size = 1000 }
+            }
+            step "The number of bytes to print is the smaller of the message size and `max_size`. This count replaces the local `size`. The parentheses around `std::min` stop the expansion of a `min` macro." {
+                replace { size_t size = $keep1; } => { size_t size_to_print = (std::min)($keep1, max_size); }
+            }
+            step "The `size` field in the header still shows the full message size, also when the content is cut." {
+                replace { os << $..a << size << $b; } => { os << $..a << this->size() << $b; }
+            }
+            step "The loop now runs for every message size and stops after `size_to_print` bytes. The closing text is `... too big to print)` only when the message is longer than `max_size`. So a message of exactly 1000 bytes now prints in full by default." {
+                replace {
+                    if (size >= 1000) {
+                        os << $big;
+                    } else {
+                        while (size--) {
+                            byte = *msg_data++;
+                            $..head
+                            if (is_ascii[1]) {
+                                $text
+                            } else {
+                                os << std::hex << std::uppercase << std::setw(2)
+                                   << std::setfill('0') << static_cast<short>(byte);
+                            }
+                            $..tail
+                        }
+                        os << $end;
+                    }
+                } => {
+                    while (size_to_print--) {
+                        const unsigned char byte = *msg_data++;
+                        $..head
+                        if (is_ascii[1]) {
+                            $text
+                        } else {
+                            os << std::hex << std::uppercase << std::setw(2) << std::setfill('0')
+                               << static_cast<short>(byte);
+                        }
+                        $..tail
+                    }
+                    // Elide the rest if the message is too large
+                    if (max_size < this->size())
+                        os << $big;
+                    else
+                        os << $end;
+                }
+                comment "Totally arbitrary" => ""
+            }
+            step "`byte` is now a `const` local inside the loop. Before, it was declared outside the loop." {
+                remove { unsigned char byte; }
+            }
+        }
+    }
+}
+step "The output no longer has a space after `(` when the first byte is printable ASCII. Before, `Foo` printed as `( Foo)`, and now it prints as `(Foo)`. The initial text class now comes from the first byte, but only when there is a byte to print." {
+    file "zmq.hpp" {
+        in fn str {
+            add { if (size_to_print > 0) is_ascii[0] = (*msg_data >= 32 && *msg_data < 127); } after { int is_ascii[2] = {0, 0}; }
+        }
+    }
+}
+step "A new test checks `str` on an empty, a text, a mixed, and a binary-then-text message. With the default limit, it expects no space after `(` and a space between text and hex runs. With limits 2 and 10, it expects cut content, the full size, and `... too big to print)`. With limit 100, the empty message is not marked as cut." {
+    file "tests/message.cpp" {
+        add { TEST_CASE("message to debug string", "[message]") { … } }
+    }
+}

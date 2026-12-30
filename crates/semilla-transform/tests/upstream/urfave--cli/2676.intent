@@ -1,0 +1,28 @@
+step "A `CommandNotFound` handler now also covers the subcommands of its command. For `app remote nope`, a handler on `app` now runs, if `remote` has none. Before, only the handler of `remote` counted." {
+    step "The new `findCommandNotFound` returns the handler of `cmd`, or of its nearest parent that sets one. It returns nil when none of them sets one." {
+        file "command_run.go" {
+            add fn findCommandNotFound
+        }
+    }
+    step "For an unknown help topic, `DefaultShowCommandHelp` now decides with this lookup. An inherited handler replaces the `No help topic` error and its suggestion. So `app remote nope` then exits with 0 instead of 3, if the handler returns." {
+        file "help.go" {
+            in fn DefaultShowCommandHelp {
+                add { commandNotFound := findCommandNotFound(cmd) }
+                replace { cmd.CommandNotFound == nil } => { commandNotFound == nil }
+            }
+        }
+    }
+    step "The found handler still receives the command that got the unknown name, not the command that sets the handler. If an action passes its context to a command from outside the tree, that command gets the running command as its parent. Its usage error or `--help` can now reach a handler above the running command. That handler replaces the fallback subcommand help of a usage error, or the `No help topic` error of `--help`." {
+        file "help.go" {
+            in fn DefaultShowCommandHelp {
+                replace { cmd.CommandNotFound(ctx, cmd, commandName) } => { commandNotFound(ctx, cmd, commandName) }
+            }
+        }
+    }
+}
+
+step "The new test sets one handler on the root and one on `db`. It checks that `remote nope` and `remote help nope` reach the root handler with `app remote`. For `db migrate nope`, the nearer `db` handler must win and receive `app db migrate`. Each case also expects no output and no error." {
+    file "command_run_test.go" {
+        add fn TestRunCommandNotFoundOfParent
+    }
+}

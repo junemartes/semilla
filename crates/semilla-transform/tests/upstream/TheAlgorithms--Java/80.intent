@@ -1,0 +1,76 @@
+step "A new program, `DecimalToAnyBase`, reads a decimal integer and a base from standard input and prints the converted value. `convertToAnyBase` returns an empty string for zero and for negative input. It does not check the base: for positive input, base 0 throws `ArithmeticException` and base 1 loops until memory runs out. A base above 36 can produce characters other than `0` to `9` and `A` to `Z`." {
+    add file "Conversions/DecimalToAnyBase.java" unlike { System . out . println ( … ) }: "a common print call in a new program; the removed one belongs to the deleted array printer"
+}
+step "The linear search is now generic and takes the new name `linearSearch`. It still returns the index of the first match, or -1." {
+    file "Searches/LinearSearch.java" {
+        step "The public method `linearsearch` becomes `linearSearch`, so callers must use the new name." {
+            rename fn linearsearch => linearSearch
+        }
+        step "It accepts an array and a value of any type `T` that extends `Comparable<T>`, instead of `int[]` and `int`." {
+            replace { public static int linearsearch($a, $b) { $..body } } => { public static <T extends Comparable<T>> int linearSearch($a, $b) { $..body } }
+            in fn linearsearch {
+                replace { int[] list } => { T[] array }
+                replace { int key } => { T value }
+            }
+        }
+        step "An element matches when `compareTo` returns 0. A null element that the search reaches throws `NullPointerException`." {
+            in fn linearsearch {
+                add { int lo = 0; int hi = array.length - 1; } before { for (…) … }
+                replace { int i = 0 } => { int i = lo }
+                replace { i < list.length } => { i <= hi }
+                replace { list[i] == key } => { array[i].compareTo(value) == 0 }
+            }
+        }
+        step "The method comment now calls the search generic and uses the new parameter names." {
+            doc fn linearsearch
+        }
+        step "The integer demo in `main` uses `Integer[]` and an `Integer` key to fit the generic method." {
+            in fn main {
+                replace { int[] myArray; } => {
+                    // Test for Integer inputs
+                    Integer[] myArray;
+                }
+                replace { new int[size] } => { new Integer[size] }
+                replace { int key } => { Integer key }
+            }
+        }
+    }
+}
+step "`main` reads input with a `BufferedReader` instead of a `Scanner`. The pull request calls this a faster input method." {
+    file "Searches/LinearSearch.java" {
+        step "The imports change to the two reader classes." {
+            replace { import java.util.Scanner; } => { import java.io.BufferedReader; }
+            add { import java.io.InputStreamReader; } after { import java.util.Scanner; }
+        }
+        step "`main` now declares `throws Exception`, so read and parse errors leave the program." {
+            in fn main { add { throws Exception } }
+        }
+        step "A `BufferedReader` on standard input replaces the `Scanner`. The new code does not close the reader." {
+            in fn main {
+                replace { Scanner input = new Scanner(System.in); } => { BufferedReader br = new BufferedReader(new InputStreamReader(System.in)); }
+                remove { input.close(); }
+            }
+        }
+        step "Each integer must now be alone on its line. A line with spaces or several numbers throws `NumberFormatException`." {
+            rewrite { input.nextInt() } => { Integer.parseInt(br.readLine()) }
+        }
+    }
+}
+step "The program no longer prints the array before the search result, and the public helper `printarray` is gone." {
+    file "Searches/LinearSearch.java" {
+        remove fn printarray
+        in fn main { remove { printarray(myArray); } keep comment }
+    }
+}
+step "After the integer search, `main` now also reads a second size, strings, and a key `key1`, then prints the found index. The array gets length `size`, the first size, but the loop fills `size1` elements. A larger `size1` throws `ArrayIndexOutOfBoundsException`. With a smaller `size1`, a search that reaches a null slot throws `NullPointerException`." {
+    file "Searches/LinearSearch.java" {
+        in fn main {
+            add { String[] myArray1; … System.out.printf("The string %s is found in index %d\n", …); } after { System.out.printf("The integer %d is found in index %d\n", …); }
+        }
+    }
+}
+step "A new comment above `LinearSearch` names the author." {
+    file "Searches/LinearSearch.java" {
+        add comment "/**\n *\n * @author Varun Upadhyay (https://github.com/varunu28)\n *\n */" after { import java.util.Scanner; }
+    }
+}

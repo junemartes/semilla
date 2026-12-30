@@ -1,0 +1,27 @@
+step "When an entry has caller information, a user field that clashes with a caller key is now renamed to `fields.<key>`. Before, `prefixFieldClashes` copied the value but also kept the original key. This applies to `func`, `file` and their `FieldMap` names. For an empty caller value, plain text output no longer writes the clashing key with an empty value." {
+    step "The function now deletes each original key after the copy. Plain text output no longer writes these keys twice. Colored output no longer lists the user value also under the original key. JSON output changes only when a caller value is empty: the user value no longer stays under that key." {
+        file "formatter.go" {
+            in fn prefixFieldClashes {
+                add { delete(data, funcKey) } after { data["fields."+funcKey] = l }
+                add { delete(data, fileKey) } after { data["fields."+fileKey] = l }
+            }
+        }
+    }
+    step "The comment now says that neither `func` nor `file` can conflict without caller reporting." {
+        file "formatter.go" {
+            text "'func' will not" => "'func' and 'file' will not"
+        }
+    }
+}
+
+step "A new JSON test makes `CallerPrettyfier` return two empty strings for an entry with user fields `func` and `file`. It checks that both keys are absent. It checks that `fields.func` and `fields.file` hold the user values." {
+    file "json_formatter_test.go" {
+        add fn TestJSONFormatterCallerFieldClash
+    }
+}
+
+step "A new text formatter test has three subtests with colors and timestamps disabled. Each one compares the whole output line for user fields that clash with the caller keys. The cases are the default names and the `FieldMap` names `@caller` and `@location`. The last case uses a `CallerPrettyfier` that returns empty strings." {
+    file "text_formatter_test.go" {
+        add fn TestTextFormatterCallerFieldClash
+    }
+}

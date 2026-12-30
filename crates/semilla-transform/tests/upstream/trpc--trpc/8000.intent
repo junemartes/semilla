@@ -1,0 +1,232 @@
+step "The guard that reloads a page at most once moves from `content/page-html.ts` to the new module `reload-once.ts`. The mark in `sessionStorage` now holds the time of the reload, and a check of the mark no longer deletes it. Hydration keeps its flow: a page chunk that fails two times reloads the page, or rejects when the guard refuses." {
+    step "The new module holds the guard for its two users: hydration and the error page. The key prefix `trpc-docs:reloaded-for:` and `isReload` move without a change." {
+        file "www/src/content/page-html.ts" {
+            move { const reloadedKey = … } to file "www/src/reload-once.ts" {
+                replace { const reloadedKey = $e } => {
+                    /**
+                     * Reloads the page once for what a deploy broke, never twice in a row for
+                     * the same thing, so a page that's really broken doesn't loop. Used where
+                     * a page asks for a chunk a newer deploy replaced: as it hydrates
+                     * (`content/page-html.ts`) and when a route throws
+                     * (`components/error-page.tsx`).
+                     */
+                    const reloadedKey = $e
+                }
+            }
+            move { function isReload() … } to file "www/src/reload-once.ts"
+        }
+    }
+    step "`reloadedFor` now compares the time of the mark with the start of the current page load. It refuses a reload when this page load wrote the mark. It also refuses when this load started less than 10 seconds after the mark, unless the browser says that the load is not a reload. An older mark does not block, so a later load of the page can reload again." {
+        file "www/src/content/page-html.ts" {
+            move { function reloadedFor(key: string) … } to file "www/src/reload-once.ts" {
+                doc fn reloadedFor
+                step "Without a mark, the answer is false. A mark that is empty or not a number comes from an older deploy. For such a mark the old rule stays: it blocks unless the browser says that this load is not a reload." {
+                    replace { const marked = $item !== null; } => {
+                        const mark = $item;
+                        if (mark === null) {
+                            return false;
+                        }
+                        const reloaded = isReload();
+                        const markedAt = Number(mark);
+                        if (mark === '' || !Number.isFinite(markedAt)) {
+                            // An older deploy's mark, without a time. Not knowing, a mark means
+                            // this is the reload, so it never loops.
+                            return reloaded ?? true;
+                        }
+                        const loadedAt = performance.timeOrigin;
+                    }
+                }
+                replace {
+                    // Not knowing, a mark means this is the reload, so it never loops.
+                    return marked && (isReload() ?? true);
+                } => {
+                    return (
+                        markedAt >= loadedAt ||
+                        (reloaded !== false && loadedAt - markedAt < reloadStartsWithinMs)
+                    );
+                }
+            }
+        }
+        file "www/src/reload-once.ts" { add const reloadStartsWithinMs }
+    }
+    step "`markReloaded` stores the current time, where it stored an empty string before. It still returns false when storage is off, so no reload happens then." {
+        file "www/src/content/page-html.ts" {
+            move { function markReloaded(key: string) … } to file "www/src/reload-once.ts" {
+                doc fn markReloaded
+                replace { '' } => { String(Date.now()) }
+            }
+        }
+    }
+    step "The new `forgetReload` takes over the removal of the mark. Only hydration calls it, after a page chunk loads. Nothing removes the mark of a route: it stays in the tab until the next reload for that path writes a new time." {
+        file "www/src/reload-once.ts" {
+            add fn forgetReload unlike { sessionStorage . removeItem ( reloadedKey ( … ) ) }: "this function takes over the removal from `reloadedFor` with its own `try`"
+        }
+        file "www/src/content/page-html.ts" {
+            in fn reloadedFor { remove { sessionStorage.removeItem(reloadedKey(key)); } }
+            in fn hydratePages { replace { reloadedFor(key); } => { forgetReload(key); } }
+        }
+    }
+    step "The new `reloadOnce` joins the check, the mark, and the call of `reload`. It returns false without a reload when the guard refuses or when it cannot write the mark. `hydratePages` then throws the load error, as before." {
+        file "www/src/reload-once.ts" {
+            add { export function reloadOnce(key: string, reload: () => void) { if (reloadedFor(key) || !markReloaded(key)) { return false; } $r return true; } } {
+                file "www/src/content/page-html.ts" {
+                    in fn hydratePages { move { reload(); } to $r }
+                }
+            } unlike { reloadedFor ( key ) | | }: "the condition of `hydratePages` goes into this function, and a call of the function replaces it there"
+        }
+        file "www/src/content/page-html.ts" {
+            in fn hydratePages { replace { reloadedFor(key) || !markReloaded(key) } => { !reloadOnce(key, reload) } }
+            step "`page-html.ts` imports the two functions that it now calls from the new module." {
+                replace { type PageModule = $t; } => {
+                    import { forgetReload, reloadOnce } from '~/reload-once.ts';
+                    type PageModule = $t;
+                }
+            }
+        }
+    }
+}
+
+step "A route that throws a chunk load error now reloads the page once by itself. Before, the reader stayed on the error page until a press on Reload. Other errors still show only the error page." {
+    step "The new `isChunkLoadError` accepts an `Error` whose message contains one of four browser or bundler texts. The test reads only the message, so a network failure with the same text also causes a reload." {
+        file "www/src/reload-once.ts" { add fn isChunkLoadError }
+    }
+    step "`ErrorPage` now takes the error and a `reload` function, and the module no longer exports it. After render, an effect calls `reloadOnce` for a chunk load error. The key is `route:` plus the path, so each path has its own guard." {
+        file "www/src/components/error-page.tsx" {
+            step "The component gets the two props and the effect. The page still renders the error text, also while the reload starts." {
+                in fn ErrorPage {
+                    add { props: { readonly error: unknown; readonly reload: () => void; } }
+                    add { const { error, reload } = props; … useEffect(() => { … }, [error, reload]); } before { return (…); }
+                }
+            }
+            step "Only `errorOptions` uses the component, so its `export` goes. The doc comment now describes the automatic reload." {
+                in fn ErrorPage { remove { export } }
+                doc fn ErrorPage
+            }
+            step "The Reload button calls the same `reload` function, with no guard. A press always reloads the page." {
+                in fn ErrorPage { replace { onClick={() => window.location.reload()} } => { onClick={reload} } }
+            }
+            step "The file imports the guard, `useEffect`, and the type of the error props." {
+                in use "@tanstack/react-router" { add { type ErrorComponentProps } }
+                add { import { useEffect } from 'react'; }
+                add { import { isChunkLoadError, reloadOnce } from '~/reload-once.ts'; }
+            }
+        }
+    }
+    step "`errorOptions` changes from a constant to a function that takes `reload`. Its default error component passes the error of the route and `reload` to `ErrorPage`. `getRouter` passes `window.location.reload()`, and the tests can pass a mock." {
+        file "www/src/components/error-page.tsx" {
+            replace {
+                /** `getRouter()`'s: every route gets a boundary, inside the root's shell. */
+                export const errorOptions = { defaultErrorComponent: ErrorPage } as const;
+            } => {
+                /**
+                 * `getRouter()`'s: every route gets a boundary, inside the root's shell.
+                 * `reload` reloads the page.
+                 */
+                export function errorOptions(reload: () => void) {
+                    return {
+                        defaultErrorComponent: (props: ErrorComponentProps) => (
+                            <ErrorPage error={props.error} reload={reload} />
+                        ),
+                    } as const;
+                }
+            }
+        }
+        file "www/src/router.tsx" {
+            in fn getRouter {
+                replace { errorOptions } => { errorOptions(() => window.location.reload()) } unlike { ( ) = > window . }: "the router now supplies the function for the effect and for the button"
+            }
+        }
+    }
+}
+
+step "The error page tests now cover the automatic reload. A shared helper renders the site, and four new tests check when `reload` runs." {
+    file "www/src/components/error-page.test.ts" {
+        step "The render code of the old test becomes the helper `renderThrowing`, which takes the error and a `reload` function. The helper still waits until the error page shows." {
+            in stmt { test("a route that throws keeps the site's shell and the page's title", …) } {
+                move { const rootRoute = …; … await vi.waitFor(…); } => {
+                    await using page = await renderThrowing(new Error('A bug'), () => {});
+                } to fn renderThrowing before { test("a route that throws keeps the site's shell and the page's title", …); } {
+                    replace { errorOptions } => { errorOptions(reload) }
+                    step "The helper renders in `StrictMode`, as `client.tsx` does. In development, React then runs the effect two times, so the tests also check that this causes one reload only." {
+                        replace { root.render($app); } => {
+                            // As `client.tsx` renders it: in development, effects run twice.
+                            root.render(
+                                createElement(
+                                    StrictMode,
+                                    null,
+                                    $app,
+                                ),
+                            );
+                        }
+                    }
+                    step "The helper returns a resource with the container. The unmount moves into its dispose function, so it now runs also when an assertion fails." {
+                        add { return makeAsyncResource({ container }, async () => { $u }); } after { await vi.waitFor(…); } {
+                            file "www/src/components/error-page.test.ts" {
+                                in stmt { test("a route that throws keeps the site's shell and the page's title", …) } {
+                                    move { await act(async () => { root.unmount(); }); } to $u
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            step "The helper needs `StrictMode` from React and `makeAsyncResource` from `@trpc/server`." {
+                in use "react" { add { StrictMode } }
+                add { import { makeAsyncResource } from '@trpc/server/unstable-core-do-not-import'; }
+            }
+        }
+        step "The shell and title test now throws `new Error('A bug')`, not a chunk load error. Its three assertions stay. The two on the page content read the container from the helper." {
+            in stmt { test("a route that throws keeps the site's shell and the page's title", …) } {
+                replace { container.textContent } => { page.container.textContent }
+                replace { container.querySelector('header') } => { page.container.querySelector('header') }
+            }
+        }
+        step "The chunk load error of the old test becomes the factory `staleChunk`. `loadedBy` mocks the navigation entry, so that a page load looks like a `navigate` or a `reload`." {
+            add { const staleChunk = () => $e; } before { test("a route that throws keeps the site's shell and the page's title", …); } { move { new TypeError(…) } to $e }
+            remove { const error = …; }
+            add fn loadedBy before { test("a route that throws keeps the site's shell and the page's title", …); }
+        }
+        step "A stale chunk calls `reload` one time on the first page load. A second render that looks like the reloaded page does not call it again. Both renders run in one real page load, so the check for a mark of the same load is what stops the second call." {
+            add { test('a chunk a deploy replaced reloads the page once, and not again after', …); } after { test("a route that throws keeps the site's shell and the page's title", …); }
+        }
+        step "An error that is not a chunk load error does not call `reload`." {
+            add { test("another error doesn't reload the page", …); } after { test("a route that throws keeps the site's shell and the page's title", …); }
+        }
+        step "Two tests set the time of the mark on a page that the browser reloaded. A mark from 50 ms before the load stops the reload. A mark from 60 seconds before the load does not stop it." {
+            add { test("the reloaded page doesn't reload again, however late its chunk fails", …); } after { test("a route that throws keeps the site's shell and the page's title", …); }
+            add { test("a reload for an earlier visit doesn't stop this one's", …); } after { test("a route that throws keeps the site's shell and the page's title", …); }
+        }
+    }
+}
+
+step "A demo whose code fails to load no longer causes an unhandled rejection. The rejection handler returned the rejected promise itself, so the promise from `then` rejected too, and nothing handled it. The handlers now return nothing." {
+    step "The code that marks a promise with its status moves from `load` to the new exported function `withStatus`. It still sets `status` with `value` or `reason`, and `load` still caches the same promise." {
+        file "www/src/demos/page-demos.tsx" {
+            add { export function withStatus<T>(promise: Promise<T>) { $t return promise; } } {
+                move { started.then(…); } to $t {
+                    rename started => promise
+                    comment "reads a settled promise's" => ""
+                    step "Each handler now has a block body that drops the result of `Object.assign`. That result is the promise itself." {
+                        replace { (value) => $mark } => { (value) => { void $mark; } }
+                        replace { (reason: unknown) => $mark } => { (reason: unknown) => { void $mark; } }
+                    }
+                }
+            }
+            step "`load` passes the promise of the import to `withStatus` and keeps the returned promise, which is the same one." {
+                in fn load {
+                    remove { const started = imports[name](); }
+                    replace { promise = started; } => { promise = withStatus(imports[name]()); }
+                }
+            }
+        }
+    }
+    step "The new test file checks both results of `withStatus`. A fulfilled promise gets its `value`. A rejected promise gets its `reason`, and the process sees no `unhandledRejection` in the next 10 ms." {
+        add file "www/src/demos/page-demos.test.ts"
+    }
+}
+
+step "Sentry in the browser now drops two errors that the code of the site does not throw. One is a message that contains `Object Not Found Matching Id:`, from the link scanner of Outlook. The other is a message that contains `(evaluating 'window.ethereum.`, from a crypto wallet extension." {
+    file "www/src/sentry-browser.ts" {
+        in fn startSentry { add { ignoreErrors: […] } }
+    }
+}

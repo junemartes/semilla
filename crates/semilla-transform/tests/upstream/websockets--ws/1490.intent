@@ -1,0 +1,99 @@
+step "`initAsClient` now gets the `WebSocket` instance as a `websocket` argument, not as `this`. The redirect code uses this form to call it again for the same object. A client still gets `_isServer = false`, and a `null` address still gives `true`." {
+    file "lib/websocket.js" {
+        step "The constructor passes `this` as the first argument of `initAsClient`, which uses `websocket` everywhere in its body." {
+            replace { initAsClient.call($t, address, protocols, options) } => { initAsClient($t, address, protocols, options) }
+            in fn initAsClient {
+                replace { function initAsClient($..p) { $..c } } => { function initAsClient(websocket, $..p) { $..c } }
+                rewrite { this } => { websocket } except in stmt { this._isServer = false; }
+            }
+        }
+        step "The constructor now sets `_isServer` in both branches. Before, it set `true` first, and `initAsClient` then set `false` after the protocol version check." {
+            move { this._isServer = false; } to before { if (Array.isArray(protocols)) { … } else if (…) { … } }
+            replace { this._isServer = true; $..m if (address !== null) { $..b } } => { $..m if (address !== null) { $..b } else { this._isServer = true; } }
+        }
+    }
+}
+
+step "`initAsClient` now puts the merged settings in a new constant `opts` and does not overwrite `options`. A redirect therefore merges the settings again from the unchanged options of the caller. The new host also receives custom `headers` of the caller, such as `Authorization`, even after a change of host or from `wss:` to `ws:`." {
+    file "lib/websocket.js" {
+        in fn initAsClient {
+            replace { options = Object.assign($..a) } => { const opts = Object.assign($..a) }
+            rewrite { options.$p } => { opts.$p }
+        }
+    }
+}
+
+step "The client calls `get`, which is `https.get` or `http.get`, in place of `httpObj.get`. The timeout listener is now set when `opts.timeout` is truthy, which holds the value of `handshakeTimeout`." {
+    file "lib/websocket.js" {
+        in fn initAsClient {
+            replace { const httpObj = isSecure ? https : http; } => { const get = isSecure ? https.get : http.get; }
+            replace { httpObj.get(options) } => { get(opts) }
+            replace { if (options.handshakeTimeout) { $..b } } => { if (opts.timeout) { $..b } }
+        }
+    }
+}
+
+step "With the new option `followRedirects` set, the client follows a response that has a 3xx status and a `Location` header. The option is `false` by default, and then such a response still goes to `unexpected-response` or fails the handshake. A bad `Location`, or an `agent` for the other protocol, can make the listener throw instead of emit `error`. A redirect also throws for a `url.Url` object as `address` when `url.URL` exists." {
+    file "lib/websocket.js" {
+        step "The defaults now include `followRedirects: false` and `maxRedirects: 10`. The `maxPayload` default only moves up in the list." {
+            in fn initAsClient {
+                move { maxPayload: 100 * 1024 * 1024 } to before { perMessageDeflate: true }
+                add { followRedirects: false, maxRedirects: 10 } after { perMessageDeflate: true }
+            }
+        }
+        step "A new client starts its redirect count `_redirects` at 0. The constructor sets it, so the repeated calls of `initAsClient` keep the count." {
+            add { this._redirects = 0; } after { this._isServer = false; }
+        }
+        step "The response listener reads the `Location` header and the status code." {
+            in fn initAsClient {
+                add { const location = res.headers.location; const statusCode = res.statusCode; } before { if (this.emit(…)) return; }
+            }
+        }
+        step "Each redirect response adds 1 to `_redirects`. When the count exceeds `maxRedirects`, the handshake fails with `Maximum redirects exceeded`. Else the client aborts the request, resolves `Location` against the current address, and calls `initAsClient` again. `websocket.url` becomes the new address, and `unexpected-response` does not fire." {
+            in fn initAsClient {
+                replace {
+                    if (this.emit('unexpected-response', req, res)) return;
+                    abortHandshake($a, $b, $c);
+                } => {
+                    if (location && opts.followRedirects && statusCode >= 300 && statusCode < 400) {
+                        if (++websocket._redirects > opts.maxRedirects) {
+                            abortHandshake(websocket, req, 'Maximum redirects exceeded');
+                            return;
+                        }
+                        req.abort();
+                        const addr = url.URL ? new url.URL(location, address) : url.resolve(address, location);
+                        initAsClient(websocket, addr, protocols, options);
+                    } else if (!websocket.emit('unexpected-response', req, res)) {
+                        abortHandshake($a, $b, $c);
+                    }
+                }
+            }
+        }    }
+}
+
+step "The JSDoc of `initAsClient` now names the `websocket` parameter and the two new options. Its other long lines are wrapped." {
+    file "lib/websocket.js" {
+        doc fn initAsClient
+    }
+}
+
+step "The API document describes `followRedirects` and `maxRedirects`. It also says that `handshakeTimeout` starts again after each redirect." {
+    file "doc/ws.md" changed {
+        insert "  - `followRedirects` {Boolean} Whether or not to follow redirects. Defaults to\n    `false`.\n" before "  - `handshakeTimeout` {Number}"
+        replace "    request.\n" => "    request. This is reset after every redirection.\n  - `maxRedirects` {Number} The maximum number of redirects allowed. Defaults\n    to 10.\n" after "Timeout in milliseconds for the handshake\n"
+    }
+}
+
+step "New tests use the test server to answer the upgrade request with a redirect." {
+    file "test/websocket.test.js" {
+        step "Without `followRedirects`, a 301 gives the error `Unexpected server response: 301`, and `_redirects` stays 0." {
+            add { it('does not follow redirects by default', …); }
+        }
+        step "With `followRedirects: true`, a 302 to `/foo` opens the connection. `ws.url` ends in `/foo` and `_redirects` is 1." {
+            add { it('honors the `followRedirects` option', …); }
+        }
+        step "With `maxRedirects: 1` and a server that always redirects, the error is `Maximum redirects exceeded`. `_redirects` is then 2." {
+            add { it('honors the `maxRedirects` option', …); }
+        }
+    }
+}

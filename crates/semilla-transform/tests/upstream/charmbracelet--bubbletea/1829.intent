@@ -1,0 +1,15 @@
+step "Releasing the terminal now waits for the input read loop only when the program has a cancel reader. With `WithInput(nil)` there is no read loop, so the old code waited for the full 500 ms timeout. This delay applied to `ReleaseTerminal`, `ExecProcess` and suspend." {
+    step "The wait moves into the `cancelReader != nil` check, after `Cancel`. With a reader, the program still cancels it and then waits as before." {
+        file "tea.go" {
+            in fn releaseTerminal {
+                move { p.waitForReadLoop(); } to after { p.cancelReader.Cancel(); }
+            }
+        }
+    }
+    step "A new test calls `ReleaseTerminal` on a program with `WithInput(nil)` that never ran. It fails if the call returns an error or takes 250 ms or more." {
+        file "exec_test.go" {
+            add { "time" }
+            add fn TestReleaseTerminalWithNilInputDoesNotWait
+        }
+    }
+}

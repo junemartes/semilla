@@ -1,0 +1,150 @@
+step "Each child node now checks only the pending comments that begin inside its range. Before, it checked every pending comment, so the cost grew with children times comments. `PositionUtils.nodeContains` still decides which comments the child gets." {
+    file "javaparser-core/src/main/java/com/github/javaparser/CommentsInserter.java" {
+        step "The new helper returns a view of the pending set from the range begin to the range end, both included. The set orders comments by begin position only, so comments without a range are outside the view." {
+            add fn commentsBeginningIn before { private void attributeLineCommentsOnSameLine(…) { … } }
+            add { import java.util.NavigableSet; }
+        }
+        step "The view needs comments as bounds, so the new helper builds a `BlockComment` at a given position." {
+            add fn positionProbe before { private void attributeLineCommentsOnSameLine(…) { … } }
+            add { import com.github.javaparser.ast.comments.BlockComment; }
+        }
+        step "The loop moves each contained comment from the pending set to the child's set as it finds it. The removal goes through the view's iterator, so no separate `removeAll` pass is necessary." {
+            in fn insertComments {
+                replace {
+                    commentsInsideChild.addAll(commentsToAttribute.stream()
+                            .filter(comment -> comment.hasRange())
+                            .filter(comment -> PositionUtils.nodeContains(child, comment, !attributeToAnnotation))
+                            .collect(toList()));
+                    commentsToAttribute.removeAll(commentsInsideChild);
+                } => {
+                    Iterator<Comment> candidates = commentsBeginningIn(
+                                    commentsToAttribute, child.getRange().get())
+                            .iterator();
+                    while (candidates.hasNext()) {
+                        Comment comment = candidates.next();
+                        if (PositionUtils.nodeContains(child, comment, !attributeToAnnotation)) {
+                            commentsInsideChild.add(comment);
+                            candidates.remove();
+                        }
+                    }
+                }
+                add comment "// Move the comments inside the child from the pending ones to the child's own." before { TreeSet<Comment> commentsInsideChild = …; }
+            }
+            add { import java.util.Iterator; }
+        }
+        step "The loop over the children now stops when no comments are pending." {
+            in fn insertComments {
+                add { if (commentsToAttribute.isEmpty()) { break; } } before { if (!child.hasRange()) { continue; } }
+            }
+        }
+    }
+}
+
+step "Attributed comments now leave the pending set one at a time through the set's order. Before, `removeAll(list)` searched the list for each pending comment only when all of them were attributed. The comments that stay pending are the same as before." {
+    file "javaparser-core/src/main/java/com/github/javaparser/CommentsInserter.java" {
+        step "The new helper calls `TreeSet.remove` for each attributed comment." {
+            add fn removeAttributed before { private void attributeLineCommentsOnSameLine(…) { … } }
+        }
+        step "The removals after the preceding-comment pass and after the trailing-comment pass use the helper." {
+            in fn insertComments {
+                replace {
+                    commentsToAttribute.removeAll(attributedComments);
+                    // all the remaining are orphan nodes
+                    for (Comment c : commentsToAttribute) { $..b }
+                } => {
+                    removeAttributed(commentsToAttribute, attributedComments);
+                    // all the remaining are orphan nodes
+                    for (Comment c : commentsToAttribute) { $..b }
+                }
+            }
+            in fn attributeLineCommentsOnSameLine {
+                replace { commentsToAttribute.removeAll(attributedComments); } => { removeAttributed(commentsToAttribute, attributedComments); }
+            }
+        }
+    }
+}
+
+step "A trailing line comment is now matched only against the children that end on its line. Before, each line comment scanned every child. The candidates keep their order, so sorting and attribution are unchanged." {
+    file "javaparser-core/src/main/java/com/github/javaparser/CommentsInserter.java" {
+        step "The method now returns at once when no line comment is pending." {
+            in fn attributeLineCommentsOnSameLine {
+                add { if (commentsToAttribute.stream().noneMatch(Comment::isLineComment)) { return; } } before { List<Comment> attributedComments = …; }
+            }
+        }
+        step "The method groups the children that have a range by their end line, once for all line comments." {
+            in fn attributeLineCommentsOnSameLine {
+                add { Map<Integer, List<Node>> childrenEndingOnLine = new HashMap<>(); } after { List<Comment> attributedComments = …; }
+                add { for (Node child : children) { if (child.hasRange()) { … } } } before { commentsToAttribute.stream()…; }
+            }
+            add { import java.util.ArrayList; }
+            add { import java.util.HashMap; }
+            add { import java.util.Map; }
+        }
+        step "Each comment reads only its line's group, or an empty list. It still keeps only the children that end before the comment begins." {
+            in fn attributeLineCommentsOnSameLine {
+                replace { for (Node child : children) {
+                    if (!child.hasRange()) { continue; }
+                    Position childEnd = $e;
+                    // Excludes a child that starts to the right of the comment on
+                    // the same line: it cannot be what the comment trails.
+                    if (childEnd.line == commentBegin.line && childEnd.isBefore(commentBegin)) { $..add }
+                } } => { for (Node child : childrenEndingOnLine.getOrDefault(commentBegin.line, Collections.emptyList())) {
+                    Position childEnd = $e;
+                    // Excludes a child that starts to the right of the comment on
+                    // the same line: it cannot be what the comment trails.
+                    if (childEnd.isBefore(commentBegin)) { $..add }
+                } }
+            }
+        }
+    }
+}
+
+step "The search inside a candidate node for the owner of a line comment now enters only children whose lines span the comment's line. Children without a range are left out, as they never accepted the comment. This assumes that a child's range covers the ranges of its descendants." {
+    file "javaparser-core/src/main/java/com/github/javaparser/CommentsInserter.java" {
+        in fn attributeLineCommentToNodeOrChild {
+            replace {
+                // try with all the children, sorted by reverse position (so the
+                // first one is the nearest to the comment
+                List<Node> children = new LinkedList<>();
+                children.addAll(node.getChildNodes());
+            } => {
+                // try with the children spanning the comment's line, sorted by reverse
+                // position so the first one is the nearest to the comment. Only such a
+                // child can be, or contain, a node beginning on that line.
+                int commentLine = lineComment.getBegin().get().line;
+                List<Node> children = new ArrayList<>();
+                for (Node child : node.getChildNodes()) {
+                    if (child.hasRange()
+                            && child.getBegin().get().line <= commentLine
+                            && commentLine <= child.getEnd().get().line) {
+                        children.add(child);
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Two new tests in `CommentsInserterTest` cover comment attribution in a class with many members." {
+    file "javaparser-core-testing/src/test/java/com/github/javaparser/CommentsInserterTest.java" {
+        step "The source generator repeats a member group with four comments: a Javadoc comment, a comment in a method body, a trailing field comment, and a comment in an empty body." {
+            in class CommentsInserterTest { add fn classWithCommentedMembers }
+            add { import java.util.Locale; }
+        }
+        step "A new helper counts the orphan comments of all nodes under a root." {
+            in class CommentsInserterTest { add fn orphanCount }
+        }
+        step "For 300 member groups, the first test checks that each of the four comments is on its own method, statement, field, or empty body. It also checks that attached and orphan comments total 1,200." {
+            in class CommentsInserterTest { add fn commentsAmongManyMembersAreEachAttributedToTheirOwnMember }
+            add { import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration; }
+            add { import com.github.javaparser.ast.body.FieldDeclaration; }
+            add { import com.github.javaparser.ast.stmt.BlockStmt; }
+            add { import com.github.javaparser.ast.stmt.Statement; }
+        }
+        step "The second test fails when parsing 10,000 member groups takes more than 20 seconds. It then checks only that attached and orphan comments total 40,000." {
+            in class CommentsInserterTest { add fn attributingCommentsInAClassWithManyMembersStaysFast }
+            add { import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively; }
+            add { import java.time.Duration; }
+        }
+    }
+}

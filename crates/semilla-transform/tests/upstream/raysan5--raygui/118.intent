@@ -1,0 +1,193 @@
+step "GuiProgressBar now truncates value/(maxValue - minValue) before it multiplies by the inner width. A ratio between 0 and 1 gives a fill width of 0, so a partly complete bar shows empty. Before, only the final width was truncated." {
+    file "src/raygui.h" {
+        replace { (int)(value/(maxValue - minValue)*(float)(bounds.width - 2*GuiGetStyle(PROGRESSBAR, BORDER_WIDTH))) }
+             => { ((int)(value/(maxValue - minValue))*(float)(bounds.width - 2*GuiGetStyle(PROGRESSBAR, BORDER_WIDTH))) }
+    }
+}
+
+step "GuiScrollPanel now truncates the view-to-content ratio to an integer before it sizes each scrollbar thumb. A ratio below 1, the usual case when content overflows, gives a thumb size of 0. Before, the thumb size was proportional to the visible part." {
+    file "src/raygui.h" {
+        replace { ((bounds.width - $a - $b)/content.width)*(bounds.width - $c - $d) }
+             => { (int)((bounds.width - $a - $b)/ (int)content.width)*((int)bounds.width - $c - $d) }
+        replace { ((bounds.height - $a - $b)/content.height)* (bounds.height - $c - $d) }
+             => { (int)((bounds.height - $a - $b)/ (int)content.height)* ((int)bounds.height - $c - $d) }
+    }
+}
+
+step "GuiGrid now returns a fractional cell position for the mouse, such as 2.5. Before, it returned whole cell indices. A caller that needs an index must now truncate the value." {
+    file "src/raygui.h" {
+        replace { (int)((mousePoint.x - bounds.x)/spacing) } => { (mousePoint.x - bounds.x) / spacing }
+        replace { (int)((mousePoint.y - bounds.y)/spacing) } => { (mousePoint.y - bounds.y) / spacing }
+    }
+}
+
+step "GuiDrawRectangle now converts each coordinate and size to int before it adds them. With fractional rectangles, the right or bottom border can move one pixel left or up." {
+  step "The fill rectangle casts its four values to int, which gives the same values as before." {
+    file "src/raygui.h" {
+        replace { DrawRectangle(rec.x, rec.y, rec.width, rec.height, color); }
+             => { DrawRectangle((int)rec.x, (int)rec.y, (int)rec.width, (int)rec.height, color); }
+    }
+  }
+  step "The four border lines add the truncated parts, so the right and bottom lines no longer keep the sum of the fractions." {
+    file "src/raygui.h" {
+        replace { DrawRectangle(rec.x, rec.y, rec.width, borderWidth, borderColor); }
+             => { DrawRectangle((int)rec.x, (int)rec.y, (int)rec.width, borderWidth, borderColor); }
+        replace { DrawRectangle(rec.x, rec.y + borderWidth, borderWidth, rec.height - $h, borderColor); }
+             => { DrawRectangle((int)rec.x, (int)rec.y + borderWidth, borderWidth, (int)rec.height - $h, borderColor); }
+        replace { DrawRectangle(rec.x + rec.width - borderWidth, rec.y + borderWidth, borderWidth, rec.height - $h, borderColor); }
+             => { DrawRectangle((int)rec.x + (int)rec.width - borderWidth, (int)rec.y + borderWidth, borderWidth, (int)rec.height - $h, borderColor); }
+        replace { DrawRectangle(rec.x, rec.y + rec.height - borderWidth, rec.width, borderWidth, borderColor); }
+             => { DrawRectangle((int)rec.x, (int)rec.y + (int)rec.height - borderWidth, (int)rec.width, borderWidth, borderColor); }
+    }
+  }
+}
+
+step "GuiScrollPanel now keeps the wheel movement as a float. Where GetMouseWheelMove returns a fraction, that fraction now moves the scroll position. Before, the int variable dropped it." {
+    file "src/raygui.h" {
+        replace {
+            int wheelMove = GetMouseWheelMove();
+
+            // Horizontal scroll (Shift + Mouse wheel)
+            if (hasHorizontalScrollBar && $c) $a;
+            else $b;
+        } => {
+            float wheelMove = GetMouseWheelMove();
+
+            // Horizontal scroll (Shift + Mouse wheel)
+            if (hasHorizontalScrollBar && $c) $a;
+            else $b;
+        }
+    }
+}
+
+step "GuiScrollPanel now stores its four scroll limits as float instead of int, so the clamp of the scroll position keeps fractions. GuiScrollBar still takes and returns int." {
+    step "The four limits are float, with explicit casts on most of their integer terms." {
+        file "src/raygui.h" {
+            replace { const int horizontalMin = hasHorizontalScrollBar? (($a == SCROLLBAR_LEFT_SIDE)? -verticalScrollBarWidth : 0) - GuiGetStyle(DEFAULT, BORDER_WIDTH) : (($b == SCROLLBAR_LEFT_SIDE)? -verticalScrollBarWidth : 0) - GuiGetStyle(DEFAULT, BORDER_WIDTH); }
+                 => { const float horizontalMin = hasHorizontalScrollBar? (($a == SCROLLBAR_LEFT_SIDE)? (float)-verticalScrollBarWidth : 0) - (float)GuiGetStyle(DEFAULT, BORDER_WIDTH) : (((float)$b == SCROLLBAR_LEFT_SIDE)? (float)-verticalScrollBarWidth : 0) - (float)GuiGetStyle(DEFAULT, BORDER_WIDTH); }
+            replace { const int horizontalMax = hasHorizontalScrollBar? content.width - bounds.width + verticalScrollBarWidth + $w - (($s == SCROLLBAR_LEFT_SIDE)? verticalScrollBarWidth : 0) : -GuiGetStyle(DEFAULT, BORDER_WIDTH); }
+                 => { const float horizontalMax = hasHorizontalScrollBar? content.width - bounds.width + (float)verticalScrollBarWidth + $w - (((float)$s == SCROLLBAR_LEFT_SIDE)? (float)verticalScrollBarWidth : 0) : (float)-GuiGetStyle(DEFAULT, BORDER_WIDTH); }
+            replace { const int verticalMin = hasVerticalScrollBar? -$a : -$b; }
+                 => { const float verticalMin = hasVerticalScrollBar? (float)-$a : (float)-$b; }
+            replace { const int verticalMax = hasVerticalScrollBar? content.height - bounds.height + horizontalScrollBarWidth + GuiGetStyle(DEFAULT, BORDER_WIDTH) : -GuiGetStyle(DEFAULT, BORDER_WIDTH); }
+                 => { const float verticalMax = hasVerticalScrollBar? content.height - bounds.height + (float)horizontalScrollBarWidth + (float)GuiGetStyle(DEFAULT, BORDER_WIDTH) : (float)-GuiGetStyle(DEFAULT, BORDER_WIDTH); }
+        }
+    }
+    step "Both GuiScrollBar calls of the panel cast the position and limits to int, and cast the result to float." {
+        file "src/raygui.h" {
+            rewrite { $p = -GuiScrollBar($bar, -$q, $min, $max); }
+                 => { $p = (float)-GuiScrollBar($bar, (int)-$q, (int)$min, (int)$max); }
+        }
+    }
+}
+
+step "GuiLabelButton keeps the measured text width as a float. When the text is wider than bounds, the new bounds.width now keeps the fraction." {
+    file "src/raygui.h" {
+        replace { int textWidth = $v.x; } => { float textWidth = $v.x; }
+    }
+}
+
+step "GuiTextBox no longer truncates maxWidth to int. With a fractional maxWidth, the box can accept one more character at the width limit." {
+    file "src/raygui.h" {
+        replace { int maxWidth = (bounds.width - $p); } => { float maxWidth = (bounds.width - $p); }
+    }
+}
+
+step "GuiValueBox removes the int maxWidth and compares the text width with bounds.width directly. With a fractional bounds.width, a text width equal to the truncated value now accepts one more digit." {
+    file "src/raygui.h" {
+        remove { int maxWidth = bounds.width; }
+        replace { GetTextWidth(textValue) < maxWidth } => { GetTextWidth(textValue) < bounds.width }
+    }
+}
+
+step "GuiLine now halves the text size as a float. With an odd TEXT_SIZE, the label bounds sit half a pixel higher than before." {
+    file "src/raygui.h" {
+        replace { bounds.y - GuiGetStyle(DEFAULT, TEXT_SIZE)/2 } => { bounds.y - (float)GuiGetStyle(DEFAULT, TEXT_SIZE)/2 }
+    }
+}
+
+step "The other edits make type conversions explicit to remove compiler warnings. For non-negative sizes and positions, they give the same values as before." {
+    step "Text bounds and text measurement cast GetTextWidth results, text size, and text spacing to float." {
+        file "src/raygui.h" {
+            rewrite { textBounds.width = GetTextWidth($t); } => { textBounds.width = (float)GetTextWidth($t); }
+            rewrite { textBounds.height = GuiGetStyle(DEFAULT, TEXT_SIZE); } => { textBounds.height = (float)GuiGetStyle(DEFAULT, TEXT_SIZE); }
+            rewrite { MeasureTextEx($f, $t, GuiGetStyle(DEFAULT, TEXT_SIZE), GuiGetStyle(DEFAULT, TEXT_SPACING)) }
+                 => { MeasureTextEx($f, $t, (float)GuiGetStyle(DEFAULT, TEXT_SIZE), (float)GuiGetStyle(DEFAULT, TEXT_SPACING)) }
+            rewrite { MeasureTextEx(guiFont, message, GuiGetStyle(DEFAULT, TEXT_SIZE), 1) }
+                 => { MeasureTextEx(guiFont, message, (float)GuiGetStyle(DEFAULT, TEXT_SIZE), 1) }
+            rewrite { DrawTextRec($f, $t, $r, GuiGetStyle(DEFAULT, TEXT_SIZE), GuiGetStyle(DEFAULT, TEXT_SPACING), $..rest) }
+                 => { DrawTextRec($f, $t, $r, (float)GuiGetStyle(DEFAULT, TEXT_SIZE), (float)GuiGetStyle(DEFAULT, TEXT_SPACING), $..rest) }
+            rewrite { DrawTextEx($f, $t, $p, GuiGetStyle(DEFAULT, TEXT_SIZE), GuiGetStyle(DEFAULT, TEXT_SPACING), $c) }
+                 => { DrawTextEx($f, $t, $p, (float)GuiGetStyle(DEFAULT, TEXT_SIZE), (float)GuiGetStyle(DEFAULT, TEXT_SPACING), $c) }
+        }
+    }
+    step "The window box computes its title bar, panel, and close button positions with float casts and float literals. The title bar height is even, so halving it gives the same result." {
+        file "src/raygui.h" {
+            replace { bounds.width, statusBarHeight } => { bounds.width, (float)statusBarHeight }
+            replace { if (bounds.height < statusBarHeight*2) bounds.height = statusBarHeight*2; }
+                 => { if (bounds.height < statusBarHeight*2.0f) bounds.height = statusBarHeight*2.0f; }
+            replace { bounds.y + statusBarHeight - 1 } => { bounds.y + (float)statusBarHeight - 1 }
+            replace { bounds.height - statusBarHeight } => { bounds.height - (float)statusBarHeight }
+            replace { statusBar.y + statusBarHeight/2 - 18/2 } => { statusBar.y + statusBarHeight/2.0f - 18.0f/2.0f }
+        }
+    }
+    step "The text editing controls cast each strlen result to int, and the cursor heights to float." {
+        file "src/raygui.h" {
+            rewrite { int keyCount = strlen($t); } => { int keyCount = (int)strlen($t); }
+            replace { GuiGetStyle(DEFAULT, TEXT_SIZE)*2 } => { (float)GuiGetStyle(DEFAULT, TEXT_SIZE)*2 }
+            replace { GuiGetStyle(DEFAULT, TEXT_SIZE) + 2 } => { (float)GuiGetStyle(DEFAULT, TEXT_SIZE) + 2 }
+        }
+    }
+    step "The sliders, the scroll panel corner, the list view item height, and the color picker selector cast int sizes to float." {
+        file "src/raygui.h" {
+            rewrite { slider.width = sliderWidth; } => { slider.width = (float)sliderWidth; }
+            rewrite { slider.width = sliderValue; } => { slider.width = (float)sliderValue; }
+            replace { horizontalScrollBarWidth - 4, verticalScrollBarWidth - 4 }
+                 => { (float)horizontalScrollBarWidth - 4, (float)verticalScrollBarWidth - 4 }
+            replace { itemBounds.height = GuiGetStyle(LISTVIEW, LIST_ITEMS_HEIGHT); }
+                 => { itemBounds.height = (float)GuiGetStyle(LISTVIEW, LIST_ITEMS_HEIGHT); }
+            replace { GuiGetStyle(COLORPICKER, COLOR_SELECTOR_SIZE), GuiGetStyle(COLORPICKER, COLOR_SELECTOR_SIZE) }
+                 => { (float)GuiGetStyle(COLORPICKER, COLOR_SELECTOR_SIZE), (float)GuiGetStyle(COLORPICKER, COLOR_SELECTOR_SIZE) }
+        }
+    }
+    step "The scrollbar, list view, text input box, and color bar cast float values to int." {
+        file "src/raygui.h" {
+            replace { (isVertical? bounds.width - $a : bounds.height - $b) } => { (isVertical? (int)bounds.width - $a : (int)bounds.height - $b) }
+            replace { (scrollbar.height - 2) } => { ((int)scrollbar.height - 2) }
+            replace { (scrollbar.width - 2) } => { ((int)scrollbar.width - 2) }
+            replace { int wheel = GetMouseWheelMove(); } => { int wheel = (int)GetMouseWheelMove(); }
+            rewrite { value = ((float)($a)*range)/($b) + minValue; } => { value = (int)(((float)($a)*range)/($b) + minValue); }
+            replace { int visibleItems = bounds.height/$d; } => { int visibleItems = (int)bounds.height/$d; }
+            replace {
+                int wheelMove = GetMouseWheelMove();
+                startIndex -= wheelMove;
+            } => {
+                int wheelMove = (int)GetMouseWheelMove();
+                startIndex -= wheelMove;
+            }
+            replace { GuiSetStyle(SCROLLBAR, SCROLL_SLIDER_SIZE, sliderSize); } => { GuiSetStyle(SCROLLBAR, SCROLL_SLIDER_SIZE, (int)sliderSize); }
+            replace { int messageInputHeight = bounds.height $..r; } => { int messageInputHeight = (int)bounds.height $..r; }
+            replace { int checksX = bounds.width/COLORBARALPHA_CHECKED_SIZE; } => { int checksX = (int)bounds.width/COLORBARALPHA_CHECKED_SIZE; }
+            replace { int checksY = bounds.height/COLORBARALPHA_CHECKED_SIZE; } => { int checksY = (int)bounds.height/COLORBARALPHA_CHECKED_SIZE; }
+        }
+    }
+    step "The hue bar casts the bounds coordinates and sizes to int in each gradient call." {
+        file "src/raygui.h" {
+            rewrite { bounds.x + GuiGetStyle(COLORPICKER, HUEBAR_SELECTOR_OVERFLOW)/2 }
+                 => { (int)bounds.x + GuiGetStyle(COLORPICKER, HUEBAR_SELECTOR_OVERFLOW)/2 }
+            rewrite { bounds.y + GuiGetStyle(COLORPICKER, HUEBAR_SELECTOR_OVERFLOW)/2 }
+                 => { (int)bounds.y + GuiGetStyle(COLORPICKER, HUEBAR_SELECTOR_OVERFLOW)/2 }
+            rewrite { bounds.y + (int)bounds.height/6 } => { (int)bounds.y + (int)bounds.height/6 }
+            rewrite { bounds.y + $n*((int)bounds.height/6) } => { (int)bounds.y + $n*((int)bounds.height/6) }
+            rewrite { bounds.width - GuiGetStyle(COLORPICKER, HUEBAR_SELECTOR_OVERFLOW) }
+                 => { (int)bounds.width - GuiGetStyle(COLORPICKER, HUEBAR_SELECTOR_OVERFLOW) }
+            replace { DrawRectangleGradientV(bounds.x, bounds.y, bounds.width, bounds.height, $..r); }
+                 => { DrawRectangleGradientV((int)bounds.x, (int)bounds.y, (int)bounds.width, (int)bounds.height, $..r); }
+        }
+    }
+    step "The panel border color drops a float cast on BORDER, because GuiGetStyle takes an int." {
+        file "src/raygui.h" {
+            replace { (float)BORDER } => { BORDER }
+        }
+    }
+}

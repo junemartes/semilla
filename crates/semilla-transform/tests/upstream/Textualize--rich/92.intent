@@ -1,0 +1,76 @@
+step "`Progress.stop` now waits for the refresh thread after it releases the lock, to fix a deadlock. Before, it joined the thread under the lock, and the thread's `refresh` needs that lock." {
+    file "rich/progress.py" {
+        step "`_RefreshThread.stop` now only sets the `done` event and returns. It no longer waits for the thread to end." {
+            in fn stop in class _RefreshThread { remove { self.join() } }
+        }
+        step "`Progress.stop` joins the thread after the `with self._lock` block. A second call returns inside that block and does not join. A refresh that waits for the lock can still draw after the final newline." {
+            in fn stop in class Progress { add { self._refresh_thread.join() } after { with self._lock: … } }
+        }
+        step "`Progress.stop` now keeps the thread reference, because the join reads it after the lock block. So the condition before the thread stop checks only `auto_refresh`." {
+            in fn stop in class Progress {
+                remove { self._refresh_thread = None }
+                replace { self.auto_refresh and self._refresh_thread is not None } => { self.auto_refresh }
+            }
+        }
+    }
+}
+
+step "`Progress.stop` now asserts that a refresh thread exists, but `start` creates one only with `auto_refresh`. So with `auto_refresh=False`, `stop` and the `with` exit raise `AssertionError` and leave the cursor hidden. A `stop` before `start` also raises it, where it returned before. The existing `test_track` and `test_columns` exit a `with` with `auto_refresh=False`, and this change does not update them." {
+    file "rich/progress.py" {
+        in fn stop in class Progress { add { assert self._refresh_thread is not None } before { with self._lock: … } }
+    }
+}
+
+step "The `tasks` property now copies the task list under the lock, as `task_ids` does." {
+    file "rich/progress.py" {
+        step "`tasks` holds `self._lock` while it builds the list from `self._tasks`." {
+            in fn tasks {
+                wrap { return list(self._tasks.values()) } => {
+                    with self._lock:
+                        …
+                }
+            }
+        }
+        step "`__init__` now creates the lock first. It calls `get_renderable`, which reads `tasks`, so the lock must exist before that call." {
+            in fn __init__ in class Progress {
+                move { self._lock = RLock() } to before { self.columns = … }
+            }
+        }
+    }
+}
+
+step "`Progress` no longer counts nested `with` blocks. The exit of an inner block now stops the display while the outer block still runs. This includes `track`, which uses `with self`, inside an outer `with`." {
+    file "rich/progress.py" {
+        step "`__enter__` calls `start` and returns `self`. It takes no lock itself, and `start` still returns early on a started display." {
+            in fn __enter__ {
+                replace {
+                    with self._lock:
+                        if self._enter_count:
+                            self._enter_count += 1
+                            return self
+                        self.start()
+                        self._enter_count += 1
+                        return self
+                } => {
+                    self.start()
+                    return self
+                }
+            }
+        }
+        step "`__exit__` always calls `stop`." {
+            in fn __exit__ {
+                replace {
+                    with self._lock:
+                        self._enter_count -= 1
+                        if not self._enter_count:
+                            $keep1
+                } => {
+                    $keep1
+                }
+            }
+        }
+        step "The `_enter_count` attribute is gone." {
+            in fn __init__ in class Progress { remove { self._enter_count = 0 } }
+        }
+    }
+}

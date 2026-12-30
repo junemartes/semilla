@@ -1,0 +1,73 @@
+step "The self-test Makefile stops disabling five warnings. With Clang, `-Weverything` and `-Werror` can now fail the build for missing prototypes, unused macros, padding or missing `noreturn`." {
+    step "The Clang-only block no longer disables `missing-prototypes`, `unused-macros`, `padded` and `missing-noreturn`. It now disables `unsafe-buffer-usage`." {
+        file "test/Makefile" changed {
+            replace " -Wno-missing-prototypes\nCFLAGS += -Wno-unused-macros -Wno-padded -Wno-missing-noreturn" => "\nCFLAGS += -Wno-unsafe-buffer-usage"
+        }
+    }
+    step "`-Wno-poison-system-directories` is removed for all compilers." {
+        file "test/Makefile" changed {
+            delete "CFLAGS += -Wno-poison-system-directories\n"
+        }
+    }
+}
+
+step "Under Clang, `self_assessment_utils.h` now suppresses `-Wmissing-prototypes` itself, in place of the global Makefile flag." {
+    step "A push before `startPutcharSpy` and a pop after `flushSpy` suppress the warning for the spy functions that the header defines." {
+        file "test/tests/self_assessment_utils.h" {
+            add { #ifdef __clang__
+                  #pragma clang diagnostic push
+                  #pragma clang diagnostic ignored "-Wmissing-prototypes"
+                  #endif } before { void startPutcharSpy(void) { … } }
+            add { #ifdef __clang__
+                  #pragma clang diagnostic pop
+                  #endif } after { void flushSpy(void) { … } }
+        }
+    }
+    step "A second push after the `TEST_INSTANCES` block has no pop. So the warning stays off for the rest of each file that includes the header, including its test functions. The new comment says this is on purpose, to semi-isolate the header from that file." {
+        file "test/tests/self_assessment_utils.h" {
+            add { #endif
+                  // The reason this isn't folded into the above diagnostic is to semi-isolate
+                  // the header contents from the user content it is included into.
+                  #ifdef __clang__
+                  #pragma clang diagnostic push
+                  #pragma clang diagnostic ignored "-Wmissing-prototypes" } after { #define TEST_ASSERT_EQUAL_PRINT_FLOATING(…) … }
+        }
+    }
+}
+
+step "The three `TEST_ASSERT_EQUAL_PRINT_*` macros now wrap their body in `do … while (0)` instead of plain braces. A call followed by `;` is now one statement, without an extra empty statement." {
+    file "test/tests/self_assessment_utils.h" {
+        rewrite { #define $name(expected, actual) { $..b } } => { #define $name(expected, actual) do { $..b } while (0) }
+    }
+}
+
+step "The local struct variable `_Expected_Unity` in `testUnitySizeInitializationReminder` becomes `Expected_Unity`, in both `UNITY_EXCLUDE_DETAILS` branches. C reserves names that start with an underscore and a capital letter. The size check stays the same." {
+    file "test/tests/test_unity_core.c" {
+        rename _Expected_Unity => Expected_Unity
+    }
+}
+
+step "Several test functions that always leave through `TEST_PASS`, `TEST_IGNORE` or similar get `UNITY_FUNCTION_ATTR(noreturn)`, because the Makefile no longer disables `missing-noreturn`." {
+    step "Four tests in `test_unity_core.c` get the attribute on the same line as `void`. This is a bug for the Makefile runner: its `awk` script only collects lines that start with `void test`. So `make` no longer runs these four tests, and the build does not report it. The Ruby runner generator also misses them, so the Rake unit tests skip them too." {
+        file "test/tests/test_unity_core.c" {
+            rewrite { void $f(void) { $..b } } => { UNITY_FUNCTION_ATTR(noreturn) void $f(void) { $..b } } where $f in { testPassShouldEndImmediatelyWithPass, testPassShouldEndImmediatelyWithPassAndMessage, testMessageShouldDisplayMessageWithoutEndingAndGoOnToPass, testIgnoredAndThenFailInTearDown }
+        }
+    }
+    step "`testFloatPrinting` and `testFloatPrintingRoundTiesToEven` get the attribute only when their body is just `TEST_IGNORE`. That is when float print is excluded, double is included, or the output spy is not in use. The attribute is on its own line, so the `awk` script still finds them." {
+        file "test/tests/test_unity_floats.c" {
+            add { #if defined(UNITY_EXCLUDE_FLOAT_PRINT) || defined(UNITY_INCLUDE_DOUBLE) || !defined(USING_OUTPUT_SPY)
+                  UNITY_FUNCTION_ATTR(noreturn)
+                  #endif } before { void testFloatPrinting(void) { … } }
+            add { #if defined(UNITY_EXCLUDE_FLOAT_PRINT) || defined(UNITY_INCLUDE_DOUBLE) || !defined(USING_OUTPUT_SPY)
+                  UNITY_FUNCTION_ATTR(noreturn)
+                  #endif } before { void testFloatPrintingRoundTiesToEven(void) { … } }
+        }
+    }
+    step "`testFloatPrintingRandomSamples` gets the attribute only when `UNITY_TEST_ALL_FLOATS_PRINT_OK` is undefined or the output spy is not in use. In those builds it only calls `TEST_IGNORE`." {
+        file "test/tests/test_unity_floats.c" {
+            add { #if !defined(UNITY_TEST_ALL_FLOATS_PRINT_OK) || !defined(USING_OUTPUT_SPY)
+                  UNITY_FUNCTION_ATTR(noreturn)
+                  #endif } before { void testFloatPrintingRandomSamples(void) { … } }
+        }
+    }
+}

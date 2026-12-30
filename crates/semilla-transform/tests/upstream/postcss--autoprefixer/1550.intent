@@ -1,0 +1,7 @@
+step "The browser list for `@supports` now keeps the Browserslist options of the main browser list. These are `env`, `ignoreUnknownVersions`, and `stats` from the plugin options. Before, `Supports.prefixer()` passed none of them, so the second Browserslist query for `@supports` ran without them." {
+    file "lib/supports.js" {
+        in fn prefixer in class Supports {
+            replace { new Browsers($a, $b, $c) } => { new Browsers($a, $b, $c, this.all.browsers.browserslistOpts) }
+        }
+    }
+}

@@ -1,0 +1,65 @@
+step "`diff` now compares `major`, `minor`, and `patch` with three explicit checks instead of a loop over the keys of `v1`. The first part that differs still gives the result, with the `pre` prefix when either version has a prerelease." {
+    file "functions/diff.js" {
+        replace {
+            for (const key in v1) {
+                if (key === 'major' || key === 'minor' || key === 'patch') {
+                    if (v1[key] !== v2[key]) {
+                        return prefix + key
+                    }
+                }
+            }
+        } => {
+            if (v1.major !== v2.major) {
+                return prefix + 'major'
+            }
+            if (v1.minor !== v2.minor) {
+                return prefix + 'minor'
+            }
+            if (v1.patch !== v2.patch) {
+                return prefix + 'patch'
+            }
+        }
+    }
+}
+
+step "When only one version has a prerelease and `major.minor.patch` are equal, `diff` now returns a release type without the `pre` prefix, not `prerelease`. It returns `patch` if the patch number is not zero, else `minor` if minor is not zero, else `major` if major is not zero. The order of the two arguments does not matter. For `0.0.0` the result is still `prerelease`." {
+    file "functions/diff.js" {
+        add {
+            if (!v1.prerelease.length || !v2.prerelease.length) {
+                if (v1.patch) {
+                    return 'patch'
+                }
+                if (v1.minor) {
+                    return 'minor'
+                }
+                if (v1.major) {
+                    return 'major'
+                }
+            }
+        } before { return defaultResult }
+    }
+}
+
+step "The `diff` tests check the new results and more version pairs." {
+    step "Three existing prerelease-to-release cases changed their expected result from `prerelease`. The `0.0.1` pairs now expect `patch`, and the `1.1.0` pair now expects `minor`." {
+        file "test/functions/diff.js" {
+            replace { ['0.0.1', '0.0.1-pre', 'prerelease'] } => { ['0.0.1', '0.0.1-pre', 'patch'] }
+            replace { ['0.0.1', '0.0.1-pre-2', 'prerelease'] } => { ['0.0.1', '0.0.1-pre-2', 'patch'] }
+            replace { ['1.1.0', '1.1.0-pre', 'prerelease'] } => { ['1.1.0', '1.1.0-pre', 'minor'] }
+        }
+    }
+    step "New cases with the prerelease as the first argument expect `patch`, `minor`, and `major`. The `0.0.0-1` to `0.0.0` case expects `prerelease`." {
+        file "test/functions/diff.js" {
+            add { ['0.0.2-1', '0.0.2', 'patch'] }
+            add { ['0.1.0-1', '0.1.0', 'minor'] }
+            add { ['1.0.0-1', '1.0.0', 'major'] }
+            add { ['0.0.0-1', '0.0.0', 'prerelease'] }
+        }
+    }
+    step "New cases swap the argument order of major differences. `0.2.3` to `1.2.3` expects `major`, and `2.0.0-pre` to `1.2.3` expects `premajor`." {
+        file "test/functions/diff.js" {
+            add { ['0.2.3', '1.2.3', 'major'] }
+            add { ['2.0.0-pre', '1.2.3', 'premajor'] }
+        }
+    }
+}

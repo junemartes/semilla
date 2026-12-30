@@ -1,0 +1,65 @@
+step "The repository no longer contains a Conan recipe or the scripts that build, test, and upload its package. The message gives the reason: Conan Center Index now provides the package. The library headers do not change." {
+    step "Remove the recipe of the header-only package `pegtl`. Conan commands that read a recipe from the repository root, such as `conan export-pkg . …`, no longer find one." {
+        remove file "conanfile.py"
+    }
+    step "Remove the CI script that built the package `pegtl/<version>@taocpp/stable`, with the version from `version.hpp`. It selected the Bintray repository `taocpp/public-conan` for upload when the branch name looked like a version. `CONAN_UPLOAD` could override that target." {
+        remove file ".conan/build.py"
+    }
+    step "Remove the consumer project that `build.py` used as its package test. It linked a calculator program to `taocpp::pegtl` and ran it with two expressions. The program was a near copy of `src/example/pegtl/calculator.cpp`, which stays." {
+        remove file ".conan/test_package/CMakeLists.txt"
+        remove file ".conan/test_package/conanfile.py"
+        remove file ".conan/test_package/test_package.cpp"
+    }
+}
+
+step "CI no longer builds, tests, or uploads a Conan package. The other jobs of Travis and AppVeyor stay the same." {
+    step "Travis loses the Python 3.6 job that installed `conan-package-tools` and ran `.conan/build.py` for GCC 7." {
+        file ".travis.yml" changed {
+            delete "    - language: python\n      python:\n        - \"3.6\"\n      sudo: required\n      install:\n        - pip install conan conan-package-tools\n      env:\n        - CONAN_GCC_VERSIONS=7\n        - CONAN_DOCKER_IMAGE=lasote/conangcc7\n      script:\n        - python .conan/build.py\n\n"
+        }
+    }
+    step "AppVeyor loses the Visual Studio 2017 job that set `CONAN: TRUE`. The `install` and `after_test` sections go too, because each of their commands ran only when `CONAN` was defined." {
+        file ".appveyor.yml" changed {
+            delete "    - GENERATOR: Visual Studio 15 2017\n      configuration: Release\n      CONAN_VISUAL_VERSIONS: 15\n      PYTHON: \"C:\\\\Python27\"\n      PYTHON_VERSION: \"2.7.8\"\n      PYTHON_ARCH: \"32\"\n      CONAN: TRUE\n\n"
+            delete "install:\n- if defined CONAN (pip.exe install -U conan conan-package-tools)\n- if defined CONAN (conan profile new default --detect)\n\n"
+            delete "after_test:\n- if defined CONAN (cd ..)\n- if defined CONAN (python .conan/build.py)\n"
+        }
+    }
+}
+
+step "The README sends Conan users to the package `taocpp-pegtl` of Conan Center instead of the Bintray repository of taocpp." {
+    step "The download badge and its link now show the latest version of `taocpp-pegtl` in `conan/conan-center`." {
+        file "README.md" changed {
+            replace "packages/taocpp/public-conan/pegtl%3Ataocpp" => "packages/conan/conan-center/taocpp-pegtl%3A_"
+            replace "https://bintray.com/taocpp/public-conan/pegtl%3Ataocpp" => "https://bintray.com/conan/conan-center/taocpp-pegtl%3A_"
+        }
+    }
+    step "A new section, Package Managers, gives the install command for version 2.8.1, although `version.hpp` in this tree says 3.0.0. It says that Conan team members and contributors maintain the package, and it links to their repository for issues. The text wrongly calls the library `taopq` in two places." {
+        file "README.md" changed {
+            insert "## Package Managers\n\nYou can download and install taopq using the [Conan](https://github.com/conan-io/conan) package manager:\n\n    conan install taocpp-pegtl/2.8.1@\n\nThe taopq package in conan is kept up to date by Conan team members and community contributors. If the version is out-of-date, please [create an issue or pull request](https://github.com/conan-io/conan-center-index) on the Conan Center Index repository.\n\n" before "## Thank You\n"
+        }
+    }
+}
+
+step "The installation guide now refers to the Conan Center package. Some links and instructions still depend on what this change removes." {
+    step "The text now links to `taocpp-pegtl` in Conan Center and says that Conan Center Index updates the package. It no longer promises an automatic update at each release. The `[Conan]` link definition at the end of the file still points to the old Bintray repository." {
+        file "doc/Installing-and-Using.md" changed {
+            replace "https://bintray.com/taocpp/public-conan/pegtl%3Ataocpp) is automatically updated when a release is made, and it should always be up to date with the latest official release." => "https://bintray.com/conan/conan-center/taocpp-pegtl%3A_) is updated by Conan Center Index."
+        }
+    }
+    step "The dependency line loses the user and channel `taocpp/stable`. It keeps the package name `pegtl`, but the README and the new link use `taocpp-pegtl`." {
+        file "doc/Installing-and-Using.md" changed {
+            delete "taocpp/stable" after "pegtl/<version>@"
+        }
+    }
+    step "Remove the section about exporting an unreleased version, which needed the removed recipe. The table of contents still links to this section, so that link has no target." {
+        file "doc/Installing-and-Using.md" changed {
+            delete "### Using a development version\n\nIf a not yet released PEGTL version is required, then PEGTL can be exported in its current state.\n\n```bash\nmkdir build\nconan install -if build\nconan export-pkg -if build -bf build . pegtl/<version>@taocpp/devel\n```\n\nThen proceed by adding\n\n```ini\npegtl/<version>@taocpp/devel\n```\n\nas a dependency to your conan project.\n\n"
+        }
+    }
+    step "The command for the editable mode loses `taocpp/devel`. The section stays, although `conan editable add .` needs a recipe in the repository root and this change removes it." {
+        file "doc/Installing-and-Using.md" changed {
+            delete "taocpp/devel" after "conan editable add . pegtl/<version>@"
+        }
+    }
+}

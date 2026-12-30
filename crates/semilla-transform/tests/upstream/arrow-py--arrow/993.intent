@@ -1,0 +1,27 @@
+step "Add a Luxembourgish locale under the names `lb` and `lb-lu`. Before, `get_locale` raised `ValueError` for these names. Past texts use `virun {0}`, future texts use `an {0}`, and ordinals are the number with a dot. Multiple-unit texts join the last two parts with `an`." {
+    step "With `only_distance=True`, `describe` uses separate forms, for example `eng Stonn` instead of `enger Stonn`. For several years it gives `{0} Joer` instead of `{0} Jahren`. `describe_multi` does not use these forms, so its distance-only text keeps `enger Stonn` and `{0} Jahren`." {
+        file "arrow/locales.py" {
+            add class LuxembourgishLocale
+        }
+    }
+}
+
+step "Let `dehumanize` accept `lb` and `lb-lu`. Before, it raised `ValueError` for them." {
+    file "arrow/constants.py" {
+        in const DEHUMANIZE_LOCALES { add { "lb", "lb-lu" } }
+    }
+}
+
+step "Test the new locale." {
+    step "Both locale lists of the dehumanize tests now include `lb` and `lb-lu`. So these tests also check week texts for the two names." {
+        file "tests/test_arrow.py" {
+            in fn locale_list_no_weeks { add { "lb", "lb-lu" } }
+            in fn locale_list_with_weeks { add { "lb", "lb-lu" } }
+        }
+    }
+    step "`TestLuxembourgishLocale` expects `1.` as the ordinal of 1. It checks distance-only and future texts for one minute, hour, day, week, month, and year. It expects `Samschdeg` and `Sam` for a Saturday. It does not check past or plural texts." {
+        file "tests/test_locales.py" {
+            add class TestLuxembourgishLocale
+        }
+    }
+}

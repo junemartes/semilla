@@ -1,0 +1,5 @@
+step "Only the Javadoc of `ElementFactory` changes: it now describes a factory that looks up the \"same\" annotated element in a new round. The reason for saving a factory is now that an `Element` from one round is not necessarily valid in later rounds. The old reason, different objects for one element with an Eclipse example, goes away. The Javadoc does not mention that `UnsupportedElementFactory`, for unsupported element kinds, still keeps and returns the original `Element`." {
+    file "common/src/main/java/com/google/auto/common/BasicAnnotationProcessor.java" {
+        doc class ElementFactory
+    }
+}

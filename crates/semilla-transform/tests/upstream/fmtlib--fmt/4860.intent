@@ -1,0 +1,67 @@
+step "The formatter for `std::exception` and derived types now accepts fill, align and width before the optional `t`. Before, it accepted only `t`, so a spec such as `{:>8}` failed. `fmt::formatter<std::exception_ptr>` inherits this parser." {
+    step "The formatter stores the parsed fill, alignment and width, and the argument reference of a dynamic width." {
+        file "include/fmt/std.h" {
+            add { format_specs specs_; detail::arg_ref<char> width_ref_; } before { bool with_typename_ = false; }
+        }
+    }
+    step "`parse` reads fill and alignment, then a literal or dynamic width. A width that starts with `0`, as in `{:08}`, is accepted and pads with the fill character, not with zeros." {
+        file "include/fmt/std.h" {
+            add {
+                it = detail::parse_align(it, end, specs_);
+                if (it == end) return it;
+                char c = *it;
+                if ((c >= '0' && c <= '9') || c == '{')
+                  it = detail::parse_width(it, end, specs_, width_ref_, ctx);
+            } after { if (it == end || *it == '}') return it; } unlike { ( c > = '0' & … ) }: "a new parser for the exception formatter; the path formatter keeps its own check"
+        }
+    }
+    step "`parse` now looks for `t` after these parts, and first checks that input remains." {
+        file "include/fmt/std.h" {
+            replace { *it == 't' } => { it != end && *it == 't' }
+        }
+    }
+    step "With no width, `format` writes directly to the output as before. Otherwise it builds the whole message in a buffer, including the type name and nested exceptions, and pads that once." {
+        file "include/fmt/std.h" {
+            replace { return write(ctx.out(), ex); } => {
+                // Common case: no width requested, so write directly without buffering.
+                if (specs_.width == 0 &&specs_.dynamic_width() == arg_id_kind::none)
+                  return write(ctx.out(), ex);
+                auto buf = memory_buffer();
+                write(appender(buf), ex);
+                return write_padded(ctx, string_view(buf.data(), buf.size()));
+            }
+        }
+    }
+    step "The new protected `write_padded` resolves a dynamic width and writes a finished message with the parsed specs. It is protected so that the `exception_ptr` formatter can call it." {
+        file "include/fmt/std.h" {
+            add { protected: … auto write_padded(…) const -> decltype(ctx.out()) { … } } before { private: template <typename OutputIt> auto write(…) const -> OutputIt { … } }
+        }
+    }
+}
+
+step "The `std::exception_ptr` formatter now applies fill, align and width to its two fixed messages too." {
+    step "A null pointer gives `none`, padded as the spec requests." {
+        file "include/fmt/std.h" {
+            replace { return detail::write(ctx.out(), string_view("none")); } => { return this->write_padded(ctx, string_view("none")); }
+        }
+    }
+    step "A thrown object that is not a `std::exception` gives `unknown exception`, padded in the same way." {
+        file "include/fmt/std.h" {
+            replace { return detail::write(ctx.out(), string_view("unknown exception")); } => { return this->write_padded(ctx, string_view("unknown exception")); }
+        }
+    }
+}
+
+step "The `std::filesystem::path` formatter no longer accepts a width that starts with `0`. Before, `{:010}` meant width 10. Now `parse` stops at the `0`, so the format string is rejected. The pull request message does not mention this change." {
+    file "include/fmt/std.h" {
+        replace { Char c = *it; if ((c >= '0' && c <= '9') || c == '{') $s:stmt } => { Char c = *it; if ((c >= '1' && c <= '9') || c == '{') $s }
+    }
+}
+
+step "The new test `exception_align` checks padding of exceptions. It does not test `unknown exception`, nested exceptions, or a leading `0` in a width." {
+    step "For `runtime_error(\"boom\")` it checks left, right and center alignment and a `*` fill. It also checks a dynamic width of 8. A width of 2 must change nothing. With RTTI, `{:*<40t}` must give the `{:t}` text followed by `*` up to 40 characters. For `exception_ptr`, `{:>8}` must right-align both `none` and `bang`." {
+        file "test/std-test.cc" {
+            add { TEST(std_test, exception_align) { … } }
+        }
+    }
+}

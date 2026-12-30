@@ -1,0 +1,286 @@
+step "The heap operations carry one item to its final slot and write it once. Before, each level swapped two entries and wrote both. The heap order stays the same." {
+    step "`bubble_up` becomes the public `nghttp2_pq_sift_up`, which takes the item and starts at `item->index`. It shifts each larger parent down and stores the item after the loop. Thus the caller does not need to store the item in the array first." {
+        step "The function gets its new name, loses `static`, and has a prototype in the header." {
+            file "lib/nghttp2_pq.c" {
+                rename fn bubble_up => nghttp2_pq_sift_up
+                in fn bubble_up { remove { static } }
+            }
+            file "lib/nghttp2_pq.h" {
+                add { void nghttp2_pq_sift_up(nghttp2_pq *pq, nghttp2_pq_entry *item); } unlike fn nghttp2_pq_update: "it moves one entry up; the removed function applied a callback to all entries"
+            }
+        }
+        step "The parameter is the item and not its index. The function reads the start index from the item." {
+            file "lib/nghttp2_pq.c" {
+                in fn bubble_up {
+                    replace { size_t index } => { nghttp2_pq_entry *item }
+                    add {
+                        nghttp2_pq_entry **q = pq->q;
+                        nghttp2_pq_less less = pq->less;
+                        size_t index = item->index;
+                    } before { size_t parent; }
+                }
+            }
+        }
+        step "The loop compares the item itself with each parent, because the slot at `index` possibly does not hold it. It stops at the root or at a parent that the item is not less than." {
+            file "lib/nghttp2_pq.c" {
+                in fn bubble_up {
+                    replace { index != 0 } => { index }
+                    replace { pq->less(pq->q[index], pq->q[parent]) } => { less(item, q[parent]) }
+                }
+            }
+        }
+        step "Each turn of the loop moves only the parent. The early exit is now a `break`, so the store of the item after the loop always runs. `swap` has no caller left." {
+            file "lib/nghttp2_pq.c" {
+                remove fn swap
+                in fn bubble_up {
+                    replace { swap(pq, parent, index); } => {
+                        q[index] = q[parent];
+                        q[index]->index = index;
+                    }
+                    replace { return; } => { break; }
+                    add {
+                        q[index] = item;
+                        item->index = index;
+                    } after { while (…) { … } }
+                }
+            }
+        }
+    }
+    step "The public `nghttp2_pq_sift_down` replaces `bubble_down`. It moves the smaller child up while that child is less than the item. The loop ends at `length / 2`, because later slots have no child." {
+        file "lib/nghttp2_pq.c" {
+            remove fn bubble_down
+            add fn nghttp2_pq_sift_down
+        }
+        file "lib/nghttp2_pq.h" {
+            add { void nghttp2_pq_sift_down(nghttp2_pq *pq, nghttp2_pq_entry *item); } unlike fn nghttp2_pq_update: "it moves one entry down; the removed function applied a callback to all entries"
+        }
+    }
+    step "`nghttp2_pq_push` sets the index and the length, and the sift stores the item. A failed allocation still returns `NGHTTP2_ERR_NOMEM` and leaves the queue as it was." {
+        file "lib/nghttp2_pq.c" {
+            in fn nghttp2_pq_push {
+                replace { (pq->capacity * 2) } => { pq->capacity * 2 }
+                remove { pq->q[pq->length] = item; }
+                replace { pq->length - 1 } => { item }
+            }
+        }
+    }
+    step "For an item below the root, `nghttp2_pq_remove` takes the last entry as `last` and gives it the index of the removed item. It sifts `last` down when the removed item is less than `last`, and up otherwise, as before." {
+        step "The length goes down before the test for the last slot. Removal of the entry in the last slot still needs no sift." {
+            file "lib/nghttp2_pq.c" { in fn nghttp2_pq_remove {
+                add { nghttp2_pq_entry *last; }
+                replace {
+                    if (item->index == pq->length - 1) {
+                        --pq->length;
+                        return;
+                    }
+                    pq->q[item->index] = pq->q[pq->length - 1];
+                    pq->q[item->index]->index = item->index;
+                    --pq->length;
+                } => {
+                    --pq->length;
+                    if (item->index == pq->length) {
+                        return;
+                    }
+                    last = pq->q[pq->length];
+                    last->index = item->index;
+                }
+            } }
+        }
+        step "The comparison and both sifts take `last`, which the array does not hold at its new index yet." {
+            file "lib/nghttp2_pq.c" { in fn nghttp2_pq_remove {
+                replace { pq->less(item, pq->q[item->index]) } => { pq->less(item, last) }
+                replace { bubble_down(pq, item->index); } => { nghttp2_pq_sift_down(pq, last); }
+                replace { bubble_up(pq, item->index); } => { nghttp2_pq_sift_up(pq, last); }
+            } }
+        }
+    }
+}
+
+step "`nghttp2_pq_top` and `nghttp2_pq_pop` now require a queue that is not empty. Before, `top` returned `NULL` and `pop` did nothing on an empty queue. Now both assert, and the header calls the result undefined." {
+    step "`nghttp2_pq_top` asserts that the length is not zero and returns the first entry. With `NDEBUG`, an empty queue gives a stale entry or a read through a `NULL` array." {
+        file "lib/nghttp2_pq.c" {
+            in fn nghttp2_pq_top {
+                replace { if (pq->length == 0) { return NULL; } else { $..rest } } => { assert(pq->length); $..rest }
+            }
+        }
+        file "lib/nghttp2_pq.h" {
+            comment "Returns item at the top" => "/*\n * nghttp2_pq_top returns item at the top of |pq|.  It is undefined if\n * |pq| is empty.\n */"
+        }
+    }
+    step "`nghttp2_pq_pop` asserts that the length is not zero and returns at once when it removes the only entry. Otherwise it sifts the last entry down from index 0. With `NDEBUG`, a pop on an empty queue makes the length wrap around." {
+        file "lib/nghttp2_pq.c" {
+            in fn nghttp2_pq_pop {
+                replace {
+                    if (pq->length > 0) {
+                        pq->q[0] = pq->q[pq->length - 1];
+                        pq->q[0]->index = 0;
+                        --pq->length;
+                        bubble_down(pq, 0);
+                    }
+                } => {
+                    nghttp2_pq_entry *item;
+                    assert(pq->length);
+                    if (--pq->length == 0) {
+                        return;
+                    }
+                    item = pq->q[pq->length];
+                    item->index = 0;
+                    nghttp2_pq_sift_down(pq, item);
+                }
+            }
+        }
+        file "lib/nghttp2_pq.h" {
+            comment "Pops item at the top" => "/*\n * nghttp2_pq_pop pops item at the top of |pq|.  The popped item is\n * not freed by this function.  It is undefined if |pq| is empty.\n */"
+        }
+    }
+    step "The scheduler tests each urgency level with `nghttp2_pq_empty` before it calls `nghttp2_pq_top`. It still skips an empty level and returns the item of the first stream that it finds." {
+        step "A local `pq` holds the queue of the level. It replaces the local `ent`, which held the top entry or `NULL`." {
+            file "lib/nghttp2_session.c" { in fn session_sched_get_next_outbound_item {
+                remove { nghttp2_pq_entry *ent; }
+                add { nghttp2_pq *pq; }
+                replace { ent = nghttp2_pq_top($queue); } => { pq = $queue; }
+            } }
+        }
+        step "The empty test guards the call of `nghttp2_pq_top`, so its assertion holds here." {
+            file "lib/nghttp2_session.c" { in fn session_sched_get_next_outbound_item {
+                replace { !ent } => { nghttp2_pq_empty(pq) }
+                replace { nghttp2_struct_of(ent, nghttp2_stream, pq_entry) } => { nghttp2_struct_of(nghttp2_pq_top(pq), nghttp2_stream, pq_entry) }
+            } }
+        }
+    }
+    step "`test_nghttp2_pq` no longer expects `NULL` from `nghttp2_pq_top` on the emptied queue. It still checks that the queue is empty and has size 0." {
+        file "tests/nghttp2_pq_test.c" {
+            in fn test_nghttp2_pq { remove { assert_null(nghttp2_pq_top(&pq)); } }
+        }
+    }
+}
+
+step "`session_sched_reschedule_stream` sifts the stream down in place. Before, it removed the stream from the queue and pushed it again. The penalty only makes the cycle later, so the stream never has to move up." {
+    file "lib/nghttp2_session.c" {
+        in fn session_sched_reschedule_stream {
+            step "The result variable of the push and its assertion go away, because the sift cannot fail." {
+                remove { int rv; }
+                remove { (void)rv; }
+                remove { assert(0 == rv); }
+            }
+            step "The stream stays in the queue while its cycle changes, and one sift then restores the order." {
+                remove { nghttp2_pq_remove(pq, &stream->pq_entry); }
+                replace { rv = nghttp2_pq_push($..args); } => { nghttp2_pq_sift_down($..args); }
+            }
+        }
+    }
+}
+
+step "The compare function gets the type `nghttp2_pq_less`, which takes two `const nghttp2_pq_entry *`. Before, `nghttp2_less` took two `const void *`. `nghttp2_less` stays in `nghttp2_int.h`, but no code uses it now." {
+    step "The queue field and `nghttp2_pq_init` use the new type. The queue header no longer includes `nghttp2_int.h`." {
+        file "lib/nghttp2_pq.h" {
+            add { typedef int (*nghttp2_pq_less)(const nghttp2_pq_entry *lhs, const nghttp2_pq_entry *rhs); }
+            remove { #include "nghttp2_int.h" }
+        }
+        file "lib/nghttp2_pq.h", "lib/nghttp2_pq.c" {
+            rename nghttp2_less => nghttp2_pq_less
+        }
+    }
+    step "The three compare functions take entry pointers. Their bodies and the order that they give stay the same." {
+        file "lib/nghttp2_session.c" {
+            in fn stream_less {
+                replace { const void *lhsx } => { const nghttp2_pq_entry *lhsx }
+                replace { const void *rhsx } => { const nghttp2_pq_entry *rhsx }
+            }
+        }
+        file "tests/nghttp2_pq_test.c" {
+            rewrite { (const void *lhs, const void *rhs) } => { (const nghttp2_pq_entry *lhs, const nghttp2_pq_entry *rhs) }
+        }
+    }
+}
+
+step "`nghttp2_pq_update`, `nghttp2_pq_each`, and their callback type `nghttp2_pq_item_cb` go away. In the library, no code called them." {
+    step "`nghttp2_pq_update` applied a callback to each entry and rebuilt the heap when a key changed. No function that rebuilds the whole heap takes its place." {
+        file "lib/nghttp2_pq.c" { remove fn nghttp2_pq_update }
+        file "lib/nghttp2_pq.h" { remove { void nghttp2_pq_update(nghttp2_pq *pq, nghttp2_pq_item_cb fun, void *arg); } }
+    }
+    step "`nghttp2_pq_each` applied a callback to each entry until one call returned nonzero. The callback type has no user left." {
+        file "lib/nghttp2_pq.c" { remove fn nghttp2_pq_each }
+        file "lib/nghttp2_pq.h" {
+            remove { int nghttp2_pq_each(nghttp2_pq *pq, nghttp2_pq_item_cb fun, void *arg); }
+            remove { typedef int (*nghttp2_pq_item_cb)(nghttp2_pq_entry *item, void *arg); }
+        }
+    }
+    step "The test of `nghttp2_pq_update` and its callback `node_update` go away. The test negated the even keys and expected the new order." {
+        file "tests/nghttp2_pq_test.c" {
+            remove fn node_update
+            remove fn test_nghttp2_pq_update
+        }
+        step "The suite and the test header no longer name the test." {
+            file "tests/nghttp2_pq_test.c" { remove { munit_void_test(test_nghttp2_pq_update) } }
+            file "tests/nghttp2_pq_test.h" { remove { munit_void_test_decl(test_nghttp2_pq_update) } }
+        }
+    }
+}
+
+step "`nghttp2_pq_free` accepts a `NULL` queue and returns at once. It no longer sets `pq->q` to `NULL`, so the queue holds a dangling pointer until the caller initializes it again." {
+    file "lib/nghttp2_pq.c" {
+        in fn nghttp2_pq_free {
+            add { if (!pq) { return; } }
+            remove { pq->q = NULL; }
+        }
+    }
+}
+
+step "The queue gets a new function and a new constant. No code in the library or the tests uses them yet." {
+    step "`nghttp2_pq_clear` sets the length to 0. It keeps the array and its capacity, and it does not change the `index` of the entries." {
+        file "lib/nghttp2_pq.c" { add fn nghttp2_pq_clear }
+        file "lib/nghttp2_pq.h" { add { void nghttp2_pq_clear(nghttp2_pq *pq); } }
+    }
+    step "`NGHTTP2_PQ_BAD_INDEX` is `SIZE_MAX` and marks an entry that is not in a queue. The queue never writes this value, so the owner of the entry must assign it." {
+        file "lib/nghttp2_pq.h" { add macro NGHTTP2_PQ_BAD_INDEX }
+    }
+}
+
+step "`nghttp2_pq_top`, `nghttp2_pq_empty`, and `nghttp2_pq_size` take a `const` queue. A caller with a `const nghttp2_pq *` can now call them." {
+    step "The three definitions take the `const` pointer. `nghttp2_pq_top` still returns a pointer to an entry that is not `const`." {
+        file "lib/nghttp2_pq.c" {
+            in fn nghttp2_pq_top { replace { nghttp2_pq *pq } => { const nghttp2_pq *pq } }
+            in fn nghttp2_pq_empty { replace { nghttp2_pq *pq } => { const nghttp2_pq *pq } }
+            in fn nghttp2_pq_size { replace { nghttp2_pq *pq } => { const nghttp2_pq *pq } }
+        }
+    }
+    step "The three prototypes in the header take the same `const` pointer." {
+        file "lib/nghttp2_pq.h" {
+            replace { nghttp2_pq_entry *nghttp2_pq_top(nghttp2_pq *pq); } => { nghttp2_pq_entry *nghttp2_pq_top(const nghttp2_pq *pq); }
+            replace { int nghttp2_pq_empty(nghttp2_pq *pq); } => { int nghttp2_pq_empty(const nghttp2_pq *pq); }
+            replace { size_t nghttp2_pq_size(nghttp2_pq *pq); } => { size_t nghttp2_pq_size(const nghttp2_pq *pq); }
+        }
+    }
+}
+
+step "The rest of the queue files changes with no effect on behavior." {
+    step "The two structs get tags with the names of their typedefs. Before, both structs were anonymous." {
+        file "lib/nghttp2_pq.h" {
+            replace { typedef struct { size_t index; } nghttp2_pq_entry; } => { typedef struct nghttp2_pq_entry { size_t index; } nghttp2_pq_entry; }
+            replace { typedef struct { $..fields } nghttp2_pq; } => { typedef struct nghttp2_pq { $..fields } nghttp2_pq; }
+        }
+    }
+    step "The source file drops the include of `stdio.h`, which it does not use." {
+        file "lib/nghttp2_pq.c" { remove { #include <stdio.h> } }
+    }
+    step "The header comments now start with the name that they describe. The comment of `nghttp2_pq_remove` adds that the queue must contain the item. Otherwise the behavior is undefined." {
+        file "lib/nghttp2_pq.h" {
+            step "The comments of the struct fields name each field." {
+                comment "The pointer to the pointer" => "/* q is a pointer to an array that stores the items. */"
+                comment "Memory allocator" => "/* mem is a memory allocator. */"
+                comment "The number of items stored" => "/* length is the number of items stored. */"
+                comment "The maximum number of items" => "/* capacity is the maximum number of items this queue can store.\n     This is automatically extended when length is reached to this\n     limit. */"
+                comment "The less function between" => "/* less is the less function to compare items. */"
+            }
+            step "The comments of the functions name each function. The comment of `nghttp2_pq_init` still says `|cmp|`, but the parameter is `less`." {
+                text "Initializes priority queue |pq|" => "nghttp2_pq_init initializes |pq|"
+                comment "Deallocates any resources" => "/*\n * nghttp2_pq_free deallocates any resources allocated for |pq|.  The\n * stored items are not freed by this function.\n */"
+                text "Adds |item| to the priority queue |pq|" => "nghttp2_pq_push adds |item| to |pq|"
+                text "Returns nonzero if the queue |pq|" => "nghttp2_pq_empty returns nonzero if |pq|"
+                text "Returns the number of items in the queue |pq|." => "nghttp2_pq_size returns the number of items |pq| contains."
+                comment "Removes |item| from priority queue" => "/*\n * nghttp2_pq_remove removes |item| from |pq|.  |pq| must contain\n * |item| otherwise the behavior is undefined.\n */"
+            }
+        }
+    }
+}

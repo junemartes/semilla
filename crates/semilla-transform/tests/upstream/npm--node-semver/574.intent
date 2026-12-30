@@ -1,0 +1,5 @@
+step "The `range with 0` test now passes its range `r` to `minSatisfying` and `maxSatisfying`. Before, both calls omitted the range, so `new Range(undefined)` threw and each function returned `null` without reading `r`. Both assertions still expect `null`, now for the range that contains 500000 zeros." {
+    file "test/integration/whitespace.js" {
+        rewrite { t.equal($f(['1.2.3']), null) } => { t.equal($f(['1.2.3'], r), null) }
+    }
+}

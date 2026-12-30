@@ -1,0 +1,12 @@
+step "The file upload sample now limits each uploaded file to 1,048,576 bytes. Before, it set no file size limit, and it keeps uploads in memory. The three upload routes inherit this limit, and a larger file gets status 413." {
+    file "sample/29-file-upload/src/app.module.ts" {
+        add { import { MulterModule } from '@nestjs/platform-express'; }
+        add { imports: […] }
+    }
+}
+
+step "A new e2e test uploads 1,048,577 bytes to `POST /file` and expects status 413. That size is one byte over the limit." {
+    file "sample/29-file-upload/e2e/app/app.e2e-spec.ts" {
+        add { it('should reject a file over the size limit', …); }
+    }
+}

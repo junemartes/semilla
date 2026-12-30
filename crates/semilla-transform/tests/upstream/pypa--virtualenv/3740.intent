@@ -1,0 +1,166 @@
+step "`PyEnvCfg` now refuses to write two kinds of `pyvenv.cfg` that it wrote before. One has a path value that the file cannot record unchanged. The other is too large for CPython 3.11 or later to start with. Both raise `ValueError` before the file changes." {
+    file "src/virtualenv/create/pyenv_cfg.py" {
+        step "The code that builds the text moves from `write` to the new public method `serialize`, which returns the UTF-8 bytes and writes nothing. `write` still checks that the target is a regular file, then writes these bytes. The docstring of `write` names only the size error, but the path error also comes through it." {
+            in fn write { replace { write_file($path, text.encode("utf-8")) } => { write_file($path, self.serialize()) } }
+            step "`serialize` raises `ValueError` when the encoded text has 32,768 bytes or more, `implementation` is `CPython`, and `python-version` is 3.11 or later. A missing `python-version` counts as 3.11. Older CPython versions and other implementations have no limit, as before." {
+                add {
+                    def serialize(self) -> bytes:
+                        …
+                        paths = validated_paths(self.content, self.path)
+                        $..build
+                        encoded: Final[bytes] = $encoded
+                        …
+                        return encoded
+                } {
+                    move { text.encode("utf-8") } to $encoded
+                    step "`serialize` takes each path value from `validated_paths`. The prompt still gets its quotes, and other values stay as they are. Line boundaries in keys and free text still become spaces." {
+                        move {
+                            text = ""
+                            for key, value in self.content.items(): …
+                        } to $build {
+                            replace {
+                                if $isprompt:
+                                    normalized_value = f'"{value}"'
+                                elif key in _PATH_KEYS and os.path.exists(value):
+                                    # abspath rather than realpath keeps symlinked prefixes intact, as venv does (#2770)
+                                    normalized_value = os.path.abspath(value)
+                                else:
+                                    normalized_value = value
+                            } => { normalized_value = f'"{value}"' if $isprompt else paths.get(key, value) }
+                        }
+                    }
+                }
+            }
+            doc fn write
+        }
+        step "The new public function `validated_paths` checks `home`, `executable`, the three `base-*` keys, and `venvlauncher_command`. It still makes the path of an existing file or directory absolute and does not resolve symlinks. It raises `ValueError` with the text `cannot record` when a line boundary or outer whitespace would change the value. Before, line boundaries became spaces and the reader dropped outer whitespace, so the file could name a different location." {
+            add {
+                def validated_paths(…) -> dict[str, str]:
+                    …
+                    for key, value in content.items():
+                        …
+                        normalized_value = $absolute if $exists else value
+                        …
+                    return paths
+            } {
+                move { os.path.abspath(value) } to $absolute
+                move { os.path.exists(value) } to $exists
+            }
+            add { "validated_paths" }
+        }
+    }
+}
+
+step "`Creator.run` now validates the configuration before it deletes or changes the destination. A rejected path or an oversized file leaves an existing environment intact, also with `--clear`. Before, `--clear` deleted the old environment before virtualenv built the new configuration." {
+    file "src/virtualenv/create/creator.py" {
+        step "`run` fills `pyenv_cfg` and calls `serialize` only for its checks; it discards the bytes. The call goes through the `set_pyenv_cfg` of the actual creator, so the check includes the keys that a subclass adds. `run` still calls `set_pyenv_cfg` again after `create`." {
+            in fn run {
+                add {
+                    self.set_pyenv_cfg()
+                    self.pyenv_cfg.serialize()
+                } before { if self.dest.exists() and self.clear: … }
+            }
+        }
+        step "`set_pyenv_cfg` moves above `create` and `add_cachedir_tag`. Its code does not change." {
+            in class Creator { move { def set_pyenv_cfg(self) -> None: … } to before { def create(self) -> None: … } }
+        }
+    }
+}
+
+step "Two patches that CI uses to test the CodeQL queries now fit the new code of `pyenv_cfg.py`. CI applies each patch to a copy of the source and fails when the query of the same name reports nothing." {
+    step "The `LinkFollowingWrite` patch now replaces `write_file` in `write` with `self.path.write_bytes(self.serialize())`. Before, it used `write_text`. The patched code still writes directly to the path without `write_file`." {
+        file ".github/codeql/mutants/LinkFollowingWrite.patch" changed {
+            replace "@@ -103,7 +103,7 @@\n             LOGGER.debug(\"\\t%r\", line)\n             text += line\n             text += \"\\n\"\n-        write_file(self.path, text.encode(\"utf-8\"))\n+        self.path.write_text(text, encoding=\"utf-8\")\n" => "@@ -99,7 +99,7 @@\n         \"\"\"\n         _validate_path(self.path)\n         LOGGER.debug(\"write %s\", self.path)\n-        write_file(self.path, self.serialize())\n+        self.path.write_bytes(self.serialize())\n"
+            replace "def refresh(self) -> OrderedDict[str, str]:\n         \"\"\"Re-read the key-value pairs from the file, discarding in-memory changes." => "def serialize(self) -> bytes:\n         \"\"\"Build the configuration before writing it."
+        }
+    }
+    step "The `MultilinePyvenvCfgValue` patch still removes `collapse_line_boundaries` from the written line. Only its line numbers and context lines change, and its `index` line goes away." {
+        file ".github/codeql/mutants/MultilinePyvenvCfgValue.patch" changed {
+            delete "index 2e0d8692..9ef87885 100644\n"
+            replace "@@ -64,7 +64,7 @@ class PyEnvCfg:\n                 normalized_value = os.path.abspath(value)\n             else:\n                 normalized_value = value\n" => "@@ -99,7 +99,7 @@\n         text = \"\"\n         for key, value in self.content.items():\n             normalized_value = f'\"{value}\"' if key == \"prompt\" and value else paths.get(key, value)\n"
+        }
+    }
+}
+
+step "The fuzz target and the property tests now separate path keys from free text, because a path value can raise `ValueError`." {
+    step "The fuzz target writes random values for `prompt`, `version`, `command`, and `implementation`. It no longer covers the path keys `home` and `base-prefix`." {
+        file "tasks/fuzz_pyenv_cfg.py" {
+            replace { ("home", "prompt", "version", "base-prefix") } => { ("prompt", "version", "command", "implementation") }
+        }
+    }
+    file "tests/property/test_pyenv_cfg.py" {
+        step "The shared strategy `_CONTENTS` no longer generates the six path keys. The CRLF example of the test for invented keys uses `command` in place of `home`." {
+            replace { st.dictionaries(_KEYS, st.text(_PRINTABLE), …) } => {
+                st.dictionaries(
+                    _KEYS.filter(
+                        lambda key: (
+                            key
+                            not in {"home", "executable", "base-prefix", "base-exec-prefix", "base-executable", "venvlauncher_command"}
+                        )
+                    ),
+                    st.text(_PRINTABLE),
+                    …
+                )
+            }
+            replace { {"home": "a\r\nevil = 1"} } => { {"command": "a\r\nevil = 1"} }
+        }
+        step "A new property test writes a path with a random suffix for each of the six keys. The path must read back unchanged, or `write` must raise `ValueError` and create no file." {
+            add fn test_path_value_is_rejected_or_round_trips
+        }
+    }
+}
+
+step "New unit tests check the size limit, the path check, and that a rejected run keeps the existing environment." {
+    file "tests/unit/create/test_creator.py" {
+        step "The size tests use non-ASCII prompts, so they count UTF-8 bytes and not characters." {
+            step "`write` rejects a prompt of 32,768 bytes for CPython 3.11 and 3.14 and keeps the old file. It accepts the same prompt for 3.9 and 3.10." {
+                add fn test_pyenv_cfg_rejects_oversized_cpython_config
+                add fn test_pyenv_cfg_allows_large_older_cpython_config
+            }
+            step "A helper builds a CPython 3.11 configuration of an exact byte size. A file of 32,767 bytes passes, and one of 32,768 bytes raises `ValueError`." {
+                add fn _pyenv_cfg_with_utf8_size
+                add fn test_pyenv_cfg_accepts_utf8_below_limit
+                add fn test_pyenv_cfg_rejects_utf8_at_limit
+            }
+        }
+        step "The path tests give `write` existing directories as path values. For each of the six keys, a line separator, a newline, or a trailing space raises `cannot record` and keeps the old file. Windows skips the newline and the trailing space. A `home` with an accented letter is written unchanged." {
+            add fn test_pyenv_cfg_rejects_unrecordable_path
+            add fn test_pyenv_cfg_preserves_unicode_path
+        }
+        step "The session tests run virtualenv again on an existing environment and expect `ValueError`. A marker file and the old `pyvenv.cfg` must stay the same." {
+            step "One test passes `--clear` with an oversized `--prompt`. It runs only on CPython 3.11 or later." {
+                add fn test_oversized_config_preserves_existing_environment
+            }
+            step "The other test sets an interpreter path with a line boundary in a parent directory. It covers the `builtin` and `venv` creators, with and without `--clear`. It copies the interpreter object before it changes the path." {
+                add fn test_unrecordable_interpreter_preserves_existing_environment
+                add { import copy }
+            }
+        }
+    }
+}
+
+step "The documents describe the two new rejections." {
+    step "The file reference says that virtualenv rejects an interpreter path that `pyvenv.cfg` cannot hold unchanged, before it changes the destination. It also gives the 32 KiB limit for CPython 3.11 and later and names a long `--prompt` as a possible cause." {
+        file "docs/reference/files.rst" changed {
+            insert "Path fields such as ``home`` and ``executable`` must survive this one-line format unchanged. If the selected\ninterpreter's path contains a line boundary or surrounding whitespace that would change its recorded value, virtualenv\nrejects creation before changing the destination, including with ``--clear``. Use an interpreter at a path the file can\nrepresent.\n\n" before "Three keys carry the version, and"
+            insert "For CPython 3.11 and later, virtualenv rejects a ``pyvenv.cfg`` of 32 KiB or more because the interpreter cannot read it\nat startup. A long ``--prompt`` value can reach this limit.\n\n" before "``CACHEDIR.TAG``\n===="
+        }
+    }
+    step "Two changelog entries announce the size limit and the path check as bug fixes." {
+        add file "docs/changelog/+pyvenv-config-size.bugfix.rst"
+        add file "docs/changelog/+reject-interpreter-path-alias.bugfix.rst"
+    }
+    step "The threat model changes its trust boundaries. It still trusts the target interpreter, but not sibling files in an untrusted checkout that contains it. The selected interpreter path is now an untrusted value, like the destination and the prompt." {
+        file ".github/THREAT_MODEL.md" changed {
+            insert " This trust does not extend to sibling\n  files in an untrusted checkout that contains a user-installed interpreter." after "rights with or without virtualenv."
+            replace "A destination path or [`--prompt`][cli-prompt] may\ncome from project metadata the user did not write. Those values must reach `pyvenv.cfg` and the generated scripts as\ndata and must not change the meaning of the file. We put this boundary in scope in [SECURITY.md]" => "A destination path, selected interpreter path or\n[`--prompt`][cli-prompt] may come from project metadata the user did not write. Those values must reach `pyvenv.cfg` and\nthe generated scripts as data and must not change the meaning of the file. We put this boundary in scope in\n[SECURITY.md]"
+        }
+    }
+    step "The threat model also describes the path check as a mitigation. Row T2 says that the writer collapses line boundaries in keys and free text but rejects a path that would change. The text on complete mediation says that this check runs before virtualenv clears or writes an environment." {
+        file ".github/THREAT_MODEL.md" changed {
+            replace "values before writing ([GHSA-9h9j-4vrj-gf7g][ghsa-9h9j])." => "free text ([GHSA-9h9j-4vrj-gf7g][ghsa-9h9j]). It rejects path values that would change when written or read."
+            delete "                                                   " after "exercises the same writer."
+            replace "virtualenv hashes each bundled wheel before\nfirst use" => "It rejects interpreter paths that would change\nunder that conversion or reader-side trimming before it clears or writes an environment. virtualenv hashes each bundled\nwheel before first use"
+        }
+    }
+}

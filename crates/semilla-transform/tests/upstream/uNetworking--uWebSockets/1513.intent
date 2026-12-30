@@ -1,0 +1,195 @@
+step "Mark every type and function of the C header with the new macro `DLL_EXPORT`. On Windows it expands to `__declspec( dllexport )`, so that a shared library needs no `.def` file. On other systems it expands to nothing." {
+    file "capi/libuwebsockets.h" {
+        step "Define `DLL_EXPORT` by `_WIN32`. There is no `dllimport` form, so a Windows program that includes the header also gets `dllexport`." {
+            add { #ifdef _WIN32 … #endif } before { typedef enum { _COMPRESSOR_MASK = 0x00FF, … } uws_compress_options_t; }
+        }
+        step "Put the macro before each `typedef` and each forward declaration of a struct. These lines declare no function or variable, so the macro has nothing to export there." {
+            rewrite { typedef $..d; } => { DLL_EXPORT typedef $..d; }
+            rewrite { struct $s:ident; } => { DLL_EXPORT struct $s; }
+        }
+        step "Put the macro before each function prototype. This edit changes no parameter and no return type." {
+            step "These prototypes return `void` or `void *`." {
+                rewrite { void $..d; } => { DLL_EXPORT void $..d; } where $d != { uws_app_domain(int ssl, uws_app_t *app, const char* server_name) }
+            }
+            step "These prototypes return a number or a `bool`." {
+                step "The return type is `bool` or `size_t`." {
+                    rewrite { bool $f:ident($..p); } => { DLL_EXPORT bool $f($..p); }
+                    rewrite { size_t $f:ident($..p); } => { DLL_EXPORT size_t $f($..p); }
+                }
+                step "The return type is `unsigned int` or `uintmax_t`." {
+                    rewrite { unsigned int $f:ident($..p); } => { DLL_EXPORT unsigned int $f($..p); }
+                    rewrite { uintmax_t $f:ident($..p); } => { DLL_EXPORT uintmax_t $f($..p); }
+                }
+            }
+            step "These prototypes return a type of the library." {
+                step "The return value is a status." {
+                    rewrite { uws_sendstatus_t $f:ident($..p); } => { DLL_EXPORT uws_sendstatus_t $f($..p); }
+                    rewrite { uws_try_end_result_t $f:ident($..p); } => { DLL_EXPORT uws_try_end_result_t $f($..p); }
+                }
+                step "The return value is a pointer to the app or to the loop." {
+                    rewrite { uws_app_t *$f:ident($..p); } => { DLL_EXPORT uws_app_t *$f($..p); }
+                    rewrite { struct us_loop_t *$f:ident($..p); } => { DLL_EXPORT struct us_loop_t *$f($..p); }
+                }
+            }
+        }
+    }
+}
+
+step "Pass a `user_data` pointer from `uws_ws` to every WebSocket callback. This breaks the C API: `uws_ws` and each callback type get one more parameter at the end. The WebSocket programs in `capi/examples` still use the old signatures, so they no longer compile." {
+    step "Declare the new last parameter in the header." {
+        file "capi/libuwebsockets.h" {
+            step "The callback types for open, drain, message, ping, pong, close, and upgrade take `void* user_data`." {
+                rewrite { (*$n:ident)($..p) } => { (*$n)($..p, void* user_data) } where $n in { uws_websocket_handler, uws_websocket_message_handler, uws_websocket_ping_pong_handler, uws_websocket_close_handler, uws_websocket_upgrade_handler }
+            }
+            step "`uws_ws` takes the pointer after `behavior`." {
+                add { void* user_data } after { uws_socket_behavior_t behavior }
+            }
+        }
+    }
+    step "`uws_ws` captures the pointer in each callback, for SSL and non-SSL apps. All sockets of one route get the same pointer. The value of `uws_ws_get_user_data` stays separate, for each socket." {
+        file "capi/libuwebsockets.cpp" {
+            in fn uws_ws {
+                add { void* user_data } after { uws_socket_behavior_t behavior }
+                rewrite { [behavior] } => { [behavior, user_data] }
+                rewrite { behavior.$m:ident($..a); } => { behavior.$m($..a, user_data); }
+            }
+        }
+    }
+}
+
+step "Add a `subscription` callback to `uws_socket_behavior_t`. It runs when a socket subscribes to a topic, unsubscribes from it, or ends with a close frame while it still holds topics. A dropped connection or `uws_ws_close` removes the subscriptions with no such event. The callback is optional: a null pointer installs no handler." {
+    step "Declare the callback type and add it as the last field of the struct. The struct grows, so existing callers must be compiled again." {
+        file "capi/libuwebsockets.h" {
+            add { DLL_EXPORT typedef void (*uws_websocket_subscription_handler)(…); }
+            add { uws_websocket_subscription_handler subscription; } after { uws_websocket_close_handler close; }
+        }
+    }
+    step "Forward the event in the SSL and the non-SSL branch of `uws_ws`. The callback gets the topic with its length, the new subscriber count, the old count, and `user_data`." {
+        file "capi/libuwebsockets.cpp" {
+            in fn uws_ws { add { if (behavior.subscription) … } }
+        }
+    }
+}
+
+step "Take an explicit length for host names and socket paths, so that the caller needs no NUL at the end. This breaks the C API: six functions and two callback types get a `size_t` parameter directly after the string." {
+    step "The functions that listen on a Unix domain socket take `domain_length`." {
+        step "Both functions copy `domain_length` bytes into the path. Before, they read `domain` up to its NUL." {
+            file "capi/libuwebsockets.cpp" {
+                in fn uws_app_listen_domain {
+                    add { size_t domain_length } after { const char *domain }
+                    rewrite { uwsApp->listen($h, domain) } => { uwsApp->listen($h, std::string(domain, domain_length)) }
+                }
+                in fn uws_app_listen_domain_with_options {
+                    add { size_t domain_length } after { const char *domain }
+                    rewrite { uwsApp->listen(options, $h, domain) } => { uwsApp->listen(options, $h, std::string(domain, domain_length)) }
+                }
+            }
+        }
+        step "The listen callback gets the length after `domain`. It still gets the pointer of the caller, not a copy." {
+            file "capi/libuwebsockets.cpp" {
+                rewrite { [handler, domain, $..r] } => { [handler, domain, domain_length, $..r] }
+                rewrite { handler($s, domain, $..r) } => { handler($s, domain, domain_length, $..r) }
+            }
+        }
+        step "The header declares the length in both prototypes and in `uws_listen_domain_handler`." {
+            file "capi/libuwebsockets.h" {
+                rewrite { const char *domain, $..r } => { const char *domain, size_t domain_length, $..r }
+            }
+        }
+    }
+    step "`uws_app_domain` takes `server_name_length` and copies that many bytes into the name. Before, it read the name up to its NUL. In the header, the prototype also moves below the two functions that listen on a socket path." {
+        file "capi/libuwebsockets.cpp" {
+            in fn uws_app_domain {
+                add { size_t server_name_length } after { const char *server_name }
+                rewrite { uwsApp->domain(server_name) } => { uwsApp->domain(std::string(server_name, server_name_length)) }
+            }
+        }
+        file "capi/libuwebsockets.h" {
+            move { void uws_app_domain(…); } to after { void uws_app_listen_domain_with_options(…); } {
+                replace { void uws_app_domain($..p); } => { DLL_EXPORT void uws_app_domain($..p, size_t server_name_length); }
+            }
+        }
+    }
+    step "The three functions that add or remove a server name take `hostname_pattern_length`. `capi/examples/ServerName.c` still calls `uws_add_server_name` without it, so this example no longer compiles." {
+        step "The parameter follows `hostname_pattern` in the definitions and in the prototypes." {
+            file "capi/libuwebsockets.cpp", "capi/libuwebsockets.h" {
+                rewrite { const char *hostname_pattern } => { const char *hostname_pattern, size_t hostname_pattern_length }
+            }
+        }
+        step "Each call copies that many bytes into the pattern. Before, it read the pattern up to its NUL." {
+            file "capi/libuwebsockets.cpp" {
+                rewrite { uwsApp->$m:ident(hostname_pattern) } => { uwsApp->$m(std::string(hostname_pattern, hostname_pattern_length)) }
+                rewrite { uwsApp->addServerName(hostname_pattern, sco) } => { uwsApp->addServerName(std::string(hostname_pattern, hostname_pattern_length), sco) }
+            }
+        }
+    }
+    step "The callback for a missing server name gets `hostname_length`. The wrapper computes it with `strlen`, because the C++ callback gives only a pointer." {
+        file "capi/libuwebsockets.cpp" {
+            rewrite { handler(hostname, user_data) } => { handler(hostname, strlen(hostname), user_data) }
+        }
+        file "capi/libuwebsockets.h" {
+            add { size_t hostname_length } after { const char *hostname }
+        }
+    }
+}
+
+step "Use the `length` argument in three functions that ignored it. Before, they sent the data up to its first NUL: binary data was cut there, and data with no NUL was read past its end." {
+    file "capi/libuwebsockets.cpp" {
+        step "`uws_ws_send_with_options` and `uws_ws_send_first_fragment` now send exactly `length` bytes of the message." {
+            rewrite { std::string_view(message) } => { std::string_view(message, length) }
+        }
+        step "`uws_res_write` now writes exactly `length` bytes of the response body." {
+            rewrite { std::string_view(data) } => { std::string_view(data, length) }
+        }
+    }
+}
+
+step "Apply `ssl_ciphers` when `uws_create_app` makes an SSL app. Before, the function dropped this option without an error. `uws_add_server_name_with_options` still drops it." {
+    file "capi/libuwebsockets.cpp" {
+        in fn uws_create_app { add { sco.ssl_ciphers = options.ssl_ciphers; } }
+    }
+}
+
+step "Let a C program read the client address from an HTTP response. Each new function stores a pointer in `dest` and returns the length of the address." {
+    step "`uws_res_get_remote_address` gives the address as raw bytes, and `uws_res_get_remote_address_as_text` gives it as text. The pointer refers to a static buffer of the thread, so a later address call can overwrite the text or the bytes." {
+        file "capi/libuwebsockets.cpp" {
+            add fn uws_res_get_remote_address
+            add fn uws_res_get_remote_address_as_text
+        }
+        file "capi/libuwebsockets.h" {
+            add { DLL_EXPORT size_t uws_res_get_remote_address(…); }
+            add { DLL_EXPORT size_t uws_res_get_remote_address_as_text(…); }
+        }
+    }
+    step "`uws_res_get_proxied_remote_address` and `uws_res_get_proxied_remote_address_as_text` give the source address that a proxy reports with the PROXY protocol. When no proxy sent an address, the length is 0 and `dest` gets a null pointer." {
+        step "The definitions exist only when the library is built with `UWS_WITH_PROXY`." {
+            file "capi/libuwebsockets.cpp" {
+                add { #ifdef UWS_WITH_PROXY … #endif }
+            }
+        }
+        step "The header has the same condition. A program must define `UWS_WITH_PROXY` itself to see the two prototypes." {
+            file "capi/libuwebsockets.h" {
+                add {
+                    #ifdef UWS_WITH_PROXY
+                    DLL_EXPORT size_t uws_res_get_proxied_remote_address(…);
+                    DLL_EXPORT size_t uws_res_get_proxied_remote_address_as_text(…);
+                    #endif
+                }
+            }
+        }
+    }
+    step "The targets `capi` and `shared` now always define `UWS_WITH_PROXY`. This also compiles the PROXY protocol parser into the HTTP parser of the library. The parser does not check the sender, so any client can set the proxied address. The pull request also moves the `uSockets` submodule to another commit." {
+        step "Pass the flag to the C++ compiler for `libuwebsockets.cpp`." {
+            file "capi/Makefile" changed {
+                insert "-DUWS_WITH_PROXY " before "-c -O3 -std=c++17 -lz -luv -flto -fPIC -I ../src -I ../uSockets/src $(LIBRARY_NAME).cpp\n"
+                insert "-DUWS_WITH_PROXY  " before "-c -O3 -std=c++17 -lz -luv -flto -fPIC -I ../src -I ../uSockets/src $(LIBRARY_NAME).cpp \n"
+            }
+        }
+        step "Pass the flag to the C compiler for the uSockets files too." {
+            file "capi/Makefile" changed {
+                insert "-DUWS_WITH_PROXY " after "capi:\n\t$(MAKE) clean\n\tcd ../uSockets && $(CC) -pthread "
+                insert "-DUWS_WITH_PROXY  " after "shared:\n\t$(MAKE) clean\n\n\tcd ../uSockets && $(CC) -pthread "
+            }
+        }
+    }
+}

@@ -1,0 +1,21 @@
+step "User value closers can still read the request body during cleanup, so the buffered connection reader must stay owned until then. Before, three paths returned the reader to its pool before they released the request context. These paths now release the context first." {
+    file "server.go" {
+        step "serveConnCounted now releases the reader after it releases the writer, the request context and the request stream. A new comment gives the reason." {
+            in fn serveConnCounted {
+                move { if br != nil { releaseReader(s, br) } } to after { if reqStream != nil { releaseRequestStream(reqStream) } } {
+                    add comment "// Request cleanup may still use the reader." before { if br != nil { releaseReader(s, br) } }
+                }
+            }
+        }
+        step "releaseAfterCompression still waits for the compression to finish. It now releases the reader last, after the request context and the request stream." {
+            in fn releaseAfterCompression {
+                move { if br != nil { releaseReader(s, br) } } to after { if reqStream != nil { releaseRequestStream(reqStream) } }
+            }
+        }
+        step "When KeepHijackedConns is false, hijackConnHandler now releases the reader last. The connection close and the request context release come before it. When KeepHijackedConns is true, the handler still does not release the reader." {
+            in fn hijackConnHandler {
+                move { if br, ok := r.(*bufio.Reader); ok && !s.KeepHijackedConns { releaseReader(s, br) } } to after { s.releaseCtx(ctx) }
+            }
+        }
+    }
+}

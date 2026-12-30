@@ -1,0 +1,44 @@
+step "Retiling a pane now checks for space with a tiled pane from anywhere under a node neighbour. Before, it used only the pane pointer of the first child. That pointer is NULL when the first child is a node, and the space check dereferences it." {
+    file "layout.c" {
+        step "The new helper returns the cell itself if it is a tiled leaf. Otherwise it searches the subtree depth-first for the first leaf that is not floating. It returns NULL if there is none." {
+            add fn layout_cell_get_first_tiled
+        }
+        step "`layout_insert_tile` replaces the local `wp` with `lctiled`, a pointer to the leaf cell that the helper finds." {
+            in fn layout_insert_tile {
+                remove { struct window_pane *wp; }
+                replace { struct layout_cell *lcneighbour, $..rest; } => { struct layout_cell *lcneighbour, *lctiled, $..rest; }
+            }
+        }
+        step "The space check gets the pane of that leaf, so it no longer uses a floating first child. It still measures the size of the neighbour cell." {
+            in fn layout_insert_tile {
+                replace {
+                    if (~lcneighbour->type & LAYOUT_WINDOWPANE) wp = TAILQ_FIRST(&lcneighbour->cells)->wp;
+                    else wp = lcneighbour->wp;
+                } => {
+                    lctiled = layout_cell_get_first_tiled(lcneighbour);
+                }
+                replace { layout_split_check_space(wp, $..rest) } => { layout_split_check_space(lctiled->wp, $..rest) }
+            }
+        }
+        step "The comments now say why a node neighbour needs the search for a tiled child. The old text about window and pane options is gone." {
+            in fn layout_insert_tile {
+                comment "and then check if there is enough room" => ""
+                comment "In order to determine if there is enough space" => "/*\n * If the neighbour is a node, a tiled child in the subtree of\n * the neighbour is needed to check for space.\n */"
+            }
+        }
+    }
+}
+
+step "`layout_insert_tile` drops the `lcparent != NULL` test before it sets the other dimension of the cell. Behavior does not change, because the function already returns early when the cell has no parent." {
+    file "layout.c" {
+        in fn layout_insert_tile {
+            replace { if (lcparent != NULL) { $..body layout_resize_set_size$keep1; } } => { $..body layout_resize_set_size$keep1; }
+        }
+    }
+}
+
+step "The file header comment now also calls a sibling node a 'neighbour' when its subtree contains a tiled leaf." {
+    file "layout.c" {
+        text "tiled. A cell's 'split' size refers to the side that is shortened when\nsplitting it, determined by the parent's type." => "tiled or a node that contains a tiled leaf in a subtree. A cell's 'split'\nsize refers to the side that is shortened when splitting it, determined by\nthe parent's type."
+    }
+}

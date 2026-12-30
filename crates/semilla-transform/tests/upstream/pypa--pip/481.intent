@@ -1,0 +1,29 @@
+step "`get_url_rev` now rejects a repository URL that has no `+`, with an `AssertionError` that shows the expected format. Before, `split('+', 1)[1]` raised a bare `IndexError` for such a URL. The command still fails through the generic exception handler, so the user still sees a traceback." {
+    step "The check covers backends that call this base method, for example a `git://` line without `git+` in a requirements file. The pull request names editable lines, but `parse_editable` already completes or rejects those without `+`, except `file:` URLs. `python -O` removes the check." {
+        file "pip/vcs/__init__.py" {
+            in fn get_url_rev {
+                add { assert '+' in self.url, error_message.format(self.url) } before { url = self.url.split('+', 1)[1] }
+            }
+        }
+    }
+    step "The error message always speaks of requirements files. It uses `'{}'.format`, which needs Python 2.7 or 3.1. On Python 2.6, a URL without `+` raises `ValueError` instead. Python 2.4 and 2.5 have no `str.format`, so they raise `AttributeError`." {
+        file "pip/vcs/__init__.py" {
+            in fn get_url_rev {
+                add { error_message = … } before { url = self.url.split('+', 1)[1] }
+            }
+        }
+    }
+}
+
+step "A new test installs a requirements file with a `git://` URL that lacks `git+`, and expects `AssertionError` from `run_pip`. It does not check the message. ScriptTest normally raises `AssertionError` for any failed command, so the test probably also passes without the new check." {
+    file "tests/test_requirements.py" {
+        add { from nose.tools import assert_raises }
+        add fn test_schema_check_in_requirements_file
+    }
+}
+
+step "Add Thomas Fenzl to the list of authors." {
+    file "AUTHORS.txt" changed {
+        insert "Thomas Fenzl\n" before "Thomas Johansson"
+    }
+}

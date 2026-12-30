@@ -1,0 +1,10 @@
+step "Add a regression test for issue #664. The test guards against a change that makes proxy-compare copy a snapshot. Only the test file changes. The library already defines snapshot properties as configurable." {
+    file "tests/snapshot.test.ts" {
+        step "The test file now imports `createProxy` and `getUntracked` directly from `proxy-compare`." {
+            add { import { createProxy, getUntracked } from 'proxy-compare' }
+        }
+        step "For `proxy({ foo: 1 })`, the test expects snapshot property `foo` to be configurable, enumerable, and read-only, with value 1. According to the test comment, a non-configurable property makes proxy-compare copy the object, which costs performance. The test also expects `getUntracked` on a `createProxy` wrapper to return the snapshot itself. That second check alone does not prove that no copy occurred, so the descriptor check is the real guard." {
+            add { it('should not cause proxy-compare to copy', …) }
+        }
+    }
+}

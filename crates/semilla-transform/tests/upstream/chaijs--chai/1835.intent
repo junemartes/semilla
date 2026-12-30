@@ -1,0 +1,11 @@
+step "Correct the first `assert.nestedInclude` example in the JSDoc. The old path ended in `[b]`, but the key in the example object is `b`. The new path `\\\\.a.b` has the same form as the `assert.notNestedInclude` example. Only the comment changes." {
+    file "lib/chai/interface/assert.js" {
+        text "\\\\.a.[b]" => "\\\\.a.b"
+    }
+}
+
+step "Correct the `assert.notMatch` example in the JSDoc. The old value `'foobar'` matches `/^foo/`, so the example assertion would fail. The new value `'barfoo'` does not match, so the assertion passes. Only the comment changes." {
+    file "lib/chai/interface/assert.js" {
+        text "notMatch('foobar'" => "notMatch('barfoo'"
+    }
+}

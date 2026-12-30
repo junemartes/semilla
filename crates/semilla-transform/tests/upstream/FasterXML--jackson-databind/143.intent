@@ -1,0 +1,3 @@
+step "New `TestObjectIdSerialization` tests for issue #138 expect `{\"id\":4,\"objs\":[1,7]}` for `@JsonIdentityReference(alwaysAsId = true)` on an `Obj[]` (`testArraySerialization`) and a `Set<Obj>` (`testCollectionSerialization`). The title reports that collections fail, so the `Set` test reproduces that bug, and the change does not fix it. The message mentions a workaround, but `@JsonSerialize(contentAs = Obj.class)` on the `Set` is commented out and therefore inactive. The class is in the `failing` package, which Surefire excludes in `pom.xml`, so the default test run skips both tests." {
+    add file "src/test/java/com/fasterxml/jackson/failing/TestObjectIdSerialization.java"
+}

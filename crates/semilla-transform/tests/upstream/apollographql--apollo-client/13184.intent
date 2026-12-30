@@ -1,0 +1,24 @@
+step "`ObservableQuery` keeps the previous `data` reference when a new result has deeply equal `data` after masking. Before, masking built a new object when it removed fragment fields, so a refetch with equal data gave a new reference. The pull request names unnecessary `useEffect` callbacks and renders as the effect of the new reference." {
+    step "After `maskResult`, the operator compares the new `data` with the `data` of the previous result in `this.subject`. If the previous `data` is not `undefined` and is deeply equal to the new `data`, the result takes the previous reference. The check does not read the `dataMasking` option, so it also applies to unmasked results. The check is in the operator, not in `maskResult`. If masking removes fields, the promise of `refetch()` still gets separately masked data. If masking changes nothing, the promise can also get the previous reference, because the check changes the shared result object." {
+        file "src/core/ObservableQuery.ts" {
+            add { if (previous.result.data !== undefined && …) { … } } after { result = this.maskResult(result); }
+        }
+    }
+    step "Three new `useQuery` tests refetch a masked query with `dataMasking: true`. Each test expects one render with `loading: true`, one render with `loading: false`, and no more renders. Each test then expects `data` to be the same reference (`toBe`) as before the refetch." {
+        file "src/react/hooks/__tests__/useQuery.test.tsx" {
+            step "The mock returns the same user for both requests." {
+                add { it("preserves referential equality of masked data on refetch with identical results", …); }
+            }
+            step "The refetch changes `age` from 30 to 31. The query component cannot see `age`, because only the masked fragment `UserFields` selects it. The reference must stay the same although the cache data changes." {
+                add { it("preserves referential equality of masked data on refetch when only masked field changes on refetch", …); }
+            }
+            step "The query returns a list of two users, and both requests give the same list. The test covers masked objects inside an array." {
+                add { it("preserves referential equality of masked array data on refetch with identical results", …); }
+            }
+        }
+    }
+}
+
+step "A changeset announces the fix as a patch release of `@apollo/client`." {
+    add file ".changeset/fix-masked-data-referential-equality.md"
+}

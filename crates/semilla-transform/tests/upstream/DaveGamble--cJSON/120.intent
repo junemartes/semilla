@@ -1,0 +1,75 @@
+step "cJSON gets ten public functions that test the type of an item. Each one returns false for a NULL item. Each one ignores the flag bits above the low byte of `type`." {
+    step "The header declares the ten functions with return type `int`." {
+        file "cJSON.h" {
+            add { extern int cJSON_IsInvalid(const cJSON * const item); … extern int cJSON_IsRaw(const cJSON * const item); }
+        }
+    }
+    step "`cJSON_IsInvalid` is true when the low byte of `type` equals `cJSON_Invalid`, which is 0." {
+        file "cJSON.c" { add fn cJSON_IsInvalid }
+    }
+    step "`cJSON_IsFalse` and `cJSON_IsTrue` each match one boolean type. `cJSON_IsBool` is true when the False bit or the True bit is set." {
+        file "cJSON.c" {
+            add fn cJSON_IsFalse
+            add fn cJSON_IsTrue
+            add fn cJSON_IsBool
+        }
+    }
+    step "These three functions match an item of type NULL, number, or string." {
+        file "cJSON.c" {
+            add fn cJSON_IsNull
+            add fn cJSON_IsNumber
+            add fn cJSON_IsString
+        }
+    }
+    step "These three functions match an item of type array, object, or raw JSON." {
+        file "cJSON.c" {
+            add fn cJSON_IsArray
+            add fn cJSON_IsObject
+            add fn cJSON_IsRaw
+        }
+    }
+}
+
+step "A new test checks the type functions on items that also have the `cJSON_StringIsConst` flag. Each function must accept its matching type. Each function except `cJSON_IsBool` must also reject NULL and one item of a different type." {
+    file "tests/misc_tests.c" {
+        add fn typecheck_functions_should_check_type
+        in fn main { add { RUN_TEST(typecheck_functions_should_check_type); } }
+    }
+}
+
+step "cJSON_Utils now calls the new functions where it compared `type` with one type constant. These replacements keep the result of each type check." {
+    step "`cJSONUtils_FindPointerFromObjectTo` tests `object` with the new functions and drops its local `type`. A call with NULL for both arguments now returns an empty string instead of reading through NULL." {
+        file "cJSON_Utils.c" {
+            in fn cJSONUtils_FindPointerFromObjectTo {
+                remove { int type = object->type; }
+                replace { (type & 0xFF) == cJSON_Array } => { cJSON_IsArray(object) }
+                replace { (type & 0xFF) == cJSON_Object } => { cJSON_IsObject(object) }
+            }
+        }
+    }
+    step "Pointer lookup, patch detach, and patch apply use the new functions for their array and object branches." {
+        file "cJSON_Utils.c" {
+            rewrite { ($x->type & 0xFF) == cJSON_Array } => { cJSON_IsArray($x) }
+            rewrite { ($x->type & 0xFF) == cJSON_Object } => { cJSON_IsObject($x) }
+        }
+    }
+    step "The merge patch functions drop their separate NULL tests before the object tests. `cJSON_IsObject` returns false for NULL, so NULL inputs take the same branch as before." {
+        file "cJSON_Utils.c" {
+            replace { !patch || ((patch->type & 0xFF) != cJSON_Object) } => { !cJSON_IsObject(patch) }
+            replace { !target || ((target->type & 0xFF) != cJSON_Object) } => { !cJSON_IsObject(target) }
+            replace { ((to->type & 0xFF) != cJSON_Object) || !from || $from_test } => { !cJSON_IsObject(to) || $from_test }
+            replace { ((from->type & 0xFF) != cJSON_Object) } => { !cJSON_IsObject(from) }
+        }
+    }
+    step "`cJSONUtils_MergePatch` detects a null member with `cJSON_IsNull` and still deletes that key from the target." {
+        file "cJSON_Utils.c" {
+            replace { (patch->type & 0xFF) == cJSON_NULL } => { cJSON_IsNull(patch) }
+        }
+    }
+}
+
+step "Bug: `cJSONUtils_ApplyPatches` now returns 1 when `patches` is an array, so it applies no valid patch list. Before, it returned 1 when `patches` was not an array. A non-NULL value that is not an array now passes the check. The function then applies its children as patches." {
+    file "cJSON_Utils.c" {
+        replace { (patches->type & 0xFF) != cJSON_Array } => { cJSON_IsArray(patches) }
+    }
+}

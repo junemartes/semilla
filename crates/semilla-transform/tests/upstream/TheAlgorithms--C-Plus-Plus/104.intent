@@ -1,0 +1,8 @@
+step "Add an interactive program that keeps a linked list of `int` in a global array of 100 nodes, without pointers or dynamic allocation. Its menu inserts at the front or end, displays, or exits, but no code calls `freeNode` to delete. Insert at the end of an empty list accesses memory outside the array. An insert with all 100 nodes used also does, because `getnode` has no check." {
+    // Nodes link by array index and -1 marks the end. `initialise_list` puts all 100 nodes on the free list.
+    // `insertAtTheEnd` has no case for `head` == -1: it uses `AvailArray[-1]` and does not set `head`.
+    // `freeNode` puts an index on the free list, but does not unlink that node from the linked list.
+    // `display` prints each value followed by `->`, then `-1`.
+    // After non-numeric input or end of input, the menu loop does not stop, because no code checks `cin`.
+    add file "Datastructures/linkedList_implentation_usingArray.cpp"
+}

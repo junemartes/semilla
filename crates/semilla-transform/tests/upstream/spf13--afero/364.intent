@@ -1,0 +1,40 @@
+step "Fix `MemMapFs.Rename` for a directory with contents. Before, it moved only the map keys of the descendants. Each descendant kept its old stored name. The listings of its parent directories also did not change." {
+    file "memmap.go" {
+        step "The new `findDescendants` returns each entry whose path starts with `name` plus the path separator. It sorts them by path depth, so a directory comes before its contents. `Rename` does not reject a new path inside the old directory. The search then also returns the moved directory itself." {
+            add fn findDescendants
+            add { "sort" } before { "strings" }
+        }
+        step "The new `renameDescendants` handles each descendant in that order. It removes the entry from its parent's listing, changes its stored name, stores it under the new path, and registers it with the new parent. It deletes the old keys after the loop, so deeper entries can still find their old parent. It panics if a descendant's parent is missing, for example after `Remove` on that parent." {
+            add fn renameDescendants
+        }
+        step "`renameDescendants` replaces the old loop in `Rename`. The descendants now move before `Rename` releases the write lock. The old loop took that lock separately for each entry." {
+            in fn Rename {
+                remove { for p, fileData := range m.getData() { … } }
+                add { err = m.renameDescendants(oldname, newname) } after { m.getData()[newname] = fileData }
+            }
+        }
+        step "`Rename` now deletes the old path only after the descendants move. So the old parent of each direct child can still be found while that child leaves its listing." {
+            in fn Rename {
+                move { delete(m.getData(), oldname) } to before { m.registerWithParent(fileData, 0) }
+            }
+        }
+    }
+}
+
+step "`Rename` now checks the errors from `unRegisterWithParent` and `renameDescendants` and returns them. These returns keep the write lock. The deferred `RUnlock` then stops the program with a fatal error, so the caller never gets the error. One cause is another goroutine that removes `oldname` before `Rename` gets the write lock." {
+    file "memmap.go" {
+        in fn Rename {
+            replace { m.unRegisterWithParent(oldname) } => {
+                err := m.unRegisterWithParent(oldname)
+                if err != nil { return err }
+            }
+            add { if err != nil { return err } } before { delete(m.getData(), oldname) }
+        }
+    }
+}
+
+step "The new test `TestMemMapFsRename` renames a directory, creates an empty one at the source path, then renames that onto an existing directory. It runs this at several paths derived from the test directory, some with nested directories. It checks that no map key contains the source path, that the first target exists, and that the entry count is unchanged. It does not check stored names or directory listings." {
+    file "memmap_test.go" {
+        add fn TestMemMapFsRename
+    }
+}

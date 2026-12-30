@@ -1,0 +1,47 @@
+step "The GraphQL `print` function now adds the description in one place, before the output of every node. The node `switch` moves to the new function `printWithoutDescription`. `printDescription` still returns an empty string for a node with no description." {
+    file "src/language-graphql/print/index.js" {
+        move { const { node } = path; switch (node.kind) { … } } => {
+            return [
+                printDescription(path, options, print),
+                printWithoutDescription(path, options, print),
+            ];
+        } to fn printWithoutDescription
+    }
+}
+
+step "The individual printers no longer add the description themselves, so it is not printed twice." {
+    step "The field, enum value and input value cases now start their output without the description." {
+        file "src/language-graphql/print/index.js" {
+            rewrite { printDescription(path, options, print), } => { }
+        }
+    }
+    step "The directive, fragment, operation, scalar and variable definition printers drop their description call and the unused import." {
+        file "src/language-graphql/print/directives.js", "src/language-graphql/print/fragment-definition.js", "src/language-graphql/print/operation-definition.js", "src/language-graphql/print/scalar-type.js", "src/language-graphql/print/variable-definition.js" {
+            rewrite { printDescription(path, options, print), } => { }
+            rewrite { import { printDescription } from "./description.js"; } => { }
+        }
+    }
+    step "The shared object type printer now pushes `extend ` only for extension kinds. For definitions, its parts now start with the keyword instead of the description." {
+        file "src/language-graphql/print/object-type.js" {
+            replace {
+                const parts = [
+                    $keep1 ? "extend " : printDescription(path, options, print),
+                    keyword,
+                ];
+            } => {
+                const parts = [];
+                if ($keep1) {
+                    parts.push("extend ");
+                }
+                parts.push(keyword);
+            }
+            remove { import { printDescription } from "./description.js"; }
+        }
+    }
+    step "The union printer drops the description and keeps one `group` instead of two nested ones. The removed outer `group` held only the description and the inner `group`." {
+        file "src/language-graphql/print/union-type.js" {
+            replace { group([printDescription(path, options, print), group([$..parts])]) } => { group([$..parts]) }
+            remove { import { printDescription } from "./description.js"; }
+        }
+    }
+}

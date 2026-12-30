@@ -1,0 +1,15 @@
+step "The tests of the JSON, raw, text, and URL-encoded parsers stop checking for `AsyncLocalStorage`. The package already requires Node.js 18 or later, which has this class." {
+    file "test/json.js", "test/raw.js", "test/text.js", "test/urlencoded.js" {
+        step "Each file reads `AsyncLocalStorage` directly from `require('async_hooks')` and creates each instance from that name." {
+            rewrite { var asyncHooks = tryRequire('async_hooks') } => { var AsyncLocalStorage = require('async_hooks').AsyncLocalStorage }
+            rewrite { new asyncHooks.AsyncLocalStorage() } => { new AsyncLocalStorage() }
+        }
+        step "The `async local storage` suite now always uses `describe`. Before, it used `describe.skip` when the class was not a function." {
+            rewrite { var describeAsyncHooks = … } => { }
+            rewrite { describeAsyncHooks('async local storage', $body) } => { describe('async local storage', $body) }
+        }
+        step "Each file removes its `tryRequire` helper, which returned an empty object when `require` threw. A load error of `async_hooks` now fails the test file." {
+            rewrite { function tryRequire (name) { … } } => { }
+        }
+    }
+}

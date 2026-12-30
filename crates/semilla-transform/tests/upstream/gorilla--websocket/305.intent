@@ -1,0 +1,106 @@
+step "Let `Dialer.Dial` connect through a SOCKS5 proxy. The scheme of the URL from `Dialer.Proxy` now selects the proxy protocol: `socks5` or `http`. Before, `Dial` sent an HTTP `CONNECT` request for every scheme." {
+    step "Wrap the dial function instead of a branch on the proxy after the connection. `Dial` now always dials the WebSocket host, and the wrapper decides how to reach it." {
+        step "Call `d.Proxy` after the dial function is ready. An error from `d.Proxy` still aborts `Dial` before a connection opens. The handshake deadline now starts before this call, so the time in `d.Proxy` counts against `HandshakeTimeout`." {
+            file "client.go" {
+                in fn Dial {
+                    remove { var proxyURL *url.URL }
+                    move { var deadline time.Time … if netDial == nil { … } } to before { if d.Proxy != nil { … } }
+                    add comment "// Get network dial function." before { netDial := d.NetDial }
+                    step "When `d.Proxy` returns a URL, replace `netDial` with the dialer from `proxy_FromURL`. A scheme other than `socks5` or `http` now fails with `proxy: unknown scheme`. This includes an `https` proxy URL, which `Dial` accepted before." {
+                        comment "Check wether the proxy method" => "// If needed, wrap the dial function to connect through a proxy."
+                        replace {
+                            if d.Proxy != nil { proxyURL, err = d.Proxy(req) }
+                            if err != nil { $..check }
+                        } => {
+                            if d.Proxy != nil {
+                                proxyURL, err := d.Proxy(req)
+                                if err != nil { $..check }
+                                if proxyURL != nil {
+                                    dialer, err := proxy_FromURL(proxyURL, netDialerFunc(netDial))
+                                    if err != nil {
+                                        return nil, nil, err
+                                    }
+                                    netDial = dialer.Dial
+                                }
+                            }
+                        } unlike { if err != nil { … } }: "This check is new: it returns the error of proxy_FromURL. The removed check returned the error of http.ReadResponse."
+                    }
+                }
+            }
+        }
+        step "Pass the address of the WebSocket host to `netDial` in all cases. The proxy dialers now choose the address of the proxy themselves." {
+            file "client.go" {
+                in fn Dial {
+                    step "Remove the choice between the proxy address and the host address." {
+                        remove { var targetHostPort string }
+                        remove { if proxyURL != nil { targetHostPort, _ = hostPortNoPort(proxyURL) } else { … } }
+                    }
+                    step "Compute `hostPort` directly before the dial that uses it." {
+                        move { hostPort, hostNoPort := hostPortNoPort(u) } to before { netConn, err := netDial(…) }
+                        replace { netDial("tcp", targetHostPort) } => { netDial("tcp", hostPort) }                    }
+                }
+            }
+        }
+    }
+    step "Set the handshake deadline inside the dial function, before a proxy dialer uses the connection. The deadline thus still limits the exchange with the proxy. If `SetDeadline` fails, the wrapper closes the connection and `Dial` returns the error. With a zero `HandshakeTimeout`, `Dial` no longer calls `SetDeadline` before the handshake." {
+        file "client.go" {
+            in fn Dial {
+                add { if !deadline.Equal(time.Time{}) { … } } after { if netDial == nil { … } }
+                remove { if err := netConn.SetDeadline(deadline); err != nil { … } }
+            }
+        }
+    }
+    step "Move the HTTP proxy code from `Dialer.Dial` to the type `httpProxyDialer` in the new file `proxy.go`. The `CONNECT` request and its Basic credentials stay the same. The package registers this dialer for the scheme `http` only." {
+        step "Take the `CONNECT` exchange out of `Dialer.Dial`. Its code continues in `httpProxyDialer.Dial`, with the changes that the next part names. The two imports served only this code." {
+            file "client.go" {
+                in fn Dial { remove { if proxyURL != nil { connectHeader := make(http.Header) … } } }
+                remove { "bufio" }
+                remove { "encoding/base64" }
+            }
+        }
+        step "`httpProxyDialer.Dial` dials the proxy, sends `CONNECT` for `addr`, and returns the open connection after a 200 response. A failed write of the request now returns its error. Before, the code ignored that error and tried to read the response. The method closes the connection before each error return after the dial." {
+            add file "proxy.go" unlike { credential := base64.StdEncoding }: "This code is not new: it moved from Dialer.Dial. A move statement into this new file loses its license comment in the replay, so the file is stated whole."
+        }
+    }
+    step "Add a generated copy of `golang.org/x/net/proxy` in the package `websocket`, with the prefix `proxy_` on its top-level names. The copy avoids a dependency on `golang.org/x/net`. `Dialer.Dial` enters this code through `proxy_FromURL` and the dialer that it returns. No code calls `proxy_FromEnvironment`, so `ALL_PROXY` has no effect." {
+        step "The SOCKS5 dialer offers password authentication only for a user name of 1 to 255 bytes and a password below 256 bytes. It sends a host name to the proxy without a local lookup. A failed exchange closes the connection and returns an error. A `socks5` URL gets no default port, because `proxy_FromURL` passes `u.Host` unchanged." {
+            add file "x_net_proxy.go"
+        }
+    }
+}
+
+step "Test the SOCKS5 dialer, and correct the HTTP proxy tests." {
+    step "Add `TestSocksProxyDial`. A local listener acts as a SOCKS5 proxy and forwards the bytes to the requested address. The test checks the greeting without authentication, the connect request for an IPv4 address, and an echoed message. It does not cover password authentication, host names, IPv6, or a proxy failure." {
+        file "client_server_test.go" {
+            add fn TestSocksProxyDial
+            step "Import the packages that the listener needs." {
+                add { "bytes" }
+                add { "encoding/binary" }
+                add { "net" }
+            }
+        }
+    }
+    step "Use the `http` URL of the test server as the proxy URL in both HTTP proxy tests. The old value had the scheme `ws`, which `proxy_FromURL` refuses." {
+        file "client_server_test.go" {
+            rewrite { surl, _ := url.Parse(s.URL) } => { surl, _ := url.Parse(s.Server.URL) }
+        }
+    }
+    step "Set the proxy on a local copy of `cstDialer` in both HTTP proxy tests. Before, the tests changed the package variable and then set its `Proxy` to `http.ProxyFromEnvironment`. The initial value was nil." {
+        file "client_server_test.go" {
+            in fn TestProxyDial { add { cstDialer := cstDialer } before { cstDialer.Proxy = http.ProxyURL(surl) } }
+            in fn TestProxyAuthorizationDial { add { cstDialer := cstDialer } before { cstDialer.Proxy = http.ProxyURL(surl) } }
+            rewrite { cstDialer.Proxy = http.ProxyFromEnvironment } => { }
+        }
+    }
+    step "Give `cstDialer` a `HandshakeTimeout` of 30 seconds. A test that uses this value now fails after this time when the handshake hangs. Before, it had no limit." {
+        file "client_server_test.go" {
+            add { HandshakeTimeout: 30 * time.Second }
+        }
+    }
+}
+
+step "Correct the comment of `DefaultDialer`. It no longer says that all fields have zero values. `Proxy` is `http.ProxyFromEnvironment`, before and after this change." {
+    file "client.go" {
+        text "set to the default zero values" => "set to the default values"
+    }
+}

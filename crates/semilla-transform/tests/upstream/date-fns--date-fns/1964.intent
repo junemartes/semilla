@@ -1,0 +1,50 @@
+step "Migrate the `addMilliseconds` source from JavaScript to TypeScript. The runtime logic stays the same." {
+    step "The source file `addMilliseconds/index.js` is renamed to `index.ts`." {
+        file "src/addMilliseconds/index.js" => "src/addMilliseconds/index.ts"
+    }
+    step "`addMilliseconds` now declares `dirtyDate` as `Date | number` and `dirtyAmount` as `number`. It declares a `Date` return value." {
+        file "src/addMilliseconds/index.ts" changed {
+            replace "(dirtyDate, dirtyAmount) {" => "(\n  dirtyDate: Date | number,\n  dirtyAmount: number\n): Date {"
+        }
+    }
+    step "The local variables `timestamp` and `amount` change from `var` to `const`." {
+        file "src/addMilliseconds/index.ts" changed {
+            replace "var timestamp" => "const timestamp"
+            replace "var amount" => "const amount"
+        }
+    }
+    step "The usage example in the doc comment declares `result` with `const` instead of `var`." {
+        file "src/addMilliseconds/index.ts" changed {
+            replace "var result" => "const result"
+        }
+    }
+}
+
+step "Move the `addMilliseconds` tests to TypeScript. The test inputs and expected values stay the same. `testWithoutLocales.js` matches only `test.js`, so the static test bundle no longer includes these tests." {
+    file "src/addMilliseconds/test.js" => "src/addMilliseconds/test.ts" {
+        step "The tests import `assert` from the `assert` module instead of `power-assert`." {
+            replace { import assert from 'power-assert' } => { import assert from 'assert' }
+        }
+        step "The date comparisons use `assert.deepStrictEqual` instead of the loose `assert.deepEqual`." {
+            rewrite { assert.deepEqual($..args) } => { assert.deepStrictEqual($..args) }
+        }
+        step "Each `var` declaration in the tests becomes `const`." {
+            rewrite { var $n = $v; } => { const $n = $v; }
+        }
+        step "The comment `$ExpectedMistake` on the string amount `'750'` becomes `//@ts-expect-error`." {
+            comment "$ExpectedMistake" => "//@ts-expect-error"
+        }
+        step "New `//@ts-expect-error` comments mark the two calls with fewer than two arguments. The tests still expect `TypeError` from these calls." {
+            add comment "//@ts-expect-error" before { assert.throws(addMilliseconds.bind(null), TypeError) }
+            add comment "//@ts-expect-error" before { assert.throws(addMilliseconds.bind(null, 1), TypeError) }
+        }
+        step "New `//@ts-expect-error` comments stand above `assert(result instanceof Date && isNaN(result))` in the two `Invalid Date` tests. The assertions do not change." {
+            in stmt { it('returns `Invalid Date` if the given date is invalid', …) } {
+                add comment "//@ts-expect-error" before { assert(…) }
+            }
+            in stmt { it('returns `Invalid Date` if the given amount is NaN', …) } {
+                add comment "//@ts-expect-error" before { assert(…) }
+            }
+        }
+    }
+}

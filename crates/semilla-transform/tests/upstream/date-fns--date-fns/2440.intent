@@ -1,0 +1,38 @@
+step "Move `differenceInISOWeekYears` from JavaScript to TypeScript. The function returns the same results as before." {
+    step "`index.ts` replaces `index.js`. The same imports and the documented function move there. Both date parameters now have the type `Date | number`, and the return type is `number`." {
+        remove file "src/differenceInISOWeekYears/index.js"
+        file "src/differenceInISOWeekYears/index.js" {
+            move { import toDate from '../toDate/index' … import requiredArgs from '../_lib/requiredArgs/index' } to file "src/differenceInISOWeekYears/index.ts" at start
+            move { export default function differenceInISOWeekYears … } to file "src/differenceInISOWeekYears/index.ts" {
+                replace { export default function differenceInISOWeekYears(dirtyDateLeft, dirtyDateRight) { $..body } } => { export default function differenceInISOWeekYears(dirtyDateLeft: Date | number, dirtyDateRight: Date | number): number { $..body } }
+            }
+        }
+    }
+    step "Replace `var` with `const`, except for `dateLeft`. `dateLeft` uses `let` because the function assigns it again." {
+        file "src/differenceInISOWeekYears/index.js" {
+            replace { var dateLeft = $v } => { let dateLeft = $v }
+            rewrite { var $n = $v } => { const $n = $v } except in let dateLeft
+        }
+    }
+    step "`isLastISOWeekYearNotFull` is now 0 or 1 through `Number(…)`, not a boolean. The subtraction from `difference` gives the same value as before, without an implicit conversion." {
+        file "src/differenceInISOWeekYears/index.js" {
+            wrap { compareAsc(dateLeft, dateRight) === -sign } => { Number(…) }
+        }
+    }
+}
+
+step "Move the tests to TypeScript. The test inputs and assertions stay the same. `function()` callbacks are reformatted to `function ()`." {
+    step "`test.ts` replaces `test.js`. The test suite moves there, and the `// @flow` marker goes away." {
+        remove file "src/differenceInISOWeekYears/test.js"
+        file "src/differenceInISOWeekYears/test.js" {
+            move { import assert from 'power-assert' } to file "src/differenceInISOWeekYears/test.ts" at end {
+                add comment "/* eslint-env mocha */" before { import assert from 'power-assert' }
+            }
+            move { import differenceInISOWeekYears from '.' } to file "src/differenceInISOWeekYears/test.ts" at end
+            move { describe('differenceInISOWeekYears', …) } to file "src/differenceInISOWeekYears/test.ts" at end {
+                rewrite { var $n = $v } => { const $n = $v }
+                replace { function isNegativeZero(x) { $..body } } => { function isNegativeZero(x: number): boolean { $..body } }
+            }
+        }
+    }
+}

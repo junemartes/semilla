@@ -1,0 +1,63 @@
+step "`DestinationParser.parse` now accepts an IPv6 address between brackets, such as `[2001:db8::1]:8080`. The returned host has no brackets. A missing port gives `defaultPort`." {
+    step "The new pattern reads any non-empty text between `[` and `]` as the host, with an optional `:port`. It does not check that this text is an IPv6 address." {
+        file "src/main/java/net/logstash/logback/appender/destination/DestinationParser.java" {
+            add { private static final Pattern DESTINATION_IPV6_PATTERN = …; }
+        }
+    }
+    step "`parse` tries the bracket pattern first and uses the plain pattern only when it does not match. So `[2001:db8::1]:` reaches the plain pattern and fails with `unparseable port`." {
+        file "src/main/java/net/logstash/logback/appender/destination/DestinationParser.java" {
+            replace { Matcher matcher = $plain; } => {
+                Matcher matcher = DESTINATION_IPV6_PATTERN.matcher(entry);
+                if (!matcher.matches()) {
+                    matcher = $plain;
+                }
+            }
+        }
+    }
+    step "Two new tests parse `[2001:db8::1]` between spaces. They expect port 8080 when the input gives it, and the default port 1 without it." {
+        file "src/test/java/net/logstash/logback/appender/destination/DestinationParserTest.java" {
+            add fn testIPv6_WithPort
+            add fn testIPv6_DefaultPort
+        }
+    }
+}
+
+step "In the plain pattern, the host now ends before the first colon, and a colon must have a port after it. Before, `localhost:` and `:8080` became host names with the default port. Now both throw `IllegalArgumentException`." {
+    step "The pattern also no longer skips whitespace, because `parse` now removes spaces before the match." {
+        file "src/main/java/net/logstash/logback/appender/destination/DestinationParser.java" {
+            replace { "^\\s*(\\S+?)\\s*(:\\s*(\\S+)\\s*)?$" } => { "^([^:]+)(:(.+))?$" }
+        }
+    }
+    step "A new test expects `IllegalArgumentException` for the input ` localhost: `." {
+        file "src/test/java/net/logstash/logback/appender/destination/DestinationParserTest.java" {
+            add fn testParse_Single_MissingPortAfterColon
+        }
+    }
+}
+
+step "`parse` now removes each space character from the whole input, then splits at each comma. So spaces inside a host or port disappear, and `local host:80 80` becomes `localhost` with port 8080. Tabs and line breaks are no longer trimmed: they can stay in a host name or make an entry fail. So the multi-line `<destination>` example in the README now gives host names that start with a line break." {
+    file "src/main/java/net/logstash/logback/appender/destination/DestinationParser.java" {
+        replace { destinations.trim() } => { destinations.replace(" ", "") }
+        replace { "\\s*,\\s*" } => { "," }
+    }
+}
+
+step "Two new tests parse the IPv4 address `192.168.1.1` between spaces. They expect port 8080 when the input gives it, and the default port 1 without it." {
+    file "src/test/java/net/logstash/logback/appender/destination/DestinationParserTest.java" {
+        add fn testIPv4_WithPort
+        add fn testIPv4_DefaultPort
+    }
+}
+
+step "The documentation now describes the `host[:port]` format, with bracketed IPv6 addresses and a port from 0 to 65535." {
+    step "The Javadoc of `parse` lists the host forms and the port rules. The sentence about `defaultPort` moves into the port rule." {
+        file "src/main/java/net/logstash/logback/appender/destination/DestinationParser.java" {
+            doc fn parse
+        }
+    }
+    step "The README adds the same host and port rules before the text about `connectionStrategy`." {
+        file "README.md" changed {
+            insert "Destinations are expressed using the following format: `host[:port]` where:\n- `host` can be a hostname (eg. `localhost`) , an IPv4 address (eg. `192.168.1.1`) or an IPv6 address enclosed between brackets (eg. `[2001:db8::1]`).\n- `port` is optional and, if specified, must be prefixed by a colon (`:`). It must be a valid integer value between `0` and `65535`.\n\n\n" before "The appender uses a `connectionStrategy` to determine:"
+        }
+    }
+}

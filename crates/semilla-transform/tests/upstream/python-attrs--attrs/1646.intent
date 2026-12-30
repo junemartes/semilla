@@ -1,0 +1,22 @@
+step "With `recurse=True`, `astuple()` now skips `has()` for a dict key or value whose exact type is in `_ATOMIC_TYPES`. Before, it called `has()` on each key and value. Subclasses of atomic types still go to `has()`. The new set lookup hashes the type, so a key or value whose class has an unhashable metaclass now raises `TypeError` here." {
+    file "src/attr/_funcs.py" {
+        in fn astuple {
+            rewrite { has($x.__class__) } => { type($x) not in _ATOMIC_TYPES and has($x.__class__) } where $x in { kk, vv }
+        }
+    }
+}
+
+step "Two new tests check the `astuple()` result for `dict` and `OrderedDict` attributes, with `retain_collection_types` off and on. They check results only, not whether `astuple()` calls `has()`." {
+    file "tests/test_funcs.py" {
+        step "This test checks that an `int` subclass value keeps its type and an _attrs_ instance value becomes a tuple. It also checks the mapping type of the result." {
+            add fn test_dict_atomic_and_subclass in class TestAsTuple
+        }
+        step "This test checks that a mapping with `int` keys and `str` values compares equal after conversion. It also checks the mapping type of the result." {
+            add fn test_dict_atomic_keys in class TestAsTuple
+        }
+    }
+}
+
+step "A changelog fragment announces faster `astuple()` for dictionary keys and values of exact atomic types." {
+    add file "changelog.d/1646.change.md"
+}

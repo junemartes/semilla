@@ -1,0 +1,95 @@
+step "The internal query and parameter functions now take `[]driver.NamedValue` instead of `[]driver.Value`. Three of the four query and exec context methods then pass their arguments through without a copy." {
+    step "The new helper `toNamedValue` allocates a slice for `[]driver.Value` arguments. It sets each `Ordinal` to the position, starting at 1, and leaves `Name` empty." {
+        file "conn.go" { add fn toNamedValue }
+    }
+    step "The query functions of the connection and of the statement now accept named values." {
+        file "conn.go" {
+            in fn conn.query { replace { args []driver.Value } => { args []driver.NamedValue } }
+            in fn stmt.query { replace { v []driver.Value } => { v []driver.NamedValue } }
+        }
+    }
+    step "`stmt.exec` reads `.Value` of each argument for the NULL test and for text encoding. The 65535 parameter limit does not change." {
+        file "conn.go" {
+            in fn stmt.exec {
+                replace { v []driver.Value } => { v []driver.NamedValue }
+                replace { x == nil } => { x.Value == nil }
+                replace { encode(&cn.parameterStatus, x, $t) } => { encode(&cn.parameterStatus, x.Value, $t) }
+            }
+        }
+    }
+    step "The binary parameter functions read `.Value` to detect `[]byte`, to send NULL, and to encode. `Name` and `Ordinal` are not read, so parameters stay in slice order." {
+        file "conn.go" {
+            in fn sendBinaryModeQuery { replace { args []driver.Value } => { args []driver.NamedValue } }
+            in fn sendBinaryParameters {
+                replace { args []driver.Value } => { args []driver.NamedValue }
+                replace { x.([]byte) } => { x.Value.([]byte) }
+                replace { x == nil } => { x.Value == nil }
+                replace { binaryEncode(&cn.parameterStatus, x) } => { binaryEncode(&cn.parameterStatus, x.Value) }
+            }
+        }
+    }
+}
+step "The methods that still receive `[]driver.Value` convert it with `toNamedValue`. This conversion is a new allocation on these paths." {
+    step "`conn.Query` and `stmt.Query` convert their arguments before the internal query." {
+        file "conn.go" {
+            in fn conn.Query { replace { cn.query(query, args) } => { cn.query(query, toNamedValue(args)) } }
+            in fn stmt.Query { replace { st.query(v) } => { st.query(toNamedValue(v)) } }
+        }
+    }
+    step "`conn.Exec` converts only when `binaryParameters` is set and there are arguments. With arguments and without that setting, it calls `stmt.Exec`, which does its own conversion." {
+        file "conn.go" {
+            in fn conn.Exec { replace { cn.sendBinaryModeQuery(query, args) } => { cn.sendBinaryModeQuery(query, toNamedValue(args)) } }
+        }
+    }
+}
+step "`QueryContext` on the connection and on the statement now passes its named values straight to the internal query. It no longer allocates a `[]driver.Value` copy." {
+    step "`conn.QueryContext` drops its copy loop and passes `args` to `conn.query`." {
+        file "conn_go18.go" {
+            in fn conn.QueryContext {
+                remove { list := make([]driver.Value, len(args)) }
+                remove { for i, nv := range args { … } }
+                replace { cn.query(query, list) } => { cn.query(query, args) } unlike { cn . query ( query , … ) }: "a separate caller; it only passes its own args instead of the copy"
+            }
+        }
+    }
+    step "`stmt.QueryContext` drops its copy loop and passes `args` to `stmt.query`." {
+        file "conn_go18.go" {
+            in fn stmt.QueryContext {
+                remove { list := make([]driver.Value, len(args)) }
+                remove { for i, nv := range args { … } }
+                replace { st.query(list) } => { st.query(args) }
+            }
+        }
+    }
+}
+step "The execution logic moves from `stmt.Exec` to `stmt.ExecContext`, so `ExecContext` no longer copies its arguments. `conn.ExecContext` does not change: it still copies to `[]driver.Value`. With arguments, `conn.Exec` then converts them back, so that path now allocates one slice more than before." {
+    step "`stmt.ExecContext` now checks the connection error, sends the arguments and reads the response itself. It still starts the cancel watch first. Its results get names, so `errRecover` can set the returned error." {
+        move {
+            if err := st.cn.err.get(); err != nil {
+                return nil, err
+            }
+            defer st.cn.errRecover(&err)
+            st.exec(v)
+            res, _, err = st.cn.readExecuteResponse("simple query")
+            return res, err
+        } to after { if finish := st.watchCancel(ctx); finish != nil { defer finish() } } {
+            replace { st.exec(v) } => { st.exec(args) }
+        }
+        file "conn_go18.go" {
+            in fn stmt.ExecContext {
+                remove { list := make([]driver.Value, len(args)) }
+                remove { for i, nv := range args { … } }
+                remove { return st.Exec(list) }
+                replace { (driver.Result, error) } => { (res driver.Result, err error) }
+            }
+        }
+    }
+    step "`stmt.Exec` now only converts its arguments and calls `ExecContext` with `context.Background()`. That context cannot be canceled, so no cancel watch starts. Its result names go away." {
+        file "conn.go" {
+            in fn stmt.Exec {
+                add { return st.ExecContext(context.Background(), toNamedValue(v)) }
+                replace { (res driver.Result, err error) } => { (driver.Result, error) }
+            }
+        }
+    }
+}

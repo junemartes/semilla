@@ -1,0 +1,108 @@
+step "The internal print functions now return `cJSON_bool` instead of a pointer into the print buffer. They return `false` in the cases where they returned `NULL` before. The printed text still goes into the `printbuffer`." {
+    step "The definitions of `print_value`, `print_array`, `print_object`, `print_number`, `print_string_ptr` and `print_string` declare the new return type. The prototypes of the first three declare it too." {
+        file "cJSON.c" {
+            rewrite { static unsigned char *$f($..p); } => { static cJSON_bool $f($..p); } where $f in { print_value, print_array, print_object }
+            rewrite { static unsigned char *$f($..p) $b:block } => { static cJSON_bool $f($..p) $b } where $f in { print_number, print_string_ptr, print_string, print_value, print_array, print_object }
+        }
+    }
+    step "Where `print_number`, `print_string_ptr`, `print_value`, `print_array` and `print_object` returned `NULL` for a failure, they now return `false`." {
+        file "cJSON.c" {
+            in fn print_number { rewrite { return NULL; } => { return false; } }
+            in fn print_string_ptr { rewrite { return NULL; } => { return false; } }
+            in fn print_value { replace { return NULL; } => { return false; } }
+            in fn print_array { rewrite { return NULL; } => { return false; } }
+            in fn print_object { rewrite { return NULL; } => { return false; } }
+        }
+    }
+    step "On success, `print_number` and `print_string_ptr` now return `true` instead of a pointer." {
+        file "cJSON.c" {
+            in fn print_number { replace { return output_buffer->buffer; } => { return true; } }
+            in fn print_string_ptr { rewrite { return output; } => { return true; } }
+        }
+    }
+    step "`print_array` and `print_object` now return `true` on success. They no longer save the start offset, which they used only to build the returned pointer." {
+        file "cJSON.c" {
+            in fn print_array {
+                remove { unsigned char *output = NULL; }
+                remove { size_t output_offset = 0; }
+                remove { output_offset = output_buffer->offset; } keep comment
+                remove { output = output_buffer->buffer + output_offset; }
+                replace { return output; } => { return true; }
+            }
+            in fn print_object {
+                remove { unsigned char *output = NULL; }
+                remove { size_t output_offset = 0; }
+                remove { output_offset = output_buffer->offset; } keep comment
+                remove { output = (output_buffer->buffer) + output_offset; }
+                replace { return output; } => { return true; }
+            }
+        }
+    }
+    step "`print`, `print_array` and `print_object` now test the boolean result. `cJSON_PrintPreallocated` returns it directly. Their behavior does not change." {
+        file "cJSON.c" {
+            rewrite { $f($..a) == NULL } => { !$f($..a) } where $f in { print_value, print_string_ptr }
+            replace { return print_value($..a) != NULL; } => { return print_value($..a); }
+        }
+    }
+}
+
+step "`print_value` now returns directly from each `switch` case instead of using `break` and one final `return output`. Each type succeeds or fails as before." {
+    file "cJSON.c" {
+        in fn print_value {
+            step "The `null`, `false`, `true` and raw cases return `false` at once when `ensure` returns `NULL`. Otherwise they copy the text and return `true`." {
+                rewrite { if (output != NULL) { $copy:stmt } } => { if (output == NULL) { return false; } $copy return true; }
+            }
+            step "The number, string, array and object cases return the result of their print function." {
+                rewrite { output = $f($..a); } => { return $f($..a); } where $f in { print_number, print_string, print_array, print_object }
+            }
+            step "A raw item with no `valuestring` and an unknown type return `false`." {
+                rewrite { output = NULL; } => { return false; }
+            }
+            step "The `break` statements and the final `return output` go away because each case now returns." {
+                rewrite { break; } => { }
+                remove { return output; }
+            }
+        }
+    }
+}
+
+step "`cJSON_PrintBuffered` now returns the start of the print buffer on success, and still `NULL` when `print_value` fails. Before, it returned the pointer from `print_value`. For a top-level number that used `%f`, or NaN or Infinity, that pointer was the end of the text. The caller then got an empty string that it could not safely free." {
+    file "cJSON.c" {
+        in fn cJSON_PrintBuffered {
+            replace { return (char*)print_value($..a); } => {
+                if (!print_value($..a))
+                {
+                    return NULL;
+                }
+
+                return (char*)p.buffer;
+            }
+        }
+    }
+}
+
+step "`trim_trailing_zeroes` now returns `true` instead of a pointer to the new string terminator. It returns `false` instead of `NULL` for a missing or empty buffer." {
+    file "cJSON.c" {
+        replace { static unsigned char *trim_trailing_zeroes($..p) $b:block } => { static cJSON_bool trim_trailing_zeroes($..p) $b }
+        in fn trim_trailing_zeroes {
+            replace { return NULL; } => { return false; }
+            replace { return content + offset; } => { return true; }
+        }
+    }
+}
+
+step "The tests use the boolean results." {
+    step "The tests of `print_array`, `print_object`, `print_number`, `print_string_ptr` and `print_value` now assert a true result instead of a non-null pointer." {
+        file "tests/print_array.c", "tests/print_object.c", "tests/print_number.c", "tests/print_string.c", "tests/print_value.c" {
+            rewrite { TEST_ASSERT_NOT_NULL_MESSAGE($f($..a), $m) } => { TEST_ASSERT_TRUE_MESSAGE($f($..a), $m) } where $f in { print_array, print_object, print_number, print_string_ptr, print_value }
+        }
+    }
+    step "The trim test now asserts that `trim_trailing_zeroes` returns true. It reads the terminator at `buffer.offset` instead of through the returned pointer." {
+        file "tests/print_number.c" {
+            in fn trim_trailing_zeroes_should_trim_trailing_zeroes {
+                remove { unsigned char *pointer = NULL; }
+                replace { pointer = $keep1; TEST_ASSERT_EQUAL_UINT8('\0', *pointer); } => { TEST_ASSERT_TRUE($keep1); TEST_ASSERT_EQUAL_UINT8('\0', buffer.buffer[buffer.offset]); }
+            }
+        }
+    }
+}

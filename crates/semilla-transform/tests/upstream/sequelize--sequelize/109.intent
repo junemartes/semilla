@@ -1,0 +1,61 @@
+step "Accept a function as a validator of a model field. When the function throws an error, `validate()` reports the error message as a failure of the field. Before, `validate()` never called the function. It looked up only the key in node-validator and threw `Invalid validator function: <key>` for an unknown key." {
+    file "lib/model.js" {
+        step "The type of the validator setting now selects the method to call. For a function, `this` is the model instance and the field value is the only argument. The key of a function is not looked up. A function under a built-in name such as `isEmail` thus runs instead of the built-in check." {
+            wrap {
+                var fn_args = details.hasOwnProperty("args") ? details.args : []
+                …
+                if (!Utils._.isFunction(validator[validatorType]))
+                    throw new Error("Invalid validator function: " + validatorType)
+            } => {
+                var is_custom_fn = false  // if true then it's a custom validation method
+                var fn_method = null      // the validation function to call
+                var fn_args = []          // extra arguments to pass to validation function
+                var fn_msg = ""           // the error message to return if validation fails
+
+                // is it a custom validator function?
+                if (Utils._.isFunction(details)) {
+                    is_custom_fn = true
+                    fn_method = Utils._.bind(details, self, value)
+                }
+                // is it a validator module function?
+                else {
+                    …
+                    // bind to validator obj
+                    fn_method = Utils._.bind(v[validatorType], v)
+                }
+            }
+        }
+        step "Each other setting still uses node-validator, with the same `args` and `msg` defaults. An unknown key still throws `Invalid validator function` out of `validate()`." {
+            step "The branch assigns `fn_args` and `fn_msg`, which are now declared before it." {
+                replace { var fn_args = $a } => { fn_args = $a }
+                replace { var fn_msg = $m } => { fn_msg = $m }
+                comment "validator arguments" => "// extra args"
+            }
+            step "The local variable `validator` is now `v`." {
+                rename local validator => v
+                add comment "// check method exists" before { var validator = Validator.check(value, fn_msg) }
+            }
+        }
+        step "Both kinds of validator run in the same `try` block. `fn_method` is already bound, so `apply` gets `null` as `this`. Only a thrown error counts as a failure: the return value of a custom function is ignored." {
+            replace { validator[validatorType].apply(validator, fn_args) } => { fn_method.apply(null, fn_args) }
+        }
+        step "The message of a custom function goes into the result unchanged. A node-validator message with no custom `msg` still gets the suffix `: <field>`." {
+            replace { if (!fn_msg) $s } => { if (!fn_msg && !is_custom_fn) $s }
+        }
+    }
+}
+
+step "Test custom validators, and put the validation specs at the top level." {
+    file "spec/model.spec.js" {
+        step "The `Validations` suite is no longer inside a second `Model` suite. Its table of checks and its assertions stay the same." {
+            move { describe('Validations', …) } to before { describe('Model', function() { describe('Validations', …) }) }
+            remove { describe('Model', function() { describe('Validations', …) }); }
+        }
+        step "The title of the existing test now says that it covers the node-validator methods." {
+            replace { 'should correctly validate according to supplied rules' } => { 'should correctly validate using node-validator methods' }
+        }
+        step "A new test defines a `name` field with a custom function that throws unless the value is the string `2`. The value `3` must give exactly `name should equal '2'`, with no field suffix. The value `2` must give `null`." {
+            add { it('should correctly validate using custom validation methods', …); } after { it('should correctly validate according to supplied rules', …); }
+        }
+    }
+}

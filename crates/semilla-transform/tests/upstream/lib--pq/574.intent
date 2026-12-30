@@ -1,0 +1,15 @@
+step "`TestCloseBadConn` now accepts the closed-connection error of older Go and of the Go 1.9 development cycle. Go changed the text from \"use of closed network connection\" to \"use of closed file or network connection\"." {
+    file "conn_test.go" {
+        in fn TestCloseBadConn {
+            step "A new local constant `errClosing` holds \"use of closed\", the prefix that both texts share. Its comment records the two texts and the Go commit that made the change." {
+                add { const errClosing = "use of closed" }
+            }
+            step "The write after close and the second close must still fail. Each error now only needs to contain `errClosing`, so the check is less strict than before." {
+                rewrite { strings.Contains($e, "use of closed network connection") } => { strings.Contains($e, errClosing) }
+            }
+            step "Both failure messages now print `errClosing` as the expected text, then the actual error." {
+                rewrite { t.Fatalf("expected use of closed network connection error, got %s", err) } => { t.Fatalf("expected %s error, got %s", errClosing, err) }
+            }
+        }
+    }
+}

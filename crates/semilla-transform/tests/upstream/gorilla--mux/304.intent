@@ -1,0 +1,104 @@
+step "A caller can now read the query matchers of a route as a list. The list has one string for each `Queries` pair, in the order of registration. Matching and URL building stay the same." {
+    file "route.go" {
+        step "The new method `Route.GetQueriesTemplates` returns each pair as its unmodified `key=value` template, for example `foo={v1}`. It returns the build error of the route when there is one. For a route with no queries, it returns a nil list and the error `mux: route doesn't have queries`. The new doc comment promises an empty list, but it does not name this error." {
+            add fn GetQueriesTemplates
+        }
+        step "The new method `Route.GetQueriesRegexp` returns the compiled regexp of each pair, for example `^foo=(?P<v0>.*)$`. Group names start again at `v0` in each entry, because each pair is a separate matcher. The two error cases are the same as in `GetQueriesTemplates`. The doc comment also promises an empty list and does not name the error." {
+            add fn GetQueriesRegexp
+        }
+    }
+}
+
+step "`TestQueries` now also checks the templates and the regexps of the route in each of its cases. This includes the cases where the request must not match." {
+    file "mux_test.go" {
+        step "`routeTest` gets one expected string for the templates and one for the regexps. Each string is the full list, joined with commas." {
+            replace {
+                type routeTest struct {
+                    $..before
+                    methods []string $..middle
+                    shouldMatch bool $..comment
+                    shouldRedirect bool // whether the request should result in a redirect
+                }
+            } => {
+                type routeTest struct {
+                    $..before
+                    queriesTemplate string // the expected query template of the route
+                    methods []string $..middle
+                    queriesRegexp string // the expected query regexp
+                    shouldMatch bool $..comment
+                    shouldRedirect bool // whether the request should result in a redirect
+                }
+            }
+        }
+        step "The new helpers join the returned list with commas and report an error when it differs from the expected string. They skip the comparison when the expected string is empty. They also skip it when the getter returns an error, so an unexpected error does not fail the test." {
+            add fn testQueriesTemplates
+            add fn testQueriesRegexp
+        }
+        in fn TestQueries {
+            step "Each case states the expected templates and regexps for the pairs that its route registers." {
+                step "A fixed value stays as it is in the template and in the regexp." {
+                    rewrite { route: $r.Queries("foo", "bar", "baz", "ding"), $..same, shouldMatch: $m } => { route: $r.Queries("foo", "bar", "baz", "ding"), $..same, queriesTemplate: "foo=bar,baz=ding", queriesRegexp: "^foo=bar$,^baz=ding$", shouldMatch: $m }
+                    rewrite { route: $r.Queries("foo", "bar"), $..same, shouldMatch: $m } => { route: $r.Queries("foo", "bar"), $..same, queriesTemplate: "foo=bar", queriesRegexp: "^foo=bar$", shouldMatch: $m }
+                }
+                step "An empty value gives the template `foo=`. Its regexp accepts any value with `.*` and has no group." {
+                    rewrite { route: $r.Queries("foo", ""), $..same, shouldMatch: $m } => { route: $r.Queries("foo", ""), $..same, queriesTemplate: "foo=", queriesRegexp: "^foo=.*$", shouldMatch: $m }
+                }
+                step "A variable with no pattern becomes the group `v0` with the default pattern `.*`. The name of the variable stays in the template only." {
+                    rewrite { route: $r.Queries("foo", "{v1}"), $..same, shouldMatch: $m } => { route: $r.Queries("foo", "{v1}"), $..same, queriesTemplate: "foo={v1}", queriesRegexp: "^foo=(?P<v0>.*)$", shouldMatch: $m }
+                    rewrite { route: $r.Queries("foo", "{bar}"), $..same, shouldMatch: $m } => { route: $r.Queries("foo", "{bar}"), $..same, queriesTemplate: "foo={bar}", queriesRegexp: "^foo=(?P<v0>.*)$", shouldMatch: $m }
+                    rewrite { route: $r.Queries("foo", "{v-1}"), $..same, shouldMatch: $m } => { route: $r.Queries("foo", "{v-1}"), $..same, queriesTemplate: "foo={v-1}", queriesRegexp: "^foo=(?P<v0>.*)$", shouldMatch: $m }
+                }
+                step "With two variables, the group name is `v0` in both regexps." {
+                    rewrite { route: $r.Queries("foo", "{v1}", "baz", "{v2}"), $..same, shouldMatch: $m } => { route: $r.Queries("foo", "{v1}", "baz", "{v2}"), $..same, queriesTemplate: "foo={v1},baz={v2}", queriesRegexp: "^foo=(?P<v0>.*)$,^baz=(?P<v0>.*)$", shouldMatch: $m }
+                    rewrite { route: $r.Queries("foo", "{v-1}", "baz", "{v-2}"), $..same, shouldMatch: $m } => { route: $r.Queries("foo", "{v-1}", "baz", "{v-2}"), $..same, queriesTemplate: "foo={v-1},baz={v-2}", queriesRegexp: "^foo=(?P<v0>.*)$,^baz=(?P<v0>.*)$", shouldMatch: $m }
+                }
+                step "The pattern of a variable stays in the template and becomes the content of the group `v0`." {
+                    step "These routes use the pattern `[0-9]+` or `[0-9]{1}`." {
+                        rewrite { route: $r.Queries("foo", "{v1:[0-9]+}"), $..same, shouldMatch: $m } => { route: $r.Queries("foo", "{v1:[0-9]+}"), $..same, queriesTemplate: "foo={v1:[0-9]+}", queriesRegexp: "^foo=(?P<v0>[0-9]+)$", shouldMatch: $m }
+                        rewrite { route: $r.Queries("foo", "{v-1:[0-9]+}"), $..same, shouldMatch: $m } => { route: $r.Queries("foo", "{v-1:[0-9]+}"), $..same, queriesTemplate: "foo={v-1:[0-9]+}", queriesRegexp: "^foo=(?P<v0>[0-9]+)$", shouldMatch: $m }
+                        rewrite { route: $r.Queries("foo", "{v1:[0-9]{1}}"), $..same, shouldMatch: $m } => { route: $r.Queries("foo", "{v1:[0-9]{1}}"), $..same, queriesTemplate: "foo={v1:[0-9]{1}}", queriesRegexp: "^foo=(?P<v0>[0-9]{1})$", shouldMatch: $m }
+                    }
+                    step "These routes have a non-capturing group in the pattern. The regexp keeps it inside `v0`." {
+                        rewrite { route: $r.Queries("foo", "{v1:[0-9]{1}(?:a|b)}"), $..same, shouldMatch: $m } => { route: $r.Queries("foo", "{v1:[0-9]{1}(?:a|b)}"), $..same, queriesTemplate: "foo={v1:[0-9]{1}(?:a|b)}", queriesRegexp: "^foo=(?P<v0>[0-9]{1}(?:a|b))$", shouldMatch: $m }
+                        rewrite { route: $r.Queries("foo", "{v-1:[0-9]{1}(?:a|b)}"), $..same, shouldMatch: $m } => { route: $r.Queries("foo", "{v-1:[0-9]{1}(?:a|b)}"), $..same, queriesTemplate: "foo={v-1:[0-9]{1}(?:a|b)}", queriesRegexp: "^foo=(?P<v0>[0-9]{1}(?:a|b))$", shouldMatch: $m }
+                    }
+                }
+            }
+            step "The loop calls the two new helpers for each case." {
+                add { testQueriesTemplates(t, test) }
+                add { testQueriesRegexp(t, test) }
+            }
+        }
+    }
+}
+
+step "The two `Walk` examples of the README now also call the two new getters. As written, both examples stop at their first route `/` and print nothing. That route has no queries, so `GetQueriesTemplates` returns an error and the callback returns it. The examples ignore the error that `Walk` returns." {
+    step "The full program under \"Listing Routes\" changes." {
+        step "The program registers a new route `/authors` with the query variable `surname`." {
+            file "README.md" changed {
+                insert "    r.HandleFunc(\"/authors\", handler).Queries(\"surname\", \"{surname}\")\n" after "\n    r.HandleFunc(\"/articles/{id}\", handler).Methods(\"GET\", \"PUT\")\n"
+            }
+        }
+        step "The callback returns an error of either getter. For a route with queries, it prints both lists between the methods and the path template." {
+            file "README.md" changed {
+                insert "        qt, err := route.GetQueriesTemplates()\n        if err != nil {\n            return err\n        }\n" before "        // p will contain regular"
+                insert "        // qr will contain a list of regular expressions with the same semantics as GetPathRegexp,\n        // just applied to the Queries pairs instead, e.g., 'Queries(\"surname\", \"{surname}\") will return\n        // {\"^surname=(?P<v0>.*)$}. Where each combined query pair will have an entry in the list.\n        qr, err := route.GetQueriesRegexp()\n        if err != nil {\n            return err\n        }\n" before "        m, err := route.GetMethods()\n"
+                insert "strings.Join(qt, \",\"), strings.Join(qr, \",\"), " after "\n        fmt.Println(strings.Join(m, \",\"), "
+            }
+        }
+    }
+    step "The shorter example under \"Walking Routes\" gets the same changes." {
+        step "The example registers the same new route `/authors`." {
+            file "README.md" changed {
+                insert "r.HandleFunc(\"/authors\", handler).Queries(\"surname\", \"{surname}\")\n" after "\nr.HandleFunc(\"/articles/{id}\", handler).Methods(\"GET\", \"PUT\")\n"
+            }
+        }
+        step "The callback handles the errors and prints the two lists as in the full program." {
+            file "README.md" changed {
+                insert "    qt, err := route.GetQueriesTemplates()\n    if err != nil {\n        return err\n    }\n" before "    // p will contain a regular"
+                insert "    // qr will contain a list of regular expressions with the same semantics as GetPathRegexp,\n    // just applied to the Queries pairs instead, e.g., 'Queries(\"surname\", \"{surname}\") will return\n    // {\"^surname=(?P<v0>.*)$}. Where each combined query pair will have an entry in the list.\n    qr, err := route.GetQueriesRegexp()\n    if err != nil {\n        return err\n    }\n" after "\n    p, err := route.GetPathRegexp()\n    if err != nil {\n        return err\n    }\n"
+                insert "strings.Join(qt, \",\"), strings.Join(qr, \",\"), " after "\n    fmt.Println(strings.Join(m, \",\"), "
+            }
+        }
+    }
+}

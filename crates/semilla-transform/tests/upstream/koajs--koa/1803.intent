@@ -1,0 +1,50 @@
+step "`ctx.redirect` now rewrites a URL that starts with `http://` or `https://` through `new URL(url).toString()`. The code comment gives security as the reason. For example, a bare host gets a trailing `/`, and a backslash after the host becomes `/`. The `Location` header and the response body both use the rewritten URL." {
+    step "The rewrite runs after `back` resolves, so it also covers a Referrer or `alt` value. Other strings go to `encodeUrl` as before, including relative paths, `//host` and `HTTP://` in capitals. A `url` without `startsWith`, or an unparsable matching URL such as `http://`, now makes `redirect` throw. The global `URL` is missing in Node 8, which `package.json` still allows." {
+        file "lib/response.js" {
+            in fn redirect {
+                add { if (url.startsWith('https://') || url.startsWith('http://')) { … } } after { if ('back' === url) url = …; }
+            }
+        }
+    }
+}
+
+step "The redirect tests now expect the rewritten URL." {
+    file "__tests__/response/redirect.js" {
+        step "The basic test now expects `Location` to be `http://google.com/` for the input `http://google.com`." {
+            in stmt { it('should redirect to the given url', …) } {
+                replace { assert.strictEqual($a, 'http://google.com') } => { assert.strictEqual($a, 'http://google.com/') }
+            }
+        }
+        step "A new test redirects to `http://google.com\\@apple.com`, written with one backslash in the URL. It expects status 302 and `Location` `http://google.com/@apple.com`, so the host stays `google.com`." {
+            add { it('should formatting url before redirect', …); }
+        }
+        step "The HTML, plain text and status 304 tests pass `http://google.com`. Their expected bodies now show it with a trailing `/`. The 304 test now passes its `url` variable to `redirect`." {
+            in stmt { it('should respond with html', …) } {
+                replace { `Redirecting to <a href="${url}">${url}</a>.` } => { `Redirecting to <a href="${url}/">${url}/</a>.` }
+            }
+            in stmt { it('should respond with text', …) } {
+                replace { `Redirecting to ${url}.` } => { `Redirecting to ${url}/.` }
+            }
+            in stmt { it('should change the status code', …) } {
+                replace { ctx.redirect('http://google.com'); } => { ctx.redirect(url); }
+                replace { `Redirecting to ${url}.` } => { `Redirecting to ${url}/.` }
+            }
+        }
+        step "The status 301 test now uses `http://google.com/`, so its expected body equals the input. The content-type test now uses `http://google.com/foo/bar`, which the rewrite also leaves unchanged. Both tests now pass `url` to `redirect`." {
+            in stmt { it('should not change the status code', …) } {
+                replace { const url = 'http://google.com'; } => { const url = 'http://google.com/'; }
+                replace { ctx.redirect('http://google.com'); } => { ctx.redirect(url); }
+            }
+            in stmt { it('should overwrite content-type', …) } {
+                replace { const url = 'http://google.com'; } => { const url = 'http://google.com/foo/bar'; }
+                replace { ctx.redirect('http://google.com'); } => { ctx.redirect(url); }
+            }
+        }
+    }
+}
+
+step "CI now also runs the tests on Node 20.x and 21.x." {
+    file ".github/workflows/node.js.yml" changed {
+        insert ", 20.x, 21.x" after "18.x"
+    }
+}

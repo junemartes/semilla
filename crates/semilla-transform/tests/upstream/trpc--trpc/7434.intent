@@ -1,0 +1,25 @@
+step "The WebSocket client's `request` observable now completes when the operation's `AbortSignal` aborts. Before, it registered no listener, so an abort did not end the request. This applies to subscriptions, queries and mutations." {
+    file "packages/client/src/links/wsLink/wsClient/wsClient.ts" {
+        step "An abort completes the observer, which runs the existing teardown. A subscription then gets `onComplete`, and the teardown sends `subscription.stop` on an open connection. A pending `query` or `mutation` promise now rejects with a `TRPCClientError` for an `AbortError`. A sent mutation still runs on the server." {
+            in fn request in class WsClient {
+                add { const onAbort = () => observer.complete(); } before { return () => { … }; }
+            }
+        }
+        step "For an already aborted signal, `onAbort` runs at once, after `batchSend` registered the request. By the code, a `query` or `mutation` then throws inside `observableToPromise`, which reads `obs$` before it exists. That throw skips the teardown, so the request can still reach the server although its promise rejects." {
+            in fn request in class WsClient {
+                add { if (signal?.aborted) { onAbort(); } else { signal?.addEventListener('abort', onAbort, { once: true }); } } before { return () => { … }; }
+            }
+        }
+        step "The teardown now removes the `onAbort` listener. Before, it passed `abort`, the cleanup function from `batchSend`, which was never registered as a listener." {
+            in fn request in class WsClient {
+                replace { signal?.removeEventListener('abort', abort) } => { signal?.removeEventListener('abort', onAbort) }
+            }
+        }
+    }
+}
+
+step "A new test subscribes to `onMessageObservable` with a signal and aborts it after the start. It expects the server's `server:msg` listener count to drop from 1 to 0. It does not cover an already aborted signal, a `query` or a `mutation`." {
+    file "packages/tests/server/websockets.test.ts" {
+        add { test('subscription is aborted when its signal aborts', …); }
+    }
+}

@@ -1,0 +1,116 @@
+step "`--color` now accepts `alt-bg`, a background color for striped list rows. No built-in theme sets it, so stripes stay off outside jump mode by default." {
+    step "The theme gets an `AltBg` color attribute." {
+        file "src/tui/tui.go" {
+            in struct ColorTheme { add { AltBg ColorAttr } }
+        }
+    }
+    step "The empty, no-color and built-in themes leave `AltBg` undefined. The no-color theme does this too, although its other backgrounds use the terminal default." {
+        file "src/tui/tui.go" {
+            rewrite { ListBg: $v, } => { ListBg: $v, AltBg: ColorAttr{colUndefined, AttrUndefined}, }
+        }
+    }
+    step "The `--color` parser merges an `alt-bg` entry into `AltBg`, including its attributes." {
+        file "src/options.go" {
+            in fn parseTheme { add { case "alt-bg": mergeAttr(&theme.AltBg) } }
+        }
+    }
+}
+
+step "The new `ColorPair.WithBg` puts a color attribute on the background of a color pair. It keeps the foreground. An undefined color keeps the old background, and defined attributes are merged in." {
+    file "src/tui/tui.go" {
+        add fn WithBg
+    }
+}
+
+step "`printItem` stripes every other list row with `alt-bg`. It counts rows from the first visible item, not from the start of the list. The redraw check ignores `alt`, so a row can keep a stale stripe if only its parity changes." {
+    file "src/terminal.go" {
+        in fn printItem {
+            step "`alt` marks a striped row. A selected row counts as having its own background when `selected-bg` differs from the list background." {
+                add { alt := false }
+                add { altBg := t.theme.AltBg }
+                add { selectedBg := selected && t.theme.SelectedBg != t.theme.ListBg }
+            }
+            step "Outside jump mode, odd rows are striped when `alt-bg` is defined. A selected row with its own `selected-bg` is not striped." {
+                replace { else if current { $keep1; } } => {
+                    else {
+                        if current {
+                            $keep1
+                        }
+                        alt = !selectedBg && altBg.IsColorDefined() && index%2 == 1
+                    }
+                }
+            }
+            step "Jump mode no longer overwrites `current`, so only the real cursor row gets current-line styling. Labeled even rows use `bg+` as the stripe color when `alt-bg` is undefined. Otherwise, labeled odd rows use `alt-bg`. With the no-color theme and no `alt-bg`, jump mode no longer shows stripes." {
+                replace { current = $keep1 == 0 } => {
+                    if !altBg.IsColorDefined() {
+                        altBg = t.theme.DarkBg
+                        alt = $keep1 == 0
+                    } else {
+                        alt = index%2 == 1
+                    }
+                }
+            }
+            step "A striped row fills the rest of the line with the stripe color only with `--highlight-line`. The current row keeps its current-line color." {
+                replace { ($a || $b) && $c } => { ($a || $b || alt) && $c }
+                replace { if current { color = tui.ColCurrent } } => {
+                    if current {
+                        color = tui.ColCurrent
+                    } else if alt {
+                        color = color.WithBg(altBg)
+                    }
+                }
+            }
+            step "The text and match colors of a striped row that is not current get the stripe background. The pointer and marker columns do not change. In jump mode this also overrides `selected-bg`." {
+                add {
+                    if alt {
+                        base = base.WithBg(altBg)
+                        match = match.WithBg(altBg)
+                    }
+                } before { finalLineNum = t.printHighlighted(result, base, …) }
+            }
+        }
+    }
+}
+
+step "Text with ANSI codes but no foreground or background color now takes the missing color from the base color of its line. Before, it took `fg` and `bg`, or `current-fg` and `bg+` on the current line." {
+    step "So stripes show behind ANSI-colored text. Selected rows, headers, prompts and labels also use their own base colors for the missing parts." {
+        file "src/result.go" {
+            in fn colorOffsets {
+                replace { if current { fg = theme.Current.Color } else { fg = theme.Fg.Color } } => { fg = colBase.Fg() }
+                replace { if current { bg = theme.DarkBg.Color } else { bg = theme.Bg.Color } } => { bg = colBase.Bg() }
+            }
+        }
+    }
+    step "`colorOffsets` drops its `current` parameter, and its two callers in `terminal.go` no longer pass it." {
+        file "src/result.go" {
+            in fn colorOffsets { remove { current bool } }
+        }
+        file "src/terminal.go" {
+            in fn ansiLabelPrinter {
+                replace { result.colorOffsets($..a, false) } => { result.colorOffsets($..a) }
+            }
+            in fn printHighlighted {
+                replace { result.colorOffsets($..a, current) } => { result.colorOffsets($..a) }
+            }
+        }
+    }
+    step "`TestColorOffset` calls `colorOffsets` without the former `true` argument for `current`." {
+        file "src/result_test.go" {
+            in fn TestColorOffset {
+                rewrite { item.colorOffsets($a, $b, $c, $d, $e, $f, true) } => { item.colorOffsets($a, $b, $c, $d, $e, $f) }
+            }
+        }
+    }
+}
+
+step "The man page lists `alt-bg` as the alternate background color for striped lines." {
+    file "man/man1/fzf.1" changed {
+        insert "    \\fBalt\\-bg                \\fRAlternate background color to create striped lines\n" before "    \\fBquery (input\\-fg)"
+    }
+}
+
+step "The changelog announces version 0.62.0 with `alt-bg`. It also announces fish CTRL-R improvements and a fix for a delay after `reload`. This diff contains no code for those two items." {
+    file "CHANGELOG.md" changed {
+        insert "0.62.0\n------\n- Added `alt-bg` color to create striped lines to visually separate rows\n  ```sh\n  fzf --color bg:237,alt-bg:238,current-bg:236 --highlight-line\n\n  declare -f | perl -0777 -pe 's/^}\\n/}\\0/gm' |\n    bat --plain --language bash --color always |\n    fzf --read0 --ansi --reverse --multi \\\n        --color bg:237,alt-bg:238,current-bg:236 --highlight-line\n  ```\n- [fish] Improvements in CTRL-R binding (@bitraid)\n    - You can trigger CTRL-R in the middle of a command to insert the selected item\n    - You can delete history items with SHIFT-DEL\n- Bug fixes and improvements\n    - Fixed unnecessary 100ms delay after `reload`\n\n" before "0.61.3\n"
+    }
+}

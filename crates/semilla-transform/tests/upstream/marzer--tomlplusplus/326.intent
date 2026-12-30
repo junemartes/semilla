@@ -1,0 +1,58 @@
+step "Make appending a `toml::path` to itself safe in both `operator+=` overloads that take a path. Before, `p += p` and `p += std::move(p)` gave `std::vector::insert` a range of its own elements, which is undefined behaviour. The fix is in `path.inl` and in the single header `toml.hpp`." {
+    step "For `p += p`, the const overload now copies the path and appends that temporary through the rvalue overload. Other arguments are inserted as before." {
+        file "include/toml++/impl/path.inl", "toml.hpp" {
+            rewrite { components_.insert(components_.cend(), rhs.begin(), rhs.end()) } => {
+                // vector::insert can't take a range from the same vector
+                if (&rhs == this)
+                    return *this += path{ rhs };
+
+                components_.insert(components_.cend(), rhs.begin(), rhs.end())
+            }
+        }
+    }
+    step "The rvalue overload makes the same check, so `p += std::move(p)` appends a copy. It does not move elements out of the path that receives them." {
+        file "include/toml++/impl/path.inl", "toml.hpp" {
+            rewrite { components_.insert(components_.end(), …) } => {
+                if (&rhs == this)
+                    return *this += path{ rhs };
+
+                components_.insert(components_.end(), …)
+            }
+        }
+    }
+}
+
+step "Make `prepend` safe when its argument is the path itself. Before, the insert at the front could shift the path's own components and then read the moved-from ones. For `p.prepend(p)` on libc++, the pull request reports `.[1]..a.b[1].c` instead of `a.b[1].c.a.b[1].c`." {
+    step "`p.prepend(p)` now prepends a temporary copy of the path, which goes to the rvalue overload." {
+        file "include/toml++/impl/path.inl", "toml.hpp" {
+            rewrite { components_.insert(components_.begin(), source.components_.begin(), source.components_.end()) } => {
+                if (&source == this)
+                    return prepend(path{ source });
+
+                components_.insert(components_.begin(), source.components_.begin(), source.components_.end())
+            }
+        }
+    }
+    step "`p.prepend(std::move(p))` also prepends a copy, so it does not move from the path's own components." {
+        file "include/toml++/impl/path.inl", "toml.hpp" {
+            rewrite { components_.insert(components_.begin(), std::make_move_iterator(source.components_.begin()), …) } => {
+                if (&source == this)
+                    return prepend(path{ source });
+
+                components_.insert(components_.begin(), std::make_move_iterator(source.components_.begin()), …)
+            }
+        }
+    }
+}
+
+step "Add a regression test with four sections: `p += p`, `p += std::move(p)`, `p.prepend(p)` and `p.prepend(std::move(p))`. Each starts from `a.b[1].c`, truncated from a longer path so that spare capacity remains. Each expects `a.b[1].c.a.b[1].c`." {
+    file "tests/path.cpp" {
+        add { TEST_CASE("path - appending or prepending a path to itself") { … } }
+    }
+}
+
+step "The changelog announces the fix for appending or prepending a path to itself." {
+    file "CHANGELOG.md" changed {
+        insert "- fixed undefined behaviour and wrong results when appending or prepending a `toml::path` to itself (@arfa-21)\n" before "- fixed `toml_formatter` emitting multi-line"
+    }
+}

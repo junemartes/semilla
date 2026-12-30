@@ -1,0 +1,5 @@
+step "`find` on an observable array now returns `undefined` when no item from `fromIndex` on satisfies the predicate. Before, it returned `null`, unlike `Array.prototype.find`. A found item is returned as before. The two no-match assertions of the `find and remove` test still expect `null` under strict `t.equal`." {
+    file "src/types/observablearray.ts" {
+        in fn find { replace { return null; } => { return undefined; } }
+    }
+}

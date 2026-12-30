@@ -1,0 +1,27 @@
+step "`DFA::RWLocker` now calls `lock_shared`, `unlock_shared`, `lock` and `unlock` on its `absl::Mutex`. These replace the deprecated Abseil names. Each call takes or releases the same read or write lock at the same point as before." {
+    file "re2/dfa.cc" {
+        step "The constructor takes the read lock with `lock_shared` instead of `ReaderLock`." {
+            in fn RWLocker::RWLocker {
+                replace { mu_->ReaderLock() } => { mu_->lock_shared() }
+            }
+        }
+        step "`LockForWriting` still releases the read lock before it takes the write lock. It now uses `unlock_shared` and `lock`." {
+            in fn LockForWriting {
+                replace { mu_->ReaderUnlock() } => { mu_->unlock_shared() }
+                replace { mu_->WriterLock() } => { mu_->lock() }
+            }
+        }
+        step "The destructor releases a read lock with `unlock_shared` and a write lock with `unlock`." {
+            in fn RWLocker::~RWLocker {
+                replace { mu_->ReaderUnlock() } => { mu_->unlock_shared() }
+                replace { mu_->WriterUnlock() } => { mu_->unlock() }
+            }
+        }
+    }
+}
+
+step "`ref_mutex()` in `regexp.cc` now returns a reference to the mutex instead of a pointer. Its three `absl::MutexLock` callers keep their text, so they now pass a reference. This moves them off the deprecated pointer constructor of `MutexLock`." {
+    file "re2/regexp.cc" {
+        replace { absl::Mutex* ref_mutex() { return &$m; } } => { absl::Mutex& ref_mutex() { return $m; } }
+    }
+}

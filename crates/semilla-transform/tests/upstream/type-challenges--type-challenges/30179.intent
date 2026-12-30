@@ -1,0 +1,29 @@
+step "Add the hard challenge 30178, Unique Items. The solver must write `uniqueItems`, which accepts a tuple of literals only when all elements are unique." {
+    step "The README explains a constrained identity function with a `positive` example. It asks for `uniqueItems` and allows mutable or readonly tuples. It lists helpful error messages and errors on only the repeated elements as bonus tasks." {
+        add file "questions/30178-hard-unique-items/README.md"
+    }
+    step "The metadata sets the difficulty, the title, the tags `tuple`, `application` and `cif`, and the author `bgenia`." {
+        add file "questions/30178-hard-unique-items/info.yml"
+    }
+    step "The starting template takes `any[]` and returns it unchanged. It does not reject duplicates and does not keep the literal tuple type, so the solver must change the signature." {
+        add file "questions/30178-hard-unique-items/template.ts"
+    }
+}
+step "The tests check accepted tuples, rejected tuples, and the position of each error." {
+    step "Four calls with unique elements must return the exact literal tuple. The elements include numbers, strings, booleans, `undefined` and `null`. The comparison applies `Readonly` to both sides, so a mutable or a readonly result passes." {
+        add file "questions/30178-hard-unique-items/test-cases.ts"
+    }
+    step "Six one-line calls with a repeated element must each give a type error. The repeated values include numbers, booleans, strings, `undefined` and `null`." {
+        file "questions/30178-hard-unique-items/test-cases.ts" {
+            add { uniqueItems([1, 2, 2, 3, 4, 4, 5, 6]) … uniqueItems(['test', undefined, 'test']) }
+        }
+    }
+    step "Two multi-line calls expect an error on the line of each second occurrence, and on no other line. So a solution that rejects the whole argument fails, although the README calls this a bonus task. The tests do not check the text of the error message." {
+        file "questions/30178-hard-unique-items/test-cases.ts" {
+            add {
+                uniqueItems([…, 6, 7])
+                uniqueItems([true, …])
+            }
+        }
+    }
+}

@@ -1,0 +1,71 @@
+step "`reset` with `keepDirtyValues` now checks each field array name directly. Before, an array without rules could have no registered root. Then the incoming rows could replace a cleared array." {
+    file "src/logic/createFormControl.ts" {
+        in let _reset {
+            add { ...fieldArrayNames } before { ..._names.mount }
+        }
+    }
+}
+
+step "The pass now skips a clean field array root, so it no longer calls `setValue` for an empty or non-array one. It skips an array that the earlier row merge handled, so an empty registered root no longer overwrites the merged rows. A dirty array that is cleared and not merged goes on to the value copy, where `[]` or `null` replaces the incoming value." {
+    file "src/logic/createFormControl.ts" {
+        in let _reset {
+            add { const isFieldArray = fieldArrayNames.has(fieldName); } after { const existingValue = get(_formValues, fieldName); }
+            replace { fieldArrayNames.has(fieldName) && $isArray && existingValue.length }
+                => { isFieldArray && (!isDirty || retainedArrays.has(fieldName) || ($isArray && existingValue.length)) }
+        }
+    }
+}
+
+step "With `shouldUnregister`, a later rebuild of the form values copies the arrays in `retainedArrays`. The pass now adds each dirty array whose current value it copies, so a cleared `null` survives that rebuild. A cleared `[]` is also restored by an existing later loop." {
+    file "src/logic/createFormControl.ts" {
+        in let _reset {
+            add { isFieldArray && retainedArrays.add(fieldName); } after { set(values, fieldName, existingValue); }
+        }
+    }
+}
+
+step "The row test gets two cases and can pass array rules to `useFieldArray`." {
+    file "src/__tests__/useForm/reset.test.tsx" {
+        step "All default rows `a, b, c` are removed and `[d]` comes in. The test expects no rows, so the cleared array also drops the new row `d`." {
+            add { { remove: undefined, incoming: [d], expected: [] } } before { { remove: 2, incoming: [a, b, c, d], expected: [a, b, d] } }
+        }
+        step "After all rows are removed with `maxLength: 5`, an incoming `a, b, c, d` must give only `d`." {
+            add { { remove: undefined, incoming: [...items, d], expected: [d], rules: { maxLength: 5 } } } before { { remove: 2, incoming: [a, b, c, d], expected: [a, b, d] } }
+        }
+        step "The test callback takes `rules` from the case and passes it to `useFieldArray`." {
+            replace { ({ remove, incoming, expected }) => { $..body } } => { ({ remove, incoming, expected, rules }) => { $..body } } {
+                replace { useFieldArray({ control: form.control, name: 'items' }) }
+                    => { useFieldArray({ control: form.control, name: 'items', rules }) }
+            }
+        }
+    }
+}
+
+step "The cleared-array test now also covers arrays without rules and one case with `shouldUnregister`. Each case still expects the cleared value and no `server` row." {
+    file "src/__tests__/useForm/reset.test.tsx" {
+        step "The `renderItems` helper takes `shouldUnregister`, `false` by default, and passes it to `useForm`." {
+            in let renderItems {
+                replace { (items: Row[], rules?: typeof arrayRules) => { $..body } }
+                    => { (items: Row[], rules?: typeof arrayRules, shouldUnregister = false) => { $..body } } {
+                    replace { useForm({ defaultValues: { items } }) } => { useForm({ defaultValues: { items }, shouldUnregister }) }
+                }
+            }
+        }
+        step "The cases are `[]` and `null`, each with and without rules, plus `null` without rules under `shouldUnregister`." {
+            replace { [[[]], [null]] } => { [
+                { cleared: [], rules: arrayRules, shouldUnregister: false },
+                { cleared: null, rules: arrayRules, shouldUnregister: false },
+                { cleared: [], rules: undefined, shouldUnregister: false },
+                { cleared: null, rules: undefined, shouldUnregister: false },
+                { cleared: null, rules: undefined, shouldUnregister: true },
+            ] }
+        }
+        step "The title and the callback use the new case fields, and the callback passes `rules` and `shouldUnregister` to `renderItems`." {
+            replace { 'keep an array with rules cleared to %p after reset with keepDirtyValues' }
+                => { 'keep a cleared array after reset with keepDirtyValues (%j)' }
+            replace { (cleared) => { $..body } } => { ({ cleared, rules, shouldUnregister }) => { $..body } } {
+                replace { renderItems(twoRows, arrayRules) } => { renderItems(twoRows, rules, shouldUnregister) }
+            }
+        }
+    }
+}

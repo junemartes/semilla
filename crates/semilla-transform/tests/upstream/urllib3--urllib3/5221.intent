@@ -1,0 +1,63 @@
+step "To save time, `_encode_invalid_chars` now returns early for an ASCII component with no `%` and only characters in `allowed_chars`. It skips percent normalization and the byte loop, and the text stays the same as before. On this path, a `str` subclass input now comes back as the same object, not as a new plain `str`. A component with `%` takes the general path, because `%` handling depends on the whole component." {
+    file "src/urllib3/util/url.py" {
+        in fn _encode_invalid_chars {
+            add {
+                if (
+                    "%" not in component
+                    and component.isascii()
+                    and all(map(allowed_chars.__contains__, component))
+                ):
+                    return component
+            }
+        }
+    }
+}
+
+step "The general encoding loop now works on integer byte values, to speed up encoding. It encodes the same bytes as before and gives the same output." {
+    file "src/urllib3/util/url.py" {
+        in fn _encode_invalid_chars {
+            step "The loop now takes each integer from `uri_bytes` directly. Before, it took an index, sliced one byte and called `ord` on it." {
+                replace {
+                    for i in range(0, len(uri_bytes)):
+                        # Will return a single character bytestring
+                        byte = uri_bytes[i : i + 1]
+                        byte_ord = ord(byte)
+                        $..body
+                } => {
+                    # Iterating over bytes yields integers; 0x25 is '%'.
+                    for byte_ord in uri_bytes:
+                        $..body
+                }
+            }
+            step "The two tests for a kept byte now use the integer. They compare it with `0x25` for `%`, and they look up `chr(byte_ord)` in `allowed_chars`." {
+                replace { byte == b"%" } => { byte_ord == 0x25 }
+                replace { byte.decode() } => { chr(byte_ord) }
+            }
+            step "A kept byte is now appended as an integer. An `else` branch replaces `continue`. One bytes format writes each escape as `%XX` with two uppercase hex digits, as before." {
+                replace {
+                    if $c:
+                        encoded_component += byte
+                        continue
+                    encoded_component.extend(b"%" + (hex(byte_ord)[2:].encode().zfill(2).upper()))
+                } => {
+                    if $c:
+                        encoded_component.append(byte_ord)
+                    else:
+                        encoded_component += b"%%%02X" % byte_ord
+                }
+            }
+        }
+    }
+}
+
+step "The tests now import `_PATH_CHARS` and check the output of `_encode_invalid_chars`, for both the early return and the general path." {
+    file "test/test_util.py" {
+        in use urllib3.util.url { add { _PATH_CHARS } }
+        step "This test uses `_PATH_CHARS` with `str` and `bytes` inputs. It covers valid text, invalid ASCII, non-ASCII, lone surrogates, fully percent-encoded text and bare `%`." {
+            in class TestUtil { add fn test_encode_invalid_chars }
+        }
+        step "This test passes sets, a `str`, a `list` and a `frozenset` as `allowed_chars`. It checks that non-ASCII characters are encoded even when allowed. It checks that a bare `%` stays only when `%` is allowed." {
+            in class TestUtil { add fn test_encode_invalid_chars_respects_allowed_chars }
+        }
+    }
+}

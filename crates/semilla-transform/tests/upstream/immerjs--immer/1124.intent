@@ -1,0 +1,13 @@
+step "Mark the bound method exports as pure, so a bundler can drop each one that an application does not import. Before, a bundle that used only `produce` still kept these `.bind(immer)` calls. Each export keeps the same value." {
+    file "src/immer.ts" {
+        step "`produceWithPatches`, `setAutoFreeze`, `setUseStrictShallowCopy`, `applyPatches`, `createDraft` and `finishDraft` get `/* @__PURE__ */` on their `bind` call." {
+            rewrite { immer.$method.bind(immer) } => { /* @__PURE__ */ immer.$method.bind(immer) }
+        }
+    }
+}
+
+step "`produce` also gets the annotation, but its value is a property read and not a call. The `@__PURE__` convention covers only calls and `new`, so a bundler is expected to ignore this one." {
+    file "src/immer.ts" {
+        add comment "/* @__PURE__ */" before { immer.produce }
+    }
+}

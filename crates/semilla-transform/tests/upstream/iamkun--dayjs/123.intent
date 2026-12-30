@@ -1,0 +1,168 @@
+step "Add named locales and one global locale. English stays the default. `dayjs.locale(preset, object)` registers a locale and makes it the global one for new instances. The type file `index.d.ts` does not declare the new functions." {
+    step "The new `en` locale holds the English weekday and month names from `src/constant.js`. The exported constant `WEEKS` becomes `WEEKDAYS` with the same value." {
+        add file "src/locale/en.js"
+        file "src/constant.js" {
+            rename const WEEKS => WEEKDAYS
+            add comment "// English locales" before { export const MS = 'millisecond' }
+        }
+    }
+    step "Add a Spanish locale named `es` with full weekday and month names. The core does not import it, so a caller must import it and pass it in." {
+        add file "src/locale/es.js"
+    }
+    step "`Ls` maps a locale name to its object, and `L` holds the global locale name. At load, `Ls` contains only `en`, and `L` is `'en'`." {
+        file "src/index.js" {
+            add { import en from './locale/en' } after { import * as Utils from './utils' }
+            add { let L = 'en' … Ls[L] = en } before { const parseConfig = … }
+        }
+    }
+    step "`parseLocale` stores a locale object under its `name` and returns that name. A string selects a loaded locale, or names the locale in `object`. An empty preset returns `null` and changes nothing. An unknown string with no `object` returns `undefined`, and a global call then sets `L` to `undefined`." {
+        file "src/index.js" { add const parseLocale before { const parseConfig = … } }
+    }
+    step "Expose `parseLocale` as `dayjs.locale`, which changes the global locale unless the third argument is true. `dayjs.en` is the English locale object, so a plugin can extend it." {
+        file "src/index.js" {
+            add { dayjs.locale = parseLocale }
+            add { dayjs.en = Ls[L] }
+        }
+    }
+}
+
+step "Create instances from an options object. The default export becomes the named function `dayjs(date, c)`, which accepts options such as `{ locale: es }`." {
+    step "`dayjs` writes `date` into the options object of the caller and passes that object to the constructor. For a Dayjs input it returns a clone and ignores the options. Before, the export passed its one argument directly to `new Dayjs`." {
+        file "src/index.js" {
+            add const isDayjs before { const parseConfig = … }
+            add const dayjs before { const parseConfig = … }
+            replace { export default config => (new Dayjs(config)) } => { export default dayjs }
+        }
+    }
+    step "The constructor now takes the options object and calls the new method `parse`, which a plugin can override. `parse` reads the date from `cfg.date` and passes the options to `init`." {
+        file "src/index.js" {
+            in class Dayjs {
+                in fn constructor { rewrite { config } => { cfg } except in stmt { this.$$d = … } }
+                move { this.$$d = parseConfig(config); this.init() } => { this.parse(cfg) // for plugin
+                } to fn parse {
+                    replace { config } => { cfg.date }
+                    replace { this.init() } => { this.init(cfg) }
+                }
+            }
+        }
+    }
+    step "Rename `parseConfig` to `parseDate` and its parameter to `date`. The parse rules stay the same." {
+        file "src/index.js" {
+            rename const parseConfig => parseDate
+            in const parseConfig { rename local config => date }
+        }
+    }
+}
+
+step "Give each instance its own locale name in `$L`. Instances that come from an instance keep its locale." {
+    step "`init` keeps an existing `$L`, else it uses the `locale` option, else the global locale. `$set` still calls `init()` with no argument, so it throws a `TypeError` when `$L` is empty." {
+        file "src/index.js" {
+            in fn init in class Dayjs {
+                add { cfg }
+                add { this.$L = this.$L || parseLocale(cfg.locale, null, true) || L }
+            }
+        }
+    }
+    step "The new method `locale(preset, object)` changes `$L` of the instance itself and returns the same instance. It also registers a given locale object for all instances. The new method `$locale()` returns the locale object. After an unknown name or an empty preset, `$locale()` returns `undefined`." {
+        file "src/index.js" {
+            in class Dayjs {
+                add fn $locale
+                add fn locale
+            }
+        }
+    }
+    step "`wrapper(date, instance)` creates an instance with the locale of `instance`. `startOf`, `add`, and `clone` now use it in place of `new Dayjs`. `endOf`, `set`, and `subtract` call these methods, so they keep the locale too." {
+        file "src/index.js" {
+            add const wrapper before { const parseConfig = … }
+            in class Dayjs {
+                in fn startOf {
+                    rewrite { new Dayjs($date) } => { wrapper($date, this) }
+                }
+                in fn add { replace { new Dayjs(nextTimeStamp) } => { wrapper(nextTimeStamp, this) } }
+                in fn clone { replace { new Dayjs(this) } => { wrapper(this.toDate(), this) } }
+            }
+        }
+    }
+}
+
+step "`format` takes month and weekday names from a locale. The new second argument `localeObject` applies to one call. Without it, `format` uses the locale of the instance." {
+    step "`localeObject` must be a locale object. The message shows `format(xxx, 'en')`, but a string has no `months` or `weekdays`, so `MMM`, `MMMM`, and `dddd` throw a `TypeError`. Without the argument, each `format` call throws when `$locale()` returns `undefined`." {
+        file "src/index.js" {
+            in fn format in class Dayjs {
+                add { localeObject }
+                add { const locale = localeObject || this.$locale() }
+                add { const { weekdays, months } = locale }
+            }
+        }
+    }
+    step "`MMM`, `MMMM`, and `dddd` read the locale in place of the English constants. `MMM` is still the first three letters of the month name. The English output stays the same." {
+        file "src/index.js" {
+            in fn format in class Dayjs {
+                rewrite { C.MONTHS } => { months }
+                replace { C.WEEKS } => { weekdays }
+            }
+        }
+    }
+}
+
+step "`diff` creates its other operand with `dayjs(input.valueOf())` when the input is not a Dayjs object. An `undefined` or `null` input now throws a `TypeError`. Before, `undefined` meant the current time, and `null` gave an invalid date." {
+    file "src/index.js" {
+        in fn diff in class Dayjs {
+            replace { input instanceof Dayjs } => { isDayjs(input) }
+            replace { new Dayjs(input) } => { dayjs(input.valueOf()) }
+        }
+    }
+}
+
+step "Add a plugin system. A plugin can change the class and the factory, and it can use the internal helpers." {
+    step "`dayjs.extend(plugin, option)` calls `plugin(option, Dayjs, dayjs)` immediately and returns `dayjs`. The message names other arguments: `prototype, class and factory`. Two calls with one plugin run it two times." {
+        file "src/index.js" { add { dayjs.extend = … } }
+    }
+    step "`Utils` becomes an alias of the module namespace `U`, with `parseLocale`, `isDayjs`, and `wrapper` added to it. These assignments need a transpiled module, because a native module namespace refuses new properties. Rollup freezes this namespace by default, so the built bundle throws a `TypeError` at load." {
+        file "src/index.js" {
+            replace { import * as Utils from './utils' } => { import * as U from './utils' }
+            add { const Utils = U … Utils.wrapper = wrapper } before { const parseConfig = … }
+        }
+    }
+    step "The new instance method `$utils()` returns `Utils`, so a plugin does not import the helpers." {
+        file "src/index.js" { in class Dayjs { add fn $utils } }
+    }
+}
+
+step "Add the plugin `advancedFormat` with the tokens `Q`, `Do`, `k`, `kk`, `X`, and `x`. It replaces these tokens first, then passes the result and the locale to the old `format`." {
+    step "The plugin adds `ordinal` only to the English locale, so `Do` throws a `TypeError` with `es`. The ordinal is wrong for 21, 22, 23, and 31: 21 gives `21th`. The pattern also matches each single `S`, so `SSS` gives three millisecond timestamps. It also replaces tokens inside `[…]`, which the core keeps as text." {
+        add file "src/plugin/advancedFormat.js"
+    }
+    step "The tests compare the new tokens and the empty format with moment. The `Do` test uses the days 1 to 4 and the current day. It fails when the current day is 21, 22, 23, or 31. No plugin test covers `S`, `SSS`, or a second locale." {
+        add file "test/plugin/advancedFormat.test.js"
+    }
+}
+
+step "Test the locale and plugin functions of the core." {
+    step "The locale tests format `2018-4-28` in Spanish through the constructor option, `.locale(es)`, the `format` argument, and `dayjs.locale(es)`. They check that an instance locale does not change new instances. They also check a custom locale `xx` that has no `name` key." {
+        add file "test/locale.test.js"
+    }
+    step "The inheritance tests check that `clone`, `dayjs(instance)`, `startOf`, `endOf`, `set`, and `add` keep the Spanish locale." {
+        file "test/locale.test.js" { add { describe('Instance locale inheritance', …) } }
+    }
+    step "The plugin tests check a new instance method, a plugin option, a new function on `dayjs`, and `$utils().isUndefined`." {
+        add file "test/plugin.test.js"
+    }
+    step "Correct a test title: the test checks `s`, `ss`, and `SSS`, not `sss`. Its assertions stay the same." {
+        file "test/display.test.js" { text "Format Second s sss" => "Format Second s ss SSS" }
+    }
+}
+
+step "Adapt the project tools to the new folders and code." {
+    step "Jest now collects coverage from the subfolders of `src`, which include the locales and the plugin. The new `testRegex` names an optional subfolder, but the old pattern already matched files in subfolders." {
+        file "package.json" changed {
+            replace "test/.*test.js$" => "test/(.*?/)?.*test.js$"
+            replace "src/*\"\n" => "src/**/*\"\n"
+        }
+    }
+    step "Turn off the ESLint rules `no-param-reassign` and `func-names` for the whole project." {
+        file ".eslintrc.json" changed {
+            insert ",\n    \"no-param-reassign\": [\n      0\n    ],\n    \"func-names\": [\n      0\n    ]" before "\n  }\n}"
+        }
+    }
+}

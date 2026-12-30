@@ -1,0 +1,11 @@
+step "Add the public `ModelCopy.deepCopy(model)`, which copies an OpenAPI model graph by reflection instead of a JSON round trip. The pull request states that a round trip loses model classes, unserialized state and value types. Models, including subclasses from other packages, are created with their no-arg constructor and get copies of their instance fields. No existing code calls the new class, so `AnnotationsUtils.clone` behaves as before." {
+    step "Other maps, lists and sets become `LinkedHashMap`, `ArrayList` and `LinkedHashSet`, so their concrete type is lost. Shared models and collections stay shared, but a `JsonNode` referenced twice becomes two copies, contrary to the Javadoc. Arrays, map keys and objects such as `java.util.Date` stay shared with the source. A missing no-arg constructor, or a field type that rejects the new collection, throws `IllegalArgumentException`." {
+        add file "modules/swagger-core/src/main/java/io/swagger/v3/core/util/ModelCopy.java"
+    }
+}
+
+step "Add `ModelCopyTest` for `deepCopy` with two tests. `copiesWhatJsonRoundTripLoses` copies a 3.1 `OpenAPI` and expects an equal result with the same schema classes. It also expects the schema name, spec version, types, example-set flag, and `BigDecimal` and `LocalDate` values to survive." {
+    step "The same test expects a `null` extension value to stay and an extension `JsonNode` to be a new, equal node. Adding a property or changing that node in the copy must not change the source. `preservesSharedInstances` expects a schema used twice to become one new instance. It also expects `deepCopy(null)` to return `null` and a copied list to equal its source." {
+        add file "modules/swagger-core/src/test/java/io/swagger/v3/core/util/ModelCopyTest.java"
+    }
+}

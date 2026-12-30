@@ -1,0 +1,318 @@
+step "Add `remembering`, a memo that keeps what a function answered for the last four texts. The checks use it below, because every preset asks the same questions of one source." {
+    step "`remembering(read)` calls `read` only for a text it does not hold. A hit makes the text the newest one. A miss with four texts held drops the text asked for longest ago. A `read` that throws is not remembered." {
+        file "test/helpers/syntaxInvariants/relations.js" {
+            add const REMEMBERED
+            add const remembering
+            in stmt { module.exports = } { add { remembering } }
+        }
+    }
+    step "The new test asks for `a`, `bb`, `a`, `ccc`, `dddd`, `a` and expects four reads. A fifth text then drops `bb` and keeps `a`, so only `bb` is read again." {
+        file "test/unitCases/tooling/compare-harness.unittest.js" {
+            add { const { movingRespellings, remembering } = require("../../helpers/syntaxInvariants/relations"); }
+            add { describe("remembering", …); }
+        }
+    }
+}
+
+step "Remember the token digest of the last four stylesheets in the CSS checks. `tokenMeaning` returns the same digest as before. A respelling check that compares with the same source or print again does not tokenize it again." {
+    file "test/helpers/syntaxInvariants/css.js" {
+        add { remembering } before { shrink }
+        in const tokenMeaning {
+            wrap { (css) => { … } } => { remembering(…) }
+        }
+    }
+}
+
+step "Read CSS texts of at most 16,000 characters with a second css-tree parser. css-tree clears its whole token buffer on each parse, and one large stylesheet makes that buffer large for every later parse." {
+    step "`parserFor` returns the given parser for a longer text. For a shorter one it returns a fork, made once for each css-tree package and used again." {
+        file "test/helpers/syntaxInvariants/cssMeaning.js" {
+            add const FRAGMENT_LENGTH
+            add const fragmentParsers
+            add const parserFor
+        }
+    }
+    step "The `Reference` type now requires `fork` of the css-tree package, because `parserFor` calls it." {
+        file "test/helpers/syntaxInvariants/cssMeaning.js" {
+            text "Pick<Syntax, \"parse\"" => "Pick<Syntax, \"fork\" | \"parse\""
+        }
+    }
+    step "`parseReference` runs both its parses on the chosen parser. The first parse, of semicolons only, must clean the same buffer that the second one reads." {
+        file "test/helpers/syntaxInvariants/cssMeaning.js" {
+            in const parseReference {
+                add { const parser = parserFor(reference, source); } before { reference.parse(";".repeat(…), …); }
+                rewrite { reference.parse } => { parser.parse }
+            }
+        }
+    }
+}
+
+step "Remember whether webpack's parser reads a JavaScript source as a module and as a script. Each goal keeps its last four sources." {
+    step "`parsesUnder` calls `parseProgram` directly and builds no ESTree objects. It passes `importPhases: false`, the default of the `estree` helper that the old check used." {
+        file "test/helpers/syntaxInvariants/javascript.js" {
+            add { const parsesUnder = (source, sourceType) => $body; } {
+                move { {
+                    try { webpackParse(source, …); return true; } catch (_error) { return false; }
+                } } to $body {
+                    replace { webpackParse(source, { sourceType: module ? "module" : "script", ecmaVersion: "latest", allowHashBang: true }) } => {
+                        syntax.parser.parseProgram(source, 0, { sourceType, ecmaVersion: "latest", allowHashBang: true, importPhases: false })
+                    }
+                }
+            }
+            add const latestParses
+            add { remembering } before { shrink }
+        }
+    }
+    step "`parsesAsLatest` moves above `goalFor` and looks the answer up in `latestParses`. Its arguments and its result stay the same." {
+        file "test/helpers/syntaxInvariants/javascript.js" {
+            move { const parsesAsLatest = …; } to before { const GOALS = …; } {
+                replace { (source, module) => $body } => { (source, module) => latestParses[module ? "module" : "script"](source) }
+            }
+        }
+    }
+    step "`goalFor` asks `parsesAsLatest` for each goal and does not parse the source itself. It still tries the module goal first, returns the same options, and returns null when both goals fail." {
+        file "test/helpers/syntaxInvariants/javascript.js" {
+            in const goalFor {
+                replace {
+                    /** @type {Goal} */
+                    const options = $given;
+                    try { webpackParse(source, options); return options; } catch (_error) { continue; }
+                } => {
+                    if (parsesAsLatest(source, sourceType === "module")) { return $given; }
+                }
+            }
+        }
+    }
+}
+
+step "Read the tokens and the legal notices of a JavaScript program from one acorn parse, and remember the last four readings for each goal." {
+    step "`LEGAL_NOTICE` moves up unchanged, next to `readTokens`, which now tests comments with it." {
+        file "test/helpers/syntaxInvariants/javascript.js" {
+            move { const LEGAL_NOTICE = …; } to after { const printerFor = …; }
+        }
+    }
+    step "`readTokens` does the parse of the old `tokensOf` and also collects where each legal notice ends. It still returns null for a program that acorn refuses." {
+        file "test/helpers/syntaxInvariants/javascript.js" {
+            add {
+                /** @typedef {{ label: string, value: string, start: number, end: number }} ReadToken */
+
+                /**
+                 * One parse of a program: its tokens and where its legal notices end.
+                 * @typedef {{ tokens: ReadToken[], notices: number[] } | null} TokenReading
+                 */
+
+                /**
+                 * @param {string} code a program
+                 * @param {boolean} module whether it is a module
+                 * @returns {TokenReading} what acorn reads of it, null where it refuses it
+                 */
+                const readTokens = (code, module) => $body;
+            } {
+                in const tokensOf {
+                    move { {
+                        /** @type {import("acorn").Token[]} */
+                        const tokens = []; try { … } catch (_error) { … } } } to $body {
+                        add { const notices = []; } after { const tokens = []; }
+                        add { onComment: … } after { onToken: tokens }
+                        move { return tokens.map(…); } to after { try { … } catch (_error) { … } } {
+                            replace { return $tokens; } => { return { tokens: $tokens, notices }; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "`tokensOf` returns the tokens of the remembered reading. Callers get one shared array for the same text, where each call made a new one before." {
+        file "test/helpers/syntaxInvariants/javascript.js" {
+            add const tokenReadings
+            in const tokensOf {
+                text "{{ label: string, value: string, start: number, end: number }[] | null}" => "{ReadToken[] | null}"
+                replace { (code, module) => $body } => {
+                    (code, module) => {
+                        const read = tokenReadings[module ? "module" : "script"](code);
+                        return read === null ? null : read.tokens;
+                    }
+                }
+            }
+        }
+    }
+    step "`legalNotices` counts from the same reading and does not parse again. With `banner`, it still counts only the notices that end before the first token." {
+        file "test/helpers/syntaxInvariants/javascript.js" {
+            in const legalNotices {
+                remove { const ends = []; }
+                remove { let first = Infinity; }
+                replace {
+                    try {
+                        acornParse(code, {
+                            ecmaVersion: "latest",
+                            sourceType: module ? "module" : "script",
+                            allowHashBang: true,
+                            onComment: (block, text, start, end) => {
+                                if (LEGAL_NOTICE.test(text)) ends.push(end);
+                            },
+                            onToken: (token) => {
+                                if (first === Infinity) first = token.start;
+                            }
+                        });
+                    } catch (_error) {
+                        return null;
+                    }
+                } => {
+                    const read = tokenReadings[module ? "module" : "script"](code);
+                    if (read === null) return null;
+                    const { tokens, notices } = read;
+                }
+                replace { ends.filter((end) => end <= first) } => { notices.filter((end) => end <= tokens[0].start) }
+                replace { ends.length } => { notices.length }
+            }
+        }
+    }
+}
+
+step "Move the grouping of respellings out of the JavaScript checks into the shared `movingRespellings`, and close a gap in it. The pull request text says that CSS respellings now share prints too. The code does not do that: `css.js` still prints the stylesheet for each respelling." {
+    step "`movingRespellings` puts respellings that write no common site in one group. It prints the respelled program at most once for each group and returns all members when that print changes or throws. It now also returns a group that changes what the program says. The old code dropped such a group without a report." {
+        file "test/helpers/syntaxInvariants/relations.js" {
+            add {
+                /**
+                 * How one language writes a program with some of its tokens spelled otherwise.
+                 * @template Site
+                 * @typedef {{ name: string, write: (site: Site) => string | null }} SiteRespelling
+                 */
+
+                /**
+                 * The respellings that may move the output. Those writing no site in common are
+                 * asked by one print of the program respelled by all of them, so only a program
+                 * that moves pays a print for each.
+                 * @template Site
+                 * @param {object} options what to ask
+                 * @param {readonly SiteRespelling<Site>[]} options.respellings the respellings asked
+                 * @param {readonly Site[]} options.sites every site of the program
+                 * @param {(respelling: SiteRespelling<Site>) => string} options.respell writes the program respelled at every site
+                 * @param {(text: string) => string} options.says what a text says, as a digest
+                 * @param {(text: string) => string} options.minify the printer
+                 * @param {string} options.source the program
+                 * @param {string} options.printed what the printer made of it
+                 * @returns {SiteRespelling<Site>[]} those to ask alone
+                 */
+                const movingRespellings = …;
+            }
+            in stmt { module.exports = } { add { movingRespellings } }
+        }
+    }
+    step "The loop that builds the groups comes from `disjointGroups`, and the loop that respells one site comes from `sweepRespellings`. The first loop now skips a respelling that writes no site. Before, such a respelling joined the first group." {
+        file "test/helpers/syntaxInvariants/javascript.js" {
+            in const disjointGroups {
+                move { for (const respelling of respellings) { … } } to const movingRespellings in file "test/helpers/syntaxInvariants/relations.js" {
+                    replace { const written = sites.filter($wrote); } => { const written = sites.filter($wrote); if (written.length === 0) continue; }
+                }
+            }
+            in const sweepRespellings {
+                move { for (const respelling of group) { … } } to const movingRespellings in file "test/helpers/syntaxInvariants/relations.js" {
+                    replace { const respelling of group } => { const respelling of members }
+                }
+            }
+            remove const disjointGroups
+        }
+    }
+    step "The JavaScript `sweepRespellings` calls the helper and then asks each returned respelling alone, as before. A member that itself changes what the program says is still dropped there, but the others of its group are now checked." {
+        file "test/helpers/syntaxInvariants/javascript.js" {
+            add { movingRespellings } after { meaningRelation }
+            in const sweepRespellings {
+                remove { const moving = []; }
+                replace {
+                    for (const group of disjointGroups($asked, sites)) {
+                        /** @type {Respelling} */
+                        const every = {
+                            name: "every",
+                            write: (site) => { for (const respelling of group) { … } return null; }
+                        };
+                        if (spellingFinding(minify, code, module, minified, sites, every) !== null) {
+                            moving.push(...group);
+                        }
+                    }
+                } => {
+                    const moving = movingRespellings({
+                        respellings: $asked,
+                        sites,
+                        respell: (respelling) => respell(code, sites, respelling),
+                        says: (text) => tokenMeaning(text, module),
+                        minify,
+                        source: code,
+                        printed: minified
+                    });
+                }
+            }
+        }
+    }
+    step "The harness tests count the prints: one for a group with no common site, one each for two respellings of the same site, none for a respelling that changes nothing. They expect all names of a group when the print moves, the printer throws, or the program says something else." {
+        file "test/unitCases/tooling/compare-harness.unittest.js" {
+            add { describe("movingRespellings", …); }
+        }
+    }
+    step "The CSS test holds `sweepRespellings` to asking each respelling alone. Its printer is wrong only for an escape beside `:.5`, which a leading zero added in the same print would hide. The test expects the one report `respelling escape`." {
+        file "test/unitCases/tooling/compare-css.unittest.js" {
+            add { sweepRespellings } after { noticeReports }
+            add { describe("compare-css-tools — the respelling relations", …); }
+        }
+    }
+}
+
+step "Do not print a source a second time when its first print equals it and the second pass is the same function. `idempotence` then reports nothing. A printer that answers differently on two calls with this text is no longer found by `idempotence`. Only `purity` can find it, and `purity` asks one preset." {
+    step "`idempotence` returns right after the first print in that case. A separate `reprint` still runs." {
+        file "test/helpers/syntaxInvariants/relations.js" {
+            in const idempotence {
+                add { if (printed === source && reprint === minify) return { printed, reports: [] }; }
+            }
+        }
+    }
+    step "`invariantFindings` passes no `reprint` when the printer has none or has its `minify` there. Before, it wrapped both in separate functions, so `idempotence` could not see that they are the same." {
+        file "test/helpers/syntaxInvariants/index.js" {
+            replace { noting(printer.reprint || printer.minify) } => { printer.reprint === undefined || printer.reprint === printer.minify ? undefined : noting(printer.reprint) }
+        }
+    }
+    step "The JavaScript `printerFor` returns `minify` itself as `reprint` when `compress` and `mangle` are both false. That is so for the presets `format`, `beautify`, and `copy`. Other presets keep the separate print-only pass." {
+        file "test/helpers/syntaxInvariants/javascript.js" {
+            in const printerFor {
+                add { const minify = $a; } { move { pass(options) } to $a }
+                replace { minify: pass(options) } => { minify }
+                wrap { pass({ … }) } => { options.compress === false && options.mangle === false ? minify : … }
+            }
+        }
+    }
+    step "The new test expects one `minify` call for a source that prints as itself. With a separate `reprint`, it expects one call of that `reprint`." {
+        file "test/unitCases/tooling/compare-harness.unittest.js" {
+            add { it("prints a source it leaves be once, unless its output is printed otherwise", …); }
+        }
+    }
+}
+
+step "Return no meaning report at once when the JavaScript print equals its source. Before, `meaningReports` parsed the text to compare it with itself." {
+    file "test/helpers/syntaxInvariants/javascript.js" {
+        in const meaningReports { add { if (printed === source) return []; } }
+    }
+}
+
+step "Skip a module that imports another before a run of it is prepared. Such a module was never run to an answer: the sandbox was made first, and the run then stopped at the module's requests." {
+    step "`importsModule` is true when a top-level statement has a `source`, so `export … from` counts too. A text without the word `from` or `import` is not parsed. A module the parser refuses gives false, and the run handles it as before." {
+        file "test/helpers/syntaxInvariants/javascript.js" {
+            add const importsModule before { const behaviorDifference = …; }
+        }
+    }
+    step "`behaviorDifference` returns null for such a module, as before. It first clears `lastExpected`, so the next preset with the same source also gets null and not the answer of an earlier program." {
+        file "test/helpers/syntaxInvariants/javascript.js" {
+            in const behaviorDifference {
+                add { lastExpected = null; }
+                add { if (module && importsModule(source)) return null; }
+            }
+        }
+    }
+}
+
+step "Walk the fields of a node in `childNodesOf` without a pair array for each field. Leaf values are skipped before the lookup in `NOT_CHILD_KEYS`. The children and their order stay the same." {
+    file "test/helpers/syntaxInvariants/javascript.js" {
+        in const childNodesOf {
+            replace { const [key, value] of fieldsOf(node) } => { const key of Object.keys(node) }
+            add { const value = …; }
+            move { if (NOT_CHILD_KEYS.has(key)) continue; } to after { if (value === null || typeof value !== "object") continue; }
+        }
+    }
+}

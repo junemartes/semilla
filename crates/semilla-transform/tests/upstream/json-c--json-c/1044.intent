@@ -1,0 +1,74 @@
+step "json_object_set_string() and json_object_set_string_len() now accept a source that points into the value they replace. An example is a source that skips a prefix of the current string." {
+    step "A longer value goes into the new heap buffer before the old heap buffer is freed or the new pointer is stored. Before, a source in a heap buffer was read after free. A source in the inline buffer was partly overwritten by the new pointer." {
+        file "json_object.c" {
+            in fn _json_object_set_string_len {
+                copy { memcpy(dstbuf, (const void *)s, len); dstbuf[len] = '\0'; } to before { if (JC_STRING(jso)->len < 0) free(…); } {
+                    add comment "/* Copy before freeing the old buffer, which s may point into. */" before { memcpy(…); }
+                }
+            }
+        }
+    }
+    step "The growth branch now stores the negative length, which marks a heap buffer, and returns 1 itself. It no longer reaches the copy at the end of the function." {
+        file "json_object.c" {
+            in fn _json_object_set_string_len {
+                replace { JC_STRING(jso)->c_string.pdata = dstbuf; newlen = -(ssize_t)len; } => { JC_STRING(jso)->c_string.pdata = dstbuf; JC_STRING(jso)->len = -(ssize_t)len; return 1; }
+            }
+        }
+    }
+    step "A value that is not longer than the current one is now copied with memmove() instead of memcpy(). The source and the buffer can overlap there, which is undefined behavior for memcpy()." {
+        file "json_object.c" {
+            in fn _json_object_set_string_len {
+                replace { memcpy(dstbuf, (const void *)s, len); } => {
+                    /* s may point into the current value, e.g. when stripping a prefix
+                     * with json_object_set_string(jso, json_object_get_string(jso) + n),
+                     * so the ranges can overlap. */
+                    memmove(dstbuf, (const void *)s, len);
+                }
+            }
+        }
+    }
+}
+
+step "test_set_value now sets string objects from their own current value and checks the result." {
+    step "A new string object gets a suffix of an inline string, then a suffix of a heap string. It then gets a five-byte middle part of the heap string." {
+        file "tests/test_set_value.c" {
+            in fn main {
+                add {
+                    tmp = json_object_new_string(MID);
+                    json_object_set_string(tmp, json_object_get_string(tmp) + 2);
+                    assert(strcmp(json_object_get_string(tmp), MID + 2) == 0);
+                    json_object_set_string(tmp, HUGE);
+                    json_object_set_string(tmp, json_object_get_string(tmp) + 2);
+                    assert(strcmp(json_object_get_string(tmp), HUGE + 2) == 0);
+                    json_object_set_string_len(tmp, json_object_get_string(tmp) + 1, 5);
+                    assert(strcmp(json_object_get_string(tmp), "tring") == 0);
+                } before { printf("STRING PASSED\n"); }
+            }
+        }
+    }
+    step "A heap string then grows by one byte from its own start, to include the terminating NUL. The test checks the bytes and the new length, then releases the object." {
+        file "tests/test_set_value.c" {
+            in fn main {
+                add {
+                    json_object_set_string(tmp, HUGE);
+                    json_object_set_string_len(tmp, json_object_get_string(tmp), (int)strlen(HUGE) + 1);
+                    assert(memcmp(json_object_get_string(tmp), HUGE, strlen(HUGE) + 1) == 0);
+                    assert(json_object_get_string_len(tmp) == (int)strlen(HUGE) + 1);
+                    json_object_put(tmp);
+                } before { printf("STRING PASSED\n"); }
+            }
+        }
+    }
+    step "A new inline string grows by one byte from its own start in the same way. The test checks the bytes only, then releases the object." {
+        file "tests/test_set_value.c" {
+            in fn main {
+                add {
+                    tmp = json_object_new_string(SHORT);
+                    json_object_set_string_len(tmp, json_object_get_string(tmp), (int)strlen(SHORT) + 1);
+                    assert(memcmp(json_object_get_string(tmp), SHORT, strlen(SHORT) + 1) == 0);
+                    json_object_put(tmp);
+                } before { printf("STRING PASSED\n"); }
+            }
+        }
+    }
+}

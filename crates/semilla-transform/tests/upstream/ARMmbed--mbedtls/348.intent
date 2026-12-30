@@ -1,0 +1,186 @@
+step "Add the group id `MBEDTLS_ECP_DP_CURVE448` and its build option, which is on by default. The id stands between Curve25519 and secp192k1. So the numeric values of the three Koblitz ids `SECP192K1`, `SECP224K1`, and `SECP256K1` each increase by one." {
+    step "The enum gets the new id after `MBEDTLS_ECP_DP_CURVE25519`." {
+        file "include/mbedtls/ecp.h" {
+            add { MBEDTLS_ECP_DP_CURVE448 }
+            add comment "/*!< Curve448                 */" before { MBEDTLS_ECP_DP_SECP192K1 }
+        }
+    }
+    step "The default configuration defines `MBEDTLS_ECP_DP_CURVE448_ENABLED`, so a default build now contains the curve." {
+        file "include/mbedtls/config.h" {
+            add macro MBEDTLS_ECP_DP_CURVE448_ENABLED
+        }
+    }
+    step "The feature list of the library reports `MBEDTLS_ECP_DP_CURVE448_ENABLED` when the option is on." {
+        file "library/version_features.c" {
+            in var features {
+                replace {
+                    #if defined(MBEDTLS_ECP_NIST_OPTIM)
+                    $..next
+                    #endif
+                } => {
+                    #if defined(MBEDTLS_ECP_DP_CURVE448_ENABLED)
+                    "MBEDTLS_ECP_DP_CURVE448_ENABLED",
+                    #endif /* MBEDTLS_ECP_DP_CURVE448_ENABLED */
+                    #if defined(MBEDTLS_ECP_NIST_OPTIM)
+                    $..next
+                    #endif
+                }
+            }
+        }
+    }
+}
+
+step "`mbedtls_ecp_group_load` accepts `MBEDTLS_ECP_DP_CURVE448` when the option is on. Without the option, the id goes to the default case and returns `MBEDTLS_ERR_ECP_FEATURE_UNAVAILABLE`. The curve is not added to the list that `mbedtls_ecp_curve_list` returns." {
+    file "library/ecp_curves.c" {
+        step "The new case selects the fast reduction `ecp_mod_p448` and fills the group with `ecp_use_curve448`." {
+            in fn mbedtls_ecp_group_load {
+                add {
+                    #if defined(MBEDTLS_ECP_DP_CURVE448_ENABLED)
+                    …
+                    #endif
+                } before { default: … }
+            }
+        }
+        step "`ecp_use_curve448` sets A, P, N, and the base point X = 5. It leaves Y unset, which marks a Montgomery group. It sets `nbits` to 447, the position of the top bit of a private key. On an error it frees the group and returns the error." {
+            add {
+                #if defined(MBEDTLS_ECP_DP_CURVE448_ENABLED)
+                static int ecp_use_curve448( mbedtls_ecp_group *grp ) …
+                #endif
+            } before { int mbedtls_ecp_group_load( … ) { … } }
+        }
+        step "`ecp_mod_p448` reduces with three additions to N and with shifts, because 2^448 equals 2^224 + 1 modulo P. The result can still be larger than P. An input that has no more limbs than P stays as it is. An input with more than twice the limbs of P returns `MBEDTLS_ERR_ECP_BAD_INPUT_DATA`." {
+            // `P224_WIDTH_MIN`, `P224_WIDTH_MAX`, and `P224_UNUSED_BITS` describe the split at bit 224.
+            // With 64-bit limbs, this split is inside a limb. `DIV_ROUND_UP` is a helper for the maximum.
+            // The code comment above them has the names reversed: the minimum counts full limbs, the maximum counts used limbs.
+            add {
+                #if defined(MBEDTLS_ECP_DP_CURVE448_ENABLED)
+                #define P448_WIDTH …
+                static int ecp_mod_p448( mbedtls_mpi *N ) …
+                #endif
+            }
+        }
+        step "A forward declaration makes the reduction visible to the group loader above it." {
+            add {
+                #if defined(MBEDTLS_ECP_DP_CURVE448_ENABLED)
+                static int ecp_mod_p448( mbedtls_mpi * );
+                #endif
+            } before {
+                #if defined(MBEDTLS_ECP_DP_SECP192K1_ENABLED)
+                static int ecp_mod_p192k1( mbedtls_mpi * );
+            }
+        }
+    }
+}
+
+step "`ecp_mod_p255` now returns `MBEDTLS_ERR_ECP_BAD_INPUT_DATA` when its input has more than `2 * P255_WIDTH` limbs. Before, it ignored the limbs above that size and continued, so a nonzero limb there gave a wrong result without an error. The test counts allocated limbs, so an input with only zero limbs there now fails too." {
+    file "library/ecp_curves.c" {
+        in fn ecp_mod_p255 {
+            replace { M.n = P255_WIDTH + 1; } => { return( MBEDTLS_ERR_ECP_BAD_INPUT_DATA ); }
+        }
+    }
+}
+
+step "The generic Montgomery code in `ecp.c` now also handles Curve448 keys. The key rules of Curve25519 stay the same." {
+    file "library/ecp.c" {
+        step "The Montgomery code is compiled when Curve25519 or Curve448 is on. Before, only Curve25519 enabled it." {
+            replace {
+                #if defined(MBEDTLS_ECP_DP_CURVE25519_ENABLED)
+            } => {
+                #if defined(MBEDTLS_ECP_DP_CURVE25519_ENABLED) || \
+                    defined(MBEDTLS_ECP_DP_CURVE448_ENABLED)
+            }
+        }
+        step "`mbedtls_ecp_check_privkey` refuses a Montgomery key when bit 0 or bit 1 is set, or when its top bit is not bit `nbits`. It refuses a set bit 2 only for `nbits == 254`, which is Curve25519. The old `else` stays and now holds this second `if`, which does not change the result." {
+            in fn mbedtls_ecp_check_privkey {
+                comment "see [Curve25519] page 5" => "/* see RFC 7748 sec. 5 para. 5 */"
+                replace {
+                    if( $a || $bit2 || $b )
+                        $r
+                    else
+                        return( 0 );
+                } => {
+                    if( $a || $b )
+                        $r
+                    else
+                    /* see [Curve25519] page 5 */
+                    if( grp->nbits == 254 && $bit2 )
+                        return( MBEDTLS_ERR_ECP_INVALID_KEY );
+                    return( 0 );
+                }
+            }
+        }
+        step "`mbedtls_ecp_gen_keypair_base` clears bits 0 and 1 of each Montgomery key. It clears bit 2 only for Curve25519, so a generated Curve448 key can have bit 2 set." {
+            in fn mbedtls_ecp_gen_keypair_base {
+                comment "Make sure the last three bits are unset" => "/* Make sure the last two bits are unset for Curve448, three bits for\n           Curve25519 */"
+                wrap { MBEDTLS_MPI_CHK( mbedtls_mpi_set_bit( d, 2, 0 ) ); } => { if( grp->nbits == 254 ) { … } }
+            }
+        }
+        step "The reference list at the top of the file gets a line that names RFC 7748 as the definition of both curves. A comment at the public key check states that a public X above P is allowed, because the code reduces it modulo P. The check itself does not change: only the byte length of X counts." {
+            text "RFC 4492 for the related TLS structures and constants\n" => "RFC 4492 for the related TLS structures and constants\nRFC 7748 for the Curve448 and Curve25519 curve definitions\n"
+            in fn ecp_check_pubkey_mx {
+                comment "Just check X is the correct number of bytes" => "/* [Curve25519 p. 5] Just check X is the correct number of bytes */\n    /* Allow any public value, if it's too big then we'll just reduce it mod p\n     * (RFC 7748 sec. 5 para. 3). */"
+            }
+        }
+    }
+}
+
+step "The ECDH benchmark measures each enabled Montgomery curve in a loop. So it now also prints `ECDHE-Curve448` and `ECDH-Curve448`. The measured operations and the titles for Curve25519 stay the same." {
+    file "programs/test/benchmark.c" {
+        in fn main {
+            step "The variable `z` is now declared without a condition, because the loops are always compiled. A new local list holds the enabled Montgomery curves and ends with `MBEDTLS_ECP_DP_NONE`. Each curve entry sets the TLS id and the bit size to 0, because the loops use only the group id and the name." {
+                replace {
+                    #if defined(MBEDTLS_ECP_DP_CURVE25519_ENABLED)
+                    mbedtls_mpi z;
+                    #endif
+                } => {
+                    mbedtls_mpi z;
+                    const mbedtls_ecp_curve_info montgomery_curve_list[] = {
+                    #if defined(MBEDTLS_ECP_DP_CURVE25519_ENABLED)
+                        { MBEDTLS_ECP_DP_CURVE25519, 0, 0, "Curve25519" },
+                    #endif
+                    #if defined(MBEDTLS_ECP_DP_CURVE448_ENABLED)
+                        { MBEDTLS_ECP_DP_CURVE448, 0, 0, "Curve448" },
+                    #endif
+                        { MBEDTLS_ECP_DP_NONE, 0, 0, 0 }
+                    };
+                }
+            }
+            step "Each of the two Curve25519 blocks becomes a loop over the list. It loads the group of the current entry and builds the title from the entry name." {
+                comment "Curve25519 needs to be handled separately" => "/* Montgomery curves need to be handled separately */"
+                rewrite {
+                    #if defined(MBEDTLS_ECP_DP_CURVE25519_ENABLED)
+                    mbedtls_ecdh_init( &ecdh );
+                    $..body
+                    #endif
+                } => {
+                    for ( curve_info = montgomery_curve_list;
+                          curve_info->grp_id != MBEDTLS_ECP_DP_NONE;
+                          curve_info++ )
+                    {
+                        mbedtls_ecdh_init( &ecdh );
+                        $..body
+                    }
+                }
+                rewrite { MBEDTLS_ECP_DP_CURVE25519 } => { curve_info->grp_id }
+                step "The title comes from `mbedtls_snprintf` and no longer from a fixed string." {
+                    replace { TIME_PUBLIC( "ECDHE-Curve25519", $..run ); } => {
+                        mbedtls_snprintf( title, sizeof(title), "ECDHE-%s",
+                                          curve_info->name );
+                        TIME_PUBLIC( title, $..run );
+                    }
+                    replace { TIME_PUBLIC( "ECDH-Curve25519", $..run ); } => {
+                        mbedtls_snprintf( title, sizeof(title), "ECDH-%s",
+                                          curve_info->name );
+                        TIME_PUBLIC( title, $..run );
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "A new test case runs `ecp_test_vec_x` with the Curve448 key pairs that its title attributes to RFC 7748 section 6.2. It checks both public X values and the same shared X from both sides. It runs only with `MBEDTLS_ECP_DP_CURVE448_ENABLED`." {
+    file "tests/suites/test_suite_ecp.data" changed {
+        insert "ECP test vectors Curve448 (RFC 7748 6.2, after decodeUCoordinate)\ndepends_on:MBEDTLS_ECP_DP_CURVE448_ENABLED\necp_test_vec_x:MBEDTLS_ECP_DP_CURVE448:\"eb7298a5c0d8c29a1dab27f1a6826300917389449741a974f5bac9d98dc298d46555bce8bae89eeed400584bb046cf75579f51d125498f98\":\"a01fc432e5807f17530d1288da125b0cd453d941726436c8bbd9c5222c3da7fa639ce03db8d23b274a0721a1aed5227de6e3b731ccf7089b\":\"ad997351b6106f36b0d1091b929c4c37213e0d2b97e85ebb20c127691d0dad8f1d8175b0723745e639a3cb7044290b99e0e2a0c27a6a301c\":\"0936f37bc6c1bd07ae3dec7ab5dc06a73ca13242fb343efc72b9d82730b445f3d4b0bd077162a46dcfec6f9b590bfcbcf520cdb029a8b73e\":\"9d874a5137509a449ad5853040241c5236395435c36424fd560b0cb62b281d285275a740ce32a22dd1740f4aa9161cec95ccc61a18f4ff07\"\n\n" before "ECP test vectors secp192k1\n"
+    }
+}

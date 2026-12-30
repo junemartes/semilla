@@ -1,0 +1,40 @@
+step "Add the package-private class Platform to supply the defaults: Platform.get() selects once, Android if the class android.os.Build loads, else Base for a plain JVM, and both use GsonConverter with a new Gson and a cached thread pool with threads named Retrofit-N for HTTP. Base gives a new DefaultHttpClient on each get() and a SynchronousExecutor for callbacks, and it passes THREAD_PRIORITY_BACKGROUND (10) to Thread.setPriority, where 10 is the highest Java priority and not a background priority. Android gives a new AndroidHttpClient on each get() that nothing closes (this client refuses a request on the main thread), sets its HTTP threads to Android background priority, and runs callbacks on the main thread with MainThreadExecutor." {
+    add file "retrofit/src/main/java/retrofit/http/Platform.java"
+}
+
+step "RestAdapter.Builder.build() now requires only a server and fills each unset converter, client and executor from Platform; the class comment of Builder is not changed and still says that the client, the converter and, for asynchronous calls, the executors are required." {
+    file "retrofit/src/main/java/retrofit/http/RestAdapter.java" {
+        step "build() throws IllegalArgumentException with \"Server may not be null.\" when no server is set. Before, it also threw when the client or the converter was not set, with one message for server, client and converter." {
+            replace { server == null || clientProvider == null || converter == null } => { server == null }
+            text "Server, client, and converter are required." => "Server may not be null."
+        }
+        step "The new method ensureSaneDefaults() replaces a null converter, client, HTTP executor or callback executor with the Platform default, and keeps it in the builder for a later build(). Thus an adapter from a builder without setExecutors() now accepts asynchronous calls, which before threw IllegalStateException." {
+            add fn ensureSaneDefaults
+            add { ensureSaneDefaults(); }
+        }
+        step "SynchronousExecutor changes from private to package-private, so that Platform can create it. setExecutors() still uses it for a null callback executor, also on Android." {
+            in class SynchronousExecutor { remove { private } }
+        }
+    }
+}
+
+step "Move the javax.inject and java imports of RestAdapter above the org.apache imports; the set of imports stays the same." {
+    file "retrofit/src/main/java/retrofit/http/RestAdapter.java" {
+        move { import java.io.IOException; … import java.util.logging.Logger; } to before { import org.apache.http.Header; }
+        move { import javax.inject.Provider; } to before { import org.apache.http.Header; }
+    }
+}
+
+step "Stop the exclusion of commons-logging from httpmime and httpclient in the dependency management of the parent POM. Thus a module that depends on one of them can now get commons-logging as a transitive dependency." {
+    file "pom.xml" changed {
+        delete "        <exclusions>\n          <exclusion>\n            <groupId>commons-logging</groupId>\n            <artifactId>commons-logging</artifactId>\n          </exclusion>\n        </exclusions>\n" after "<artifactId>httpmime</artifactId>\n        <version>${httpcomponents.version}</version>\n"
+        delete "        <exclusions>\n          <exclusion>\n            <groupId>commons-logging</groupId>\n            <artifactId>commons-logging</artifactId>\n          </exclusion>\n        </exclusions>\n" after "<artifactId>httpclient</artifactId>\n        <version>${httpcomponents.version}</version>\n"
+    }
+}
+
+step "The Twitter sample no longer declares android (provided) and gson itself and declares only retrofit, which brings gson transitively but not android, because retrofit marks android as optional; the sample code does not change and still sets its own client and converter." {
+    file "samples/twitter-client/pom.xml" changed {
+        delete "    <dependency>\n      <groupId>com.google.android</groupId>\n      <artifactId>android</artifactId>\n      <scope>provided</scope>\n    </dependency>\n"
+        delete "    <dependency>\n      <groupId>com.google.code.gson</groupId>\n      <artifactId>gson</artifactId>\n    </dependency>\n"
+    }
+}

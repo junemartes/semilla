@@ -1,0 +1,65 @@
+step "Type errors on an invalid pattern now name the expected type `Pattern<...>`. Before, they printed `KnownPatternInternal<string[], never, string[], never>` or the expanded union `number | PatternMatcher<number>`. TypeScript prints the alias of a union only when the union is the whole body of that alias. The set of accepted patterns stays the same." {
+    step "For an input with only primitive types, the union `a | PatternMatcher<a>` becomes the body of a new alias `Pattern<a>` in `PrimitivePattern.ts`. As a branch of the conditional type `KnownPattern`, the union had no name, so errors printed it expanded. A separate file is necessary because `Pattern.ts` already exports a `Pattern`." {
+        step "The new file holds the alias. `PatternMatcher` moves there from `Pattern.ts` with the same definition. It is now exported, because `Pattern.ts` and `KnownPattern.ts` import it." {
+            add file "src/types/PrimitivePattern.ts"
+            file "src/types/Pattern.ts" {
+                move { type PatternMatcher<input> = …; } to file "src/types/PrimitivePattern.ts" { add { export } }
+            }
+        }
+        step "The fast path of `KnownPattern` now refers to the alias. The condition `[a] extends [Primitives]` does not change." {
+            file "src/types/Pattern.ts" {
+                in type KnownPattern { replace { a | PatternMatcher<a> } => { PrimitivePattern<a> } }
+                add { import type { Pattern as PrimitivePattern, PatternMatcher } from './PrimitivePattern'; }
+            }
+        }
+    }
+    step "For each other known input, `KnownPatternInternal` becomes a second alias named `Pattern<a>`, in `KnownPattern.ts`. TypeScript prints all type arguments of an alias, defaults included, so the new alias has only the parameter `a`." {
+        step "The defaults of `objs` and `arrays` move into the union as `extends infer` conditions. The default of `primitives` goes directly into the union. The object, array, and primitive parts stay the same. The message says that this form lowers the type instantiations, and reports 4.2% fewer in total for a union of 200 literals." {
+            add file "src/types/KnownPattern.ts"
+            file "src/types/Pattern.ts" {
+                move { type KnownPatternInternal<…> = …; } to file "src/types/KnownPattern.ts" {
+                    doc type Pattern
+                    replace {
+                        type KnownPatternInternal<a, objs = $o, arrays = $r, primitives = $p> =
+                            | primitives
+                            | PatternMatcher<a>
+                            | ([objs] extends [never] ? never : $x)
+                            | ([arrays] extends [never] ? never : $y);
+                    } => {
+                        export type Pattern<a> =
+                            | $p
+                            | PatternMatcher<a>
+                            | ($o extends infer objs ? [objs] extends [never] ? never : $x : never)
+                            | ($r extends infer arrays ? [arrays] extends [never] ? never : $y : never);
+                    }
+                }
+            }
+        }
+        step "`ObjectPattern` and `ArrayPattern` move to the same file. Their nested patterns still use the public `Pattern` of `Pattern.ts`, imported there as `AnyPattern`." {
+            file "src/types/Pattern.ts" {
+                move { type ObjectPattern<a> = …; } to file "src/types/KnownPattern.ts" { rename Pattern => AnyPattern }
+                move { type ArrayPattern<a> = …; } to file "src/types/KnownPattern.ts" { rename Pattern => AnyPattern }
+            }
+        }
+        step "The other branch of `KnownPattern` now refers to this alias, imported as `ObjectOrArrayPattern`. A new comment says that both aliases have the name `Pattern`. `Pattern.ts` still imports `MergeUnion` but no longer uses it." {
+            file "src/types/Pattern.ts" {
+                in type KnownPattern { replace { KnownPatternInternal<a> } => { ObjectOrArrayPattern<a> } }
+                add { import type { Pattern as ObjectOrArrayPattern } from './KnownPattern'; }
+                add comment "// Type errors on invalid patterns print the name of these aliases, which\n// are both called `Pattern` (see their files)." before { type KnownPattern<a> = … }
+            }
+        }
+    }
+}
+
+step "The fast `.with()` overload now rejects a pattern through the alias `NotAPrimitivePattern<p>`, which is the same type `p & void`. The alias applies to a valid non-primitive pattern, and to a pattern on an `any` input. When `tsc` lists the overloads in an error, it prints this alias and not the full pattern type followed by `& void`. Overload selection does not change, so the TS2769 errors, \"No overload matches this call\", keep that code." {
+    file "src/types/Match.ts" {
+        add type NotAPrimitivePattern
+        in type Match { rewrite { p & void } => { NotAPrimitivePattern<p> } }
+    }
+}
+
+step "A new test file checks the text of the type errors for 10 invalid patterns, because `@ts-expect-error` checks only that an error exists. It compiles the cases as virtual files in `tests/`, with the TypeScript compiler API and `strict` on. One program holds all cases, and the first test builds it." {
+    step "Each case must give an error and contain its expected lines, for example `Pattern<string[]> | undefined`. No error text can contain `KnownPattern`, `InvalidPattern`, or `& void`. The names `PatternMatcher` and `NotAPrimitivePattern` do not fail a test. The case `notAHandler` passes a pattern as the handler, so its expected line names the handler type and no `Pattern<...>`." {
+        add file "tests/type-error-messages.test.ts"
+    }
+}

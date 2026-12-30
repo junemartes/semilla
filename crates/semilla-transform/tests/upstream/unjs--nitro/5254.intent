@@ -1,0 +1,47 @@
+step "The new exported `extractCspScriptNonce` reads a `Content-Security-Policy` value and returns a nonce for inline scripts, or `undefined`. It treats each comma-separated part as one policy. In each policy, `script-src-elem` wins over `script-src`, which wins over `default-src`." {
+    file "src/dev/_error-recovery.ts" {
+        step "A winning directive without a nonce makes the result `undefined`, unless it has `'unsafe-inline'` and no hash or `'strict-dynamic'`. The result is the first nonce of the first nonce policy that all other nonce policies also list. A policy without a script directive does not restrict this choice. A directive with no value counts as absent, so an empty `script-src` wrongly falls back to `default-src`." {
+            add fn extractCspScriptNonce
+        }
+        step "These patterns find `'nonce-…'` sources, and they find hash or `'strict-dynamic'` sources. Both ignore letter case." {
+            add const CSP_NONCE_TOKEN_RE
+            add const CSP_HASH_OR_STRICT_RE
+        }
+    }
+}
+
+step "`appendDevErrorRecovery` now gives the recovery script a nonce, so a nonce-based script CSP can allow it. It uses `opts.nonce` when the caller sets it, also when that is an empty string. Otherwise it reads the nonce from the `content-security-policy` header of the response." {
+    file "src/dev/_error-recovery.ts" {
+        in fn appendDevErrorRecovery {
+            add { const nonce = opts.nonce ?? extractCspScriptNonce(res.headers.get("content-security-policy")); } before { const script = …; }
+            replace { devErrorRecoveryScript(opts) } => { devErrorRecoveryScript(nonce ? { ...opts, nonce } : opts) }
+        }
+    }
+}
+
+step "`devErrorRecoveryScript` can now write a `nonce` attribute on its `<script type=\"module\">` tag." {
+    file "src/dev/_error-recovery.ts" {
+        step "`DevErrorRecoveryOptions` gets the optional `nonce` field." {
+            in interface DevErrorRecoveryOptions { add { nonce?: string } }
+        }
+        step "The function writes the attribute only when the nonce has only base64 or base64url characters. It silently omits any other value, and the header nonce does not replace a bad `opts.nonce`." {
+            add const SAFE_NONCE_RE
+            in fn devErrorRecoveryScript {
+                add { const nonceAttr = opts.nonce && SAFE_NONCE_RE.test(opts.nonce) ? ` nonce="${opts.nonce}"` : ""; }
+            }
+            text "<script type=\"module\">" => "<script type=\"module\"${nonceAttr}>"
+        }
+    }
+}
+
+step "New tests cover the nonce extraction and the nonce on the appended script." {
+    file "test/unit/dev-error-recovery.test.ts" {
+        in use "../../src/dev/_error-recovery.ts" { add { extractCspScriptNonce } }
+        step "This test expects `undefined` for no header and for `default-src 'self'`. It checks the directive precedence, and that `script-src 'self'` hides a `default-src` nonce. With several policies, it expects the shared nonce, or `undefined` when no nonce satisfies all." {
+            add { it("extracts script nonces from Content-Security-Policy headers", …); }
+        }
+        step "This test sends a 500 HTML response with a `script-src` nonce through `withDevErrorRecovery`. It expects `<script type=\"module\" nonce=\"r4nd0m==\">` in the body." {
+            add { it("attaches the response CSP script nonce to the appended recovery script", …); }
+        }
+    }
+}

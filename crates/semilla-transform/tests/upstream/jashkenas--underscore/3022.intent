@@ -1,0 +1,253 @@
+step "`_.isEqual` now finds cycles with a `Map` lookup, where it searched all parent objects before. Without `Map`, the linear search stays, but a call can now throw a `RangeError` on very deep objects. `underscore-esm.js`, `underscore-node-f.cjs`, and `underscore-umd.js` get the same change as `modules/isEqual.js`. `underscore.js` and the minified bundles keep the old search." {
+    step "`comparisonLimit` limits the search without `Map` to about 50 million comparisons for each call of `isEqual`." {
+        step "The module defines the limit." {
+            file "modules/isEqual.js" { add { var comparisonLimit = 5e7; } before { var tagDataView = '[object DataView]'; } }
+        }
+        step "`underscore-esm.js`, `underscore-node-f.cjs`, and `underscore-umd.js` define the same value." {
+            file "underscore-esm.js" { add { var comparisonLimit = 5e7; } before { var tagDataView = '[object DataView]'; } }
+            file "underscore-node-f.cjs" { add { var comparisonLimit = 5e7; } before { var tagDataView = '[object DataView]'; } }
+            file "underscore-umd.js" { add { var comparisonLimit = 5e7; } before { var tagDataView = '[object DataView]'; } }
+        }
+    }
+    step "`cycleTracker()` returns an object with `push`, `pop`, `has`, `match`, and `abort`. If `Map` is a function, `has` and `match` use a `Map` from `a` to `b`. Otherwise `has` searches an array and adds the index where the search stops to `lookups`. If `lookups` is already at `comparisonLimit` when `has` starts, `has` throws a `RangeError`." {
+        step "The module defines the function and does not export it." {
+            file "modules/isEqual.js" { add fn cycleTracker before { var tagDataView = '[object DataView]'; } }
+        }
+        step "`underscore-esm.js`, `underscore-node-f.cjs`, and `underscore-umd.js` contain the same function." {
+            file "underscore-esm.js" { add fn cycleTracker before { var tagDataView = '[object DataView]'; } }
+            file "underscore-node-f.cjs" { add fn cycleTracker before { var tagDataView = '[object DataView]'; } }
+            file "underscore-umd.js" { add fn cycleTracker before { var tagDataView = '[object DataView]'; } }
+        }
+    }
+    file "modules/isEqual.js", "underscore-esm.js", "underscore-node-f.cjs", "underscore-umd.js" {
+        in fn isEqual {
+            step "Each call of `isEqual` creates one tracker in place of the arrays `aStack` and `bStack`." {
+                step "The tracker takes the place of the two arrays." {
+                    rewrite { var aStack = [], bStack = []; } => { var tracker = cycleTracker(); }
+                    comment "Initializing stacks of traversed objects" => "// Create a specialized datastructure for cycle detection."
+                }
+                step "A `true` on `todo` still removes the last pair, now with `tracker.pop()`." {
+                    text "unwind the cycle detection stacks" => "pop from the cycle tracker"
+                    rewrite {
+                        // Remove the first object from the stack of traversed objects.
+                        aStack.pop();
+                        bStack.pop();
+                    } => { tracker.pop(); }
+                }
+                step "One `tracker.push(a, b)` stores the pair before the comparison of its members." {
+                    rewrite {
+                        // Add the first object to the stack of traversed objects.
+                        aStack.push(a);
+                        bStack.push(b);
+                    } => {
+                        // Add the objects to the tracker.
+                        tracker.push(a, b);
+                    }
+                }
+            }
+            step "The tracker lookup replaces the loop over `aStack`. The result for a cycle stays the same. If `a` is one of its own parents, the pair counts as equal only when `b` was at the same position. Otherwise `isEqual` returns `false`." {
+                rewrite {
+                    var length = aStack.length;
+                    while (length--) {
+                        // Linear search. Performance is inversely proportional to the number of
+                        // unique nested structures.
+                        if (aStack[length] === a) {
+                            // Cycle detected. Break out of the inner loop and continue the outer
+                            // loop. Step 1:
+                            if (bStack[length] === b) break;
+                            return false;
+                        }
+                    }
+                    // Step 2, use `length` to verify whether we detected a cycle:
+                    if (length >= 0) continue;
+                } => {
+                    var found = tracker.has(a);
+                    if (found) {
+                        // Depending on the type of `tracker` used, `found` may be just a boolean
+                        // or a special value that aids in finding a matching `b`. For the latter
+                        // reason, we pass it back to `tracker.match`.
+                        if (tracker.match(a, b, found)) continue;
+                        return tracker.abort();
+                    }
+                }
+                rewrite { if (areArrays) { $..arrays } else { $..objects } } => { var length; if (areArrays) { $..arrays } else { $..objects } }
+            }
+            step "Each early exit with `false` now returns `tracker.abort()`, which empties the tracker and returns `false`. The result of these exits does not change." {
+                rewrite { return false; } => { return tracker.abort(); } except in stmt { if (type !== 'function' && type !== 'object' && typeof b != 'object') return false; }
+                rewrite { if ($primitive && typeof b != 'object') return false; } => { if ($primitive && typeof b != 'object') { return tracker.abort(); } }
+            }
+        }
+    }
+}
+
+step "`modules/isEqual.js` imports `random` and `uniqueId`, but no code in the module uses them." {
+    file "modules/isEqual.js" {
+        add { import random from './random.js'; import uniqueId from './uniqueId.js'; } after { import toBufferView from './_toBufferView.js'; }
+    }
+}
+
+step "In the three bundles, `random`, `idCounter`, and `uniqueId` move above `isEqual` with no change. The new imports in `modules/isEqual.js` cause this order." {
+    step "In the ES module bundle, `random` leaves its place after `times`, and `uniqueId` leaves its place after `result`." {
+        file "underscore-esm.js" {
+            move { function random(…) { … } } to before { var tagDataView = '[object DataView]'; }
+            move { var idCounter = 0; function uniqueId(…) { … } } to before { var tagDataView = '[object DataView]'; }
+        }
+    }
+    step "The CommonJS bundle for Node.js gets the same new order." {
+        file "underscore-node-f.cjs" {
+            move { function random(…) { … } } to before { var tagDataView = '[object DataView]'; }
+            move { var idCounter = 0; function uniqueId(…) { … } } to before { var tagDataView = '[object DataView]'; }
+        }
+    }
+    step "In the UMD bundle, both functions stay inside the factory function." {
+        file "underscore-umd.js" {
+            move { function random(…) { … } } to before { var tagDataView = '[object DataView]'; }
+            move { var idCounter = 0; function uniqueId(…) { … } } to before { var tagDataView = '[object DataView]'; }
+        }
+    }
+}
+
+step "The deep-nesting test of `isEqual` uses a depth that depends on `Map`." {
+    file "test/objects.js" {
+        step "With `Map`, the test compares objects of 100000 levels. Without `Map`, it uses 6000 levels. Before, the depth was 30000 in each environment." {
+            add { var hasMap = (typeof Map === 'function'); var depthLimit = hasMap ? 100000 : 6000; }
+            replace { i < 30000 } => { i < depthLimit }
+        }
+        step "Without `Map`, the test adds 6000 more levels to both objects. It then expects a `RangeError` from `_.isEqual`." {
+            add { if (!hasMap) { … } }
+        }
+    }
+}
+
+step "The documentation of `isEqual` gets a note on security and performance. It says that the next version uses `Map` if available and limits the comparisons on systems without `Map`. For such systems, it advises a `try`/`catch` around `isEqual` when the conditions of CVE-2026-27601 apply. The version number is still a `TODO` in two HTML comments." {
+    file "index.html" changed {
+        insert "      <p role=note>\n        A note on security and performance: until and including version\n        1.13.7, <b>isEqual</b> used unlimited recursion for cycle detection,\n        which made it vulnerable\n        to <a href=\"https://github.com/jashkenas/underscore/security/advisories/GHSA-qpx9-hpmf-5gmw\">CVE-2026-27601</a>.\n        In version 1.13.8, the recursion was removed so the function could\n        support comparison between arbitrarily deep objects. However, the cycle\n        detection performed poorly when the nesting went very deep. As of the\n        next version, <!-- TODO update with version number -->\n        native <tt>Map</tt> is used if available, which speeds up cycle\n        detection dramatically. For legacy systems that don&rsquo;t\n        support <tt>Map</tt>, a limit is imposed on the number of cycle\n        detection comparisons in order to prevent problematic runtime slowdown.\n        This limit still allows deeper comparisons than were possible in version\n        1.13.7 and before. <em>If you use the latest version of <!-- TODO update\n        with version number --> <b>isEqual</b> on a legacy system\n        without <tt>Map</tt> and your application meets all the conditions\n        mentioned in\n        the <a href=\"https://github.com/jashkenas/underscore/security/advisories/GHSA-qpx9-hpmf-5gmw\">CVE</a>,\n        please be advised to wrap your call to <b>isEqual</b> in a <tt>try {...}\n        catch {...}</tt> because the function will throw a <tt>RangeError</tt>\n        when the limit is exceeded.</em>\n      </p>\n" before "\n      <p id=\"isMatch\">"
+    }
+}
+
+step "The three generated source maps get the positions of the new bundles. No code runs from these files." {
+    step "`underscore-esm.js.map` follows `underscore-esm.js`." {
+        step "The map lists `random.js` and `uniqueId.js` before `isEqual.js`, as in the bundle." {
+            file "underscore-esm.js.map" changed {
+                insert "\"modules/random.js\",\"modules/uniqueId.js\"," before "\"modules/isEqual.js\""
+                delete "\"modules/random.js\","
+                delete "\"modules/uniqueId.js\","
+            }
+        }
+        step "The positions of `random` and `uniqueId` leave their old places." {
+            file "underscore-esm.js.map" changed {
+                delete "AACe,SAAS,MAAM,CAAC,GAAG,EAAE,GAAG,EAAE;AACzC,EAAE,IAAI,GAAG,IAAI,IAAI,EAAE;AACnB,IAAI,GAAG,GAAG,GAAG,CAAC;AACd,IAAI,GAAG,GAAG,CAAC,CAAC;AACZ,GAAG;AACH,EAAE,OAAO,GAAG,GAAG,IAAI,CAAC,KAAK,CAAC,IAAI,CAAC,MAAM,EAAE,IAAI,GAAG,GAAG,GAAG,GAAG,CAAC,CAAC,CAAC,CAAC;AAC3D;;ACPA;"
+                replace "ACrBA;AACA;AACA,IAAI,SAAS,GAAG,CAAC,CAAC;AACH,SAAS,QAAQ,CAAC,MAAM,EAAE;AACzC,EAAE,IAAI,EAAE,GAAG,EAAE,SAAS,GAAG,EAAE,CAAC;AAC5B,EAAE,OAAO,MAAM,GAAG,MAAM,GAAG,EAAE,GAAG,EAAE,CAAC;AACnC;;ACJA" => "ACnBA"
+            }
+        }
+        step "The positions of `random`, `uniqueId`, `comparisonLimit`, and `cycleTracker` come before `isEqual`." {
+            file "underscore-esm.js.map" changed {
+                replace "ACCA" => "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" before ";AACA,IAAI,WAAW,GAAG,mBAAmB"
+            }
+        }
+        step "The positions in `isEqual` follow the tracker calls and the exits with `tracker.abort()`." {
+            file "underscore-esm.js.map" changed {
+                replace "MAAM,GAAG,EAAE,EAAE,MAAM,GAAG,EAAE" => "OAAO,GAAG,YAAY,EAAE"
+                replace ";AACA,MAAM,MAAM,CAAC,GAAG,EAAE,CAAC;AACnB,MAAM,MAAM,CAAC,GAAG,EAAE,CAAC;AACnB" => ",MAAM,OAAO,CAAC,GAAG,EAAE,CAAC;AACpB"
+                replace "KAAK,CAAC;AACnB" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAC7B" after "GAAG,CAAC,KAAK,CAAC,GAAG,CAAC,EAAE,SAAS;AAC/C,MAAM,OAAO,"
+                replace "KAAK,CAAC;AAC7C" => "OAAO,CAAC,KAAK,EAAE,CAAC;AACvD" after "IAAI,IAAI,IAAI,CAAC,IAAI,IAAI,EAAE,OAAO,"
+                replace "KAAK,CAAC;AACnB" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAC7B" after "AACjB,MAAM,IAAI,CAAC,KAAK,CAAC,EAAE,SAAS;AAC5B,MAAM,OAAO,"
+                replace ",OAAO,KAAK,CAAC;AACvF" => ";AAC1E,MAAM,OAAO,OAAO,CAAC,KAAK,EAAE,CAAC;AAC7B,KAAK;AACL" after "KAAK,QAAQ,IAAI,OAAO,CAAC,IAAI,QAAQ,EAAE"
+                replace "KAAK,CAAC;AACrD" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAC/D" after "KAAK,QAAQ,CAAC,IAAI,CAAC,CAAC,CAAC,EAAE,OAAO,"
+                replace "KAAK,CAAC;AACvC" => "OAAO,CAAC,KAAK,EAAE,CAAC;AACjD" after "MAAM,IAAI,CAACA,YAAU,CAAC,CAAC,CAAC,EAAE,OAAO,"
+                replace "KAAK,CAAC;AACnB" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAC7B" after "MAAM,IAAI,EAAE,GAAG,CAAC,KAAK,EAAE,GAAG,CAAC,EAAE,SAAS;AACtC,MAAM,OAAO,"
+                replace "KAAK,CAAC;AACnB" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAC7B" after "MAAM,IAAI,CAAC,CAAC,KAAK,CAAC,CAAC,EAAE,SAAS;AAC9B,MAAM,OAAO,"
+                replace "KAAK,CAAC;AACnB" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAC7B" after "WAAW,CAAC,OAAO,CAAC,IAAI,CAAC,CAAC,CAAC,EAAE,SAAS;AAChF,MAAM,OAAO,"
+                replace "KAAK,CAAC;AACxD" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAClE" after "KAAK,aAAa,CAAC,CAAC,CAAC,EAAE,OAAO,"
+                replace "KAAK,CAAC;AACrE" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAC/E" after "QAAQ,IAAI,OAAO,CAAC,IAAI,QAAQ,EAAE,OAAO,"
+                replace "KAAK,CAAC;AACrB" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAC/B" after "aAAa,IAAI,CAAC,IAAI,aAAa,IAAI,CAAC,CAAC,EAAE;AACzD,QAAQ,OAAO,"
+                replace "MAAM,GAAG,MAAM,CAAC,MAAM,CAAC;AAC/B,IAAI,OAAO,MAAM,EAAE,EAAE;AACrB;AACA;AACA,MAAM,IAAI,MAAM,CAAC,MAAM,CAAC,KAAK,CAAC,EAAE;AAChC;AACA;AACA,QAAQ,IAAI,MAAM,CAAC,MAAM,CAAC,KAAK,CAAC,EAAE,MAAM;AACxC,QAAQ,OAAO,KAAK,CAAC;AACrB,OAAO;AACP,KAAK;AACL;AACA,IAAI,IAAI,MAAM,IAAI,CAAC,EAAE,SAAS;AAC9B;AACA;AACA,IAAI,MAAM,CAAC,IAAI,CAAC,CAAC,CAAC,CAAC;AACnB,IAAI,MAAM,CAAC,IAAI,CAAC,CAAC,CAAC,CAAC;AACnB" => "KAAK,GAAG,OAAO,CAAC,GAAG,CAAC,CAAC,CAAC,CAAC;AAC/B,IAAI,IAAI,KAAK,EAAE;AACf;AACA;AACA;AACA,MAAM,IAAI,OAAO,CAAC,KAAK,CAAC,CAAC,EAAE,CAAC,EAAE,KAAK,CAAC,EAAE,SAAS;AAC/C,MAAM,OAAO,OAAO,CAAC,KAAK,EAAE,CAAC;AAC7B,KAAK;AACL;AACA;AACA,IAAI,OAAO,CAAC,IAAI,CAAC,CAAC,EAAE,CAAC,CAAC,CAAC;AACvB"
+                insert "IAAI,IAAI,MAAM,CAAC;AACf," after "IAAI,IAAI,CAAC,IAAI,CAAC,IAAI,CAAC,CAAC;AACpB;AACA;AACA,"
+                replace "KAAK,CAAC;AAC5C" => "OAAO,CAAC,KAAK,EAAE,CAAC;AACtD" after "MAAM,IAAI,MAAM,KAAK,CAAC,CAAC,MAAM,EAAE,OAAO,"
+                replace "KAAK,CAAC;AAClD" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAC5D" after "MAAM,IAAI,IAAI,CAAC,CAAC,CAAC,CAAC,MAAM,KAAK,MAAM,EAAE,OAAO,"
+                replace "KAAK,CAAC;AACvC" => "OAAO,CAAC,KAAK,EAAE,CAAC;AACjD" after "QAAQ,IAAI,CAACC,KAAG,CAAC,CAAC,EAAE,GAAG,CAAC,EAAE,OAAO,"
+                replace "AC9JA" => "ACvQA"
+            }
+        }
+    }
+    step "`underscore-node-f.cjs.map` follows `underscore-node-f.cjs`. This map has one source file, so its source list does not change." {
+        step "The old segments of `random` and `uniqueId` go. The segments around them need no change here." {
+            file "underscore-node-f.cjs.map" changed {
+                delete "AACA,SAAS,MAAM,CAAC,GAAG,EAAE,GAAG,EAAE;AAC1B,EAAE,IAAI,GAAG,IAAI,IAAI,EAAE;AACnB,IAAI,GAAG,GAAG,GAAG,CAAC;AACd,IAAI,GAAG,GAAG,CAAC,CAAC;AACZ,GAAG;AACH,EAAE,OAAO,GAAG,GAAG,IAAI,CAAC,KAAK,CAAC,IAAI,CAAC,MAAM,EAAE,IAAI,GAAG,GAAG,GAAG,GAAG,CAAC,CAAC,CAAC,CAAC;AAC3D,CAAC;AACD;AACA;"
+                delete "AACA;AACA,IAAI,SAAS,GAAG,CAAC,CAAC;AAClB,SAAS,QAAQ,CAAC,MAAM,EAAE;AAC1B,EAAE,IAAI,EAAE,GAAG,EAAE,SAAS,GAAG,EAAE,CAAC;AAC5B,EAAE,OAAO,MAAM,GAAG,MAAM,GAAG,EAAE,GAAG,EAAE,CAAC;AACnC,CAAC;AACD;AACA;"
+            }
+        }
+        step "One insertion before `tagDataView` holds the segments of the moved functions and of the new tracker code." {
+            file "underscore-node-f.cjs.map" changed {
+                insert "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" before "AACA,IAAI,WAAW,GAAG,mBAAmB"
+            }
+        }
+        step "Inside `isEqual`, the changed lines of the CommonJS bundle get new column positions." {
+            file "underscore-node-f.cjs.map" changed {
+                replace "MAAM,GAAG,EAAE,EAAE,MAAM,GAAG,EAAE" => "OAAO,GAAG,YAAY,EAAE"
+                replace ";AACA,MAAM,MAAM,CAAC,GAAG,EAAE,CAAC;AACnB,MAAM,MAAM,CAAC,GAAG,EAAE,CAAC;AACnB" => ",MAAM,OAAO,CAAC,GAAG,EAAE,CAAC;AACpB"
+                replace "KAAK,CAAC;AACnB" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAC7B" after "GAAG,CAAC,KAAK,CAAC,GAAG,CAAC,EAAE,SAAS;AAC/C,MAAM,OAAO,"
+                replace "KAAK,CAAC;AAC7C" => "OAAO,CAAC,KAAK,EAAE,CAAC;AACvD" after "IAAI,IAAI,IAAI,CAAC,IAAI,IAAI,EAAE,OAAO,"
+                replace "KAAK,CAAC;AACnB" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAC7B" after "AACjB,MAAM,IAAI,CAAC,KAAK,CAAC,EAAE,SAAS;AAC5B,MAAM,OAAO,"
+                replace ",OAAO,KAAK,CAAC;AACvF" => ";AAC1E,MAAM,OAAO,OAAO,CAAC,KAAK,EAAE,CAAC;AAC7B,KAAK;AACL" after "KAAK,QAAQ,IAAI,OAAO,CAAC,IAAI,QAAQ,EAAE"
+                replace "KAAK,CAAC;AACrD" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAC/D" after "KAAK,QAAQ,CAAC,IAAI,CAAC,CAAC,CAAC,EAAE,OAAO,"
+                replace "KAAK,CAAC;AACzC" => "OAAO,CAAC,KAAK,EAAE,CAAC;AACnD" after "MAAM,IAAI,CAAC,YAAY,CAAC,CAAC,CAAC,EAAE,OAAO,"
+                replace "KAAK,CAAC;AACnB" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAC7B" after "MAAM,IAAI,EAAE,GAAG,CAAC,KAAK,EAAE,GAAG,CAAC,EAAE,SAAS;AACtC,MAAM,OAAO,"
+                replace "KAAK,CAAC;AACnB" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAC7B" after "MAAM,IAAI,CAAC,CAAC,KAAK,CAAC,CAAC,EAAE,SAAS;AAC9B,MAAM,OAAO,"
+                replace "KAAK,CAAC;AACnB" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAC7B" after "WAAW,CAAC,OAAO,CAAC,IAAI,CAAC,CAAC,CAAC,EAAE,SAAS;AAChF,MAAM,OAAO,"
+                replace "KAAK,CAAC;AACxD" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAClE" after "KAAK,aAAa,CAAC,CAAC,CAAC,EAAE,OAAO,"
+                replace "KAAK,CAAC;AACrE" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAC/E" after "QAAQ,IAAI,OAAO,CAAC,IAAI,QAAQ,EAAE,OAAO,"
+                replace "KAAK,CAAC;AACrB" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAC/B" after "aAAa,IAAI,CAAC,IAAI,aAAa,IAAI,CAAC,CAAC,EAAE;AACzD,QAAQ,OAAO,"
+                replace "MAAM,GAAG,MAAM,CAAC,MAAM,CAAC;AAC/B,IAAI,OAAO,MAAM,EAAE,EAAE;AACrB;AACA;AACA,MAAM,IAAI,MAAM,CAAC,MAAM,CAAC,KAAK,CAAC,EAAE;AAChC;AACA;AACA,QAAQ,IAAI,MAAM,CAAC,MAAM,CAAC,KAAK,CAAC,EAAE,MAAM;AACxC,QAAQ,OAAO,KAAK,CAAC;AACrB,OAAO;AACP,KAAK;AACL;AACA,IAAI,IAAI,MAAM,IAAI,CAAC,EAAE,SAAS;AAC9B;AACA;AACA,IAAI,MAAM,CAAC,IAAI,CAAC,CAAC,CAAC,CAAC;AACnB,IAAI,MAAM,CAAC,IAAI,CAAC,CAAC,CAAC,CAAC;AACnB" => "KAAK,GAAG,OAAO,CAAC,GAAG,CAAC,CAAC,CAAC,CAAC;AAC/B,IAAI,IAAI,KAAK,EAAE;AACf;AACA;AACA;AACA,MAAM,IAAI,OAAO,CAAC,KAAK,CAAC,CAAC,EAAE,CAAC,EAAE,KAAK,CAAC,EAAE,SAAS;AAC/C,MAAM,OAAO,OAAO,CAAC,KAAK,EAAE,CAAC;AAC7B,KAAK;AACL;AACA;AACA,IAAI,OAAO,CAAC,IAAI,CAAC,CAAC,EAAE,CAAC,CAAC,CAAC;AACvB"
+                insert "IAAI,IAAI,MAAM,CAAC;AACf," after "IAAI,IAAI,CAAC,IAAI,CAAC,IAAI,CAAC,CAAC;AACpB;AACA;AACA,"
+                replace "KAAK,CAAC;AAC5C" => "OAAO,CAAC,KAAK,EAAE,CAAC;AACtD" after "MAAM,IAAI,MAAM,KAAK,CAAC,CAAC,MAAM,EAAE,OAAO,"
+                replace "KAAK,CAAC;AAClD" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAC5D" after "MAAM,IAAI,IAAI,CAAC,CAAC,CAAC,CAAC,MAAM,KAAK,MAAM,EAAE,OAAO,"
+                replace "KAAK,CAAC;AACzC" => "OAAO,CAAC,KAAK,EAAE,CAAC;AACnD" after "QAAQ,IAAI,CAAC,KAAK,CAAC,CAAC,EAAE,GAAG,CAAC,EAAE,OAAO,"
+            }
+        }
+    }
+    step "`underscore-umd.js.map` follows `underscore-umd.js`." {
+        step "The `sources` list of the UMD map gets the new module order." {
+            file "underscore-umd.js.map" changed {
+                insert "\"modules/random.js\",\"modules/uniqueId.js\"," before "\"modules/isEqual.js\""
+                delete "\"modules/random.js\","
+                delete "\"modules/uniqueId.js\","
+            }
+        }
+        step "The mappings after `times` and `result` lose the segments of the two moved functions." {
+            file "underscore-umd.js.map" changed {
+                delete "EACe,SAAS,MAAM,CAAC,GAAG,EAAE,GAAG,EAAE;EACzC,EAAE,IAAI,GAAG,IAAI,IAAI,EAAE;EACnB,IAAI,GAAG,GAAG,GAAG,CAAC;EACd,IAAI,GAAG,GAAG,CAAC,CAAC;EACZ,GAAG;EACH,EAAE,OAAO,GAAG,GAAG,IAAI,CAAC,KAAK,CAAC,IAAI,CAAC,MAAM,EAAE,IAAI,GAAG,GAAG,GAAG,GAAG,CAAC,CAAC,CAAC,CAAC;EAC3D;;ECPA;"
+                replace "ECrBA;EACA;EACA,IAAI,SAAS,GAAG,CAAC,CAAC;EACH,SAAS,QAAQ,CAAC,MAAM,EAAE;EACzC,EAAE,IAAI,EAAE,GAAG,EAAE,SAAS,GAAG,EAAE,CAAC;EAC5B,EAAE,OAAO,MAAM,GAAG,MAAM,GAAG,EAAE,GAAG,EAAE,CAAC;EACnC;;ECJA" => "ECnBA"
+            }
+        }
+        step "The mappings before `tagDataView` gain the moved functions, the limit, and the tracker function." {
+            file "underscore-umd.js.map" changed {
+                replace "ECCA" => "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" before ";EACA,IAAI,WAAW,GAAG,mBAAmB"
+            }
+        }
+        step "The UMD mappings for the body of `isEqual` match its new statements. The next module, `allKeys.js`, gets a new line offset." {
+            file "underscore-umd.js.map" changed {
+                replace "MAAM,GAAG,EAAE,EAAE,MAAM,GAAG,EAAE" => "OAAO,GAAG,YAAY,EAAE"
+                replace ";EACA,MAAM,MAAM,CAAC,GAAG,EAAE,CAAC;EACnB,MAAM,MAAM,CAAC,GAAG,EAAE,CAAC;EACnB" => ",MAAM,OAAO,CAAC,GAAG,EAAE,CAAC;EACpB"
+                replace "KAAK,CAAC;EACnB" => "OAAO,CAAC,KAAK,EAAE,CAAC;EAC7B" after "GAAG,CAAC,KAAK,CAAC,GAAG,CAAC,EAAE,SAAS;EAC/C,MAAM,OAAO,"
+                replace "KAAK,CAAC;EAC7C" => "OAAO,CAAC,KAAK,EAAE,CAAC;EACvD" after "IAAI,IAAI,IAAI,CAAC,IAAI,IAAI,EAAE,OAAO,"
+                replace "KAAK,CAAC;EACnB" => "OAAO,CAAC,KAAK,EAAE,CAAC;EAC7B" after "EACjB,MAAM,IAAI,CAAC,KAAK,CAAC,EAAE,SAAS;EAC5B,MAAM,OAAO,"
+                replace ",OAAO,KAAK,CAAC;AACvF" => ";EAC1E,MAAM,OAAO,OAAO,CAAC,KAAK,EAAE,CAAC;EAC7B,KAAK;AACL" after "KAAK,QAAQ,IAAI,OAAO,CAAC,IAAI,QAAQ,EAAE"
+                replace "KAAK,CAAC;EACrD" => "OAAO,CAAC,KAAK,EAAE,CAAC;EAC/D" after "KAAK,QAAQ,CAAC,IAAI,CAAC,CAAC,CAAC,EAAE,OAAO,"
+                replace "KAAK,CAAC;EACvC" => "OAAO,CAAC,KAAK,EAAE,CAAC;EACjD" after "MAAM,IAAI,CAACA,YAAU,CAAC,CAAC,CAAC,EAAE,OAAO,"
+                replace "KAAK,CAAC;EACnB" => "OAAO,CAAC,KAAK,EAAE,CAAC;EAC7B" after "MAAM,IAAI,EAAE,GAAG,CAAC,KAAK,EAAE,GAAG,CAAC,EAAE,SAAS;EACtC,MAAM,OAAO,"
+                replace "KAAK,CAAC;EACnB" => "OAAO,CAAC,KAAK,EAAE,CAAC;EAC7B" after "MAAM,IAAI,CAAC,CAAC,KAAK,CAAC,CAAC,EAAE,SAAS;EAC9B,MAAM,OAAO,"
+                replace "KAAK,CAAC;EACnB" => "OAAO,CAAC,KAAK,EAAE,CAAC;EAC7B" after "WAAW,CAAC,OAAO,CAAC,IAAI,CAAC,CAAC,CAAC,EAAE,SAAS;EAChF,MAAM,OAAO,"
+                replace "KAAK,CAAC;EACxD" => "OAAO,CAAC,KAAK,EAAE,CAAC;EAClE" after "KAAK,aAAa,CAAC,CAAC,CAAC,EAAE,OAAO,"
+                replace "KAAK,CAAC;AACrE" => "OAAO,CAAC,KAAK,EAAE,CAAC;AAC/E" after "QAAQ,IAAI,OAAO,CAAC,IAAI,QAAQ,EAAE,OAAO,"
+                replace "KAAK,CAAC;EACrB" => "OAAO,CAAC,KAAK,EAAE,CAAC;EAC/B" after "aAAa,IAAI,CAAC,IAAI,aAAa,IAAI,CAAC,CAAC,EAAE;EACzD,QAAQ,OAAO,"
+                replace "MAAM,GAAG,MAAM,CAAC,MAAM,CAAC;EAC/B,IAAI,OAAO,MAAM,EAAE,EAAE;EACrB;EACA;EACA,MAAM,IAAI,MAAM,CAAC,MAAM,CAAC,KAAK,CAAC,EAAE;EAChC;EACA;EACA,QAAQ,IAAI,MAAM,CAAC,MAAM,CAAC,KAAK,CAAC,EAAE,MAAM;EACxC,QAAQ,OAAO,KAAK,CAAC;EACrB,OAAO;EACP,KAAK;EACL;EACA,IAAI,IAAI,MAAM,IAAI,CAAC,EAAE,SAAS;AAC9B;EACA;EACA,IAAI,MAAM,CAAC,IAAI,CAAC,CAAC,CAAC,CAAC;EACnB,IAAI,MAAM,CAAC,IAAI,CAAC,CAAC,CAAC,CAAC;EACnB" => "KAAK,GAAG,OAAO,CAAC,GAAG,CAAC,CAAC,CAAC,CAAC;EAC/B,IAAI,IAAI,KAAK,EAAE;EACf;EACA;EACA;EACA,MAAM,IAAI,OAAO,CAAC,KAAK,CAAC,CAAC,EAAE,CAAC,EAAE,KAAK,CAAC,EAAE,SAAS;EAC/C,MAAM,OAAO,OAAO,CAAC,KAAK,EAAE,CAAC;EAC7B,KAAK;AACL;EACA;EACA,IAAI,OAAO,CAAC,IAAI,CAAC,CAAC,EAAE,CAAC,CAAC,CAAC;EACvB"
+                insert "IAAI,IAAI,MAAM,CAAC;EACf," after "IAAI,IAAI,CAAC,IAAI,CAAC,IAAI,CAAC,CAAC;AACpB;EACA;EACA,"
+                replace "KAAK,CAAC;EAC5C" => "OAAO,CAAC,KAAK,EAAE,CAAC;EACtD" after "MAAM,IAAI,MAAM,KAAK,CAAC,CAAC,MAAM,EAAE,OAAO,"
+                replace "KAAK,CAAC;EAClD" => "OAAO,CAAC,KAAK,EAAE,CAAC;EAC5D" after "MAAM,IAAI,IAAI,CAAC,CAAC,CAAC,CAAC,MAAM,KAAK,MAAM,EAAE,OAAO,"
+                replace "KAAK,CAAC;EACvC" => "OAAO,CAAC,KAAK,EAAE,CAAC;EACjD" after "QAAQ,IAAI,CAACC,KAAG,CAAC,CAAC,EAAE,GAAG,CAAC,EAAE,OAAO,"
+                replace "EC9JA" => "ECvQA"
+            }
+        }
+    }
+}

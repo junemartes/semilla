@@ -1,0 +1,46 @@
+step "The `cli` attribute is specific to Flask, so the shared sansio code no longer creates it. The concrete `Flask` and `Blueprint` classes now create it." {
+    step "`Scaffold` now only declares `cli` as a `click.Group` and assigns no value. A sansio subclass that uses `cli` must now set it itself. Sansio `Blueprint.register` reads `self.cli`, so registering a blueprint without it raises `AttributeError`." {
+        file "src/flask/sansio/scaffold.py" {
+            in class Scaffold { add { cli: Group } before { name: str } }
+        }
+    }
+    step "The scaffold no longer imports `AppGroup` or `click` at run time. It imports `Group` only for type checkers." {
+        file "src/flask/sansio/scaffold.py" {
+            remove { import click }
+            remove { from ..cli import AppGroup }
+            add { if t.TYPE_CHECKING: … }
+        }
+    }
+    step "`Flask.__init__` now creates the `AppGroup`, after the base class initializer returns. The creation leaves `Scaffold.__init__`." {
+        file "src/flask/sansio/scaffold.py" {
+            move { self.cli: click.Group = AppGroup() } to file "src/flask/app.py" after { super().__init__(import_name=import_name, …) } {
+                replace { self.cli: click.Group = AppGroup() } => { self.cli = cli.AppGroup() }
+            }
+        }
+    }
+    step "`Flask.__init__` also sets the group name to the application name, as the sansio `App.__init__` did before. A sansio `App` no longer does this." {
+        file "src/flask/sansio/app.py" {
+            move { self.cli.name = self.name } to file "src/flask/app.py" before { if self.has_static_folder: … }
+        }
+    }
+}
+
+step "The Flask `Blueprint` gets its own initializer to create the group that the scaffold no longer creates." {
+    step "The new `__init__` passes all its parameters to the sansio `Blueprint` and then creates an `AppGroup` as `cli`. It also sets `cli.name` to the blueprint name. Before, the group had no name until registration. Registration can still replace this name with the registered name or `cli_group`." {
+        file "src/flask/blueprints.py" {
+            in class Blueprint { add fn __init__ }
+        }
+    }
+    step "The module imports `AppGroup` for the new group. It imports `_sentinel` to keep the same default for `cli_group`." {
+        file "src/flask/blueprints.py" {
+            add { from .cli import AppGroup } before { from .globals import current_app }
+            add { from .sansio.scaffold import _sentinel }
+        }
+    }
+}
+
+step "The changelog announces that `cli` is now initialized in `Flask` instead of the sansio scaffold. The entry does not name `Blueprint`, which now also initializes it." {
+    file "CHANGES.rst" changed {
+        insert "-   Don't initialize the ``cli`` attribute in the sansio scaffold, but rather in\n    the ``Flask`` concrete class. :pr:`5270`\n" after ":issue:`5448`\n"
+    }
+}

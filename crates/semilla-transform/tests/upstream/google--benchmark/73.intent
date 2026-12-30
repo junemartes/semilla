@@ -1,0 +1,143 @@
+step "`State::iterations()` now returns `int64_t` instead of `int`. It returns the `int64_t` total without truncation. The message says `-Wshorten-64-to-32` was added to CMake, but this change edits no CMake file." {
+    file "include/benchmark/benchmark.h" {
+        in class State {
+            replace { int iterations() const { … } } => { int64_t iterations() const { … } }
+        }
+    }
+}
+
+step "The benchmark name width is now a `size_t` from its computation to the console reporter." {
+    step "The public field `Context::name_field_width` and the `ConsoleReporter` copy change from `int` to `size_t`. A custom reporter that reads the field now gets an unsigned value." {
+        file "include/benchmark/benchmark.h" {
+            rewrite { int name_field_width; } => { size_t name_field_width; }
+            replace { mutable int name_field_width_; } => { mutable size_t name_field_width_; }
+        }
+    }
+    step "`RunMatchingBenchmarks` computes the width in `size_t`, so `benchmark.name.size()` is no longer narrowed to `int`." {
+        file "src/benchmark.cc" {
+            in fn RunMatchingBenchmarks {
+                replace { int name_field_width = 10; } => { size_t name_field_width = 10; }
+                rewrite { std::max<int> } => { std::max<size_t> }
+            }
+        }
+    }
+    step "The header line casts the width back to `int` for `%-*s`. `PrintRunData` still passes the `size_t` member to `%-*s`, which expects an `int`." {
+        file "src/benchmark.cc" {
+            in fn ReportContext {
+                replace { Prefix(), name_field_width_ } => { Prefix(), int(name_field_width_) }
+            }
+        }
+    }
+}
+
+step "Range indexes are now `size_t`, with their own marker for \"no range\"." {
+    step "The new `kNoRangeIndex` is the largest `size_t`. `kNoRange` changes from -1 to the largest `int`, so an unset `rangeX` or `rangeY` now holds that value. The header uses `std::numeric_limits` but does not include `<limits>`." {
+        file "include/benchmark/benchmark.h" {
+            add { static const size_t kNoRangeIndex = std::numeric_limits<size_t>::max(); }
+            replace { static const int kNoRange = -1; } => { static const int kNoRange = std::numeric_limits<int>::max(); }
+        }
+    }
+    step "`CreateBenchmarkInstances` takes both indexes as `size_t` and compares them with `kNoRangeIndex`." {
+        file "include/benchmark/benchmark.h", "src/benchmark.cc" {
+            rewrite { int rangeXindex } => { size_t rangeXindex }
+            rewrite { int rangeYindex } => { size_t rangeYindex }
+        }
+        file "src/benchmark.cc" {
+            in fn CreateBenchmarkInstances {
+                replace { rangeXindex != kNoRange } => { rangeXindex != kNoRangeIndex }
+                replace { rangeYindex != kNoRange } => { rangeYindex != kNoRangeIndex }
+            }
+        }
+    }
+    step "`FindBenchmarks` passes `kNoRangeIndex` for each missing range." {
+        file "src/benchmark.cc" {
+            in fn FindBenchmarks {
+                rewrite { Benchmark::kNoRange } => { Benchmark::kNoRangeIndex }
+            }
+        }
+    }
+}
+
+step "The index of a registered benchmark family is now `size_t` instead of `int`. `AddBenchmark` returns it, `Benchmark` stores it, and `RemoveBenchmark` takes it, so the `size_t` slot number is never narrowed." {
+    step "`AddBenchmark` now returns `size_t`. Its local `index` for a new slot is a `size_t` too." {
+        file "src/benchmark.cc" {
+            replace { int AddBenchmark(Benchmark* family); } => { size_t AddBenchmark(Benchmark* family); }
+            replace { int BenchmarkFamilies::AddBenchmark($..p) { $..b } } => { size_t BenchmarkFamilies::AddBenchmark($..p) { $..b } }
+            in fn BenchmarkFamilies::AddBenchmark {
+                replace { int index = families_.size(); } => { size_t index = families_.size(); }
+            }
+        }
+    }
+    step "`Benchmark` stores the index in `registration_index_` as a `size_t`." {
+        file "include/benchmark/benchmark.h" {
+            replace { int registration_index_; } => { size_t registration_index_; }
+        }
+    }
+    step "`RemoveBenchmark` takes the index as a `size_t`." {
+        file "src/benchmark.cc" {
+            replace { void RemoveBenchmark(int index); } => { void RemoveBenchmark(size_t index); }
+            in fn BenchmarkFamilies::RemoveBenchmark { replace { int index } => { size_t index } }
+        }
+    }
+}
+
+step "The SI prefix exponent is now an unsigned `size_t`, which breaks the prefixes for small values. A negative exponent wraps to a huge number, so `ExponentToPrefix` returns an empty string." {
+    step "`ToExponentAndMantissa` still stores `-i - 1` for a value below the threshold, and it still scales the mantissa by 1024. `HumanReadableNumber` therefore prints 0.5 as \"512\" instead of \"512m\"." {
+        file "src/benchmark.cc" {
+            in fn ToExponentAndMantissa { replace { int* exponent } => { size_t* exponent } }
+            in fn ToBinaryStringFullySpecified { replace { int exponent; } => { size_t exponent; } }
+        }
+    }
+    step "In `ExponentToPrefix`, `exponent > 0` is now true for each non-zero value. The code can no longer select the small prefixes such as `m` and `u`." {
+        file "src/benchmark.cc" {
+            in fn ExponentToPrefix {
+                replace { int exponent } => { size_t exponent }
+                replace { const int index } => { const size_t index }
+            }
+        }
+    }
+    step "The unit count `kUnitsSize` is now `size_t`, the same type as the index that it bounds." {
+        file "src/benchmark.cc" {
+            replace { static const int kUnitsSize } => { static const size_t kUnitsSize }
+        }
+    }
+}
+
+step "The Linux and Cygwin CPU detection keeps the results of `strtol` in `long` instead of `int`." {
+    file "src/sysinfo.cc" {
+        step "`ReadIntFromFile` now writes a `long`, and the frequency variable `freq` is a `long`." {
+            in fn ReadIntFromFile {
+                replace { int* value } => { long* value }
+                replace { const int temp_value } => { const long temp_value }
+            }
+            in fn InitializeSystemInfo { replace { int freq; } => { long freq; } }
+        }
+        step "The CPU ID read from `/proc/cpuinfo` and the largest ID are `long` too." {
+            in fn InitializeSystemInfo {
+                replace { int max_cpu_id = 0; } => { long max_cpu_id = 0; }
+                replace { const int cpu_id } => { const long cpu_id }
+            }
+        }
+    }
+}
+
+step "The `/proc/cpuinfo` read loop now keeps its lengths and its read count in `size_t`." {
+    file "src/sysinfo.cc" {
+        in fn InitializeSystemInfo {
+            step "The line lengths and the number of bytes to read are `size_t`, the type that `strlen` and `sizeof` give." {
+                replace { const int oldlinelen } => { const size_t oldlinelen }
+                replace { const int linelen } => { const size_t linelen }
+                replace { const int bytes_to_read } => { const size_t bytes_to_read }
+            }
+            step "`chars_read` is now unsigned, so a -1 from a failed `read` becomes the largest `size_t`. The loop condition `chars_read > 0` then stays true, where the loop stopped before. A `read` that keeps failing no longer ends the loop." {
+                replace { int chars_read = 0; } => { size_t chars_read = 0; }
+            }
+        }
+    }
+}
+
+step "In the test, `TestReporter::GetCount` now returns `size_t`, the type of its counter `count_`." {
+    file "test/benchmark_test.cc" {
+        replace { int GetCount() const { … } } => { size_t GetCount() const { … } }
+    }
+}

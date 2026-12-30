@@ -1,0 +1,15 @@
+step "`Fetch.abort` now uses the fallback `AbortError` DOMException only when the reason is `undefined`. Before, each falsy reason got the fallback, so a response body read rejected with it instead of the caller's reason. Now `false`, `0`, `''`, `null` and `NaN` stay as the abort reason. A cancel of the response body also calls `Fetch.abort`, so the same rule applies to its reason." {
+    file "lib/web/fetch/index.js" {
+        in fn abort in class Fetch {
+            replace { !error } => { error === undefined }
+        }
+    }
+}
+
+step "A new test checks which value rejects after an abort with `false`, `0`, `''`, a custom `Error`, or no reason. It does not try `null` or `NaN`. By the code, only the `false`, `0` and `''` body reads failed before this change." {
+    file "test/fetch/abort.js" {
+        step "During `response.text()`, each given reason must be the rejection value, by `Object.is`, and equal `signal.reason`. With no reason, the value must be `signal.reason`, an `AbortError` DOMException with code `ABORT_ERR`. The same checks run on a pending `fetch()` whose server never responds. By the code, these pending cases already passed before this change." {
+            add { test('preserves abort reasons, including falsy values (#6231)', …) }
+        }
+    }
+}

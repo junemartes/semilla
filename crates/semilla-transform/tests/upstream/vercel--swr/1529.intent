@@ -1,0 +1,18 @@
+step "A revalidation now calls `onSuccess` only after its result passes both discard checks. Before, a result dropped for a newer request or an overlapping mutation still triggered `onSuccess`. Such a result now returns before the call." {
+    file "src/use-swr.ts" {
+        step "The call moves below the cache update and still requires `isCallbackSafe()`. A separate `shouldStartNewRequest` check still keeps deduped calls from triggering it. If `onSuccess` throws, the cache now already holds the new data." {
+            move { if (isCallbackSafe()) { … } } to after { if (!compare(cache.get(key), newData)) { … } }
+            comment "Trigger the successful callback." => ""
+            wrap { if (isCallbackSafe()) { … } } => {
+                // Trigger the successful callback if it's the original request.
+                if (shouldStartNewRequest) { … }
+            }
+        }
+    }
+}
+
+step "A new test mutates the key to `bar` without revalidation while the first fetch is still pending. It checks that `onDiscarded` receives the key once and that `onSuccess` records nothing." {
+    file "test/use-swr-config-callbacks.test.tsx" {
+        add { it('should not trigger the onSuccess callback when discarded', …) }
+    }
+}

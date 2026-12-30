@@ -1,0 +1,23 @@
+step "The multithreaded echo example had an empty `main`. It now listens on port 3000 and passes each new connection to one of four worker threads, which echoes its messages." {
+    file "examples/multithreaded_echo.cpp" {
+        step "The file now includes the uWS header and the standard headers for output, strings and threads. It opens the `std` and `uWS` namespaces." {
+            add {
+                #include <uWS.h>
+                #include <iostream>
+                #include <string>
+                #include <thread>
+            }
+            add { using namespace std; }
+            add { using namespace uWS; }
+        }
+        step "A global array holds one `Hub` pointer for each worker thread. `THREADS` sets the number of workers to 4." {
+            add macro THREADS
+            add { uWS::Hub *threadedServer[THREADS]; }
+        }
+        step "`main` listens on port 3000 and uses `transfer` to move each new connection to a `rand`-chosen worker, with no seed. It does not wait for the workers to create their hubs. An early connection can thus reach a null or unready hub. It ignores a failed `listen` and keeps running, so a busy port does not print `ERR_LISTEN`." {
+            step "Each thread creates its own hub, which logs disconnections and echoes each message with the same opcode. Each thread calls `addAsync`, so its hub can receive transferred sockets. That handle also keeps `run` active while the hub has no sockets. The code never joins or deletes the threads." {
+                replace fn main
+            }
+        }
+    }
+}

@@ -1,0 +1,53 @@
+step "Rename the private type `logger` of package zbark to `barker`. The type still wraps a `zap.Logger` as a `bark.Logger`, and its methods keep their behavior." {
+    file "zbark/bark.go" { rename logger => barker }
+}
+
+step "Add the public function `zbark.Debarkify(bl, lvl)`, which wraps a `bark.Logger` as a `zap.Logger`. If `bl` came from `Barkify`, it returns the zap logger inside instead. In that case it ignores `lvl`, and the zap logger keeps its own level." {
+    step "The new wrapper type `zapper` drops a message below its level, except at `PanicLevel` and `FatalLevel`. Those two always reach the `Panic` or `Fatal` method of the bark logger, which must panic or exit itself. An unknown level that passes the filter makes `Log` panic. `Check` applies the same filter but accepts an unknown level, so the panic comes only at `Write`." {
+        step "`DFatal` always uses the Error level, and a TODO marks the missing development mode. `SetLevel` changes only one wrapper, because `With` copies the level. Its comment wrongly says that ancestors and descendants change too. The level has no lock, although the `zap.Logger` interface promises safe concurrent use." {
+            add file "zbark/debark.go"
+        }
+    }
+}
+
+step "`Barkify` now returns the original bark logger when its argument is a `zapper`. Before, it put a wrapper around each argument. The result does not apply the level of the removed `zapper`, so messages below that level reach the bark logger." {
+    file "zbark/bark.go" {
+        in fn Barkify {
+            add { if wrapper, ok := l.(*zapper); ok { … } } before { return &logger{ … } }
+        }
+    }
+}
+
+step "The package comment now names both directions: zap to bark, and bark to zap." {
+    file "zbark/doc.go" {
+        text "bark.Logger interface." => "bark.Logger interface and a wrapper to make bark.Loggers compatible with\nzap.Logger interface."
+    }
+}
+
+step "Add tests for `Debarkify` that log through a logrus logger into a buffer. Two round-trip tests check that `Debarkify` and `Barkify` return the identical original logger. No test calls `Fatal` or writes a message at `FatalLevel`." {
+    step "`Check`, `Log`, and the level methods must let Debug to Error pass at `DebugLevel` and block them at a higher level. `Panic` must panic also when the logger is at `FatalLevel`. `Log` must panic for the unknown level 31337. For `DFatal`, the test checks only that it does not panic." {
+        step "`TestLogrusOutputIsTheSame` compares a warning with six fields through logrus directly and through the wrapper. Both sides convert the fields with `zapToBark`, so it does not check the conversion itself. `TestDebark_zapToBarkFields` counts the converted entries for seven fields but does not compare their values." {
+            add file "zbark/debark_test.go"
+        }
+    }
+}
+
+step "Add a runnable example for `Debarkify` with a logrus JSON logger behind bark." {
+    file "zbark/example_test.go" {
+        step "The expected output has the bark field `errors` and the zap field `typed` in one line. The timestamp format `lies` keeps the output constant." {
+            add fn ExampleDebarkify
+        }
+        step "The example needs `os` for standard output, and logrus and bark to build the logger that it wraps." {
+            add { "os" }
+            add { "github.com/Sirupsen/logrus" }
+            add { "github.com/uber-common/bark" }
+        }
+    }
+}
+
+step "`make lint` now prints `Installing test dependencies for vet...` before `go test -i`. It prints `Checking vet...` only after that, directly before `go tool vet`. The commands and their order stay the same." {
+    file "Makefile" changed {
+        replace "Checking vet..." => "Installing test dependencies for vet..."
+        insert "\t@echo \"Checking vet...\"\n" before "\t@$(foreach dir,$(PKG_FILES),go tool vet"
+    }
+}

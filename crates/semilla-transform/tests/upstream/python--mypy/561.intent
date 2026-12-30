@@ -1,0 +1,116 @@
+step "Delete the module `mypy.typerepr` with all its representation classes. No module imports it any more." {
+    remove file "mypy/typerepr.py"
+    file "mypy/parsetype.py", "mypy/replacetvars.py", "mypy/typeanal.py" {
+        rewrite { from mypy.typerepr import … } => { }
+    }
+}
+
+step "Types and type variable definitions no longer store a `repr`. Their constructors no longer accept one, so callers that pass it must change." {
+    step "`Type` and `TypeVarDef` lose the `repr` attribute, constructor parameter and assignment." {
+        file "mypy/types.py" {
+            in class Type {
+                remove field repr
+                in fn __init__ { remove { self.repr = repr } }
+            }
+            in class TypeVarDef {
+                remove field repr
+                in fn __init__ { remove { self.repr = repr } }
+            }
+        }
+    }
+    step "`Type` subclasses, `make_union` and `make_simplified_union` drop the parameter. `Instance` now takes `erased` directly after `line`." {
+        file "mypy/types.py" {
+            rewrite { repr: Any = None } => { }
+            rewrite { repr=None } => { }
+        }
+    }
+    step "Subclass constructors and `make_union` now pass on only the line." {
+        file "mypy/types.py" {
+            rewrite { super().__init__($a, repr) } => { super().__init__($a) }
+            rewrite { super().__init__($a, None) } => { super().__init__($a) }
+            in fn make_union { replace { UnionType(items, line, repr) } => { UnionType(items, line) } }
+        }
+    }
+    step "Code that copies or rebuilds a type no longer passes on the old `repr`. The `erased=True` copy of an instance keeps that flag." {
+        file "mypy/applytype.py", "mypy/erasetype.py", "mypy/expandtype.py", "mypy/typeanal.py", "mypy/types.py" {
+            rewrite { $x.repr } => { } where $x in { t, callable, inst, self, vd }
+        }
+    }
+    step "Calls that passed `None` in the `repr` position drop that argument." {
+        file "mypy/checkmember.py" { replace { t.line, None } => { t.line } }
+        file "mypy/types.py" { in fn replace_leading_arg_type { replace { t.line, None } => { t.line } } }
+        file "mypy/parse.py" { replace { [], line, None } => { [], line } }
+    }
+}
+
+step "The type parser no longer builds a `CommonTypeRepr` for a named type. It still collects the name, bracket and comma tokens, which the `UnboundType` no longer receives." {
+    file "mypy/parsetype.py" {
+        in fn parse_named_type { replace { UnboundType(name, args, line, CommonTypeRepr(components, lbracket, commas, rbracket)) } => { UnboundType(name, args, line) } }
+    }
+}
+
+step "The type analyser no longer builds a `TypeVarRepr` for a type variable reference." {
+    file "mypy/typeanal.py" {
+        remove {
+            if t.repr:
+                rep = TypeVarRepr(t.repr.components[0])
+            else:
+                rep = None
+        }
+        replace { t.line, rep } => { t.line }
+    }
+}
+
+step "When `replace_type_vars` replaces a type variable, the new `Any` now takes the line of that variable. Before, this occurred only for a variable with a `repr`. Other variables gave an `Any` with no line." {
+    step "The test is now `t.line is not None`, and the `AnyRepr` token is gone. The line defaults to -1, so the plain `AnyType()` branch applies only to an explicit `None` line." {
+        file "mypy/replacetvars.py" {
+            replace {
+                if t.repr is not None:
+                    # Give a representation for the dynamic type.
+                    tok = Token('Any')
+                    tok.pre = t.repr.name.pre
+                    return AnyType(t.line, AnyRepr(tok))
+            } => {
+                if t.line is not None:
+                    return AnyType(t.line)
+            }
+        }
+    }
+}
+
+step "A non-static method signature now always gets its first argument type replaced by the self type, or `Any` for a class method. Before, a first argument type with a `repr`, such as a parsed class annotation, stayed. Such an explicit annotation is now overwritten, although the message says that `TypeRepr` was not used." {
+    file "mypy/semanal.py" {
+        in fn replace_implicit_first_type {
+            replace {
+                # We can detect implicit self type by it having no representation.
+                if not sig.arg_types[0].repr:
+                    return replace_leading_arg_type(sig, new)
+                else:
+                    return sig
+            } => { return replace_leading_arg_type(sig, new) }
+        }
+    }
+}
+
+step "The stub for `Queue.get` in `queue.py` is now a static method, because it declares no `self`. Without the decorator, the analyser would now replace the type of `block` with `Queue`. Other stub methods without `self` now lose their first argument type, such as `ZipFile.getinfo` and `multiprocessing.Queue.get`." {
+    file "stubs/3.2/queue.py" {
+        in class Queue { add { @staticmethod } }
+    }
+}
+
+step "`Node` loses its `repr` attribute, which was `None` by default. No code in `mypy` set it on a node. `StrConv.visit_mypy_file` therefore skips the same leading `VarDef` nodes without the `repr` test." {
+    file "mypy/nodes.py" { in class Node { remove field repr } }
+    file "mypy/strconv.py" { replace { $a and not defs[0].repr } => { $a } }
+}
+
+step "The parser builds the argument name list with a list comprehension instead of a loop. The names stay the same." {
+    file "mypy/parse.py" {
+        in fn parse_args {
+            replace {
+                names = []  # type: List[str]
+                for arg in args:
+                    names.append(arg.name())
+            } => { names = [arg.name() for arg in args] }
+        }
+    }
+}

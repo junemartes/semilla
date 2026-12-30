@@ -1,0 +1,8 @@
+step "Remove the local `max` helpers from the pager and package-manager examples. Their remaining `max(0, …)` calls now use the built-in `max` of Go 1.21. The examples module declares Go 1.24.0, and the results of these calls stay the same." {
+    file "examples/package-manager/main.go" {
+        remove fn max
+    }
+    file "examples/pager/main.go" {
+        remove fn max
+    }
+}

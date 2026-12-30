@@ -1,0 +1,78 @@
+step "`static_file()` now sends an `ETag` header for files that it can serve. A client that sends the same value in `If-None-Match` gets `304 Not Modified`." {
+    step "The new `etag` argument defaults to `None`. The function then uses a SHA-1 of the device, inode, whole-second mtime, size and file path. So a same-size rewrite in place within one second can keep the tag." {
+        file "bottle.py" {
+            in fn static_file {
+                add { etag=None } after { charset='UTF-8' }
+                add { if etag is None: … }
+            }
+        }
+    }
+    step "A true `etag` value goes into the `ETag` header without added quotes. A false value other than `None`, such as `False`, disables ETag handling. The `304` reply needs `If-None-Match` to equal the value exactly, so lists, `*` and `W/` forms get no special handling. Without a match, `If-Modified-Since` can still produce `304`, also when the ETag changed." {
+        file "bottle.py" {
+            in fn static_file {
+                add { if etag: … }
+            }
+        }
+    }
+}
+step "The default of `mimetype` changes from the string `'auto'` to `True`, and only `True` now starts the guess from the file name. A caller that still passes `'auto'` now gets `Content-Type: auto`." {
+    file "bottle.py" {
+        in fn static_file {
+            replace { mimetype='auto' } => { mimetype=True }
+            replace { mimetype == 'auto' } => { mimetype is True }
+        }
+    }
+}
+step "`static_file()` now sets a `Date` header on its `200`, `206` and `304` responses. Before, it set this header only on the `304` for `If-Modified-Since`." {
+    file "bottle.py" {
+        in fn static_file {
+            move { headers['Date'] = … } to before { ims = request.environ.get(…) }
+        }
+    }
+}
+step "An empty `Range` header is now ignored, so the client gets the full file. Before, it caused `416 Requested Range Not Satisfiable`." {
+    file "bottle.py" {
+        in fn static_file {
+            replace { ranges = request.environ.get('HTTP_RANGE') } => { range_header = getenv('HTTP_RANGE') }
+            replace { 'HTTP_RANGE' in request.environ } => { range_header }
+            replace { request.environ['HTTP_RANGE'] } => { range_header }
+        }
+    }
+}
+step "`static_file()` reads request headers through a local alias `getenv` for `request.environ.get`. The `If-Modified-Since` lookup keeps its behavior." {
+    file "bottle.py" {
+        in fn static_file {
+            add { getenv = request.environ.get }
+            replace { request.environ.get('HTTP_IF_MODIFIED_SINCE') } => { getenv('HTTP_IF_MODIFIED_SINCE') }
+        }
+    }
+}
+step "A line break splits the long `charset` condition. The condition stays the same." {
+    file "bottle.py" {
+        in fn static_file {
+            replace { if (…) and charset and 'charset' not in mimetype: $..b } => {
+                if (…)\
+                and charset and 'charset' not in mimetype: $..b
+            }
+        }
+    }
+}
+step "The docstring now describes `etag`, the path protection, the `403` and `404` cases, conditional requests, and `HEAD` and `Range` support. It no longer lists status code `305` or the response headers." {
+    file "bottle.py" {
+        doc fn static_file
+    }
+}
+step "The new test `test_etag` checks three calls. The first returns `200` with an `ETag`. The same tag in `If-None-Match` returns `304`, and that tag for a different file returns `200`." {
+    step "The second file is the `bottle` module itself, so the test imports `bottle` and stores its file name and folder." {
+        file "test/test_sendfile.py" {
+            add { import bottle }
+            add const basename2
+            add const root2
+        }
+    }
+    step "The test leaves `HTTP_IF_NONE_MATCH` set in `request.environ`. Its docstring says `If-Modified-Since`, but it tests `If-None-Match`." {
+        file "test/test_sendfile.py" {
+            add fn test_etag
+        }
+    }
+}

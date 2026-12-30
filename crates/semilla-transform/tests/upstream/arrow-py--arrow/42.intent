@@ -1,0 +1,17 @@
+step "Rename `BaseRussianLocale` to `SlavicBaseLocale`, a name that also fits non-Russian subclasses. Russian and Ukrainian now inherit from the new name and keep their plural logic. The old name has no alias, so outside code that uses it fails." {
+    file "arrow/locales.py" {
+        rename class BaseRussianLocale => SlavicBaseLocale
+    }
+}
+
+step "Add `PolishLocale`, so `get_locale` accepts `pl` and `pl_pl` instead of raising `ValueError`. It inherits the Russian plural rule, so `humanize` can return `21 dzień` or `21 rok`, not `21 dni` or `21 lat`. For one minute or hour, `humanize` can return `za minuta` or `godzina temu`, where Polish grammar expects `za minutę` or `godzinę temu`." {
+    file "arrow/locales.py" {
+        add class PolishLocale
+    }
+}
+
+step "Test Polish hour plurals for 0, 1, 2, 4, 5, 21, 22 and 25. The test expects `1 godzin`, although Polish grammar expects `1 godzina`. It checks no other timeframe." {
+    file "tests/locales_tests.py" {
+        add class PolishLocalesTests
+    }
+}

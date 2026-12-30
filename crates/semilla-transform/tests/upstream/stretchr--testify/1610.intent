@@ -1,0 +1,21 @@
+step "The generated docs of the global functions in `require` now show `require.` calls in their examples. Before, the generator copied the `assert.` examples from package `assert` without a change. Only comments change in `require.go`: signatures and behavior stay the same. The message also announces a doc line about the difference to `assert`, but this change does not add one." {
+    step "The code generator gives each function template a `replace` function, which is `strings.ReplaceAll`. It registers the function before `Parse`, because `Parse` rejects a template that calls an unknown function. The other templates do not call `replace`, so their output stays the same." {
+        file "_codegen/main.go" {
+            in fn parseTemplates {
+                replace { template.New("function").Parse(funcTemplate) } => {
+                    template.New("function").Funcs(template.FuncMap{
+                        "replace": strings.ReplaceAll,
+                    }).Parse(funcTemplate)
+                }
+            }
+        }
+    }
+    step "The template of `require.go` replaces each `assert.` in the doc comment with `require.`. This is a plain text replacement, so it does not check that the new name exists in `require`. The template of `require_forward.go` does not change, so the docs of the methods keep their remaining `assert.` examples." {
+        file "require/require.go.tmpl" changed "{{.Comment}}" => "{{ replace .Comment \"assert.\" \"require.\"}}"
+    }
+    step "The generated file has the result: 182 comment lines now name `require.` in place of `assert.`. The examples of `EventuallyWithT` and `EventuallyWithTf` now name `*require.CollectT`, a type that exists only in `assert`. The examples of `Error`, `NoError`, `NotEmpty`, and their `f` forms now use a `require` call as an `if` condition. They cannot compile, because these functions return no value." {
+        file "require/require.go" {
+            text "assert." => "require."
+        }
+    }
+}

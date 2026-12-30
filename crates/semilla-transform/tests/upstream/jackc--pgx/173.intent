@@ -1,0 +1,139 @@
+step "The private names with underscores now use Go mixed caps, as the gometalinter cleanup suggests. Behavior stays the same." {
+    step "The INET family fields of `Conn` and `ConnPool`, and the matching parameters of `connect`, get mixed-caps names." {
+        rename pgsql_af_inet => pgsqlAfInet
+        rename pgsql_af_inet6 => pgsqlAfInet6
+    }
+    step "The package variable that holds the DSN key and value pattern gets a mixed-caps name. `ParseDSN` still uses it." {
+        rename dsn_regexp => dsnRegexp
+    }
+}
+
+step "Method receivers get short names that follow the type. The methods behave as before." {
+    step "`startupMessage.Bytes` renames its receiver from `self` to `s`." {
+        file "messages.go" { in fn startupMessage.Bytes { rename local self => s } }
+    }
+    step "`PgError.Error` renames its receiver from `self` to `pe`." {
+        file "messages.go" { in fn PgError.Error { rename local self => pe } }
+    }
+    step "`NullString.Scan` and `NullString.Encode` rename their receiver from `s` to `n`, the name that `FormatCode` already uses." {
+        file "values.go" {
+            in fn NullString.Scan { rename local s => n }
+            in fn NullString.Encode { rename local s => n }
+        }
+    }
+}
+
+step "Declarations that the cleanup drops as unused are removed." {
+    step "The private type `fastpathArg` goes away." {
+        file "fastpath.go" { remove type fastpathArg }
+    }
+    step "The last constant of the hstore parser group, `hsEnd`, goes away. The values of the other constants stay the same." {
+        file "hstore.go" { remove { hsEnd } }
+    }
+    step "The example test configuration no longer declares `noPasswordConnConfig` or shows a sample value for it." {
+        file "conn_config_test.go.example" changed {
+            delete "var noPasswordConnConfig *pgx.ConnConfig = nil\n"
+            delete "// var noPasswordConnConfig *pgx.ConnConfig = &pgx.ConnConfig{Host: \"127.0.0.1\", User: \"pgx_none\", Database: \"pgx_test\"}\n"
+        }
+    }
+}
+
+step "Four functions drop an `else` that follows a branch which always returns. Control flow stays the same." {
+    step "In `ParseDSN`, the `port` case declares `p` and `err` before the `if`. A parse error still returns at once. Otherwise the code sets `cp.Port` as before." {
+        file "conn.go" {
+            in fn ParseDSN {
+                replace { if p, err := strconv.ParseUint(b[2], 10, 16); err != nil { return cp, err } else { cp.Port = uint16(p) } } => {
+                    p, err := strconv.ParseUint(b[2], 10, 16)
+                    if err != nil { return cp, err }
+                    cp.Port = uint16(p)
+                }
+            }
+        }
+    }
+    step "In `ConnPool.acquire`, the branch that creates a connection returns its error first, then records the new connection. The code that waits for a connection moves out of the `else` block." {
+        file "conn_pool.go" {
+            in fn acquire {
+                replace {
+                    if $cond {
+                        // Create a new connection.
+                        // Careful here: createConnectionUnlocked() removes the current lock,
+                        // creates a connection and then locks it back.
+                        if c, err := p.createConnectionUnlocked(); err == nil {
+                            $..ok
+                            return c, nil
+                        } else {
+                            return nil, err
+                        }
+                    } else {
+                        $..wait
+                    }
+                } => {
+                    if $cond {
+                        // Create a new connection.
+                        // Careful here: createConnectionUnlocked() removes the current lock,
+                        // creates a connection and then locks it back.
+                        c, err := p.createConnectionUnlocked()
+                        if err != nil {
+                            return nil, err
+                        }
+                        $..ok
+                        return c, nil
+                    }
+                    $..wait
+                }
+            }
+        }
+    }
+    step "`Encode` dereferences a non-nil pointer and encodes the value after the nil check, not in an `else` block." {
+        file "values.go" {
+            in fn Encode {
+                replace { if refVal.IsNil() { $..a return nil } else { $..b } } => { if refVal.IsNil() { $..a return nil } $..b }
+            }
+        }
+    }
+    step "`Decode` allocates and decodes a pointer destination after the NULL branch, not in an `else` block." {
+        file "values.go" {
+            in fn Decode {
+                replace { if $c { $..a return nil } else { if el.IsNil() { $..n } $..b } } => { if $c { $..a return nil } if el.IsNil() { $..n } $..b }
+            }
+        }
+    }
+}
+
+step "Calls and expressions change to the shorter forms that the linters suggest. Results stay the same." {
+    step "`PrepareEx` builds the error for more than 65535 parameter OIDs with `fmt.Errorf`. The message stays the same." {
+        file "conn.go" {
+            replace { errors.New(fmt.Sprintf($..a)) } => { fmt.Errorf($..a) }
+        }
+    }
+    step "The query placeholders and two tests convert an `int` with `strconv.Itoa`, not with `strconv.FormatInt` in base 10." {
+        file "sql.go", "sql_test.go", "conn_test.go" { rewrite { strconv.FormatInt(int64($x), 10) } => { strconv.Itoa($x) } }
+    }
+    step "The connection pool tests measure elapsed time with `time.Since`." {
+        rewrite { time.Now().Sub($t) } => { time.Since($t) }
+    }
+    step "`msgReader.readByte` decrements the remaining byte count with `--`." {
+        file "msg_reader.go" { replace { r.msgBytesRemaining -= 1 } => { r.msgBytesRemaining-- } }
+    }
+    step "`msgReader.readString` passes `count` to `make` without an extra `int` conversion." {
+        file "msg_reader.go" { in fn readString { replace { make([]byte, int(count)) } => { make([]byte, count) } } }
+    }
+}
+
+step "Test assertions use direct boolean forms. They pass and fail for the same values." {
+    step "The array decoding tests negate `reflect.DeepEqual` with `!` instead of a comparison with `false`." {
+        rewrite { reflect.DeepEqual($a, $b) == false } => { !reflect.DeepEqual($a, $b) }
+    }
+    step "The byte slice checks in `query_test.go` and `values_test.go` use `!bytes.Equal` instead of `bytes.Compare(…) != 0`." {
+        file "query_test.go", "values_test.go" { rewrite { bytes.Compare($a, $b) != 0 } => { !bytes.Equal($a, $b) } }
+    }
+}
+
+step "Two test files put the `pgx` import in a group apart from the standard library imports." {
+    file "query_test.go" { move { "github.com/jackc/pgx" } to after { "time" } }
+    file "sql_test.go" { move { "github.com/jackc/pgx" } to after { "testing" } }
+}
+
+step "The doc comment of `WriteBuf` now spells the type name correctly." {
+    file "messages.go" { text "WrifeBuf" => "WriteBuf" }
+}

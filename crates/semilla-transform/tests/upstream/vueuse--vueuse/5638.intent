@@ -1,0 +1,17 @@
+step "The npm page of `@vueuse/core` showed the text `../../README.md`, because the committed README was a regular file with that path. The `update` script now generates this README as a copy of the root README. It is a copy and not a symlink, because a symlink did not survive every checkout or pack." {
+    step "Delete the committed `packages/core/README.md`, which held only the link target." {
+        remove file "packages/core/README.md"
+    }
+    step "Git now ignores the generated `packages/core/README.md`." {
+        file ".gitignore" changed {
+            insert "packages/core/README.md\n" after "packages/contributing.md\n"
+        }
+    }
+    step "`run` copies the root `README.md` after the parallel updates end, so the copy has the new function count. A checkout has no core README until `scripts/update.ts` runs. The publish workflow runs it through `update:full` before it publishes." {
+        file "scripts/update.ts" {
+            in fn run {
+                add { await fs.copyFile('./README.md', './packages/core/README.md') }
+            }
+        }
+    }
+}

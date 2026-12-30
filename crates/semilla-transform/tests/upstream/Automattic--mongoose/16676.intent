@@ -1,0 +1,252 @@
+step "Name the operators `$and`, `$or`, and `$nor` in one shared set, `logicalOperators`. The three existing users now call `has()` on the set. Each user matches the same three keys as before." {
+    step "The new module exports the set. It leaves out `$not`, because `$not` takes the condition of one field and not an array of filters." {
+        add file "lib/filters/operators.js"
+    }
+    step "`cast()` still throws a `CastError` when the value of one of these keys is not an array." {
+        file "lib/cast.js" {
+            add { const { logicalOperators } = require('./filters/operators'); }
+            replace { path === '$or' || path === '$nor' || path === '$and' } => { logicalOperators.has(path) }
+        }
+    }
+    step "`sanitizeFilter()` and `_castArrayFilters()` still recurse into the filters below these keys." {
+        file "lib/helpers/query/sanitizeFilter.js", "lib/helpers/update/castArrayFilters.js" {
+            add { const { logicalOperators } = require('../../filters/operators'); }
+            rewrite { key ==='$and' || key === '$or' || key === '$nor' } => { logicalOperators.has(key) }
+        }
+    }
+}
+
+step "Add the schema option `defaultSort`, which holds the sort for queries that set no sort. A string, an object, an array of pairs, or a `Map` sets it. A falsy value, such as `null` or `false`, means no default sort." {
+    step "Throw a `MongooseError` for a truthy value of a wrong type, an array entry that is not an array, and a `$meta` sort. An empty object, array, or `Map`, and a string of only spaces, also throw. Sort directions are not checked here: `{ name: 2 }` passes and throws a `TypeError` only when a query applies it." {
+        file "lib/schema.js" {
+            replace { Schema.prototype._preCompile = $body; } => {
+                Schema.prototype._preCompile = $body;
+
+                /*!
+                 * Throws if `defaultSort` is not a valid value for the `defaultSort` schema option. Disallows `$meta` sorts,
+                 * like `{ score: { $meta: 'textScore' } }`, because MongoDB throws on `$meta` sorts for queries without `$text`.
+                 */
+            }
+            add fn _validateDefaultSort
+        }
+    }
+    step "Run the check when the schema is created. Run it again before a model compiles, because code can change `schema.options.defaultSort` after creation." {
+        file "lib/schema.js" {
+            in const defaultOptions { add { _validateDefaultSort(options.defaultSort); } }
+            in const _preCompile { add { _validateDefaultSort(this.options.defaultSort); } }
+        }
+    }
+    step "Describe the option in the API docs and in the TypeScript schema options. The type rejects a direction such as `2` and a `$meta` sort at compile time." {
+        file "lib/schema.js" { text "false.\n" => "false.\n * - [defaultSort](https://mongoosejs.com/docs/guide.html#defaultSort): string, object, array, or map - defaults to `undefined`. The sort to use for queries that don't specify a sort, like `find()`, `findOne()`, and `findOneAndUpdate()`. Does not apply to `updateOne()` and `replaceOne()` for compatibility with MongoDB < 8.0.\n" }
+        file "types/schemaoptions.d.ts" { add { defaultSort?: … } }
+    }
+    step "Let a discriminator schema set its own `defaultSort`, which replaces the one of the base schema. `false` or `null` disables the inherited sort. The error for an option that a discriminator cannot change now also lists `defaultSort`, and the test expects that text." {
+        file "lib/helpers/model/discriminator.js" { add { defaultSort: true } }
+        file "test/model.discriminator.test.js" { text "methods, statics)" => "methods, statics, defaultSort)" }
+    }
+}
+
+step "Apply `defaultSort` when a query has no sort at execution. An explicit sort replaces the default and does not merge with it. The pull request text also names `updateOne()` and `replaceOne()`, but the code does not apply `defaultSort` to them." {
+    step "List the operations that use the default: `find`, `findOne`, `findOneAndDelete`, `findOneAndReplace`, and `findOneAndUpdate`. `updateOne` and `replaceOne` stay out because MongoDB before 8.0 throws an error for their `sort`." {
+        file "lib/query.js" { add const defaultSortOps }
+    }
+    step "Write the default into the options for the driver, not into `this.options`, so a later `sort()` on a clone still replaces it. An empty sort, from `sort(null)` or `sort({})`, disables the default. `sort(undefined)` and `{ sort: undefined }` also disable it.Mongoose now removes an empty sort from the driver options of every operation. For `updateOne()` and `replaceOne()`, the driver would send `sort: null`, which MongoDB before 8.0 rejects." {
+        file "lib/query.js" {
+            in const _optionsForExec { add { if (utils.isEmptyObject(options.sort)) { … } else if (…) { … } } }
+        }
+    }
+    step "Skip the default for tailable cursors, which cannot sort. Also skip it for a filter with `$near` or `$nearSphere`, because MongoDB already sorts these results by distance. The search for these operators also enters `$and`, `$or`, and `$nor`." {
+        file "lib/query.js" {
+            add { const { logicalOperators } = require('./filters/operators'); }
+            replace { Query.prototype.sort = $body; } => {
+                Query.prototype.sort = $body;
+
+                /*!
+                 * Returns true if `filter` has a `$near` or `$nearSphere` condition, including within logical operators.
+                 */
+
+                function _hasNearCondition(filter) {
+                  for (const key of Object.keys(filter)) {
+                    const val = filter[key];
+                    if (val == null || typeof val !== 'object') {
+                      continue;
+                    }
+                    if (logicalOperators.has(key)) {
+                      if (Array.isArray(val) && val.some(clause => clause != null && typeof clause === 'object' && _hasNearCondition(clause))) {
+                        return true;
+                      }
+                    } else if (Object.hasOwn(val, '$near') || Object.hasOwn(val, '$nearSphere')) {
+                      return true;
+                    }
+                  }
+                  return false;
+                }
+
+                /*!
+                 * Add the keys from `arg`, which can be any value that `Query.prototype.sort()` accepts, to the `sort` object.
+                 */
+            }
+        }
+    }
+    step "Extract the parser of `sort()` arguments into `_addSortKeys()`, so that `defaultSort` accepts the same forms. The function adds the keys to the given object and returns that object. `sort()` still adds to `this.options.sort` and returns the query." {
+        file "lib/query.js" {
+            in const sort {
+                remove { const sort = this.options.sort; }
+                move { if (typeof arg === 'string') { … } else … } => { _addSortKeys(this.options.sort, arg); } to fn _addSortKeys after { Query.prototype.sort = …; } {
+                    add { return sort; }
+                }
+            }
+        }
+    }
+    step "Document `sort(null)` as the way to run one query with no sort. Correct the list of operations that read the `sort` option: add `findOneAndReplace()` and `replaceOne()`, and remove `deleteOne()`." {
+        file "lib/query.js" {
+            text "query.sort([['field', 'asc']]);\n" => "query.sort([['field', 'asc']]);\n *\n *     // run this query with no sort, ignoring the schema's `defaultSort`\n *     query.sort(null);\n"
+            text "`findOneAndDelete()`, `updateOne()`, and `deleteOne()`:" => "`findOneAndDelete()`, `findOneAndReplace()`, `updateOne()`, and `replaceOne()`:"
+        }
+    }
+}
+
+step "Accept a `$meta` sort value only when `$meta` is an own property. Before, `sort()` also accepted an inherited `$meta`. It now throws `Invalid sort value` for that input, because the MongoDB driver reads only own properties." {
+    file "lib/query.js" {
+        in fn _handleSortValue {
+            replace { val?.$$meta != null } => { val != null && Object.hasOwn(val, '$meta') && val.$$meta != null }
+            add comment "// Only own `$meta`, because the MongoDB driver only reads own properties" before { if (val?.$$meta != null) { … } }
+        }
+    }
+    file "test/query.test.js" { add { it('only reads own `$meta` properties', …); } }
+}
+
+step "Do not apply `defaultSort` to two internal queries that need no order: the existence check and the populate count." {
+    step "`Model.exists()` now calls `sort(null)` before it applies the caller's options. A `defaultSort` would make MongoDB find every match. A `sort` in the options still applies." {
+        file "lib/model.js" {
+            in const exists {
+                replace { $q.lean() } => { $q.sort(null).lean() }
+                add comment "// Which document matches doesn't matter, and a `defaultSort` would make MongoDB find every match." before { const query = …; }
+            }
+        }
+    }
+    step "A populate with `count: true` now sets an empty sort when the populate options give none. This skips the `defaultSort` of the ref model." {
+        file "lib/model.js" {
+            in fn _execPopulateQuery { add { queryOptions.sort ??= {}; } }
+        }
+    }
+}
+
+step "Make `sort` optional in `findAndCount()` when the schema has a `defaultSort`. Without a `defaultSort`, a missing sort still throws. An explicitly empty sort now throws, also with a `defaultSort`, because pages without a sort order are unstable." {
+    step "`Query.prototype.findAndCount()` rejects `sort(null)`, `sort(undefined)`, and `sort({})` with a new error. Before, these calls passed the check and ran without a sort." {
+        file "lib/query.js" {
+            in const findAndCount {
+                replace { this.options.sort == null } => { this.options.sort == null && !this.schema?.options.defaultSort }
+                add { if (utils.isEmptyObject(this.options.sort)) { … } }
+            }
+            text "returns the total number of matching documents.\n" => "returns the total number of matching documents.\n * Requires `limit`, and requires `sort` unless the schema has a [`defaultSort`](https://mongoosejs.com/docs/guide.html#defaultSort).\n * Throws if `sort` is empty, like `sort(null)`.\n"
+        }
+    }
+    step "`Model.findAndCount()` rejects `sort: {}`, which ran unsorted before. With a `defaultSort`, it also rejects `sort: null` and `sort: undefined`. It now builds the find query before it checks `sort` and `limit`. Thus an error from `find()` hides the error for a missing `sort` or `limit`." {
+        file "lib/model.js" {
+            in const findAndCount {
+                move { const findQuery = this.find(conditions, projection, options); } to before { if (options.sort == null) { … } }
+                replace { options.sort == null } => { options.sort == null && !this.schema.options.defaultSort }
+                add { if (utils.isEmptyObject(findQuery.options.sort)) { … } }
+            }
+            text "fires both `find` and `countDocuments` middleware.\n" => "fires both `find` and `countDocuments` middleware.\n * Requires `options.limit`, and requires `options.sort` unless the schema has a [`defaultSort`](https://mongoosejs.com/docs/guide.html#defaultSort).\n * Throws if `options.sort` is empty, like `sort: null`.\n"
+        }
+    }
+    step "In TypeScript, all four overloads of `Model.findAndCount()` make `sort` optional only if the schema type sets `defaultSort`. A `defaultSort` type with a `false`, `null`, `undefined`, or `''` member keeps `sort` required. `limit` stays required." {
+        file "types/models.d.ts" {
+            add type HasDefaultSortOption
+            add type FindAndCountSortOption
+            rewrite { QueryOptions<TRawDocType> & { sort: any; $..rest } } => { QueryOptions<TRawDocType> & FindAndCountSortOption<TSchema> & { $..rest } }
+        }
+    }
+    step "The comment of the query type states the new rule. The type test checks which schemas need `sort`, that `limit` is required, and that `defaultSort` rejects the direction `2` and `$meta`." {
+        file "types/query.d.ts" { text "Also requires sort and limit to be set." => "Requires limit, and requires sort unless the schema has a `defaultSort`." }
+        file "test/types/queries.test.ts" { add fn defaultSortFindAndCount }
+    }
+}
+
+step "Test the runtime behavior of `defaultSort` against MongoDB." {
+    step "The new file covers the validation errors, the operations that sort, and those that do not. It checks that an explicit sort, a sort in pre middleware, and an empty sort each override the default. It also covers `$near`, tailable cursors, discriminators, populated virtuals, `exists()`, and `findAndCount()`." {
+        add file "test/query.defaultSort.test.js"
+    }
+    step "A populated array of refs keeps the stored order of the ids, although the ref model has a `defaultSort`. With `perDocumentLimit: 1`, the default sort decides which child returns." {
+        file "test/model.populate.test.js" { add { it('keeps the stored order of an array of refs when the ref model has a `defaultSort`', …); } }
+    }
+}
+
+step "Drop the test database at the end of the gh-1408 test, before the connection closes. Before, the test left its documents in the database." {
+    file "test/gh-1408.test.js" { add { await require('./util').clearTestData(db); } }
+}
+
+step "Document `defaultSort` for users." {
+    step "The schema guide lists the option and gets a section for it. The section covers the accepted values, the affected operations, and the effect on `populate()`. It warns that a default sort without an index can be slow on large collections." {
+        file "docs/guide.md" changed {
+            insert "* [defaultSort](#defaultSort)\n" after "* [readConcern](#readConcern)\n"
+            insert "## option: defaultSort {#defaultSort}
+
+Sets the sort order for queries that don't specify a sort, so you can define a model's usual ordering once.
+`defaultSort` accepts anything that [`Query.prototype.sort()`](api/query.html#Query.prototype.sort()) accepts, except:
+
+1. `$meta` sorts like `{ score: { $meta: 'textScore' } }`, because MongoDB throws an error on `$meta` sorts for queries that don't use `$text`.
+2. Empty sorts: `{}`, `[]`, `new Map()`, whitespace-only strings, because those would translate to no sort. `defaultSort: null` or `false` is allowed to disable default sort for discriminators.
+
+```javascript
+const schema = new Schema({ name: String }, {
+  timestamps: true,
+  defaultSort: { createdAt: -1, _id: -1 }
+});
+const Item = mongoose.model('Item', schema);
+
+// Sorted by `{ createdAt: -1, _id: -1 }`
+await Item.find({ name: 'test' });
+
+// An explicit sort replaces `defaultSort` entirely, Mongoose does **not** append
+// the default as a tie-breaker. Sorted by `{ name: 1 }`.
+await Item.find().sort({ name: 1 });
+
+// Satisfies `findAndCount()`'s `sort` requirement. `limit` is still required.
+const [items, total] = await Item.findAndCount({}, null, { limit: 20 });
+
+// Call `sort(null)` or `sort({})` to run an individual query with no sort.
+await Item.find().sort(null);
+await Item.find({}, null, { sort: null });
+```
+
+Like `sort(null)`, `sort(undefined)` and `{ sort: undefined }` run the query with no sort.
+If you pass an optional sort to a query, like `{ sort: req.query.sort }`, omit the `sort` key when there is no sort to use the `defaultSort`.
+`findAndCount()` throws an error if `sort` is explicitly empty, like `{ sort: undefined }`, because pagination without a sort can return inconsistent results.
+
+`defaultSort` applies to `find()`, `findOne()`, `findOneAndUpdate()`, `findOneAndReplace()`, and `findOneAndDelete()`, including the queries that [`populate()`](populate.html) executes.
+It does not apply to `countDocuments()`, `estimatedDocumentCount()`, `distinct()`, `deleteOne()`, `deleteMany()`, `updateOne()`, `replaceOne()`, `updateMany()`, `exists()`, `bulkWrite()`, or aggregations.
+`updateOne()` and `replaceOne()` are explicitly excluded for MongoDB server compatibility: MongoDB only supports `sort` for `updateOne()` and `replaceOne()` starting in MongoDB 8.0, and older versions throw an error if `sort` is set.
+If you need `updateOne()` or `replaceOne()` to respect a sort order on MongoDB 8.0 or later, call `sort()` explicitly.
+Mongoose applies `defaultSort` after pre middleware, so middleware that calls `sort()` overrides `defaultSort`.
+You can also use `defaultSort` on a discriminator schema to override, or disable with `false` or `null`, the base schema's `defaultSort`.
+
+The ref model's `defaultSort` affects `populate()` as follows:
+
+* Populated arrays of refs, like `children: [{ type: ObjectId, ref: 'Child' }]`, keep the order of the ids stored in the array. Pass explicit `options: { sort }` to `populate()` to reorder them.
+* [Populated virtuals](populate.html#populate-virtuals) are sorted by `defaultSort`.
+* `defaultSort` determines which documents MongoDB returns when you use populate's `limit` or `perDocumentLimit` options.
+
+Mongoose skips `defaultSort` for [tailable cursors](https://www.mongodb.com/docs/manual/core/tailable-cursors/), because MongoDB does not support sorting tailable cursors.
+Mongoose also skips `defaultSort` for queries with [`$near` or `$nearSphere`](https://www.mongodb.com/docs/manual/reference/operator/query/near/) conditions, so those queries return results sorted by distance.
+
+`defaultSort` can cause performance issues for queries on non-selective filters.
+For example, without a `defaultSort`, `Model.findOne()` with no filter simply finds the first document in the collection.
+With a `defaultSort`, `Model.findOne()` with no filter needs to sort every document in the collection, which can be slow for large collections unless the `defaultSort` is covered by an index.
+
+" before "## With ES6 Classes {#es6-classes}\n"
+        }
+    }
+    step "The query guide states that `findAndCount()` requires `limit`, and requires `sort` unless the schema has a `defaultSort`. It also states that an explicitly empty `sort` throws." {
+        file "docs/queries.md" changed {
+            insert "`findAndCount()` requires the `limit` option.
+It also requires the `sort` option unless the model's schema has a [`defaultSort` option](guide.html#defaultSort) set.
+If most of your queries use the same order, you can set the `defaultSort` at the schema level instead of passing `sort` every time.
+`findAndCount()` throws an error if `sort` is explicitly empty, like `sort: null` or `sort: undefined`.
+
+" before "For large result sets, `skip()` can be inefficient"
+        }
+    }
+}

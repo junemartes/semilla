@@ -1,0 +1,20 @@
+step "The copyright year range in the header comments of the library and of the C++ wrapper now ends in 2025, not 2020." {
+    file "ini.c", "ini.h", "cpp/INIReader.cpp", "cpp/INIReader.h" {
+        text "2009-2020" => "2009-2025"
+    }
+}
+
+step "Small style edits leave the behavior of the C code the same. Spaces now surround `==` in `examples/ini_xmacros.c`, `fuzzing/inihfuzz.c` and `tests/unittest.c`." {
+    step "The fuzz program writes its comment about value-less lines as a block comment, not a line comment. The comment text stays the same." {
+        file "fuzzing/inihfuzz.c" {
+            comment "Happens when INI_ALLOW_NO_VALUE=1" => "/* Happens when INI_ALLOW_NO_VALUE=1 and line has no value (no '=' or ':') */"
+        }
+    }
+    step "The fuzz program now declares the second parameter of `main` as `char *argv[]`, not `char **argv`. C treats both parameter forms as the same type." {
+        file "fuzzing/inihfuzz.c" {
+            in fn main {
+                replace { char **argv } => { char *argv[] }
+            }
+        }
+    }
+}

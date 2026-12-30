@@ -1,0 +1,41 @@
+step "`TextArea` now calls the `update_suggestion` hook after more content changes. Before, only `edit` called it. The hook already existed and its base body is still empty." {
+    file "src/textual/widgets/_text_area.py" {
+        step "`load_text`, also used by the `text` setter, now calls the hook after it posts `Changed`. `load_text` does not clear the current `suggestion` itself." {
+            in fn load_text {
+                add { self.update_suggestion() } after { self.post_message(self.Changed(self).set_sender(self)) }
+            }
+        }
+        step "Undo and redo of a batch of edits now call the hook after they post `Changed`. An empty batch returns early and does not call it. Undo and redo do not clear `suggestion` themselves." {
+            in fn _undo_batch {
+                add { self.update_suggestion() } after { self.post_message(self.Changed(self)) }
+            }
+            in fn _redo_batch {
+                add { self.update_suggestion() } after { self.post_message(self.Changed(self)) }
+            }
+        }
+        step "The docstring of the hook no longer says that it is called after edits, or that it is for subclasses." {
+            doc fn update_suggestion
+        }
+    }
+}
+
+step "`OptionList` gets a read-only `highlighted_option` property. It returns the `Option` at the `highlighted` index, or `None` when `highlighted` is `None`." {
+    file "src/textual/widgets/_option_list.py" {
+        add fn highlighted_option
+    }
+}
+
+step "Grouped keys in the `Footer` now receive a disabled state and a tooltip, which they did not before. A disabled binding now gives a disabled grouped key. With no binding tooltip, the tooltip is the binding description." {
+    file "src/textual/widgets/_footer.py" {
+        in fn compose {
+            replace { FooterKey($a, $b, "", $c, classes="-grouped") }
+                => { FooterKey($a, $b, "", $c, disabled=not enabled, tooltip=tooltip or binding.description, classes="-grouped") }
+        }
+    }
+}
+
+step "The changelog announces `OptionList.highlighted_option` and `TextArea.update_suggestion` as added. The `update_suggestion` method already existed before this change." {
+    file "CHANGELOG.md" changed {
+        insert "- Added `OptionList.highlighted_option` property https://github.com/Textualize/textual/pull/6090\n- Added `TextArea.update_suggestion` method https://github.com/Textualize/textual/pull/6090\n" after "- Added `TextArea.hide_suggestion_on_blur` boolean https://github.com/Textualize/textual/pull/6070\n"
+    }
+}

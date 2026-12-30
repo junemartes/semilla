@@ -1,0 +1,303 @@
+step "Rename the public interface Decoder to Mapper, because it now also covers facts such as whether a field is a boolean. The Decode method keeps its signature. README.md still documents Decoder and kong.RegisterDecoder, which no longer exist." {
+    step "decoders.go becomes mapper.go. DecoderContext and the duration, time, int, and uint decoders stay the same." {
+        file "decoders.go" => "mapper.go"
+    }
+    step "The function type DecoderFunc becomes MapperFunc. The compile-time check that it implements the interface goes away." {
+        file "mapper.go" {
+            rename DecoderFunc => MapperFunc
+            remove { var _ Decoder = DecoderFunc(nil) }
+        }
+    }
+    step "Decoder becomes Mapper. Its new doc comment names the four ways to associate a mapper: a field pointer, a type, a kind, or a \"type\" tag. The comment on Decode goes away." {
+        file "mapper.go" {
+            text "A Decoder knows how to decode text into a Go value." => "A Mapper represents how a field is mapped from command-line values to Go.\n//\n// Mappers can be associated with concrete fields via pointer, reflect.Type, reflect.Kind, or via a \"type\" tag."
+            replace {
+                type Decoder interface {
+                    // Decode scan into target.
+                    //
+                    // "ctx" contains context about the value being decoded that may be useful
+                    // to some decoders.
+                    Decode($..p) error
+                }
+            } => {
+                type Mapper interface {
+                    Decode($..p) error
+                }
+            }
+        }
+    }
+    step "The exported field Value.Decoder becomes Value.Mapper. Value.Parse calls Decode on it as before." {
+        file "model.go" {
+            replace { Decoder Decoder } => { Mapper Mapper }
+            replace { v.Decoder.Decode } => { v.Mapper.Decode }
+        }
+    }
+}
+
+step "Keep the mappers in a Registry that belongs to one Kong parser. Before, three package-level maps held the decoders, so a registration applied to every parser in the process." {
+    step "Registry holds one map each for names, types, kinds, and field values. The map for field values is new. NewRegistry returns a registry with four empty maps." {
+        file "mapper.go" {
+            remove { var ( namedDecoders = … ) }
+            add struct Registry after { var ( namedDecoders = … ) }
+            add fn NewRegistry after { var ( namedDecoders = … ) }
+        }
+    }
+    step "The lookup functions become methods of Registry." {
+        step "ForNamedType replaces DecoderForField and takes the field value instead of the struct field. A name match still wins. An unknown name still falls through to the other lookups." {
+            step "The function becomes a method with a new name, a new parameter, and the result type Mapper. Its doc comment describes a value with a user-specified type instead of a struct field." {
+                file "mapper.go" {
+                    replace { func DecoderForField(name string, field reflect.StructField) Decoder { $..b } } => { func (d *Registry) ForNamedType(name string, value reflect.Value) Mapper { $..b } }
+                    in fn DecoderForField {
+                        text "DecoderForField finds a decoder for a struct field." => "ForNamedType finds a mapper for a value with a user-specified type."
+                        text "if a decoder can" => "if a mapper can"
+                    }
+                }
+            }
+            step "The body reads the names map of the registry. Without a match it calls ForValue, where it called DecoderForType before." {
+                file "mapper.go" {
+                    in fn DecoderForField {
+                        rename decoder => mapper
+                        replace { namedDecoders } => { d.names }
+                        replace { DecoderForType(field.Type) } => { d.ForValue(value) }
+                    }
+                }
+            }
+        }
+        step "ForValue is a new lookup between the name and the type. It returns the mapper registered for exactly this field, else the result of ForType." {
+            file "mapper.go" { add fn ForValue after { func DecoderForField(…) Decoder { … } } }
+        }
+        step "ForType replaces DecoderForType. It still tries the type first and the kind second, and returns nil when neither has a mapper. Its doc comment still starts with the old name DecoderForType." {
+            step "The function becomes a method with a new name and the result type Mapper. Its doc comment says mapper instead of decoder." {
+                file "mapper.go" {
+                    replace { func DecoderForType(typ reflect.Type) Decoder { $..b } } => { func (d *Registry) ForType(typ reflect.Type) Mapper { $..b } }
+                    in fn DecoderForType {
+                        text "finds a decoder" => "finds a mapper"
+                        text "if a decoder can" => "if a mapper can"
+                    }
+                }
+            }
+            step "The local variable becomes mapper, of type Mapper." {
+                file "mapper.go" {
+                    in fn DecoderForType {
+                        replace { var decoder Decoder } => { var mapper Mapper }
+                        rename decoder => mapper
+                    }
+                }
+            }
+            step "The body reads the types and kinds maps of the registry instead of the global maps." {
+                file "mapper.go" {
+                    in fn DecoderForType {
+                        replace { typeDecoders } => { d.types }
+                        replace { kindDecoders } => { d.kinds }
+                    }
+                }
+            }
+        }
+    }
+    step "One register method for each lookup key replaces RegisterDecoder. Each method replaces an earlier mapper for the same key and returns the registry for chained calls." {
+        step "RegisterDecoder goes away. It chose the map from the dynamic type of its argument and panicked with a Kong error for an unsupported type." {
+            file "mapper.go" { remove fn RegisterDecoder }
+        }
+        step "RegisterKind, RegisterName, and RegisterType store a mapper under a reflect.Kind, a name of the \"type\" tag, or a reflect.Type." {
+            file "mapper.go" {
+                add fn RegisterKind before { func init() { … } }
+                add fn RegisterName before { func init() { … } }
+                add fn RegisterType before { func init() { … } }
+            }
+        }
+        step "RegisterValue takes a pointer to a field and stores the mapper under the value it points to. It panics with a plain string when the argument is not a pointer." {
+            file "mapper.go" { add fn RegisterValue before { func init() { … } } }
+        }
+    }
+    step "The wrapper types that carried a decoder with its key have no use now. This removes public API." {
+        step "Remove TypeDecoder, its constructor NewTypeDecoder, and the private implementation." {
+            file "mapper.go" {
+                remove { type TypeDecoder interface … var _ TypeDecoder = &typeDecoder{} }
+            }
+        }
+        step "Remove KindDecoder, its constructor NewKindDecoder, and the private implementation." {
+            file "mapper.go" {
+                remove { type KindDecoder interface … var _ KindDecoder = &kindDecoder{} }
+            }
+        }
+        step "Remove NamedDecoder, its constructor NewNamedDecoder, and the private implementation." {
+            file "mapper.go" {
+                remove { type NamedDecoder interface … var _ NamedDecoder = &namedDecoder{} }
+            }
+        }
+    }
+    step "RegisterDefaults replaces the package init function. It registers mappers for the same kinds and types as before. The bool kind now uses the type boolMapper instead of a function literal." {
+        file "mapper.go" {
+            replace {
+                func init() {
+                    RegisterDecoder(
+                        NewKindDecoder(reflect.Int, intDecoder),
+                        NewKindDecoder(reflect.Int8, intDecoder),
+                        NewKindDecoder(reflect.Int16, intDecoder),
+                        NewKindDecoder(reflect.Int32, intDecoder),
+                        NewKindDecoder(reflect.Int64, intDecoder),
+                        NewKindDecoder(reflect.Uint, uintDecoder),
+                        NewKindDecoder(reflect.Uint8, uintDecoder),
+                        NewKindDecoder(reflect.Uint16, uintDecoder),
+                        NewKindDecoder(reflect.Uint32, uintDecoder),
+                        NewKindDecoder(reflect.Uint64, uintDecoder),
+                        NewKindDecoder(reflect.Float32, $f32),
+                        NewKindDecoder(reflect.Float64, $f64),
+                        NewKindDecoder(reflect.String, $string),
+                        NewKindDecoder(reflect.Bool, func(ctx *DecoderContext, scan *Scanner, target reflect.Value) error {
+                            target.SetBool(true)
+                            return nil
+                        }),
+                        NewKindDecoder(reflect.Slice, sliceDecoder),
+                        NewTypeDecoder($time, timeDecoder),
+                        NewTypeDecoder($duration, durationDecoder),
+                    )
+                }
+            } => {
+                func (d *Registry) RegisterDefaults() *Registry {
+                    return d.RegisterKind(reflect.Int, MapperFunc(intDecoder)).
+                        RegisterKind(reflect.Int8, MapperFunc(intDecoder)).
+                        RegisterKind(reflect.Int16, MapperFunc(intDecoder)).
+                        RegisterKind(reflect.Int32, MapperFunc(intDecoder)).
+                        RegisterKind(reflect.Int64, MapperFunc(intDecoder)).
+                        RegisterKind(reflect.Uint, MapperFunc(uintDecoder)).
+                        RegisterKind(reflect.Uint8, MapperFunc(uintDecoder)).
+                        RegisterKind(reflect.Uint16, MapperFunc(uintDecoder)).
+                        RegisterKind(reflect.Uint32, MapperFunc(uintDecoder)).
+                        RegisterKind(reflect.Uint64, MapperFunc(uintDecoder)).
+                        RegisterKind(reflect.Float32, $f32).
+                        RegisterKind(reflect.Float64, $f64).
+                        RegisterKind(reflect.String, MapperFunc($string)).
+                        RegisterKind(reflect.Bool, boolMapper{}).
+                        RegisterType($time, MapperFunc(timeDecoder)).
+                        RegisterType($duration, MapperFunc(durationDecoder)).
+                        RegisterKind(reflect.Slice, sliceDecoder(d))
+                }
+            }
+        }
+    }
+    step "sliceDecoder now takes the registry and returns the decode function. It looks up the element mapper with ForType, so mappers for a name or a field do not apply to elements. The error for an unmapped element type now says \"no mapper\" instead of \"no decoder\"." {
+        file "mapper.go" {
+            replace { func sliceDecoder(ctx *DecoderContext, scan *Scanner, target reflect.Value) error { $..b } } => { func sliceDecoder(d *Registry) MapperFunc { return func(ctx *DecoderContext, scan *Scanner, target reflect.Value) error { $..b } } }
+            in fn sliceDecoder {
+                replace { DecoderForType(el) } => { d.ForType(el) }
+                text "no decoder" => "no mapper"
+            }
+        }
+    }
+    step "Each parser creates its own registry in New and uses it to build the model." {
+        step "New fills the new private field registry with the default mappers." {
+            file "kong.go" {
+                in struct Kong { add { registry *Registry } }
+                in fn New { add { registry: NewRegistry().RegisterDefaults() } after { hooks: … } }
+            }
+        }
+        step "build receives the parser instead of the extra flags. It now calls extraFlags itself, after the check that the grammar is a pointer to a struct." {
+            file "build.go" {
+                in fn build {
+                    add { k *Kong }
+                    remove { extraFlags []*Flag }
+                    add { extraFlags := k.extraFlags() }
+                }
+            }
+            file "kong.go" { replace { build(grammar, k.extraFlags()) } => { build(k, grammar) } }
+        }
+        step "buildNode, buildChild, and buildField pass the parser down to the place of the lookup." {
+            step "Each of the three functions gets a new first parameter k." {
+                file "build.go" {
+                    in fn buildNode { add { k *Kong } }
+                    in fn buildChild { add { k *Kong } }
+                    in fn buildField { add { k *Kong } }
+                }
+            }
+            step "Each call passes k as the first argument." {
+                file "build.go" { rewrite { $f($..a) } => { $f(k, $..a) } where $f in { buildNode, buildChild, buildField } }
+            }
+        }
+        step "buildField finds the mapper with ForNamedType on the registry of the parser. A field without a mapper still fails the build, and the message now says \"no mapper\" instead of \"no decoder\"." {
+            step "The lookup passes the field value fv instead of the struct field ft, and the error text changes." {
+                file "build.go" {
+                    in fn buildField {
+                        replace { DecoderForField($t, ft) } => { k.registry.ForNamedType($t, fv) }
+                        text "no decoder" => "no mapper"
+                    }
+                }
+            }
+            step "The local variable decoder becomes mapper and fills the field Value.Mapper." {
+                file "build.go" {
+                    in fn buildField {
+                        rename decoder => mapper
+                        replace { Decoder: decoder } => { Mapper: mapper }
+                    }
+                }
+            }
+        }
+        step "The built-in help flag gets its mapper from ForValue on the registry instead of from the global map of kinds. A custom mapper for the bool type or kind therefore also applies to this flag." {
+            file "kong.go" {
+                in fn extraFlags {
+                    move { reflect.ValueOf(&helpValue).Elem() } => { value } to let value
+                    replace { Decoder: kindDecoders[reflect.Bool] } => { Mapper: k.registry.ForValue(value) }
+                }
+            }
+        }
+    }
+}
+
+step "Let a mapper declare that its field is a boolean. Value.IsBool returns true when the mapper implements BoolMapper and its IsBool returns true. Otherwise the kind of the field decides, as before." {
+    step "The new public interface BoolMapper is a Mapper with an IsBool method." {
+        file "mapper.go" { add interface BoolMapper before { type DecoderFunc … } }
+    }
+    step "The default mapper for the bool kind is now the type boolMapper. It implements BoolMapper, and its Decode still sets the target to true without reading a token." {
+        file "mapper.go" {
+            add { type boolMapper struct{} } before { func durationDecoder(…) error { … } }
+            add { func (boolMapper) Decode(…) error { … } } before { func durationDecoder(…) error { … } } unlike fn Decode: "the compared node is the interface method; this is the implementation for booleans, with the body of the old function literal"
+            add fn IsBool before { func durationDecoder(…) error { … } }
+        }
+    }
+    step "The help output and the flag summary use IsBool, so they show such a flag without a value placeholder." {
+        file "model.go" { in fn IsBool { add { if m, ok := v.Mapper.(BoolMapper); ok && m.IsBool() { … } } } }
+    }
+}
+
+step "New applies all options before it builds the model, and applies them again after it. Before, it applied them only after the build. NoDefaultHelp now removes the help flag, because the build reads its setting after the option runs. Before, that option had no effect." {
+    file "kong.go" { in fn New { add { for _, option := range options { … } } before { model, err := … } } }
+}
+
+step "Add four options that register a custom mapper on one parser. They take effect because New now applies the options before the build. They run after RegisterDefaults, so they can replace a default mapper." {
+    step "TypeMapper registers by reflect.Type and KindMapper by reflect.Kind." {
+        file "options.go" {
+            add fn TypeMapper
+            add fn KindMapper
+        }
+    }
+    step "ValueMapper registers for one field, given by a pointer to it. NamedMapper registers for each field whose \"type\" tag has the given name." {
+        file "options.go" {
+            add fn ValueMapper
+            add fn NamedMapper
+        }
+    }
+    step "mapper_test.go replaces decoders_test.go, whose only test was empty." {
+        remove file "decoders_test.go"
+        add file "mapper_test.go" unlike fn Decode: "a method of the new test type testMooMapper, which always writes MOO"
+    }
+    step "TestValueMapper registers a mapper for one string field. It expects an empty string without the flag, and \"MOO\" for --flag without a value." {
+        file "mapper_test.go" { add fn TestValueMapper }
+    }
+    step "TestNamedMapper expects the same results for a field with the tag type:\"moo\" and a mapper registered under that name." {
+        file "mapper_test.go" { add fn TestNamedMapper }
+    }
+}
+
+step "Rename the public type HookFunction to Before, to say that the callback runs before Kong applies a value. The signature and the time of the call stay the same." {
+    step "The type gets a doc comment. Help and Hook use the new name in their signatures." {
+        file "kong.go", "help.go", "options.go" { rename HookFunction => Before }
+        file "kong.go" { doc type HookFunction }
+    }
+    step "The private map Kong.hooks becomes Kong.before." {
+        file "kong.go", "options.go" { rename hooks => before }
+    }
+    step "The doc of Help names the new type. The doc of Hook now says that the hook applies before an element is encountered. The code still calls it after the trace of the whole command line. The doc also says that ptr points to a field of the grammar." {
+        file "help.go" { text "returns a Hook that" => "returns a Before hook that" }
+        file "options.go" { text "Hook to execute when a command, flag or positional argument is encountered." => "Hook to aply before a command, flag or positional argument is encountered.\n//\n// \"ptr\" is a pointer to a field of the grammar." }
+    }
+}

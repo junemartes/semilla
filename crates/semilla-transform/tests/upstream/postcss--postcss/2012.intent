@@ -1,0 +1,10 @@
+step "When a free `;` follows a rule, `source.end` of that rule now marks the `;` instead of the closing `}`. The range then covers the `;` that `rule.toString()` already writes from `raws.ownSemicolon`. `offset` adds the whole `ownSemicolon` length to the position of the `;`, so `a {} ;` gives 7 for 6 characters of input. Source maps now map the closing `}` of that rule to the position of the `;`." {
+    file "lib/parser.js" {
+        in fn freeSemicolon {
+            add {
+                prev.source.end = this.getPosition(token[2])
+                prev.source.end.offset += prev.raws.ownSemicolon.length
+            }
+        }
+    }
+}

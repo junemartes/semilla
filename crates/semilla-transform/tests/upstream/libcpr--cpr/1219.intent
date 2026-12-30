@@ -1,0 +1,76 @@
+step "Add `cpr::ConnectionPool`, an option that lets separate requests reuse open connections. Each `cpr::Get` call makes its own `Session`, so before this change two calls could not share a connection. A request without a pool behaves as before." {
+    step "The class holds a mutex and a libcurl share handle (`CURLSH`), each in a `shared_ptr`. A copy of a pool therefore uses the same connections. Copy assignment is deleted. The mutex is declared first, so the share handle is destroyed before it." {
+        add file "include/cpr/connection_pool.h"
+    }
+    step "Compile the new source file into the `cpr` library." {
+        add file "cpr/connection_pool.cpp"
+        file "cpr/CMakeLists.txt" changed {
+            insert "        connection_pool.cpp\n" after "        cert_info.cpp\n"
+        }
+    }
+    step "The constructor shares only connection data (`CURL_LOCK_DATA_CONNECT`). libcurl calls the two callbacks to lock and unlock the pool mutex. The deleter clears both callbacks before `curl_share_cleanup`, to avoid deadlocks. The code does not check the result of `curl_share_init` or of any `curl_share_setopt` call." {
+        file "cpr/connection_pool.cpp" { add { namespace cpr { … } } }
+    }
+}
+
+step "Accept a pool as a session option. `cpr::Get(url, pool)`, `cpr::GetAsync(url, pool)`, and the other request functions pass it to `Session::SetOption`." {
+    step "`SetConnectionPool` calls `ConnectionPool::SetupHandler`, which sets `CURLOPT_SHARE` on the curl handle of the session. `SetupHandler` ignores the return code, so a failure is silent. The session keeps no copy of the pool. The session and its `Response` objects hold the curl handle, so the pool, or a copy, must outlive them." {
+        file "include/cpr/session.h" { add { void SetConnectionPool(const ConnectionPool& pool); } }
+        file "cpr/session.cpp" { add fn Session::SetConnectionPool }
+    }
+    step "The new `SetOption` overload calls `SetConnectionPool`." {
+        file "include/cpr/session.h" { add { void SetOption(const ConnectionPool& pool); } }
+        file "cpr/session.cpp" { add { void Session::SetOption(const ConnectionPool& pool) { SetConnectionPool(pool); } } }
+    }
+    step "The session files include the new header. `cpr/cpr.h` includes it too, so its users get `ConnectionPool` with no extra include." {
+        file "include/cpr/session.h", "cpr/session.cpp", "include/cpr/cpr.h" {
+            add { #include "cpr/connection_pool.h" }
+        }
+    }
+}
+
+step "Remove the direct include of `<string>` from `curlholder.h`. The declarations in this header use `std::string_view` and `util::SecureString`, not `std::string`." {
+    file "include/cpr/curlholder.h" { remove { #include <string> } }
+}
+
+step "The test server counts the distinct client ports that send HTTP requests. Requests over one reused connection count once." {
+    step "The server stores the ports in a `std::set<int>`. Tests read its size with `GetConnectionCount` and empty it with `ResetConnectionCount`. The server thread writes the set and the test thread reads and clears it, with no lock." {
+        file "test/abstractServer.hpp" {
+            add { #include <set> }
+            add { std::set<int> unique_connections; }
+            add { size_t GetConnectionCount(); … void AddConnection(int remote_port); }
+        }
+        file "test/abstractServer.cpp" {
+            add fn AbstractServer::AddConnection
+            add fn AbstractServer::GetConnectionCount
+            add fn AbstractServer::ResetConnectionCount
+        }
+    }
+    step "`EventHandler` records the remote port of each complete HTTP message before it calls `OnRequest`. The new comment says connection address, but the code uses only the port." {
+        file "test/abstractServer.cpp" {
+            in fn EventHandler {
+                add { int port = AbstractServer::GetRemotePort(conn); server->AddConnection(port); }
+            }
+        }
+    }
+    step "`GetRemotePort` and `GetLocalPort` change from protected to public. The free function `EventHandler` can now call `GetRemotePort`." {
+        file "test/abstractServer.hpp" {
+            move { static uint16_t GetRemotePort(…); static uint16_t GetLocalPort(…); } to after { virtual void OnRequest(…) = 0; }
+        }
+    }
+}
+
+step "Test that a pool reduces the number of connections for 10 GET requests to `/hello.html`. Both tests also check the text, URL, content type, and status 200 of each response." {
+    step "Build the new test program `connection_pool`. It runs against the local `HttpServer`." {
+        add file "test/connection_pool_tests.cpp"
+        file "test/CMakeLists.txt" changed {
+            insert "add_cpr_test(connection_pool)\n" after "add_cpr_test(testUtils)\n"
+        }
+    }
+    step "Sequential `cpr::Get` calls without a pool must use exactly 10 connections. The same calls with one pool must use fewer than 10. The test does not require a single connection." {
+        file "test/connection_pool_tests.cpp" { add { TEST(MultipleGetTests, PoolBasicMultipleGetTest) … } }
+    }
+    step "`cpr::GetAsync` sends two batches of 5 requests, 5 ms apart. A comment in the test says 10 ms. The test expects exactly 10 connections without a pool and fewer than 10 with one." {
+        file "test/connection_pool_tests.cpp" { add { TEST(MultipleGetTests, PoolAsyncGetMultipleTest) … } }
+    }
+}

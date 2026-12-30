@@ -1,0 +1,97 @@
+step "Close the HTTP client when its hub runs `Hub.close()` or `Hub.reset()`. Before, a pending request such as an SQS long poll could outlive the hub. The next `get_client()` on the same hub now creates a new client." {
+    step "Each `BaseClient` now adds `_on_hub_close` to `hub.on_close` when it is created, so the hub must have that set." {
+        file "kombu/asynchronous/http/base.py" {
+            in fn __init__ in class BaseClient {
+                add { self.hub.on_close.add(self._on_hub_close) }
+            }
+        }
+    }
+    step "`_on_hub_close` first detaches the client from the hub, then calls `close()` with no arguments. Detaching removes the callback and deletes the cached `_current_http_client` only when it is this client. A subclass that overrides `close()` is therefore also detached on hub close and reset." {
+        file "kombu/asynchronous/http/base.py" {
+            add fn _detach_from_hub in class BaseClient
+            add fn _on_hub_close in class BaseClient
+        }
+    }
+    step "The hub now iterates a copy of `on_close`, because a callback can remove itself from the set during the loop." {
+        file "kombu/asynchronous/hub.py" {
+            in fn _close {
+                replace { for callback in self.on_close: $..body } => {
+                    # A callback may remove itself from on_close, so iterate a copy.
+                    for callback in list(self.on_close):
+                        $..body
+                }
+            }
+        }
+    }
+    step "Unit tests check the registration and that `hub.close()` closes the curl handles. They check that `reset()` closes the client and `get_client()` then returns a new registered one. A subclass with its own `close()` must be closed exactly once across `reset()` and `close()`." {
+        file "t/unit/asynchronous/http/test_curl.py" {
+            add { from kombu.asynchronous.http import get_client }
+            add fn test_registers_close_with_hub_on_close in class test_CurlClient
+            add fn test_hub_close_closes_client in class test_CurlClient
+            add fn test_hub_reset_does_not_reuse_closed_client in class test_CurlClient
+        }
+        file "t/unit/asynchronous/http/test_http.py" {
+            add fn test_subclass_close_without_args_survives_hub_close in class test_BaseClient
+        }
+    }
+    step "An SQS integration test resets the hub while a long poll is in flight, then reconnects on the same hub. The new consumer must receive a published message. The test restores the global event loop by hand, because `reset()` still clears it." {
+        file "t/integration/test_sqs.py" {
+            add class test_SQSReconnectAfterHubReset
+        }
+    }
+}
+
+step "`CurlClient.close()` now does its work only once. It also detaches the client from the hub when the owner closes it, so the hub does not keep or return a closed client." {
+    step "A new `_closed` flag makes a second `close()` return at once. The first call detaches the client before it releases the curl handles." {
+        file "kombu/asynchronous/http/curl.py" {
+            in fn __init__ in class CurlClient {
+                add { self._closed = False }
+            }
+            in fn close in class CurlClient {
+                add {
+                    if self._closed:
+                        return
+                    self._closed = True
+                    self._detach_from_hub()
+                } before { self._timeout_check_tref.cancel() }
+            }
+        }
+    }
+    step "Unit tests check that two `close()` calls close the multi handle once. They check that a client closed by its context manager is not returned again. After 50 created and closed clients, `on_close` must keep its old size." {
+        file "t/unit/asynchronous/http/test_curl.py" {
+            add fn test_close_is_idempotent in class test_CurlClient
+            add fn test_owner_close_removes_client_from_hub in class test_CurlClient
+            add fn test_closed_clients_are_not_kept_by_hub in class test_CurlClient
+        }
+    }
+}
+
+step "A closed `CurlClient` now drops each new request. `Hub.close()` runs `on_close` before the queued callbacks, so a queued SQS poll can reach the client after its curl handles are closed. That poll made `hub.close()` raise once the client closed with the hub." {
+    step "`add_request()` writes a debug log and returns the request without queuing it. The request never runs, and `add_request()` calls none of its callbacks. This also applies to a caller that still holds a client after `reset()` or its own `close()`." {
+        file "kombu/asynchronous/http/curl.py" {
+            add { from kombu.log import get_logger }
+            add const logger
+            in fn add_request in class CurlClient {
+                add {
+                    if self._closed:
+                        # Hub.close() runs on_close before the callbacks still queued on
+                        # the hub, so a queued poll can get here after the curl handles
+                        # are gone. Nothing may run once the hub has closed.
+                        logger.debug('dropping %r: HTTP client is closed', request)
+                        return request
+                } before { self._pending.append(request) }
+            }
+        }
+    }
+    step "Unit tests check that a closed client returns the request, leaves it out of `_pending`, and does not process the queue. They also check that the debug log contains \"closed\"." {
+        file "t/unit/asynchronous/http/test_curl.py" {
+            add fn test_closed_client_drops_new_requests in class test_CurlClient
+            add fn test_dropped_request_is_logged in class test_CurlClient
+        }
+    }
+    step "An SQS integration test queues the next poll on an active consumer and then calls `hub.close()`, which must not raise." {
+        file "t/integration/test_sqs.py" {
+            add class test_SQSHubCloseWithQueuedPoll
+        }
+    }
+}

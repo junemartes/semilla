@@ -1,0 +1,47 @@
+step "`strequal` now compares the first characters inline and calls `strcmp` or `wcscmp` only when they are equal. Its result stays the same. The aim is speed, in XPath and in other pugixml calls: many strings that do not match now need no library call. The pull request states the cost: a successful match now runs a few extra instructions." {
+    file "src/pugixml.cpp" {
+        in fn strequal {
+            rewrite { return $a; } => { return *src == *dst && $a; }
+        }
+    }
+}
+
+step "XPath `child::name` and `attribute::name` steps now use direct loops in `step_fill`. They no longer call `step_push` and its switch on the node test for each candidate. The selected nodes stay the same, and all other node tests on these two axes still use `step_push`. The pull request reports gains of about 20-30% on most XPathMark benchmarks for the whole change." {
+    file "src/pugixml.cpp" {
+        step "For `attribute::name`, the new loop adds the first attribute with that name that is not an `xmlns` namespace declaration. It then returns immediately, because `step_do` already sets `once` for this axis and test." {
+            wrap { for (xml_attribute_struct* a = n->first_attribute; a; a = a->next_attribute) … } => {
+                if (_test == nodetest_name)
+                {
+                    for (xml_attribute_struct* a = n->first_attribute; a; a = a->next_attribute)
+                        if (a->name && strequal(a->name, _data.nodetest) && is_xpath_attribute(a->name))
+                        {
+                            ns.push_back(xpath_node(xml_attribute(a), xml_node(n)), alloc);
+                            return; // once=true by construction
+                        }
+                }
+                else
+                {
+                    …
+                }
+            }
+        }
+
+        step "For `child::name`, the new loop adds each child element with that name. It stops after the first match only when `once` is set. Children that are not elements are still rejected, for example a processing instruction with the same name." {
+            wrap { for (xml_node_struct* c = n->first_child; c; c = c->next_sibling) if (step_push(ns, c, alloc) & once) return; } => {
+                if (_test == nodetest_name)
+                {
+                    for (xml_node_struct* c = n->first_child; c; c = c->next_sibling)
+                        if (c->name && strequal(c->name, _data.nodetest) && PUGI_IMPL_NODETYPE(c) == node_element)
+                        {
+                            ns.push_back(xml_node(c), alloc);
+                            if (once) return;
+                        }
+                }
+                else
+                {
+                    …
+                }
+            }
+        }
+    }
+}

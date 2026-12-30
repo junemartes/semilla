@@ -1,0 +1,11 @@
+step "Add a test that requires each version 7 UUID string to sort after the previous one, even when the clock does not advance. The library code does not change." {
+    file "uuid_test.go" {
+        step "`fakeRand` is a random source that fills each requested byte with `0x88` and returns no error. The random tail of each UUID is then equal, so only the time and sequence bytes can put one after another." {
+            add struct fakeRand
+            add fn fakeRand.Read unlike fn Read: "it is a method of the new type `fakeRand`; `badRand` and its `Read` stay for their own test"
+        }
+        step "`TestVersion7MonotonicityStrict` fixes `timeNow` to 2008, uses `fakeRand`, and fails at the first UUID string not greater than the previous one. Its 100001 UUIDs force the 12-bit sequence to carry into the timestamp many times. After earlier version 7 tests, `lastV7time` is already later than 2008, so the timestamp continues from there. At the end, the test sets `timeNow` to `time.Now` and restores the default random source." {
+            add fn TestVersion7MonotonicityStrict after { func TestVersion7Monotonicity(…) { … } }
+        }
+    }
+}

@@ -1,0 +1,9 @@
+step "Add the package `compression` with Huffman coding. `HuffTree` builds a tree from a list of `SymbolFreq` pairs with two queues. `HuffEncoding` fills a map of the caller with the code of each symbol, with false for left and true for right. `HuffEncode` and `HuffDecode` turn a string into bits and back." {
+    step "`HuffTree` returns an error for an empty list. The codes are optimal for ascending frequencies, but the code does not check this order. `HuffEncode` silently skips a rune with no code, and `HuffDecode` silently drops an incomplete last code. For a tree of one leaf, `HuffDecode` recurses without end, so a message with one distinct symbol overflows the stack." {
+        add file "compression/huffmancoding.go"
+    }
+}
+
+step "Test that an encoded and then decoded message equals the original. The helper `SymbolCountOrd` counts the runes of a message and sorts them by ascending frequency. `TestHuffman` checks four messages, one with an emoji and one with several lines. It ignores the error of `HuffTree`, and it does not test empty input, a single symbol, or code lengths." {
+    add file "compression/huffmancoding_test.go"
+}

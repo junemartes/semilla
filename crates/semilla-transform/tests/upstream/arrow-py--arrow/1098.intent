@@ -1,0 +1,29 @@
+step "Add an Uzbek locale for the names `uz` and `uz-uz`. Before, `get_locale` raised `ValueError` for these names. The file diff also removes blank lines, mostly below class headers, which changes no behavior." {
+    file "arrow/locales.py" {
+        step "`UzbekLocale` writes past as `{0}dan avval` and future as `{0}dan keyin`, with the suffix attached to the last word. It has no `quarter` or `quarters` text, so `humanize` with quarter granularity raises `ValueError`. It defines month and day names, but no meridians or ordinal format." {
+            add class UzbekLocale
+        }
+    }
+}
+
+step "Let `dehumanize` accept `uz` and `uz-uz`." {
+    file "arrow/constants.py" {
+        in const DEHUMANIZE_LOCALES { add { "uz", "uz-uz" } }
+    }
+}
+
+step "Test the Uzbek locale." {
+    file "tests/test_arrow.py" {
+        step "The `dehumanize` tests that use the list without weeks now also run for `uz` and `uz-uz`." {
+            in fn locale_list_no_weeks { add { "uz", "uz-uz" } }
+        }
+        step "The `dehumanize` week tests now also run for `uz` and `uz-uz`." {
+            in fn locale_list_with_weeks { add { "uz", "uz-uz" } }
+        }
+    }
+    file "tests/test_locales.py" {
+        step "`TestUzbekLocale` checks singular and plural texts, `describe` with and without `only_distance`, and past and future forms. It has no quarter, month name, or day name assertions. Its method names end in `_mk`, although they test Uzbek." {
+            add class TestUzbekLocale
+        }
+    }
+}

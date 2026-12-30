@@ -1,0 +1,10 @@
+step "A configuration that defines MBEDTLS_RSA_C without MBEDTLS_PKCS1_V15 and MBEDTLS_PKCS1_V21 now stops at an #error in check_config.h. One of the two versions is enough to pass. Before, no check rejected this, and mbedtls_rsa_pkcs1_encrypt returned MBEDTLS_ERR_RSA_INVALID_PADDING for each padding mode." {
+    file "include/mbedtls/check_config.h" {
+        add {
+            #if defined(MBEDTLS_RSA_C) && ( !defined(MBEDTLS_PKCS1_V21) &&         \
+                !defined(MBEDTLS_PKCS1_V15) )
+            #error "MBEDTLS_RSA_C defined, but none of the PKCS1 versions enabled"
+            #endif
+        }
+    }
+}

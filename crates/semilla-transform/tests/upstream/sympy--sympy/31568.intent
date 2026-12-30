@@ -1,0 +1,35 @@
+step "`Ellipse` gets a `centroid` property that returns its `center`. `Circle` inherits it. This gives ellipses the attribute that `centroid()` reads for each shape." {
+    file "sympy/geometry/ellipse.py" {
+        add fn centroid in class Ellipse
+    }
+}
+
+step "`centroid()` now accepts any mix of `Polygon` and `Ellipse` objects, including circles. Before, it returned `None` for any input with an ellipse. Each shape counts its `centroid` with its signed area as the weight." {
+    file "sympy/geometry/util.py" {
+        step "The new local import brings in `Ellipse` for the type test." {
+            in fn centroid {
+                add { from .ellipse import Ellipse } after { from .polygon import Polygon }
+            }
+        }
+        step "The area branch now also takes ellipses. A negative product of the radii gives a negative area, so that ellipse acts as a hole. A mix with a `Point` or a `Segment` still returns `None`." {
+            in fn centroid {
+                replace { isinstance(g, Polygon) } => { isinstance(g, (Polygon, Ellipse)) }
+            }
+        }
+        step "The docstring now lists ellipses as input and in See Also. It now states that `None` results unless all objects are Points, all are Segments, or all are Polygons or Ellipses." {
+            doc fn centroid
+        }
+    }
+}
+
+step "The new test checks `centroid()` with ellipses. The existing test imports change to supply `pi` and `Circle`." {
+    file "sympy/geometry/tests/test_util.py" {
+        step "The test expects the midpoint for two equal circles. An ellipse with a square gives the area-weighted point in both argument orders. A `Point` or `Segment` mix gives `None`. A circle of radius -1 acts as a hole in a square." {
+            add fn test_centroid_ellipse
+        }
+        step "The imports now include `pi` and `Circle`." {
+            in use sympy.core.numbers { add { pi } after { Float } }
+            in use sympy.geometry { add { Circle } after { Ellipse } }
+        }
+    }
+}

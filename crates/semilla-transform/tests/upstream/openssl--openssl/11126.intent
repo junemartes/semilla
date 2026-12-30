@@ -1,0 +1,93 @@
+step "`CRMF_poposigningkey_init` now takes the digest directly from `dgst`. It can also fetch a digest that has no legacy entry." {
+    file "crypto/crmf/crmf_lib.c" {
+        in fn CRMF_poposigningkey_init {
+            add { EVP_MD *fetched_md = NULL; const EVP_MD *md = EVP_get_digestbynid(dgst); }
+            add {
+                if (md == NULL)
+                    md = fetched_md = EVP_MD_fetch(NULL, OBJ_nid2sn(dgst), NULL);
+            }
+        }
+    }
+}
+
+step "The function now signs the request with `ASN1_item_sign`, not with its own copy of that logic. The message states that this adds support for keys that exist only in a provider." {
+    file "crypto/crmf/crmf_lib.c" {
+        in fn CRMF_poposigningkey_init {
+            step "The code no longer finds a signature algorithm from `dgst` and the key type before it signs. A missing digest still raises `CRMF_R_UNSUPPORTED_ALG_FOR_POPSIGNINGKEY`, and the function returns 0. An unsupported digest and key pair no longer raises this CRMF error here." {
+                replace {
+                    len = i2d_OSSL_CRMF_CERTREQUEST(cr, &crder);
+                    if (len < 0 || crder == NULL) {
+                        CRMFerr(CRMF_F_CRMF_POPOSIGNINGKEY_INIT, CRMF_R_ERROR);
+                        goto err;
+                    }
+                    crlen = (size_t)len;
+
+                    if (!OBJ_find_sigid_by_algs(&alg_nid, dgst, EVP_PKEY_id(pkey))) {
+                        CRMFerr(CRMF_F_CRMF_POPOSIGNINGKEY_INIT,
+                                CRMF_R_UNSUPPORTED_ALG_FOR_POPSIGNINGKEY);
+                        goto err;
+                    }
+                    if (!OBJ_find_sigid_algs(alg_nid, &md_nid, NULL)
+                            || (alg = EVP_get_digestbynid(md_nid)) == NULL) {
+                        $log:stmt
+                        goto err;
+                    }
+                } => {
+                    if (md == NULL) {
+                        $log
+                        return 0;
+                    }
+                }
+            }
+            step "`ASN1_item_sign` sets `algorithmIdentifier` and the signature. ECDSA and DSA identifiers now omit the parameters, which were an ASN.1 NULL before. The key type can also choose the identifier itself, for example for RSA-PSS. Signing failures no longer raise `CRMF_R_ERROR`." {
+                replace {
+                    if (!X509_ALGOR_set0(ps->algorithmIdentifier, OBJ_nid2obj(alg_nid),
+                                         V_ASN1_NULL, NULL)
+                            || (ctx = EVP_MD_CTX_new()) == NULL
+                            || EVP_DigestSignInit(ctx, NULL, alg, NULL, pkey) <= 0
+                            || EVP_DigestSignUpdate(ctx, crder, crlen) <= 0
+                            || EVP_DigestSignFinal(ctx, NULL, &siglen) <= 0) {
+                        CRMFerr(CRMF_F_CRMF_POPOSIGNINGKEY_INIT, CRMF_R_ERROR);
+                        goto err;
+                    }
+                    if ((sig = OPENSSL_malloc(siglen)) == NULL)
+                        goto err;
+                    if (EVP_DigestSignFinal(ctx, sig, &siglen) <= 0
+                            || !ASN1_BIT_STRING_set(ps->signature, sig, siglen)) {
+                        CRMFerr(CRMF_F_CRMF_POPOSIGNINGKEY_INIT, CRMF_R_ERROR);
+                        goto err;
+                    }
+                } => {
+                    ret = ASN1_item_sign(ASN1_ITEM_rptr(OSSL_CRMF_CERTREQUEST),
+                                         ps->algorithmIdentifier, NULL, ps->signature,
+                                         cr, pkey, md);
+                }
+            }
+            step "On success the function now returns the signature length, not 1. On a signing failure it still returns 0." {
+                remove { ret = 1; }
+            }
+            step "`ASN1_item_sign` already sets the bit string flags of the signature, so the function no longer sets them." {
+                remove { ps->signature->flags &= …; }
+                remove { ps->signature->flags |= ASN1_STRING_FLAG_BITS_LEFT; }
+            }
+            step "The `err` label and its buffers and digest context go away. The function now frees only the fetched digest." {
+                remove { int len; }
+                remove { size_t crlen; }
+                remove { size_t siglen; }
+                remove { unsigned char *crder = NULL, *sig = NULL; }
+                remove { int alg_nid = 0; }
+                remove { int md_nid = 0; }
+                remove { const EVP_MD *alg = NULL; }
+                remove { EVP_MD_CTX *ctx = NULL; }
+                replace {
+                    err:
+                        OPENSSL_free(crder);
+                    EVP_MD_CTX_free(ctx);
+                    OPENSSL_free(sig);
+                } => {
+                    EVP_MD_free(fetched_md);
+                }
+            }
+        }
+    }
+}

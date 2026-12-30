@@ -1,0 +1,16 @@
+step "Point the internal source-code pattern in the ESLint config at `lib/languages/js/source-code`. The old `lib/source-code` path has no files, so its `n/no-restricted-require` settings had no effect on the real directory." {
+    file "eslint.config.js" {
+        step "The `eslint/source-code` block now applies to the real source-code files. They must not require `fs` or any module of the CLI engine, linter, rule tester, or rules. The blocks for `lib/*.js`, CLI engine, linter, rules, and shared code now forbid internal source-code modules." {
+            replace { "lib/source-code/**/*" } => { "lib/languages/js/source-code/**/*" }
+        }
+        step "The `eslint/rules` and `eslint/shared` blocks now forbid a require of `lib/languages/js/source-code/index.js`. Before, they named the old `lib/source-code/index.js`. The `lib/*.js`, CLI engine, and linter blocks can still require this `index.js`." {
+            rewrite { resolveAbsolutePath("lib/source-code/index.js") } => { resolveAbsolutePath("lib/languages/js/source-code/index.js") }
+        }
+    }
+}
+
+step "Disable `n/no-restricted-require` for the `CodePathAnalyzer` require in `source-code.js`. The corrected config forbids this require of a linter internal module. The comment says that the analyzer should eventually move into `SourceCode`." {
+    file "lib/languages/js/source-code/source-code.js" {
+        add comment "// eslint-disable-next-line n/no-restricted-require -- Should eventually be moved into SourceCode." before { CodePathAnalyzer = require("../../../linter/code-path-analysis/code-path-analyzer") }
+    }
+}

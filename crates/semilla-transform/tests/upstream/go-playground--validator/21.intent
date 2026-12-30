@@ -1,0 +1,5 @@
+step "The package documentation now creates a validator with `NewValidator` and `BakedInValidators`, which the package declares. The old example used `validator.New` and `validator.BakedInFunctions`, which the package does not declare, so a copy of that line did not compile. Only the doc comment changes. The next example line, `ValidateStruct(//your struct)`, is still not valid Go: it has no argument, and `//` makes the closing parenthesis part of a line comment." {
+    file "doc.go" {
+        text "validator.New(\"validate\", validator.BakedInFunctions)" => "validator.NewValidator(\"validate\", validator.BakedInValidators)"
+    }
+}

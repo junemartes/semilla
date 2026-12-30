@@ -1,0 +1,5 @@
+step "The Verilog and SystemVerilog lexers now append a newline to input that does not end with one. Their line comment rules need that newline, so before this change a final `//` comment outside a macro lexed its slashes as operators. The token stream now includes the added newline." {
+    file "lexers/verilog.go", "lexers/systemverilog.go" {
+        add { EnsureNL: true }
+    }
+}

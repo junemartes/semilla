@@ -1,0 +1,50 @@
+step "A successful shutdown now removes the Unix socket file. Before, the server closed the socket but left the file on disk. The server ignores an unlink() error. A failed final RDB save returns earlier and keeps the file." {
+    file "src/redis.c" {
+        in fn prepareForShutdown {
+            add { if (server.unixsocket) { … } } after { if (server.sofd != -1) close(server.sofd); }
+        }
+    }
+}
+
+step "A new unixsocketperm directive sets the permissions of the Unix socket file. The title and message of the pull request do not mention it." {
+    step "The server stores the mode in a new field. The default is 0, which keeps the permissions that the socket gets at creation." {
+        file "src/redis.h" {
+            in struct redisServer { add { mode_t unixsocketperm; } }
+        }
+        file "src/redis.c" {
+            in fn initServerConfig { add { server.unixsocketperm = 0; } }
+        }
+    }
+
+    step "The config loader reads the value as octal and rejects a result above 0777. It also rejects the line when errno is nonzero, but never clears errno before strtol(). So an earlier error can reject a valid value. Text with no octal digits gives 0, and trailing characters are ignored." {
+        file "src/config.c" {
+            in fn loadServerConfig {
+                replace { if (!strcasecmp(argv[0],"unixsocket") && argc == 2) $body else $rest } => { if (!strcasecmp(argv[0],"unixsocket") && argc == 2) $body else if (!strcasecmp(argv[0],"unixsocketperm") && argc == 2) { server.unixsocketperm = (mode_t)strtol(argv[1], NULL, 8); if (errno || server.unixsocketperm > 0777) { err = "Invalid socket file permissions"; goto loaderr; } } else $rest }
+            }
+        }
+    }
+
+    step "anetUnixServer() takes the mode as a new perm argument, and initServer() passes the configured value. A nonzero mode is applied with chmod() after bind() and listen(), so the socket briefly has its creation permissions. A chmod() failure is ignored, and the server starts anyway." {
+        file "src/anet.c" {
+            add { #include <sys/stat.h> } after { #include <sys/socket.h> }
+            in fn anetUnixServer {
+                add { mode_t perm }
+                add { if (perm) chmod(sa.sun_path, perm); } before { return s; }
+            }
+        }
+        file "src/anet.h" {
+            replace { int anetUnixServer($..params); } => { int anetUnixServer($..params, mode_t perm); }
+        }
+        file "src/redis.c" {
+            in fn initServer {
+                replace { anetUnixServer($..args) } => { anetUnixServer($..args,server.unixsocketperm) }
+            }
+        }
+    }
+
+    step "The sample configuration shows the directive as a commented-out line with the value 755." {
+        file "redis.conf" changed {
+            insert "# unixsocketperm 755\n" after "# unixsocket /tmp/redis.sock\n"
+        }
+    }
+}

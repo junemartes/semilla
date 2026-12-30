@@ -1,0 +1,174 @@
+step "Add the public method `Fiber.Shutdown`, which stops a running server gracefully. For this, the app keeps its fasthttp server in a field, not in a local variable of `Listen`. No new test runs `Shutdown`." {
+    step "Add the private field `httpServer`. `New` sets it to `nil`, so a new app has no server." {
+        file "application.go" {
+            add { "github.com/valyala/fasthttp" }
+            in struct Fiber { add { httpServer *fasthttp.Server } }
+            in fn New { add { httpServer: nil } }
+        }
+    }
+    step "`Shutdown` returns the error `Server is not running` when no server was ever stored. Otherwise it returns the result of the fasthttp `Shutdown`. Nothing sets the field back to `nil`, so a later call does not return this error." {
+        file "listen.go" { add fn Shutdown }
+    }
+    step "`Listen` stores the new server in `r.httpServer` before it opens the port. It then serves from the field, with TLS and without TLS. No lock protects the field, although `Shutdown` must run in a different goroutine while `Listen` blocks." {
+        file "listen.go" {
+            in fn Listen {
+                replace { server := r.setupServer() } => { r.httpServer = r.setupServer() }
+                rewrite { server.ServeTLS(…) } => { r.httpServer.ServeTLS(…) }
+                rewrite { server.Serve(ln) } => { r.httpServer.Serve(ln) }
+            }
+        }
+    }
+    step "The private method `prefork` loses its `server` parameter and serves from `r.httpServer`. In prefork mode, only the child processes serve. `Shutdown` in the master process acts on a server that never serves, so it does not stop the children. If `Shutdown` stops a child's server, `Listen` continues and tries to open the port again." {
+        step "`Listen` no longer passes the server, and `prefork` no longer takes it." {
+            file "listen.go" {
+                in fn Listen { replace { r.prefork(server, …) } => { r.prefork(…) } }
+                in fn prefork { remove { server *fasthttp.Server } }
+            }
+        }
+        step "A child process calls `ServeTLS` or `Serve` on the server in the field." {
+            file "listen.go" {
+                in fn prefork {
+                    rewrite { server.ServeTLS(…) } => { r.httpServer.ServeTLS(…) }
+                    rewrite { server.Serve(ln) } => { r.httpServer.Serve(ln) }
+                }
+            }
+        }
+    }
+    step "`Fiber.Test` also stores its server in `r.httpServer`. After a call of `Test`, `Shutdown` no longer reports `Server is not running`. A call of `Test` on a listening app replaces the stored server, so `Shutdown` then misses the listening one." {
+        file "utils.go" {
+            in fn Test {
+                replace { server := r.setupServer() } => { r.httpServer = r.setupServer() }
+                replace { server.ServeConn(conn) } => { r.httpServer.ServeConn(conn) }
+            }
+        }
+    }
+    step "The new `Test_Connect` checks nothing, because its first statement is `return`. The code that starts an app and calls `Shutdown` is only a comment. The package variable `wg` has no active use." {
+        add file "listen_test.go"
+    }
+}
+
+step "`Fiber.Test` waits 500 ms for the response before it returns the error `Timeout`. Before, it waited 200 ms. The comment above this case still says 200ms." {
+    file "utils.go" {
+        in fn Test { replace { 200 * time.Millisecond } => { 500 * time.Millisecond } }
+    }
+}
+
+step "Keep response headers apart from request headers. `Set` changes only the response, and `Append` and `Vary` continue from the response value." {
+    step "`Ctx.Set` no longer writes the header into the request too. After `c.Set(k, v)`, `c.Get(k)` returns the value that the client sent, not `v`." {
+        file "response.go" {
+            in fn Set { remove { ctx.Fasthttp.Request.Header.SetCanonical(getBytes(key), getBytes(val)) } }
+        }
+    }
+    step "`Append` reads the current value from the response header. Before, it read the request header, so a value that the client sent for `field` went into the response." {
+        file "response.go" {
+            in fn Append { replace { ctx.Get(field) } => { getString(ctx.Fasthttp.Response.Header.Peek(field)) } }
+        }
+    }
+    step "`Vary` reads the current value from the response header, not from the request header. The first field no longer gets a leading `, ` when the header is empty. `Vary` also adds each field without a check. Before, it skipped a field whose text the header already contained." {
+        file "response.go" {
+            in fn Vary {
+                replace { vary := ctx.Get($name) } => { h := getString(ctx.Fasthttp.Response.Header.Peek($name)) }
+                replace {
+                    for _, field := range fields {
+                        if !strings.Contains(vary, field) {
+                            vary += ", " + field
+                        }
+                    }
+                } => {
+                    for i := range fields {
+                        if h == "" {
+                            h += fields[i]
+                        } else {
+                            h += ", " + fields[i]
+                        }
+                    }
+                }
+                replace { ctx.Set(…, vary) } => { ctx.Set(…, h) }
+            }
+        }
+    }
+    step "`Test_Get` no longer expects `c.Get` to return a value that `c.Set` wrote. The test sends `Monster` as the `Referer` header in place of `Cookie`, and it expects `Monster` from `c.Get(\"referrer\")`." {
+        file "request_test.go" {
+            in fn Test_Get {
+                replace {
+                    expect = "Hello, World!"
+                    c.Set("Accept-Charset", expect)
+                    result = c.Get("Accept-Charset")
+                    if result != expect {
+                        t.Fatalf(`%s: Expecting %s, got %s`, t.Name(), expect, result)
+                    }
+                    expect = "Cookie"
+                } => {
+                    expect = "Monster"
+                }
+                replace { req.Header.Set(…, "Cookie") } => { req.Header.Set(…, "Monster") }
+            }
+        }
+    }
+}
+
+step "Add two comments with disabled `DelAllCookies` calls to `ClearCookie`. The behavior of `ClearCookie` stays the same." {
+    file "response.go" {
+        in fn ClearCookie {
+            add comment "//ctx.Fasthttp.Request.Header.DelAllCookies()" before { ctx.Fasthttp.Response.Header.DelClientCookie(name[i]) }
+            add comment "//ctx.Fasthttp.Response.Header.DelAllCookies()" before { ctx.Fasthttp.Request.Header.VisitAllCookie(…) }
+        }
+    }
+}
+
+step "Add tests for the methods in `response.go`. Each active test sends a request through `app.Test` and checks the status and the response." {
+    step "The TODO comment that asked for these tests goes away. The new tests need `ioutil` to read bodies and `strings` to search in cookies." {
+        file "response_test.go" {
+            add { "io/ioutil" }
+            add { "strings" }
+            comment "TODO: add all functions from response.go" => ""
+        }
+    }
+    step "Check the methods that set response headers." {
+        step "`Attachment` with a `.png` path sets the base file name and the type `image/png`. `Links` joins two links with their `rel` values. `Type(\".json\")` sets `application/json`." {
+            file "response_test.go" { add fn Test_Attachment; add fn Test_Links; add fn Test_Type }
+        }
+        step "`Location` sets the `Location` header and keeps status 200. `Redirect` with 301 sets the same header and status 301." {
+            file "response_test.go" { add fn Test_Location; add fn Test_Redirect }
+        }
+        step "Three `Set` calls give three response headers. Three `Vary` calls give `Origin, User-Agent, Accept-Encoding, Accept`, with no leading comma. No test calls `Vary` with a duplicate field." {
+            file "response_test.go" { add fn Test_Set; add fn Test_Vary }
+        }
+    }
+    step "Check the cookie methods. `ClearCookie`, with no name and with the name `john`, must send a `Set-Cookie` header that contains `expires=`. `Cookie` must write the max age, domain, path, `HttpOnly`, and `SameSite=Lax` options." {
+        file "response_test.go" { add fn Test_ClearCookie; add fn Test_Cookie }
+    }
+    step "Check the JSON and XML methods. Each test first calls the deprecated alias, such as `Json`, and then the current method. The checks see only the result of the second call." {
+        step "`JSON`, `JSONBytes`, and `JSONString` must give the same JSON body and the type `application/json`." {
+            file "response_test.go" { add fn Test_JSON; add fn Test_JSONBytes; add fn Test_JSONString }
+        }
+        step "`JSONP` must wrap the JSON in the callback `alwaysjohn` with the type `application/javascript`. `XML` must use the `xml` tags of the struct with the type `application/xml`." {
+            file "response_test.go" { add fn Test_JSONP; add fn Test_XML }
+        }
+    }
+    step "Check the methods that write the body or the status." {
+        step "`Send` replaces the body, so the last of three calls gives `1337`. `SendBytes` and `SendString` must give their argument as the body." {
+            file "response_test.go" { add fn Test_Send; add fn Test_SendBytes; add fn Test_SendString }
+        }
+        step "`Write` appends a string, bytes, and a number to one body. `Format` gives a `<p>` element for `Accept: text/html` and a JSON string for `Accept: application/json`." {
+            file "response_test.go" { add fn Test_Write; add fn Test_Format }
+        }
+        step "`SendStatus(415)` must give status 415 and the body `Unsupported Media Type`. The last of two `Status` calls sets the status, and `Send` can follow it in a chain." {
+            file "response_test.go" { add fn Test_SendStatus; add fn Test_Status }
+        }
+    }
+    step "After `Next` in a middleware, the route for `/test` must run and set its header." {
+        file "response_test.go" { add fn Test_Next }
+    }
+    step "The tests for `Download`, `HeadersSent`, and `Render` contain only a TODO comment. They always pass." {
+        file "response_test.go" { add fn Test_Download; add fn Test_HeadersSent; add fn Test_Render }
+    }
+}
+
+step "Add `Test_Methods`, which expects status 200 for each of the nine HTTP methods on `/`. It also sends `GET` to `/special` and `/special/john`. The earlier `Get` handler has no path and answers both, so the handlers of `All` and `Use` never run." {
+    add file "methods_test.go"
+}
+
+step "Add `Test_Static`, which mounts `./middleware` at the root and at `/john`. `GET` for `/cors.go` and `/john/cors.go` must give status 200 and a `Content-Length` header. The test also registers `*` for one file, but no request reaches that route." {
+    add file "static_test.go"
+}

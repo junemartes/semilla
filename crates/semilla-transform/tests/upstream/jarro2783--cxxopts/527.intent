@@ -1,0 +1,43 @@
+step "`Options::add_option` now checks all names of a definition before it registers any of them. Before, a later collision threw `option_already_exists` but left the earlier names registered without a help entry. A corrected retry that used those names then threw again." {
+    file "include/cxxopts.hpp" {
+        in fn Options::add_option {
+            step "A non-empty short name that is already registered throws `option_already_exists`. A long name throws it if it is already registered. It also throws if it equals the short name or an earlier long name. The error carries the first failing name, short name first." {
+                add {
+                    if (!s.empty() && m_options->count(s) != 0)
+                    {
+                        throw_or_mimic<exceptions::option_already_exists>(s);
+                    }
+                    for (auto name = l.begin(); name != l.end(); ++name)
+                    {
+                        if (m_options->count(*name) != 0 || (!s.empty() && *name == s) ||
+                            std::find(l.begin(), name, *name) != name)
+                        {
+                            throw_or_mimic<exceptions::option_already_exists>(*name);
+                        }
+                    }
+                } unlike { throw_or_mimic < exceptions : : option_already_exists }: "new checks before registration; the removed helper threw only after a failed `emplace`"
+            }
+        }
+    }
+}
+
+step "The helper `add_one_option` goes away, because the new checks replace its duplicate test. `add_option` now calls `m_options->emplace` directly for the short name and each long name." {
+    file "include/cxxopts.hpp" {
+        step "The short name and each long name go into the map without a check of the `emplace` result." {
+            replace { add_one_option(s, option) } => { m_options->emplace(s, option) }
+            replace { add_one_option(long_name, option) } => { m_options->emplace(long_name, option) }
+        }
+        step "The private declaration and the definition of the helper are removed." {
+            in class Options { remove { void add_one_option(…); } }
+            remove fn Options::add_one_option
+        }
+    }
+}
+
+step "A new test checks that a rejected definition leaves its other names free." {
+    file "test/options.cpp" {
+        step "With `existing` registered, it expects `option_already_exists` for `x,available,existing`, then registers `x,available`. It expects the same error for `y,repeated,repeated`, then registers `y,repeated`. It parses `-x --repeated --existing` and expects a count of 1 for `available`, `y`, and `existing`." {
+            add { TEST_CASE("Rejected option definitions leave aliases available", "[options]") { … } }
+        }
+    }
+}

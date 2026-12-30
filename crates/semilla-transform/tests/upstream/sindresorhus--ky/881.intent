@@ -1,0 +1,104 @@
+step "For a body stream with no chunks, `onUploadProgress` or `onDownloadProgress` now runs one time, not zero times. The call reports `percent` 1, zero `transferredBytes` and an empty `Uint8Array` chunk. A `null` body or a 204 response still gives no call. Streams with chunks report the same values as before." {
+    file "source/utils/body.ts" {
+        in fn flush {
+            replace {
+                if (previousChunk) {
+                    transferredBytes += previousChunk.byteLength;
+                    onProgress?.({percent: 1, $..p}, previousChunk);
+                }
+            } => {
+                const finalChunk = previousChunk ?? new Uint8Array();
+                transferredBytes += finalChunk.byteLength;
+                onProgress?.({percent: 1, $..p}, finalChunk);
+            }
+        }
+    }
+}
+
+step "The documentation of the progress options now describes empty transfers." {
+    step "The docs now say that `totalBytes` may be 0 for an empty transfer, not only for an unknown total size." {
+        file "source/types/options.ts" {
+            doc field totalBytes
+        }
+        file "readme.md" changed {
+            replace "may be 0 if the total size cannot be determined.\n- `chunk` is an instance of `Uint8Array` containing the data that was received. Note: It's empty for the first call." => "may be 0 for an empty transfer or when the total size cannot be determined.\n- `chunk` is an instance of `Uint8Array` containing the data that was received. When an empty response body stream completes, the callback receives an empty chunk."
+            replace "may be 0 if the total size cannot be determined.\n- `chunk` is an instance of `Uint8Array` containing the data that was sent. Note: It's empty for the last call." => "may be 0 for an empty transfer or when the total size cannot be determined.\n- `chunk` is an instance of `Uint8Array` containing the data that was sent. When an empty request body stream completes, the callback receives an empty chunk."
+        }
+    }
+    step "The notes about an empty chunk on the first download call and the last upload call are gone. Each `chunk` text now says that an empty body stream gives an empty chunk. The examples no longer show a first `0% - 0 of 1271 bytes` output." {
+        file "source/types/options.ts" {
+            doc field onDownloadProgress in type KyOptions
+            doc field onUploadProgress in type KyOptions
+        }
+        file "readme.md" changed {
+            delete "\t\t// `0% - 0 of 1271 bytes`\n" after "onDownloadProgress: (progress, chunk) => {\n\t\t// Example output:\n"
+            delete "\t\t// `0% - 0 of 1271 bytes`\n" after "onUploadProgress: (progress, chunk) => {\n\t\t// Example output:\n"
+        }
+    }
+}
+
+step "New tests check that an empty body gives exactly one final progress event. The event has `percent` 1, zero `totalBytes`, zero `transferredBytes` and an empty chunk." {
+    step "A Node test posts an empty string and checks the upload event. It also checks that the server receives an empty body." {
+        file "test/stream.ts" {
+            add { test('empty request body completes upload progress', …); }
+        }
+    }
+    step "A Node test reads a response with `content-length: 0` and checks the download event and the empty text." {
+        file "test/stream.ts" {
+            add { test('empty response body completes download progress', …); }
+        }
+    }
+    step "A browser test does the same download check in the default browsers. It records the chunk length in place of the chunk." {
+        file "test/browser.ts" {
+            add { defaultBrowsersTest('onDownloadProgress completes for an empty response body', …); }
+        }
+    }
+}
+
+step "The browser test for a 204 response now also checks that the response text is empty. It still expects no progress events, so a 204 response does not get the new final event." {
+    file "test/browser.ts" {
+        step "The test name loses a trailing space." {
+            text "using `onDownloadProgress` " => "using `onDownloadProgress`"
+        }
+        step "The page code now awaits the response directly and reads its text. It no longer computes a `totalBytes` value from `content-length`. The progress list gets the type `Progress[]`." {
+            replace {
+                const progress: any = [];
+                let totalBytes = 0;
+            } => {
+                const progress: Progress[] = [];
+            }
+            replace {
+                await globalThis.ky.get($url, $options).then(async v => {
+                    totalBytes = Number(v.headers.get('content-length')) || 0;
+                    return ({
+                        headers: v.headers.get('X-ky-Header'),
+                        status: v.status,
+                        statusText: v.statusText,
+                    });
+                })
+            } => {
+                await globalThis.ky.get($url, $options)
+            }
+            replace {
+                return {
+                    response,
+                    progress,
+                    totalBytes,
+                };
+            } => {
+                return {
+                    response: {
+                        headers: response.headers.get('X-ky-Header'),
+                        status: response.status,
+                        statusText: response.statusText,
+                        text: await response.text(),
+                    },
+                    progress,
+                };
+            }
+        }
+        step "The expected response now includes an empty `text`." {
+            in stmt { t.deepEqual(data.response, …) } { add { text: '' } after { statusText } }
+        }
+    }
+}

@@ -1,0 +1,68 @@
+step "Mark the intended fallthroughs in the word load of the JSON symbol reader for gcc 7. Each byte case continues into the next one down to case 0." {
+    step "Add one marker before each of the cases 7 to 0 in `flatcc_json_parser_symbol_part_ext`. The statements of the switch stay the same." {
+        file "include/flatcc/flatcc_json_parser.h" {
+            in fn flatcc_json_parser_symbol_part_ext {
+                add comment "/* Fall through */" before { case 7: … }
+                add comment "/* Fall through */" before { case 6: … }
+                add comment "/* Fall through */" before { case 5: … }
+                add comment "/* Fall through */" before { case 4: … }
+                add comment "/* Fall through */" before { case 3: … }
+                add comment "/* Fall through */" before { case 2: … }
+                add comment "/* Fall through */" before { case 1: … }
+                add comment "/* Fall through */" before { case 0: … }
+            }
+        }
+    }
+}
+step "Mark the intended fallthroughs in the unsigned integer printers." {
+    step "In the 16-bit printer, mark each case that continues into the next digit stage." {
+        file "include/flatcc/portable/pprintint.h" {
+            in fn print_uint16 {
+                add comment "/* Fall through */" before { case 3: … }
+                add comment "/* Fall through */" before { case 1: … }
+                add comment "/* Fall through */" before { case 2: … }
+            }
+        }
+    }
+    step "In the 32-bit printer, mark each case that continues. One more comment follows the last even case, where no case comes next." {
+        file "include/flatcc/portable/pprintint.h" {
+            in fn print_uint32 {
+                add comment "/* Fall through */" before { case 7: … }
+                add comment "/* Fall through */" before { case 5: … }
+                add comment "/* Fall through */" before { case 3: … }
+                add comment "/* Fall through */" before { case 1: … }
+                add comment "/* Fall through */" before { case 8: … }
+                add comment "/* Fall through */" before { case 6: … }
+                add comment "/* Fall through */" before { case 4: … }
+                add comment "/* Fall through */" before { case 2: … }
+                add comment "/* Fall through */" after { case 2: … }
+            }
+        }
+    }
+    step "The 64-bit printer gets markers for both of its switches, from case 19 and case 20 downward. Case 11 and case 10 end their switches." {
+        file "include/flatcc/portable/pprintint.h" {
+            in fn print_uint64 {
+                add comment "/* Fall through */" before { case 17: … }
+                add comment "/* Fall through */" before { case 15: … }
+                add comment "/* Fall through */" before { case 13: … }
+                add comment "/* Fall through */" before { case 11: … }
+                add comment "/* Fall through */" before { case 18: … }
+                add comment "/* Fall through */" before { case 16: … }
+                add comment "/* Fall through */" before { case 14: … }
+                add comment "/* Fall through */" before { case 12: … }
+                add comment "/* Fall through */" before { case 10: … }
+            }
+        }
+    }
+}
+step "Replace the comment before the default case in the struct field count with the marker that gcc 7 recognizes. A compound member that is not a struct still continues into that default case." {
+    file "src/compiler/codegen_c_builder.c" {
+        comment "enum fall through." => "/* Fall through */"
+    }
+}
+step "Split the carriage return comment in the runtime JSON parser, so that a plain fall through marker stands alone. A second comment keeps the explanation about the line feed." {
+    file "src/runtime/json_parser.c" {
+        add comment "/* Fall through */" before { case 0x0a: … }
+        text "Fall through consuming" => "Consume"
+    }
+}

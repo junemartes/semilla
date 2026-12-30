@@ -1,0 +1,24 @@
+step "The engine.io client now limits the heartbeat timer delay to 2147483647 ms, the maximum of `setTimeout()`. Before, a larger `pingInterval + pingTimeout` made the timer fire almost immediately. The client then closed the connection with `ping timeout` right after the handshake." {
+    file "packages/engine.io-client/lib/socket.ts" {
+        step "The new constant `MAX_TIMER_DELAY` holds this maximum, about 24.8 days." {
+            add const MAX_TIMER_DELAY
+        }
+        step "`_resetPingTimeout()` takes the smaller of the sum and the maximum. The timer and `_pingTimeoutTime`, which `_hasPingExpired()` reads, both get this delay. Smaller sums stay as before." {
+            in fn _resetPingTimeout {
+                wrap { this._pingInterval + this._pingTimeout } => { Math.min(…, MAX_TIMER_DELAY) }
+            }
+        }
+    }
+}
+
+step "A new Node.js test checks that a socket stays open when the sum is above the maximum timer delay." {
+    file "packages/engine.io-client/test/node.js" {
+        step "The test file now imports `createServer` and the `attach` function of `engine.io`, to start its own server." {
+            add { const { createServer } = require("node:http"); }
+            add { const { attach } = require("engine.io"); }
+        }
+        step "The server uses `pingInterval` 25000 and `pingTimeout` 2147483647, and the client connects over WebSocket only. 100 ms after `open`, the test expects `readyState` to be `open`. It then closes the socket and both servers." {
+            add { it("should not close when pingInterval + pingTimeout is above the maximum timer delay", …); }
+        }
+    }
+}

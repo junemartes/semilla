@@ -1,0 +1,80 @@
+step "`mockClear()` and `mockReset()` empty the existing arrays of a mock and no longer replace them. A discarded array in V8 Old Space could keep the last arguments and results alive until a major GC. `mock.mock.calls` and its sibling arrays now keep their identity, so an array that a caller saved before the clear also becomes empty." {
+    file "packages/spy/src/index.ts" {
+        step "The new helper `clearArray` writes `undefined` to each element and then sets the length to 0. The message states that `length = 0` alone leaves the internal references in V8." {
+            add fn clearArray
+        }
+        step "`mockClear()` empties the six state arrays in place. `invocationCallOrder` holds only numbers, so the code sets only its length to 0." {
+            rewrite { state.$list = [] } => { clearArray(state.$list) } where $list != { invocationCallOrder }
+            replace { state.invocationCallOrder = [] } => { state.invocationCallOrder.length = 0 }
+        }
+        step "`mockReset()` also empties the queue of once implementations in place. The queue is empty after the reset, as before." {
+            in stmt { mock.mockReset = } { replace { config.onceMockImplementations = [] } => { clearArray(config.onceMockImplementations) } }
+        }
+    }
+    file "test/unit/test/mocking/vi-fn.test.ts" {
+        step "A new test saves the six arrays of a mock before a plain call, a `new` call, and an async once call. After `mockClear()` and after `mockReset()`, `Mock.mock` must return the same six arrays, and they must be empty. A call between the two must appear in the saved `calls` array." {
+            add { test('mockClear() and mockReset() truncate state arrays in place', …) }
+        }
+    }
+}
+
+step "A call without `new` that consumes a once implementation now also updates the parent of `mock.prototype`. Before, `mock.prototype` stayed linked to the prototype of a consumed `function` or class. The `constructor` of that prototype kept the function and its captured values alive, even after `mockClear()` and a major GC." {
+    file "packages/spy/src/index.ts" {
+        step "The new inner function `shiftOnceImplementation` takes the first once implementation from the queue. If one exists and `reparent` is true, it links `mock.prototype` to the implementation that comes next. That is the next once implementation, the permanent implementation, or the original, in this order. It skips the link when the mock has `prototypeMembers`, which only automocked classes use." {
+            add fn shiftOnceImplementation
+        }
+        step "The mock passes `!new.target`, so only a call without `new` updates the link here. A `new` call still links `mock.prototype` to the implementation that it uses. A once implementation that a `new` call consumes thus stays linked after the call, as before. The separate once queue in `prototypeConfig` also keeps its plain shift." {
+            replace { ArrayPrototypeShift(config.onceMockImplementations) } => { shiftOnceImplementation(!new.target) }
+        }
+    }
+}
+
+step "The six methods `mockReturnValue`, `mockResolvedValue`, `mockRejectedValue`, and their `Once` forms now register arrow functions. An arrow function has no `prototype` object, so each call of these methods allocates less. `new mock()` still throws the same `TypeError`, which names the method." {
+    file "packages/spy/src/index.ts" {
+        step "The new helper `shorthand` stores the method name on the function under the private symbol `kShorthand`. It returns the same function." {
+            add const kShorthand
+            add fn shorthand
+        }
+        step "Each of the six methods passes its name and an arrow function to `shorthand`. The returned value or promise stays the same. The function no longer checks `new.target` itself, so a direct `new` on the result of `getMockImplementation()` gets the native `is not a constructor` error." {
+            rewrite {
+                function () {
+                    if (new.target) {
+                        throwConstructorError($name)
+                    }
+                    return $result
+                }
+            } => { shorthand($name, () => $result) }
+        }
+        step "The mock itself now makes the check. On a `new` call, an implementation with a `kShorthand` name throws the error before `ReflectConstruct` runs. The type of `implementation` gets the optional symbol key." {
+            replace { const implementation: Procedure | Constructable = $value } => { const implementation: (Procedure | Constructable) & { [kShorthand]?: string } = $value }
+            add { if (implementation[kShorthand]) { … } }
+        }
+    }
+}
+
+step "The retention tests now also cover values that a live mock held, not only unreferenced mocks." {
+    file "test/unit/test/mocking/vi-fn-retention.test.ts" {
+        step "The file no longer turns `--expose-gc` off after it reads `gc`, because the worker threads of a process share the V8 flags. `gc` gets a type with a second signature: an async minor or major collection." {
+            comment "node exposes no public gc hook" => "// flags are shared by the worker threads of a process, so the flag stays on"
+            remove { v8.setFlagsFromString('--no-expose-gc') }
+            replace { const gc = vm.runInNewContext('gc') } => {
+                const gc: {
+                    (): void
+                    (options: { type: 'minor' | 'major'; execution: 'async' }): Promise<void>
+                } = vm.runInNewContext('gc')
+            }
+        }
+        step "A new test consumes one `mockReturnValueOnce` and one `mockImplementationOnce` with plain calls, and then calls only `mockClear()`. Major collections must release both values, and the next call must return `'default'`. The once implementation is a `function`, because an arrow function has no `prototype` to retain." {
+            add { test('consuming mockReturnValueOnce and mockImplementationOnce releases values after mockClear() without mockReset()', …) }
+        }
+        step "A second new test requires that minor collections alone release the values after `mockClear()` and `mockReset()`. It runs only on V8 14 or later, because older versions do not clear a `WeakRef` in a minor GC." {
+            step "The test first calls one mock 64 times and runs minor collections to move its state arrays to Old Space. It then records arguments, results, an instance, and once implementations. After the clear or reset, no `WeakRef` to them may stay alive." {
+                add { test.runIf(v8Major >= 14)('mockClear() and mockReset() release values on V8 minor GC', …) }
+                add const v8Major
+            }
+            step "`promoteToOldSpace` runs two minor collections. `countAliveAfterMinorGc` runs up to 10 minor collections, with a 10 ms wait before each, and returns the number of live references." {
+                add fn promoteToOldSpace
+                add fn countAliveAfterMinorGc            }
+        }
+    }
+}

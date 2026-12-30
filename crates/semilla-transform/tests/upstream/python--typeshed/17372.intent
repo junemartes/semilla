@@ -1,0 +1,29 @@
+step "Declare the byte helper `iterbytes` in the `serial.serialutil` stub, which did not declare it. `serial` also gets the name through its existing star import of `serial.serialutil`." {
+    step "Two overloads give the item type by the argument type. A `bytearray` gives a generator of `bytearray`. A `bytes` or `memoryview` argument gives a generator of `bytes`, because the runtime converts a `memoryview` to `bytes` first." {
+        file "stubs/pyserial/serial/serialutil.pyi" {
+            add {
+                @overload
+                def iterbytes(b: bytearray) -> Generator[bytearray]: ...
+                @overload
+                def iterbytes(b: bytes | memoryview[Any]) -> Generator[bytes]: ...
+            }
+            in use typing { add { overload } after { Final } }
+        }
+    }
+    step "Remove the stubtest allowlist entry for `serial.serialutil.iterbytes`, so stubtest no longer ignores errors for this name." {
+        file "stubs/pyserial/@tests/stubtest_allowlist.txt" changed {
+            delete "serial.serialutil.iterbytes\n"
+        }
+    }
+}
+
+step "Declare `to_bytes` in the same stub, so type checkers see it on `serial.serialutil` and `serial`. It takes a readable buffer or an iterable of `SupportsIndex` values and returns `bytes`. A `str` argument does not match this signature." {
+    file "stubs/pyserial/serial/serialutil.pyi" {
+        add fn to_bytes
+        in use collections.abc { add { Iterable } after { Generator } }
+        in use typing { add { SupportsIndex } after { Final } }
+    }
+    file "stubs/pyserial/@tests/stubtest_allowlist.txt" changed {
+        delete "serial.serialutil.to_bytes\n"
+    }
+}

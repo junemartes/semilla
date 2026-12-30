@@ -1,0 +1,4 @@
+step "Rename the exported function `middleware.GetRequestID` to `middleware.GetReqID`, the name that the logging example already calls; before this change the package did not define that name. No alias keeps the old name, so outside code that calls `GetRequestID` no longer compiles. The function still returns an empty string for a nil context or a context with no request ID, and the default log formatter calls it by the new name." {
+    rename fn GetRequestID => GetReqID
+    text "GetRequestID returns" => "GetReqID returns"
+}

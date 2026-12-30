@@ -1,0 +1,5 @@
+step "Let the Nuxt module accept Nuxt 5.0.0 pre-releases such as 5.0.0-alpha.0. The declared `compatibility.nuxt` range now ends in `^5.0.0-0` instead of `^5.0.0`, which started at the stable 5.0.0. The Nuxt 3 and Nuxt 4 ranges stay the same." {
+    file "packages/nuxt/src/module.ts" {
+        replace { '^3.15.0 || ^4.0.0 || ^5.0.0' } => { '^3.15.0 || ^4.0.0 || ^5.0.0-0' }
+    }
+}

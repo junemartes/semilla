@@ -1,0 +1,23 @@
+step "`PluginRequestedUnknownParameters` and `PluginExecutionFailed` now take `plugin_name: str` in place of the `plugin` dict. The public attribute `plugin` becomes `plugin_name`, and `args` holds the name and the original exception. Thus pickle no longer has to serialize the plugin dict with its plugin object. The message text stays the same." {
+    step "Both constructors take the name, store it, and pass it to the base class. `__str__` reads the stored name and no longer looks up the `plugin_name` key. The import of `Dict` has no more use." {
+        file "src/flake8/exceptions.py" {
+            rewrite { plugin: Dict[str, str] } => { plugin_name: str }
+            rewrite { self.plugin = plugin } => { self.plugin_name = plugin_name }
+            rewrite { super().__init__(plugin, $e) } => { super().__init__(plugin_name, $e) }
+            rewrite { self.plugin["plugin_name"] } => { self.plugin_name }
+            remove { from typing import Dict }
+        }
+    }
+    step "`FileChecker.run_check` reads `plugin[\"plugin_name\"]` when it raises either exception. So a dict without that key now raises `KeyError` here, not later in `__str__`." {
+        file "src/flake8/checker.py" {
+            in fn run_check {
+                rewrite { plugin=plugin } => { plugin_name=plugin["plugin_name"] }
+            }
+        }
+    }
+    step "`test_pickleable` builds the two exceptions with `plugin_name=\"plugin_name\"`. It still checks, for each pickle protocol, that a round trip keeps the message and the type and arguments of the original exception." {
+        file "tests/unit/test_exceptions.py" {
+            rewrite { plugin={"plugin_name": "plugin_name"} } => { plugin_name="plugin_name" }
+        }
+    }
+}

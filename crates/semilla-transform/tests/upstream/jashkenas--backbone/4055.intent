@@ -1,0 +1,66 @@
+step "Move the test tooling to QUnit 2. Three development dependencies move to newer version ranges, and one is new." {
+    step "`qunitjs` goes from `^1.18.0` to `^2.0.0`. `karma-qunit` goes from `^0.1.5` to `^1.0.0`." {
+        file "package.json" changed {
+            replace "\"karma-qunit\": \"^0.1.5\"" => "\"karma-qunit\": \"^1.0.0\""
+            replace "\"qunitjs\": \"^1.18.0\"" => "\"qunitjs\": \"^2.0.0\""
+        }
+    }
+    step "`karma-phantomjs-launcher` goes from `^0.1.4` to `^1.0.0`. `phantomjs-prebuilt` `^2.1.7` is a new development dependency." {
+        file "package.json" changed {
+            replace "\"karma-phantomjs-launcher\": \"^0.1.4\"" => "\"karma-phantomjs-launcher\": \"^1.0.0\""
+            insert "    \"phantomjs-prebuilt\": \"^2.1.7\",\n" before "    \"qunitjs\""
+        }
+    }
+}
+
+step "The router tests stop using two QUnit 1 forms that QUnit 2 removes. The browser page `test/index.html` still loads the bundled QUnit 1.21.0, which this change does not update. That version also accepts the new forms." {
+    file "test/router.js" {
+        step "The `Backbone.Router` module hooks `setup` and `teardown` become `beforeEach` and `afterEach`. The hook bodies stay the same." {
+            rename field setup => beforeEach
+            rename field teardown => afterEach
+        }
+        step "Test `#1820` no longer passes the assertion count `1` as the second argument of `QUnit.test`. It now calls `assert.expect(1)` in the test body." {
+            replace { QUnit.test('#1820 - Leading slash and trailing space.', 1, function(assert) { $..body }); } => { QUnit.test('#1820 - Leading slash and trailing space.', function(assert) { assert.expect(1); $..body }); }
+        }
+    }
+}
+
+step "Each changed test file and `test/setup/environment.js` now passes the global `QUnit` into its wrapper function. Inside the wrapper, `QUnit` is a parameter with the same value." {
+    file "test/collection.js", "test/events.js", "test/model.js", "test/noconflict.js", "test/router.js", "test/setup/environment.js", "test/sync.js", "test/view.js" {
+        rewrite { (function() { $..body })(); } => { (function(QUnit) { $..body })(QUnit); }
+    }
+}
+
+step "Clean up test code style. These edits do not change what the tests assert. The diff also changes only spaces and blank lines at many places, for example `function(){}` to `function() {}`." {
+    step "Object keys lose quotes that they do not need. The keys are `foo` in a `create` call, `_id` in a collection constructor and a model constructor, and `click` in `delegateEvents`." {
+        file "test/collection.js" {
+            replace { {'foo': 'bar'} } => { {foo: 'bar'} }
+            rewrite { {'_id': $v} } => { {_id: $v} }
+        }
+        file "test/view.js" {
+            replace { {'click': 'undefinedMethod'} } => { {click: 'undefinedMethod'} }
+        }
+    }
+    step "The `beforeEach` hook of the `Backbone.View` module drops its unused `assert` parameter." {
+        file "test/view.js" {
+            replace { beforeEach: function(assert) { $..body } } => { beforeEach: function() { $..body } }
+        }
+    }
+    step "Three router test titles with `don't` or `doesn't` change from double quotes to single quotes. The apostrophe is now escaped, so the titles stay the same." {
+        file "test/router.js" {
+            replace { "fires event when router doesn't have callback on it" } => { 'fires event when router doesn\'t have callback on it' }
+            replace { "Paths that don't match the root should not match no root" } => { 'Paths that don\'t match the root should not match no root' }
+            replace { "Paths that don't match the root should not match roots of the same length" } => { 'Paths that don\'t match the root should not match roots of the same length' }
+        }
+    }
+    step "The title of test `#2062` also changes to single quotes. The word `route` in it now has double quotes, so the reported test name changes." {
+        file "test/router.js" {
+            replace { "#2062 - Trigger 'route' event on router instance." } => { '#2062 - Trigger "route" event on router instance.' }
+        }
+    }
+    step "A comment in the `route precedence via navigate` test now starts with a capital letter." {
+        file "test/router.js" {
+            comment "check both 0.9.x" => "// Check both 0.9.x and backwards-compatibility options"
+        }
+    }
+}

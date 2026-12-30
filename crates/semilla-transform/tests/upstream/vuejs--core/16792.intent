@@ -1,0 +1,32 @@
+step "A pending Suspense boundary now stores a given `id` in `order` on a single job that it buffers. Before, it dropped the id `-1` of a template ref. The ref stayed `null` in child `onMounted` hooks and in post effects of the branch." {
+    file "packages/runtime-core/src/components/Suspense.ts" {
+        in fn queueEffectWithSuspense {
+            add { if (id !== undefined) (fn as SchedulerJob).order = id }
+        }
+    }
+}
+
+step "A boundary that flushes its buffered jobs now queues the jobs with id `-1` first. The scheduler runs them before the other post jobs. Thus template refs are also set before the deferred transition enter hooks." {
+    step "The new `flushEffects` queues the jobs with `order === -1` with id `-1`. Then it queues the whole list, and the scheduler skips the jobs that are already queued." {
+        file "packages/runtime-core/src/components/Suspense.ts" {
+            add fn flushEffects
+        }
+    }
+    step "A resolve with no pending ancestor and no delayed enter now calls `flushEffects`. The `afterLeave` hook of an `out-in` transition also calls it. A boundary with a pending ancestor still gives its jobs to that ancestor." {
+        file "packages/runtime-core/src/components/Suspense.ts" {
+            rewrite { queuePostFlushCb(effects) } => { flushEffects(effects) }        }
+    }
+}
+
+step "Four new runtime-core tests check that a `div` ref is set when the code of the pending branch reads it. Two expect a post effect, then a child `onMounted`, to read it: after a plain resolve, and after an `out-in` leave. A nested boundary in a pending parent expects the same order, with no reads before the parent resolves. The last test expects the `appear` enter hook of a `BaseTransition` to read the ref." {
+    file "packages/runtime-core/__tests__/components/Suspense.spec.ts" {
+        in use "@vue/runtime-test" { add { watchPostEffect } }
+        add { describe('template refs of the pending branch', …) }
+    }
+}
+
+step "A new runtime-vapor test renders Vapor components in a VDOM `Suspense` through `vaporInteropPlugin`. It expects a `watchPostEffect`, then the child `onMounted`, to read the `DIV` ref." {
+    file "packages/runtime-vapor/__tests__/components/Suspense.spec.ts" {
+        add { test('template refs are set before mounted hooks and post effects', …) }
+    }
+}

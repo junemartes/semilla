@@ -1,0 +1,267 @@
+step "Send the test results and the summary through one `Logger` that delegates to a reporter object. The reporters stay internal: no CLI option or public API exposes them." {
+    step "`lib/logger.js` now exports a `Logger` constructor. It binds each prototype method to the instance, so `cli.js` can pass a method as an event listener." {
+        file "lib/logger.js" {
+            add fn Logger after { 'use strict'; }
+            add { module.exports = Logger; } after { 'use strict'; }
+        }
+    }
+    step "The module no longer prints with `squeak` and no longer exports `write`, `writelpad`, `success`, or `error`. `index.js` still calls `log.write()` and `log.error()` on it in the branch for a test file that runs without the CLI. These calls now throw a `TypeError`, so that branch cannot print its help message." {
+        file "lib/logger.js" {
+            remove { var Squeak = require('squeak'); }
+            remove { var log = new Squeak({separator: ' '}); var x = module.exports; }
+            remove { log.type('success', …); … x.error = log.error.bind(log); }
+        }
+    }
+    step "`use` stores the reporter and gives it the `api` of the logger. The caller must set `logger.api` before it calls `use`." {
+        file "lib/logger.js" {
+            add { Logger.prototype.use = function (reporter) { … }; } after { 'use strict'; }
+        }
+    }
+    step "Each output method passes the string of the matching reporter method to `write`." {
+        step "A reporter can omit `start`, `unhandledError`, and `finish`; the logger then prints nothing for them." {
+            file "lib/logger.js" {
+                add { Logger.prototype.start = function () { … }; } after { 'use strict'; }
+                add { Logger.prototype.unhandledError = function (err) { … }; } after { 'use strict'; }
+                add { Logger.prototype.finish = function () { … }; } after { 'use strict'; }
+            }
+        }
+        step "A reporter must have `test`, because the logger calls it without a check." {
+            file "lib/logger.js" { add { Logger.prototype.test = function (test) { … }; } after { 'use strict'; } }
+        }
+        step "`write` skips `undefined` only. A `null` result still reaches the reporter." {
+            file "lib/logger.js" { add { Logger.prototype.write = function (str) { … }; } after { 'use strict'; } }
+        }
+    }
+    step "The flush and the delayed `process.exit` move from `flushIoAndExit` in `cli.js` to `Logger.prototype.exit`. The delay stays 500 ms when `AVA_APPVEYOR` is set and 0 ms otherwise." {
+        file "lib/logger.js" {
+            add { Logger.prototype.exit = function (code) { $..body }; } after { 'use strict'; } {
+                file "cli.js" { in fn flushIoAndExit { move { process.stdout.write(''); … setTimeout(…); } to $body } }
+            }
+        }
+        file "cli.js" { remove fn flushIoAndExit }
+    }
+}
+
+step "`cli.js` creates one logger and selects its reporter once. It no longer tests `--tap` at each event." {
+    step "The CLI imports the two reporters and the `Logger` constructor in place of the old logger and TAP modules." {
+        file "cli.js" {
+            add { var verboseReporter = require('./lib/reporters/verbose'); }
+            replace { var tap = require('./lib/tap'); } => { var tapReporter = require('./lib/reporters/tap'); }
+            move { var log = require('./lib/logger'); } to after { var tap = require('./lib/tap'); } {
+                replace { log } => { Logger }
+            }
+        }
+    }
+    step "The CLI imports `figures` for the cross of its own error line. The `update-notifier` import only moves up." {
+        file "cli.js" {
+            move { var updateNotifier = require('update-notifier'); } to before { var arrify = require('arrify'); }
+            add { var figures = require('figures'); } before { var arrify = require('arrify'); }
+        }
+    }
+    step "The CLI creates the logger after `api` and gives it `api`, because the reporters read their counts from there." {
+        file "cli.js" {
+            add { var logger = new Logger(); }
+            add { logger.api = api; }
+        }
+    }
+    step "The `--tap` branch now selects the TAP reporter, and each other run gets the verbose reporter. `logger.start()` then prints the first output: `TAP version 13` or an empty line." {
+        file "cli.js" {
+            move { if (cli.flags.tap) { console.log(tap.start()); } else { log.write(); } } to after { var api = new Api(…); } {
+                replace { console.log(tap.start()) } => { logger.use(tapReporter()) }
+                replace { log.write() } => { logger.use(verboseReporter()) }
+            }
+            add { logger.start(); }
+        }
+    }
+    step "The `test` and `error` events of `api` go directly to the logger methods. The choice of the format for each event is now in the reporters." {
+        file "cli.js" {
+            replace { api.on('test', function (test) { if (cli.flags.tap) { console.log(tap.test(test)); return; } if (test.error) { log.error(test.title, chalk.red(test.error.message)); } else { if (api.fileCount === 1 && api.testCount === 1 && test.title === '[anonymous]') { return; } log.test(test); } }); } => { api.on('test', logger.test); }
+            replace { api.on('error', function (data) { if (cli.flags.tap) { console.log(tap.unhandledError(data)); return; } log.unhandledError(data.type, data.file, data); }); } => { api.on('error', logger.unhandledError); }
+        }
+    }
+    step "After a run, the CLI calls `logger.finish()` and `logger.exit()`. The exit code is still 1 for a failure, a rejection, or an exception, and 0 otherwise." {
+        file "cli.js" {
+            in stmt { api.run() } {
+                replace { if (cli.flags.tap) { console.log(tap.finish(api.passCount, api.failCount, api.rejectionCount, api.exceptionCount)); } else { log.write(); log.report(api.passCount, api.failCount, api.rejectionCount, api.exceptionCount); log.write(); if (api.failCount > 0) { log.errors(api.errors); } } process.stdout.write(''); } => { logger.finish(); }
+                rewrite { flushIoAndExit($code) } => { logger.exit($code) }
+            }
+        }
+    }
+    step "When the run rejects, for example because no test file exists, the CLI prints the cross and the message of the `Error`. This line now goes to stdout, also with `--tap`; before, it went to stderr. For a value that is not an `Error`, the CLI prints `err.stack` to stderr. The exit code stays 1." {
+        file "cli.js" {
+            replace { log.error(err.message); } => { if (err instanceof Error) { console.log('  ' + chalk.red(figures.cross) + ' ' + err.message); } else { console.error(err.stack); } }
+        }
+    }
+}
+
+step "The TAP code becomes the `TapReporter` class in `lib/reporters/tap.js`. The TAP text stays the same." {
+    file "lib/tap.js" => "lib/reporters/tap.js" {
+        step "Each reporter instance has its own test counter `i`, which starts at 0. Before, the module had one counter for all calls." {
+            step "The constructor creates the counter. It also works without `new`." {
+                add fn TapReporter
+                add { module.exports = TapReporter; }
+            }
+            step "The methods increment the counter of the instance in place of the module variable." {
+                remove { var i = 0; }
+                rewrite { ++i } => { ++this.i }
+            }
+        }
+        step "The exported functions `start`, `test`, `unhandledError`, and `finish` become methods of the prototype." {
+            rewrite { exports.$method } => { TapReporter.prototype.$method }
+        }
+        step "`finish` takes no arguments and reads the four counts from `this.api`." {
+            step "The four count parameters go. The caller must set `api` on the reporter before the call." {
+                replace { function (passCount, failCount, rejectionCount, exceptionCount) { $..b } } => { function () { $..b } }
+            }
+            step "The plan line still counts passed and failed tests only. `# fail` still adds rejections and exceptions." {
+                rewrite { passCount + failCount } => { this.api.passCount + this.api.failCount }
+                replace { '# pass ' + passCount } => { '# pass ' + this.api.passCount }
+                replace { failCount + rejectionCount + exceptionCount } => { this.api.failCount + this.api.rejectionCount + this.api.exceptionCount }
+            }
+        }
+        step "The new `write` method prints with `console.log`, so TAP output stays on stdout." {
+            add { TapReporter.prototype.write = function (str) { … }; }
+        }
+    }
+}
+
+step "The default output becomes the `VerboseReporter` class in `lib/reporters/verbose.js`. Its methods return strings, and its `write` method prints them to stderr with `console.error`." {
+    step "The new file holds the constructor, `start`, and `write`. `start` returns an empty string, which prints as an empty line." {
+        add file "lib/reporters/verbose.js"
+    }
+    step "The imports for durations, symbols, colors, and plurals move here without a change." {
+        file "lib/logger.js" {
+            move { var prettyMs = require('pretty-ms'); … var figures = require('figures'); } to file "lib/reporters/verbose.js"
+            move { var chalk = require('chalk'); … var plur = require('plur'); } to file "lib/reporters/verbose.js"
+        }
+    }
+    step "`beautifyStack` moves here without a change. The module still exports it as `_beautifyStack`." {
+        file "lib/logger.js" {
+            move { function beautifyStack(stack) { … } } to file "lib/reporters/verbose.js"
+            move { x._beautifyStack = beautifyStack; } to file "lib/reporters/verbose.js" {
+                replace { x } => { module.exports }
+            }
+        }
+    }
+    step "`test` returns one line for a failed, skipped, or passed test. The duration still shows only above 100 ms." {
+        step "The method takes over the failure text and the rule for a single anonymous test from `cli.js`. For that test it returns `null`, which `Logger.write` does not skip. The CLI therefore prints the line `null`; before, it printed nothing for the test." {
+            file "lib/reporters/verbose.js" {
+                add { VerboseReporter.prototype.test = function (test) { if (test.error) { return '  ' + chalk.red(figures.cross) + ' ' + test.title + ' ' + $message; } … if ($anonymous) { return null; } … var duration = $duration; … }; } {
+                    file "cli.js" {
+                        move { chalk.red(test.error.message) } to $message
+                        move { api.fileCount === 1 && api.testCount === 1 && test.title === '[anonymous]' } to $anonymous {
+                            rewrite { api } => { this.api }
+                        }
+                    }
+                    file "lib/logger.js" {
+                        move { props.duration > threshold ? … : '' } to $duration {
+                            rewrite { props } => { test }
+                        }
+                    }
+                }
+            }
+        }
+        step "The old `test` function goes. It read the failure from `props.err`, but the events carry `error`." {
+            file "lib/logger.js" { remove { x.test = function (props) { … }; } }
+        }
+    }
+    step "`unhandledError` takes one error object and reads the type and the file from it. It returns the filtered stack, or the error as JSON when there is no stack." {
+        file "lib/reporters/verbose.js" {
+            add { VerboseReporter.prototype.unhandledError = function (err) { $types var output = $head + '\n'; if (err.stack) { output += '  ' + $stack + '\n'; } else { output += '  ' + $json + '\n'; } … }; } {
+                file "lib/logger.js" {
+                    move { var types = { … }; } to $types
+                    move { chalk.red(types[type] + ':', file) } to $head {
+                        replace { type } => { err.type }
+                        replace { file } => { err.file }
+                    }
+                    move { chalk.red(beautifyStack(error.stack)) } to $stack { replace { error } => { err } }
+                    move { chalk.red(JSON.stringify(error)) } to $json { replace { error } => { err } }
+                }
+            }
+        }
+        file "lib/logger.js" { remove { x.unhandledError = function (type, file, error) { … }; } }
+    }
+    step "`finish` joins the old `report` and `errors` functions and reads the counts from `this.api`." {
+        step "The failure list now comes from `api.tests`, not from `api.errors`, which also held rejections and exceptions. In a run with several files, its titles lose the file prefix, because `api` adds the prefix only to the events. The list skips an entry with an empty `error.message`." {
+            file "lib/reporters/verbose.js" {
+                add { VerboseReporter.prototype.finish = function () { … if (this.api.failCount > 0) { output += '\n'; … this.api.tests.forEach(function (test) { … $count output += '  ' + $title + '\n'; output += '  ' + $trace + '\n'; }); } … }; } {
+                    file "lib/logger.js" {
+                        move { i++; } to $count
+                        move { chalk.red(i + '.', test.title) } to $title
+                        move { chalk.red(beautifyStack(test.error.stack)) } to $trace
+                    }
+                }
+            }
+        }
+        step "A passing hook has no `error` in `api.tests`. When a test failed in a run with such a hook, `finish` throws a `TypeError`. The CLI then prints that message in place of the summary and exits with 1." {
+            file "lib/logger.js" {
+                remove { x.errors = function (tests) { … }; }
+                remove { x.report = function (passed, failed, unhandled, uncaught) { … }; }
+            }
+        }
+    }
+}
+
+step "The reporter tests now check returned strings, not captured stderr. The `test` script in `package.json` still runs `test/*.js` only, so `npm test` does not run the files in `test/reporters`." {
+    step "The TAP tests move to `test/reporters/tap.js`, and each test creates its own reporter." {
+        file "test/tap.js" => "test/reporters/tap.js" {
+            step "The tests of `start`, `test`, and `unhandledError` call the methods on a new reporter." {
+                step "The file imports the reporter constructor and calls its methods." {
+                    replace { var tap = require('../lib/tap'); } => { var tapReporter = require('../../lib/reporters/tap'); }
+                    rewrite { tap.$m($..a) } => { reporter.$m($..a) } where $m in { start, test, unhandledError }
+                }
+                step "The `start` and `passing test` cases create a reporter first." {
+                    in stmt { test('start', …) } { add { var reporter = tapReporter(); } before { t.is(…); } }
+                    in stmt { test('passing test', …) } { add { var reporter = tapReporter(); } before { var actualOutput = …; } }
+                }
+                step "The `failing test` and `unhandled error` cases create a reporter first." {
+                    in stmt { test('failing test', …) } { add { var reporter = tapReporter(); } before { var actualOutput = …; } }
+                    in stmt { test('unhandled error', …) } { add { var reporter = tapReporter(); } before { var actualOutput = …; } }
+                }
+            }
+            step "The failing test and the unhandled error now expect number 1, not 2 and 3, because the counter starts again for each reporter." {
+                replace { 'not ok 2 - false == true' } => { 'not ok 1 - false == true' }
+                replace { 'not ok 3 - unhandled' } => { 'not ok 1 - unhandled' }
+            }
+            step "The `results` test checks that `finish` reads the counts from `reporter.api`. The expected numbers stay the same." {
+                step "The test sets the four counts on `reporter.api` and calls `finish()` with no arguments." {
+                    in stmt { test('results', …) } { add { var reporter = tapReporter(); } before { var passCount = 1; } }
+                    replace { var passCount = 1; var failCount = 2; var rejectionCount = 3; var exceptionCount = 4; } => { var api = { passCount: 1, failCount: 2, rejectionCount: 3, exceptionCount: 4 }; reporter.api = api; }
+                    replace { tap.finish(passCount, failCount, rejectionCount, exceptionCount) } => { reporter.finish() }
+                }
+                step "The expected lines read the counts from the same `api` object." {
+                    rewrite { (passCount + failCount) } => { (api.passCount + api.failCount) }
+                    replace { '# pass ' + passCount } => { '# pass ' + api.passCount }
+                    replace { (failCount + rejectionCount + exceptionCount) } => { (api.failCount + api.rejectionCount + api.exceptionCount) }
+                }
+            }
+        }
+    }
+    step "`test/reporters/verbose.js` replaces `test/logger.js`. It checks `start`, `test`, `unhandledError`, and `finish` of the verbose reporter. No unit test covers the new `Logger`." {
+        step "The new file checks the lines for a passed test below and above 100 ms and for a skipped test. It checks an exception and a rejection with a stack, and an exception without one. The `finish` cases check passed tests alone, with rejections, with exceptions, and with both, and one failed test with its stack. The tests of the removed `write`, `writelpad`, `success`, and `error` functions go." {
+            remove file "test/logger.js"
+            add file "test/reporters/verbose.js"
+        }
+        step "The `beautify stack` test moves and reads `_beautifyStack` from the reporter module. Its assertions stay the same." {
+            file "test/logger.js" {
+                move { test('beautify stack - removes uninteresting lines', …); } to file "test/reporters/verbose.js" {
+                    replace { logger } => { verboseReporter }
+                }
+                move { function fooFunc() { … } … function barFunc() { … } } to file "test/reporters/verbose.js"
+            }
+        }
+        step "The imports of `figures` and `tap` move without a change." {
+            file "test/logger.js" {
+                move { var figures = require('figures'); } to file "test/reporters/verbose.js"
+                move { var test = require('tap').test; } to file "test/reporters/verbose.js"
+            }
+        }
+    }
+    step "The new `failing test` case does not match the reporter. It passes the failure as `err`, but the reporter reads `error`. The reporter returns a tick line, and the test expects a cross line." {
+        file "test/reporters/verbose.js" { add { test('failing test', …); } }
+    }
+    step "The check for a single anonymous test moves from the CLI level to the reporter level. The old test expected only `1 test passed` on stderr. The new test expects `undefined` from `test`, but the reporter returns `null`." {
+        file "test/reporters/verbose.js" { add { test('don\'t display test title if there is only one anonymous test', …); } }
+        file "test/cli.js" { remove { test('don\'t display test title if there is only one anonymous test', …); } }
+    }
+}

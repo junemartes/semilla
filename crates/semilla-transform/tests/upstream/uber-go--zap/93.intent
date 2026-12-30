@@ -1,0 +1,175 @@
+step "`AddObject` now returns the JSON serialization error to its caller. Before, the JSON encoder wrote the error text as a string under the field's own key." {
+    step "The `KeyValue` interface now requires `AddObject` to return an `error`. This breaks each implementation of the interface outside this change." {
+        file "keyvalue.go" {
+            in interface KeyValue { in fn AddObject { add { error } } }
+        }
+    }
+    step "When `json.Marshal` fails, the JSON encoder now returns the error and writes no key. A caller that ignores the error loses the field without a message." {
+        file "json_encoder.go" {
+            in fn AddObject {
+                replace { func (enc *jsonEncoder) AddObject(key string, obj interface{}) { $..b } } => { func (enc *jsonEncoder) AddObject(key string, obj interface{}) error { $..b; return nil } }
+                replace {
+                    enc.AddString(key, err.Error())
+                    return
+                } => { return err }
+            }
+        }
+    }
+    step "`KeyValueMap.AddObject` stores the value as before and always returns `nil`." {
+        file "zwrap/kvmap.go" {
+            in fn AddObject {
+                replace { func (m KeyValueMap) AddObject(k string, v interface{}) { $..b } } => { func (m KeyValueMap) AddObject(k string, v interface{}) error { $..b; return nil } }
+            }
+        }
+    }
+    step "The `KeyValueMap` test now asserts that `AddObject` returns no error." {
+        file "zwrap/kvmap_test.go" {
+            in fn TestKeyValueMapAdd {
+                replace { kv.AddObject("obj", arbitraryObj) } => { assert.NoError(t, kv.AddObject("obj", arbitraryObj), "AddObject failed") }
+            }
+        }
+    }
+    step "The encoder test now expects an error for a value that cannot be serialized. It also expects that the output has no `nested` key." {
+        file "json_encoder_test.go" {
+            in fn TestJSONAddObject {
+                add comment "// Serialization errors are handled by the field." before { withJSONEncoder(func(enc *jsonEncoder) { enc.AddObject("nested", noJSON{}); … }) }
+                replace { enc.AddObject("nested", noJSON{}) } => { require.Error(t, enc.AddObject("nested", noJSON{}), "Unexpected success encoding non-JSON-serializable object.") }
+                replace { `"foo":"bar","nested":"json: error calling MarshalJSON for type zap.noJSON: no"` } => { `"foo":"bar"` }
+            }
+        }
+    }
+}
+
+step "A field that fails to serialize now records the error itself. It adds the error text as a string under the field's key plus `Error`, such as `fooError`." {
+    step "`Field.AddTo` takes the error from `AddMarshaler` or `AddObject` and writes it to the same `KeyValue`. A failed marshaler keeps its object, with the values that it wrote before the failure. `AddTo` no longer returns an error, which changes its public signature." {
+        file "field.go" {
+            in fn AddTo {
+                replace { func (f Field) AddTo(kv KeyValue) error { $..b } } => { func (f Field) AddTo(kv KeyValue) { $..b } }
+                add { var err error } before { switch f.fieldType { … } }
+                replace { return kv.AddMarshaler(f.key, f.obj.(LogMarshaler)) } => { err = kv.AddMarshaler(f.key, f.obj.(LogMarshaler)) }
+                replace { kv.AddObject(f.key, f.obj) } => { err = kv.AddObject(f.key, f.obj) }
+                replace { return nil } => {
+                    if err != nil {
+                        kv.AddString(fmt.Sprintf("%sError", f.key), err.Error())
+                    }
+                }
+            }
+        }
+    }
+    step "The field tests now expect `fooError` or `userError` with the text `fail` beside the empty object of a failed marshaler. In the nested case, `userError` is inside `foo`." {
+        file "field_test.go" {
+            in fn TestMarshalerField {
+                comment "Marshaling the user failed" => "// Marshaling the user failed, so we expect an empty object and an error\n// message."
+                replace { `"foo":{}` } => { `"foo":{},"fooError":"fail"` }
+            }
+            in fn TestNestField {
+                comment "Marshaling the user failed" => "// Marshaling the user failed, so we expect an empty object and an error\n// message."
+                replace { `"foo":{"user":{}}` } => { `"foo":{"user":{},"userError":"fail"}` }
+            }
+        }
+    }
+    step "In `zbark`, the unserializable value leaves the `WithField` table. A new test expects only `thingError` with the JSON error in the logged fields." {
+        file "zbark/bark_test.go" {
+            in fn TestWithField {
+                remove { {noJSON{}, `"json: error calling MarshalJSON for type zbark.noJSON: fail"`} }
+            }
+            add fn TestWithFieldSerializationError
+        }
+    }
+}
+
+step "Adding fields no longer returns errors, so the logger no longer writes field serialization errors to its error output. Each failed field now shows its error in the log entry." {
+    step "`addFields` adds each field and collects no errors. `multiFields.MarshalLog` now always returns `nil`, so `Nest` reports a failed child only inside its own object." {
+        file "field.go" {
+            in fn MarshalLog {
+                replace { return addFields(kv, []Field(fs)) } => {
+                    addFields(kv, []Field(fs))
+                    return nil
+                }
+            }
+            in fn addFields {
+                replace { func addFields(kv KeyValue, fields []Field) error { $..b; if len(errs) > 0 { return errs }; return nil } } => { func addFields(kv KeyValue, fields []Field) { $..b } }
+                remove { var errs multiError }
+                replace {
+                    if err := f.AddTo(kv); err != nil {
+                        errs = append(errs, err)
+                    }
+                } => { f.AddTo(kv) }            }
+        }
+    }
+    step "`AddFields` in the `encoder` interface and in the JSON encoder has no return value now." {
+        file "encoder.go" {
+            replace { AddFields([]Field) error } => { AddFields([]Field) }
+        }
+        file "json_encoder.go" {
+            in fn AddFields {
+                replace { func (enc *jsonEncoder) AddFields(fields []Field) error { $..b } } => { func (enc *jsonEncoder) AddFields(fields []Field) { $..b } }
+                replace { return addFields(enc, fields) } => { addFields(enc, fields) }
+            }
+        }
+    }
+    step "`With` and each log call add the fields without a check for an error." {
+        file "logger.go" {
+            in fn With {
+                replace {
+                    if err := clone.enc.AddFields(fields); err != nil {
+                        jl.internalError(err.Error())
+                    }
+                } => { clone.enc.AddFields(fields) }
+            }
+            in fn log {
+                replace {
+                    if err := temp.AddFields(fields); err != nil {
+                        jl.internalError(err.Error())
+                    }
+                } => { temp.AddFields(fields) }
+            }
+        }
+    }
+    step "The `multiError` type has no more use, so its file and its test are removed." {
+        remove file "multierr.go"
+        remove file "multierr_test.go"
+    }
+    step "The removed logger test expected `fail` on the error output for a failed `Fields` option. No new logger test replaces it." {
+        file "logger_test.go" {
+            remove fn TestJSONLoggerInternalErrorHandling
+        }
+    }
+}
+
+step "Applying an `Option` can no longer fail, so `apply` returns no error. `NewJSON` no longer checks or reports option errors." {
+    step "The `Option` interface, `optionFunc` and the `Level` option drop the `error` result." {
+        file "options.go" {
+            in interface Option { replace { apply(*jsonLogger) error; } => { apply(*jsonLogger); } }
+            replace { type optionFunc func(*jsonLogger) error } => { type optionFunc func(*jsonLogger) }
+            replace { func (f optionFunc) apply(jl *jsonLogger) error { return f(jl) } } => { func (f optionFunc) apply(jl *jsonLogger) { f(jl) } }
+            replace { func (l Level) apply(jl *jsonLogger) error { $..b; return nil } } => { func (l Level) apply(jl *jsonLogger) { $..b } }
+        }
+    }
+    step "The functions of `Fields`, `Output`, `ErrorOutput` and `Development` return nothing now. `Output`, `ErrorOutput` and `Development` set the same values as before." {
+        file "options.go" {
+            in fn Fields { replace { func(jl *jsonLogger) error { return jl.enc.AddFields(fields) } } => { func(jl *jsonLogger) { jl.enc.AddFields(fields) } } }
+            in fn Output { replace { func(jl *jsonLogger) error { jl.w = w; return nil } } => { func(jl *jsonLogger) { jl.w = w } } }
+            in fn ErrorOutput { replace { func(jl *jsonLogger) error { jl.errW = w; return nil } } => { func(jl *jsonLogger) { jl.errW = w } } }
+            in fn Development { replace { func(jl *jsonLogger) error { jl.development = true; return nil } } => { func(jl *jsonLogger) { jl.development = true } } }
+        }
+    }
+    step "The `hook` option also drops the `error` result." {
+        file "hook.go" {
+            in fn apply {
+                replace { func (h hook) apply(jl *jsonLogger) error { $..b; return nil } } => { func (h hook) apply(jl *jsonLogger) { $..b } }
+            }
+        }
+    }
+    step "`NewJSON` applies each option without a check." {
+        file "logger.go" {
+            in fn NewJSON {
+                replace {
+                    if err := opt.apply(jl); err != nil {
+                        jl.internalError(err.Error())
+                    }
+                } => { opt.apply(jl) }
+            }
+        }
+    }
+}

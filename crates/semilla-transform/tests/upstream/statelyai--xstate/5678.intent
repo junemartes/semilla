@@ -1,0 +1,40 @@
+step "`getInitialSnapshot` now returns a machine snapshot with status `error` when initialization throws. Before, it threw. `createActor` then stored a plain object without `matches` and the other snapshot methods. Direct callers of `getInitialSnapshot` or `initialTransition` now get the error snapshot, not an exception." {
+    file "packages/core/src/StateMachine.ts" {
+        step "A fallback snapshot exists before any code in the `try` runs. Its `value` is the default initial state of the machine, and it has no children. It takes a static `context` object as it is. A `context` function or a missing `context` gives `{}`." {
+            in fn getInitialSnapshot {
+                add { let snapshot = createMachineSnapshot(…) as ReturnType<typeof this._getPreInitialState>; }
+            }
+        }
+        step "The pre-initial snapshot replaces the fallback when `_getPreInitialState` succeeds. `initialMicrostep` receives the same value as before." {
+            in fn getInitialSnapshot {
+                replace { const preInitialState = this._getPreInitialState($..args); } => { snapshot = this._getPreInitialState($..args); }
+                replace { initialMicrostep($root, preInitialState, $..rest) } => { initialMicrostep($root, snapshot, $..rest) }
+            }
+        }
+        step "A throw from `_getPreInitialState`, `initialMicrostep`, or `macrostep` gives a copy of `snapshot` with status `error` and that error. Context and state changes from a failed `initialMicrostep` or `macrostep` are not in it. Its `hasTag` and `getMeta` see only the root node, not the states in `value`. `initialTransition` also returns the actions that it collects before the throw." {
+            in fn getInitialSnapshot {
+                wrap { const preInitialState = …; … return macroState as SnapshotFrom<this>; } => {
+                    try {
+                        …
+                    } catch (error) {
+                        return cloneMachineSnapshot(snapshot, {
+                            status: 'error',
+                            error
+                        }) as SnapshotFrom<this>;
+                    }
+                }
+            }
+            in use "./State.ts" { add { cloneMachineSnapshot } before { createMachineSnapshot } }
+        }
+    }
+}
+
+step "A new test creates an actor without the input that the `context` function reads. It expects status `error` and `matches('saving')` to be `true`." {
+    file "packages/core/test/input.test.ts" {
+        add { it('should retain the machine snapshot interface when resolving input throws', …); }
+    }
+}
+
+step "A changeset announces a patch release of `xstate`: error snapshots from failed initialization keep methods such as `matches`." {
+    add file ".changeset/calm-machines-match.md"
+}

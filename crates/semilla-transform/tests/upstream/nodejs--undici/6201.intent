@@ -1,0 +1,25 @@
+step "An HTTP/2 abort of a request that has a stream now resets it with `NGHTTP2_CANCEL`, not the default `NO_ERROR`. With `NO_ERROR`, Node defers `RST_STREAM` while the request body is queued. The synchronous destroy that follows then means the frame is never sent. The pull request reports that affected Node versions can then loop on empty DATA frames until memory runs out." {
+    file "lib/dispatcher/client-h2.js" {
+        step "Import the `NGHTTP2_CANCEL` constant beside the other HTTP/2 error codes." {
+            add { NGHTTP2_CANCEL } before { NGHTTP2_NO_ERROR }
+        }
+        step "The internal `abort` of `writeH2` passes CANCEL to `stream.close`. This covers each error that reaches `abort` with a stream, not only an abort by the caller." {
+            in fn writeH2 {
+                replace { stream.close() } => { stream.close(NGHTTP2_CANCEL) }
+            }
+        }
+        step "The comment above the call now explains why the code is CANCEL. The later comment, which says `close()` already queued the frame, does not change." {
+            comment "On Abort, we close the stream" => "// On Abort, we close the stream to send RST_STREAM frame. Use CANCEL,\n// the code for a stream that is no longer needed: with NO_ERROR, Node\n// defers the RST_STREAM until a still-queued request body finishes,\n// and the synchronous destroy below means that never happens."
+        }
+    }
+}
+
+step "The HTTP/2 notes of the `Client` API now say that an abort resets the stream with `CANCEL`. They say this also applies when part of the request body is not sent yet." {
+    file "docs/docs/api/Client.md" changed {
+        insert "> * Aborting a request, for example through its `signal`, resets its stream\n>   with `RST_STREAM` and the `CANCEL` error code, including when part of the\n>   request body has not been sent yet.\n" after "> * `PUSH` frames are not supported.\n"
+    }
+}
+
+step "A new test aborts a 32 KiB POST while the server's zero initial window keeps the body queued. It expects the server stream to close with `rstCode` equal to `NGHTTP2_CANCEL`, and the request to reject with `AbortError`. If the stream does not close within 5 seconds, the first assertion fails with `no RST_STREAM`." {
+    add file "test/http2-abort-rst-cancel.js"
+}

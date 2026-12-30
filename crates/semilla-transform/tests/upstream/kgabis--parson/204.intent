@@ -1,0 +1,27 @@
+step "`json_object_init` now computes the item capacity as `capacity * 7/10` in integers, not as `capacity * 0.7f`. This removes the float multiplication to resolve an arithmetic overflow warning. The message says that 0.7 becomes a `double`, but the code uses no floating point. For the capacities that the object uses, 0 and 16 doubled, the result is the same up to 2^26." {
+    file "parson.c" {
+        in fn json_object_init {
+            replace { capacity * 0.7f } => { capacity * 7/10 }
+        }
+    }
+}
+
+step "The release version changes from 1.5.1 to 1.5.2." {
+    step "The header now reports patch version 2 and the version string \"1.5.2\"." {
+        file "parson.h" {
+            replace { #define PARSON_VERSION_PATCH 1 } => { #define PARSON_VERSION_PATCH 2 }
+            text "1.5.1" => "1.5.2"
+        }
+    }
+    step "The implementation expects patch version 2, so a `parson.h` of a different patch version stops the compile with `#error`. Its file comment names 1.5.2." {
+        file "parson.c" {
+            replace { #define PARSON_IMPL_VERSION_PATCH 1 } => { #define PARSON_IMPL_VERSION_PATCH 2 }
+            text "1.5.1" => "1.5.2"
+        }
+    }
+    step "The CMake, Meson and package metadata declare 1.5.2. CMake also uses this value as `SOVERSION`, so the soname of a shared library changes." {
+        file "CMakeLists.txt" changed "PARSON_VERSION 1.5.1" => "PARSON_VERSION 1.5.2"
+        file "meson.build" changed "'1.5.1'" => "'1.5.2'"
+        file "package.json" changed "\"1.5.1\"" => "\"1.5.2\""
+    }
+}

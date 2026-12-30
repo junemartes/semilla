@@ -1,0 +1,43 @@
+step "A transition now stores its input only for a target that the transition itself enters. Before, a non-reentering self-transition replaced the active state's input without entering the state again. Now the state keeps its earlier input." {
+    file "packages/core/src/stateUtils.ts" {
+        in fn microstep {
+            step "A new map records, for each transition, the targets that it enters. A target counts unless it is a history node. A target that is both the transition's source and its domain counts only with `reenter`." {
+                add { const enteredTargetsByTransition = new Map<AnyTransitionDefinition, Set<AnyStateNode>>(); }
+                add {
+                    const enteredTargets = new Set<AnyStateNode>();
+                    enteredTargetsByTransition.set(transition, enteredTargets);
+                } after { const domain = …; const { targets, reenter } = getCurrentTransitionResult(transition); }
+                add { enteredTargets.add(targetNode); }
+            }
+            step "Input is stored only for targets in the transition's own set. So another transition that enters the same state keeps its input. Input for a history target is no longer stored under the history node's id." {
+                replace { for (const targetNode of targets) { $..b } } => {
+                    for (const targetNode of targets.filter((targetNode) =>
+                        enteredTargetsByTransition.get(transition)?.has(targetNode)
+                    )) { $..b }
+                }
+            }
+        }
+    }
+}
+
+step "Test that a self-transition on an atomic state replaces the input only with `reenter: true`. Without it, `entry` does not run again and the multiplier stays 3. With it, `entry` receives 10 and later events use 10." {
+    file "packages/core/test/stateInput.test.ts" {
+        add { it("a self-transition's input only takes effect when the state is re-entered", …); }
+    }
+}
+
+step "Test two parallel regions that handle one event and both target `#active`. The other region's transition passes 2, and the self-transition passes 99. The state enters again and both `entry` and `getInputs()` show 2. The test casts both `GO` transitions to `any`." {
+    file "packages/core/test/stateInput.test.ts" {
+        add { it("a non-reentering self-transition cannot overwrite a concurrent transition's input", …); }
+    }
+}
+
+step "Test the same rule on a compound state. A non-reentering self-transition keeps the parent's input 1 and does not run the parent's `entry`, but it enters the child again. With `reenter: true`, the parent's input becomes 3 and both enter again." {
+    file "packages/core/test/stateInput.test.ts" {
+        add { it("a compound state's input is replaced only when the state is re-entered", …); }
+    }
+}
+
+step "Announce the fix as a patch release of `xstate`." {
+    add file ".changeset/tidy-state-input-reentry.md"
+}

@@ -1,0 +1,224 @@
+step "The `DataInput` parser now accepts a JSON-escaped surrogate pair in a property name, such as `\\uD83D\\uDE00`. Before, it encoded each half as its own 3-byte sequence, and `addName` then rejected the name as invalid UTF-8. The change covers double-quoted names and single-quoted names." {
+    file "src/main/java/com/fasterxml/jackson/core/json/UTF8DataInputJsonParser.java" {
+        step "After an escape, a high surrogate must start a pair, and the pair becomes one code point in `ch`. A low surrogate with no high surrogate before it now fails with `Unexpected low surrogate in field name`, not with the UTF-8 error." {
+            in fn parseEscapedName { add { if (ch >= 0xD800 && ch <= 0xDBFF) { … } else if (ch >= 0xDC00 && ch <= 0xDFFF) { … } } }
+            in fn _parseAposName { add { if (ch >= 0xD800 && ch <= 0xDBFF) { … } else if (ch >= 0xDC00 && ch <= 0xDFFF) { … } } }
+        }
+        step "The new helper reads the second escape and returns the combined code point. It reports `Broken surrogate pair in field name` when the next byte is no backslash, or when the escape gives no low surrogate. When the input ends before the backslash, it throws `JsonEOFException`. The messages are those of the stream parser." {
+            add fn _decodeSurrogatePairInName unlike { _reportError ( String . format ( … ) ) }: "a port of the check to a different input source; the stream parser keeps its own helper"
+        }
+        step "The UTF-8 encoder of an escaped name character gets a 4-byte form for code points from 0x10000. One loop now writes all bytes except the last and makes room in the quad buffer before each byte. The bytes for 2-byte and 3-byte characters stay the same." {
+            rewrite {
+                // Ok, we'll need room for first byte right away
+                if (currQuadBytes >= 4) {
+                    if (qlen >= quads.length) {
+                        _quadBuffer = quads = _growNameDecodeBuffer(quads, quads.length);
+                    }
+                    quads[qlen++] = currQuad;
+                    currQuad = 0;
+                    currQuadBytes = 0;
+                }
+                if (ch < 0x800) { // 2-byte
+                    currQuad = (currQuad << 8) | (0xc0 | (ch >> 6));
+                    ++currQuadBytes;
+                    // Second byte gets output below:
+                } else { // 3 bytes; no need to worry about surrogates here
+                    currQuad = (currQuad << 8) | (0xe0 | (ch >> 12));
+                    ++currQuadBytes;
+                    // need room for middle byte?
+                    if (currQuadBytes >= 4) { $..room }
+                    currQuad = (currQuad << 8) | (0x80 | ((ch >> 6) & 0x3f));
+                    ++currQuadBytes;
+                }
+                // And same last byte in both cases, gets output below:
+                ch = 0x80 | (ch & 0x3f);
+            } => {
+                // 09-Oct-2026, tatu: [core#1744] UTF-8 encode all but the last byte here
+                //   (last byte gets output below)
+                int b, shift;
+                if (ch < 0x800) { // 2 bytes
+                    b = 0xc0 | (ch >> 6);
+                    shift = 0;
+                } else if (ch < 0x10000) { // 3 bytes
+                    b = 0xe0 | (ch >> 12);
+                    shift = 6;
+                } else { // 4 bytes (supplementary character)
+                    b = 0xf0 | (ch >> 18);
+                    shift = 12;
+                }
+                while (true) {
+                    if (currQuadBytes >= 4) { $..room }
+                    currQuad = (currQuad << 8) | b;
+                    ++currQuadBytes;
+                    if (shift == 0) {
+                        break;
+                    }
+                    b = 0x80 | ((ch >> shift) & 0x3f);
+                    shift -= 6;
+                }
+                ch = 0x80 | (ch & 0x3f);
+            }
+        }
+    }
+}
+
+step "The stream parser gets the same helper and the same encoder loop. This step is a refactor. For hex escapes, the accepted names, the encoded bytes, and the error messages stay the same." {
+    file "src/main/java/com/fasterxml/jackson/core/json/UTF8StreamJsonParser.java" {
+        step "The code that reads the low surrogate moves from `parseEscapedName` into `_decodeSurrogatePairInName`. `_parseAposName` had a copy of this code and now calls the helper too. `Character.toCodePoint` replaces the arithmetic and gives the same value." {
+            in fn parseEscapedName {
+                move { if (_inputPtr >= _inputEnd) { … } if (_inputBuffer[_inputPtr] != INT_BACKSLASH) { … } ++_inputPtr; int lo = _decodeEscaped(); if (lo < 0xDC00 || lo > 0xDFFF) { … } ch = 0x10000 + ((ch - 0xD800) << 10) + (lo - 0xDC00); } => { ch = _decodeSurrogatePairInName(ch); } to fn _decodeSurrogatePairInName {
+                    replace { ch = 0x10000 + ((ch - 0xD800) << 10) + (lo - 0xDC00); } => { return Character.toCodePoint((char) hi, (char) lo); }
+                    replace {
+                        // Must be followed by low surrogate escape
+                        if (_inputPtr >= _inputEnd) { $..load }
+                    } => {
+                        if (_inputPtr >= _inputEnd) { $..load }
+                    }
+                }
+            }
+            in fn _parseAposName {
+                remove { if (_inputPtr >= _inputEnd) { … } if (_inputBuffer[_inputPtr] != INT_BACKSLASH) { … } ++_inputPtr; int lo = _decodeEscaped(); if (lo < 0xDC00 || lo > 0xDFFF) { … } }
+                replace { 0x10000 + ((ch - 0xD800) << 10) + (lo - 0xDC00) } => { _decodeSurrogatePairInName(ch) }
+            }
+        }
+        step "One loop replaces the separate code for 2-byte, 3-byte, and 4-byte characters in both name methods. It still makes room in the quad buffer before each byte." {
+            rewrite {
+                // Ok, we'll need room for first byte right away
+                if (currQuadBytes >= 4) {
+                    if (qlen >= quads.length) {
+                        _quadBuffer = quads = _growNameDecodeBuffer(quads, quads.length);
+                    }
+                    quads[qlen++] = currQuad;
+                    currQuad = 0;
+                    currQuadBytes = 0;
+                }
+                if (ch < 0x800) { // 2-byte
+                    currQuad = (currQuad << 8) | (0xc0 | (ch >> 6));
+                    ++currQuadBytes;
+                    // Second byte gets output below:
+                } else if (ch < 0x10000) { // 3 bytes
+                    currQuad = (currQuad << 8) | (0xe0 | (ch >> 12));
+                    ++currQuadBytes;
+                    // need room for middle byte?
+                    if (currQuadBytes >= 4) {
+                        if (qlen >= quads.length) {
+                            _quadBuffer = quads = _growNameDecodeBuffer(quads, quads.length);
+                        }
+                        quads[qlen++] = currQuad;
+                        currQuad = 0;
+                        currQuadBytes = 0;
+                    }
+                    currQuad = (currQuad << 8) | (0x80 | ((ch >> 6) & 0x3f));
+                    ++currQuadBytes;
+                } else { // 4 bytes (supplementary character)
+                    currQuad = (currQuad << 8) | (0xf0 | (ch >> 18));
+                    ++currQuadBytes;
+                    if (currQuadBytes >= 4) { $..room }
+                    currQuad = (currQuad << 8) | (0x80 | ((ch >> 12) & 0x3f));
+                    ++currQuadBytes;
+                    if (currQuadBytes >= 4) {
+                        if (qlen >= quads.length) {
+                            _quadBuffer = quads = _growNameDecodeBuffer(quads, quads.length);
+                        }
+                        quads[qlen++] = currQuad;
+                        currQuad = 0;
+                        currQuadBytes = 0;
+                    }
+                    currQuad = (currQuad << 8) | (0x80 | ((ch >> 6) & 0x3f));
+                    ++currQuadBytes;
+                }
+                // And same last byte in both cases, gets output below:
+                ch = 0x80 | (ch & 0x3f);
+            } => {
+                // 09-Oct-2026, tatu: [core#1744] UTF-8 encode all but the last byte here
+                //   (last byte gets output below)
+                int b, shift;
+                if (ch < 0x800) { // 2 bytes
+                    b = 0xc0 | (ch >> 6);
+                    shift = 0;
+                } else if (ch < 0x10000) { // 3 bytes
+                    b = 0xe0 | (ch >> 12);
+                    shift = 6;
+                } else { // 4 bytes (supplementary character)
+                    b = 0xf0 | (ch >> 18);
+                    shift = 12;
+                }
+                while (true) {
+                    if (currQuadBytes >= 4) { $..room }
+                    currQuad = (currQuad << 8) | b;
+                    ++currQuadBytes;
+                    if (shift == 0) {
+                        break;
+                    }
+                    b = 0x80 | ((ch >> shift) & 0x3f);
+                    shift -= 6;
+                }
+                ch = 0x80 | (ch & 0x3f);
+            }
+        }
+    }
+}
+
+step "A backslash before a raw supplementary character or a raw surrogate is now always an error, `Unrecognized character escape`. This applies to names and to string values in the three blocking parsers. The option `ALLOW_BACKSLASH_ESCAPING_ANY_CHARACTER` no longer lets these characters through." {
+    step "The two byte parsers cut the code point to 16 bits before. With `ALLOW_SINGLE_QUOTES`, a backslash before U+10027 was thus read as an apostrophe. The new helper `_decodeEscapedRawChar` checks the full code point first. It passes all other characters to `_handleUnrecognizedCharacterEscape` as before." {
+        file "src/main/java/com/fasterxml/jackson/core/json/UTF8DataInputJsonParser.java" {
+            in fn _decodeEscaped { replace { _handleUnrecognizedCharacterEscape((char) _decodeCharForError(c)) } => { _decodeEscapedRawChar(c) } }
+            add fn _decodeEscapedRawChar
+        }
+        file "src/main/java/com/fasterxml/jackson/core/json/UTF8StreamJsonParser.java" {
+            in fn _decodeEscaped { replace { _handleUnrecognizedCharacterEscape((char) _decodeCharForError(c)) } => { _decodeEscapedRawChar(c) } }
+            add fn _decodeEscapedRawChar
+        }
+    }
+    step "The `Reader` parser sees a supplementary character as two `char` values, so it rejects any surrogate directly after the backslash. Before, `ALLOW_BACKSLASH_ESCAPING_ANY_CHARACTER` accepted it, and the character came through unchanged." {
+        file "src/main/java/com/fasterxml/jackson/core/json/ReaderBasedJsonParser.java" {
+            in fn _decodeEscaped { add { if (Character.isSurrogate(c)) { … } } }
+        }
+    }
+}
+
+step "The `DataInput` parser now throws `JsonEOFException` when the input ends inside an escape sequence, in a name or in a string value. Before, the plain `EOFException` of the `DataInput` reached the caller. The message is `Unexpected end-of-input in character escape sequence`, as in the other parsers." {
+    file "src/main/java/com/fasterxml/jackson/core/json/UTF8DataInputJsonParser.java" {
+        in fn _decodeEscaped {
+            wrap { int c = _inputData.readUnsignedByte(); … return (char) value; } => {
+                // 09-Oct-2026, tatu: [core#1744] Report end-of-input same as other parsers
+                try {
+                    …
+                } catch (EOFException e) {
+                    _reportInvalidEOF(" in character escape sequence", JsonToken.VALUE_STRING);
+                    return 0; // never gets here
+                }
+            }
+        }
+    }
+}
+
+step "The new test class for #1744 covers the stream, `Reader`, and `DataInput` parsers. It checks that escaped pairs decode in double-quoted and single-quoted names, at each quad alignment, and in names that make the quad buffer grow. It checks the errors for broken pairs, for lone low surrogates, and for input that ends inside an escape. It also checks that a backslash before a raw supplementary character fails, and for byte input also before invalid UTF-8." {
+    add file "src/test/java/com/fasterxml/jackson/core/read/EscapedSurrogateInFieldName1744Test.java"
+}
+
+step "The `Reader` parser now rejects malformed surrogate escapes in property names (#1683). Before, it put a lone surrogate or a reversed pair into the name without an error. It now also rejects an escaped low surrogate after a raw high surrogate. The pull request message does not name this change." {
+    file "src/main/java/com/fasterxml/jackson/core/json/ReaderBasedJsonParser.java" {
+        step "A high surrogate from an escape must be followed by an escape that gives a low surrogate. A valid pair goes into the name and its hash as two `char` values, as before. The buffer check between the two writes prevents an overflow when the high surrogate fills the segment. Input that ends after the high surrogate still gives `Unexpected end-of-input in field name`." {
+            in fn _parseName2 { add { if (c >= 0xD800 && c <= 0xDFFF) { … } } unlike { if ( _inputPtr > = _inputEnd … ) }: "the usual buffer refill, for the char buffer; the stream parser keeps its own check" }
+        }
+        step "Three helpers report the errors with the wording of the stream parser. The caller passes the context, which is always `field name` here." {
+            add fn _reportUnexpectedLowSurrogate after { protected void _reportInvalidToken(String matchedPart, String msg) throws IOException { … } }
+            add fn _reportUnexpectedCharAfterHighSurrogate after { protected void _reportInvalidToken(String matchedPart, String msg) throws IOException { … } }
+            add fn _reportBrokenSurrogatePair after { protected void _reportInvalidToken(String matchedPart, String msg) throws IOException { … } }
+        }
+    }
+    step "The new test class for #1683 uses `String` input, a `Reader`, and a `Reader` that gives one character at a time. It checks that malformed escapes in names fail and that valid pairs pass, also at the ends of the text segment and of the input buffer. It also checks that string values still accept lone surrogate escapes." {
+        add file "src/test/java/com/fasterxml/jackson/core/read/EscapedSurrogateInFieldName1683Test.java"
+    }
+}
+
+step "The release notes for 2.21.8 announce the fixes #1683 and #1744. The credits name the contributor of #1683. The notes do not mention the new errors for a backslash before a raw supplementary character." {
+    file "release-notes/VERSION-2.x" changed {
+        insert "#1683: JSON`\\uXXXX` escape accepts lone surrogates in field names for\n  `ReaderBasedJsonParser`\n (contributed by @elang2)\n" before "#1730: Make `FilteringGeneratorDelegate`"
+        insert "#1744: `UTF8DataInputJsonParser` fails on JSON-escaped surrogate pairs in\n  property names\n (fix by @pjfanning)\n" before "#1746: Non-blocking parser rejects"
+    }
+    file "release-notes/CREDITS-2.x" changed {
+        insert "\nElankumaran Srinivasan (@elang2)\n * Contributed #1683: `ReaderBasedJsonParser` should reject JSON-escaped lone\n   surrogates in field names (mirror of #1541 fix in `UTF8StreamJsonParser`)\n  (2.21.8)\n" at end
+    }
+}

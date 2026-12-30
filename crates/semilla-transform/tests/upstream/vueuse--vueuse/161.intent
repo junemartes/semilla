@@ -1,0 +1,11 @@
+step "Add `syncRef(source, targets, options)`, which copies each new value of `source` into one target ref or an array of target refs. It returns the stop handle of the underlying `watch`. The `prepare` script generates the `syncRef` export in `packages/shared/index.ts`." {
+    step "By default, each target gets the source value at the call and then synchronously on each change. A write to a target does not change `source`. The options default to `flush: 'sync'`, `deep: false`, and `immediate: true`. The doc comment of `flush` wrongly gives `'post'` as the default." {
+        add file "packages/shared/syncRef/index.ts"
+    }
+    step "The new page shows that `target` gets `hello` at the call and `foo` after the source changes. Its example imports `syncRef` from `@vueuse/core`, which re-exports the shared index." {
+        add file "packages/shared/syncRef/index.md"
+    }
+    step "The new story file registers a `syncRef` story in the `Utilities` category that shows only `index.md`." {
+        add file "packages/shared/syncRef/index.stories.tsx"
+    }
+}

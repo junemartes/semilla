@@ -1,0 +1,21 @@
+step "`RawRedirectHandler` now returns status 505 when the request version does not start with `HTTP/1.`. The handler's `detach()` call and raw response work only for HTTP/1.x. The tests can also run with an HTTP/2 server given by `--httpserver`." {
+    file "tornado/test/httpclient_test.py" {
+        in fn get in class RawRedirectHandler {
+            add { if not self.request.version.startswith("HTTP/1."): … }
+        }
+    }
+}
+step "The four raw redirect tests now skip, instead of running their checks, when the request returns 505." {
+    step "The new `fetch_raw_redirect` helper calls `self.fetch` on `/raw_redirect` with the given query and arguments. It skips the test for a 505 `HTTPError`, as with `raise_error=True`, or for a returned 505 response. It raises other `HTTPError`s again." {
+        file "tornado/test/httpclient_test.py" {
+            add fn fetch_raw_redirect
+        }
+    }
+    step "The non-ASCII, non-UTF-8, invalid IDN, and IDN redirect tests now fetch through this helper. Their query, `raise_error` arguments, and assertions stay the same." {
+        file "tornado/test/httpclient_test.py" {
+            rewrite { self.fetch("/raw_redirect?location=" + location, $..a) } => { self.fetch_raw_redirect("location=" + location, $..a) }
+            rewrite { self.fetch("/raw_redirect?location=" + location) } => { self.fetch_raw_redirect("location=" + location) }
+            replace { self.fetch("/raw_redirect?encoding=latin1&location=" + location, $..a) } => { self.fetch_raw_redirect("encoding=latin1&location=" + location, $..a) }
+        }
+    }
+}

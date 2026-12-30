@@ -1,0 +1,13 @@
+step "The `uuid` tag now accepts uppercase hex digits A-F, which it rejected before, because UUIDs are case-insensitive. Its pattern is now the same as the `uuid_rfc4122` pattern. The `uuid3`, `uuid4` and `uuid5` patterns still reject uppercase hex digits. The `uuid` section of `doc.go` still says that uppercase UUID values do not pass." {
+    file "regexes.go" {
+        replace { "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" } => { "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }
+    }
+}
+
+step "`TestUUIDValidation` now expects the `uuid` tag to accept the uppercase UUID `2830923A-E5F5-4178-9700-787586673E0D`." {
+    file "validator_test.go" {
+        in fn TestUUIDValidation {
+            add { {"2830923A-E5F5-4178-9700-787586673E0D", true} }
+        }
+    }
+}

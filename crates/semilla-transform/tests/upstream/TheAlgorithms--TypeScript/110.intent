@@ -1,0 +1,110 @@
+step "The new interface `LinkedList<T>` names the 11 operations that the doubly and the singly linked list share. `DoublyLinkedList` now declares that it implements the interface, and its behavior stays the same. `reverse` is not in the interface. The interface lets `pop`, `removeTail`, and `removeAt` return `undefined`, but both classes throw an error instead." {
+    add file "data_structures/linked_list.ts"
+    file "data_structures/doubly_linked_list.ts" {
+        add { import { LinkedList } from "./linked_list"; }
+        replace { export class DoublyLinkedList<T> { $..body } } => { export class DoublyLinkedList<T> implements LinkedList<T> { $..body } }
+    }
+}
+
+step "The new class `SinglyLinkedList<T>` implements `LinkedList<T>`, and `removeTail` walks the list because a node refers only to the next node. `get` returns `null` for an invalid index. `pop` and `removeTail` throw `Index out of bounds` for an empty list. `insertAt` and `removeAt` throw the same error for an invalid index." {
+    step "`removeTail` has a bug: when nodes remain, it does not clear the `next` reference of the new tail. `toArray` then still returns the removed value. For a list of two values, `removeTail` and then `pop` leave a length of 0, but `isEmpty` returns `false`. `removeAt` with the last index has the same bug, because it calls `removeTail`." {
+        add file "data_structures/singly_linked_list.ts"
+        file "data_structures/singly_linked_list.ts" { add class SinglyLinkedList }
+    }
+    step "The private class `ListNode` holds the data and an optional reference to the next node." {
+        file "data_structures/singly_linked_list.ts" { add class ListNode }
+    }
+}
+
+step "The new class `LinkedListStack<T>` is a stack that keeps its top element at the head of a `SinglyLinkedList`. `push` throws `Stack overflow` when the new element exceeds the limit, which is `Number.MAX_VALUE` by default. On an empty stack, `pop` throws `Stack underflow` and `top` returns `null`." {
+    add file "data_structures/linked_list_stack.ts"
+}
+
+step "The tests of the doubly linked list become a shared suite that also runs for `SinglyLinkedList`." {
+    step "The new function `testLinkedList` takes a list class and registers the three groups of cases for it. The expected values stay the same." {
+        add file "data_structures/test/linked_list.ts"
+        file "data_structures/test/linked_list.ts" {
+            add { export function testLinkedList(LinkedList: LinkedListConstructor) {
+                $push
+                $append
+                $empty
+            } } {
+                file "data_structures/test/doubly_linked_list.test.ts" {
+                    move { describe("with filled list (push)", …); } to $push {
+                        replace { let list: DoublyLinkedList<number>; } => { let list: LinkedList<number> = new LinkedList<number>; }
+                    }
+                    move { describe("with filled list (append)", …); } to $append {
+                        replace { let list: DoublyLinkedList<number>; } => { let list: LinkedList<number> = new LinkedList<number>(); }
+                    }
+                    move { describe("with empty list", …); } to $empty {
+                        replace { DoublyLinkedList<number> } => { LinkedList<number> }
+                    }
+                }
+            }
+        }
+    }
+    step "The `beforeEach` of each shared group creates an instance of the class that the caller passes, not always a `DoublyLinkedList`." {
+        file "data_structures/test/doubly_linked_list.test.ts" {
+            rewrite { new DoublyLinkedList() } => { new LinkedList<number>() }
+        }
+    }
+    step "The test file of `DoublyLinkedList` calls `testLinkedList` for the shared cases. The two `reverse` cases stay in this file, outside the shared groups. Each of them now creates its own list, and the expected values stay the same." {
+        file "data_structures/test/doubly_linked_list.test.ts" {
+            add { import { testLinkedList } from './linked_list'; } after { import { DoublyLinkedList } from "../doubly_linked_list"; }
+            add {
+                testLinkedList(DoublyLinkedList);
+                $filled
+                $empty
+            } {
+                move { it("should reverse the list", …); } to $filled {
+                    replace { list.reverse(); } => {
+                        const list: DoublyLinkedList<number> = new DoublyLinkedList<number>();
+                        list.append(1);
+                        list.append(2);
+                        list.append(3);
+                        list.reverse();
+                    }
+                }
+                move { it("should return null for reverse when list is empty", …); } to $empty {
+                    replace { "should return null for reverse when list is empty" } => { 'should return null for reverse when list is empty' }
+                    replace { expect(list.reverse()).toBeNull(); } => {
+                        const list: DoublyLinkedList<number> = new DoublyLinkedList<number>();
+                        expect(list.reverse()).toBeNull();
+                    }
+                }
+            }
+        }
+    }
+    step "The string literals in the shared cases, one `reverse` title, and one import path change from double to single quotes. Their text stays the same." {
+        file "data_structures/test/doubly_linked_list.test.ts" {
+            replace { "../doubly_linked_list" } => { '../doubly_linked_list' }
+            replace { "with filled list (push)" } => { 'with filled list (push)' }
+            replace { "should return false for isEmpty when list is not empty" } => { 'should return false for isEmpty when list is not empty' }
+            replace { "should return correct node for get" } => { 'should return correct node for get' }
+            replace { "should push nodes to the list and return correct head and tail" } => { 'should push nodes to the list and return correct head and tail' }
+            replace { "should pop nodes from the list and return correct head and tail" } => { 'should pop nodes from the list and return correct head and tail' }
+            replace { "with filled list (append)" } => { 'with filled list (append)' }
+            replace { "should append nodes to the list and return correct head and tail" } => { 'should append nodes to the list and return correct head and tail' }
+            replace { "should remove tail from the list and return correct head and tail" } => { 'should remove tail from the list and return correct head and tail' }
+            replace { "should insert nodes at the correct index" } => { 'should insert nodes at the correct index' }
+            replace { "should remove nodes at the correct index" } => { 'should remove nodes at the correct index' }
+            replace { "should return null for removeAt when index is out of bounds" } => { 'should return null for removeAt when index is out of bounds' }
+            replace { "should clear the list" } => { 'should clear the list' }
+            replace { "should convert the list to an array" } => { 'should convert the list to an array' }
+            replace { "should return correct length" } => { 'should return correct length' }
+            replace { "with empty list" } => { 'with empty list' }
+            replace { "should return true for isEmpty when list is empty" } => { 'should return true for isEmpty when list is empty' }
+            replace { "should return null for get when index is out of bounds" } => { 'should return null for get when index is out of bounds' }
+            replace { "should throw error for pop when list is empty" } => { 'should throw error for pop when list is empty' }
+            replace { "should return null for removeTail when list is empty" } => { 'should return null for removeTail when list is empty' }
+            rewrite { "Index out of bounds" } => { 'Index out of bounds' }
+        }
+    }
+    step "The new test file runs the shared cases for `SinglyLinkedList`. No case calls `toArray` or `isEmpty` after `removeTail`, so the suite does not find the bug in `removeTail`." {
+        add file "data_structures/test/singly_linked_list.test.ts"
+    }
+}
+
+step "New tests check the top element, the removal of the top, the overflow at a limit of 4, and the underflow of `LinkedListStack`. The first four cases share one stack, so the state of a case depends on the cases before it. The case `should add a new element on top` calls `expect` without a matcher, so it fails only if `push` throws." {
+    add file "data_structures/test/linked_list_stack.test.ts"
+}

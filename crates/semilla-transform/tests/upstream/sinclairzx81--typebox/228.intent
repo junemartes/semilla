@@ -1,0 +1,119 @@
+step "Add a `Format` module, a global registry of string validators that users define. It has no built-in formats." {
+    step "`Set` stores a validator under a name and replaces an earlier one. `Has` and `Get` look it up, and `Get` returns `undefined` for an unknown name. `Clear` requires a name argument but ignores it and removes all formats." {
+        add file "src/format/format.ts"
+    }
+    step "The new `index.ts` re-exports the module. The TypeScript path `@sinclair/typebox/format` and the source build file list now include it." {
+        add file "src/format/index.ts"
+        file "tsconfig.json" changed {
+            insert "      \"@sinclair/typebox/format\": [\n        \"src/format/index.ts\"\n      ],\n" before "      \"@sinclair/typebox/guard\": ["
+        }
+        file "src/tsconfig.json" changed {
+            insert "\"format/index.ts\", " before "\"guard/index.ts\""
+        }
+    }
+}
+
+step "`Value.Check` now enforces `format` on string schemas. Before, it ignored the keyword. A string with an unregistered format now fails, including names such as `email`. `Value.Cast` uses this check, so it now replaces a string that fails its format." {
+    file "src/value/check.ts" {
+        add { import { Format } from '../format' }
+        in fn String {
+            add { if (schema.format !== undefined) { … } }
+        }
+    }
+}
+
+step "Compiled checks now enforce `format` too, and an unregistered format fails. `Value.Errors` and `TypeCheck.Errors` do not change, so they report no error for a format failure." {
+    file "src/compiler/compiler.ts" {
+        step "For a string schema with `format`, the generated code calls `format(name, value)`. The name goes unescaped into a single-quoted literal. A name with a quote can break the code or inject JavaScript." {
+            in fn String {
+                add { if (schema.format !== undefined) { … } }
+            }
+        }
+        step "`Compile` passes a `format` function into the generated code. It looks up the registry at each check, so a format set after `Compile` applies. `Code()` output for such a schema now needs a `format` function from outside." {
+            add { import { Format } from '../format/index' }
+            in fn Compile {
+                replace {
+                    const func = globalThis.Function(code)
+                    return new TypeCheck(schema, references, func(), code)
+                } => {
+                    const func1 = globalThis.Function('format', code)
+                    const func2 = func1((format: string, value: string) => {
+                        if (!Format.Has(format)) return false
+                        const func = Format.Get(format)!
+                        return func(value)
+                    })
+                    return new TypeCheck(schema, references, func2, code)
+                }
+            }
+        }
+    }
+}
+
+step "The type guard now rejects string schemas whose `pattern` or `format` holds certain control characters: codes 7 to 13, 27, or 127. It does not reject quotes or backslashes." {
+    file "src/guard/guard.ts" {
+        step "The property key check gets a general name, `IsControlCharacterFree`, because `pattern` and `format` now use it too. Its logic stays the same." {
+            rename fn IsValidPropertyKey => IsControlCharacterFree
+        }
+        step "A `pattern` must now pass this check before the existing pattern test." {
+            in fn IsOptionalPattern {
+                replace { $a && IsPattern(value) } => { $a && IsControlCharacterFree(value) && IsPattern(value) }
+            }
+        }
+        step "`TString` now uses the new `IsOptionalFormat` for `format`. It accepts `undefined` or a string without these characters." {
+            add fn IsOptionalFormat
+            in fn TString {
+                replace { IsOptionalString(schema.format) } => { IsOptionalFormat(schema.format) }
+            }
+        }
+    }
+}
+
+step "The compiler test helper registers `email`, `uuid`, and `date-time` formats. The existing string format tests use these names, which now fail when unregistered." {
+    file "test/runtime/compiler/validate.ts" {
+        step "The helper adds email, UUID and date-time validators, with a comment that cites `ajv-formats`. It registers them when it loads. `date-time` requires a time zone and allows second 60 only at 23:59 UTC." {
+            // Adds the Format import; the constants EMAIL, UUID, DATE_TIME_SEPARATOR, TIME, DATE and DAYS;
+            // the functions isLeapYear, isDate, isTime and isDateTime; and three Format.Set calls.
+            add { import … Format.Set('date-time', …) }
+        }
+    }
+}
+
+step "The compression benchmark gets a `typebox-format` module that registers a `custom` format. The benchmark reads each file in that folder, so it now measures this bundle." {
+    add file "benchmark/compression/module/typebox-format.ts"
+}
+
+step "The example now compiles its object type and prints the generated code. Before, it declared a static type and logged the schema." {
+    file "example/index.ts" {
+        step "The object gets a string property `w`. The new `Format` import is not used, and `w` has no format." {
+            add { import { Format } from '@sinclair/typebox/format' }
+            add { w: Type.String() }
+        }
+        step "`TypeCompiler.Compile(T)` and `console.log(C.Code())` replace the old type alias and log." {
+            replace {
+                type T = Static<typeof T>
+                console.log(T)
+            } => {
+                const C = TypeCompiler.Compile(T)
+                console.log(C.Code())
+            }
+        }
+    }
+}
+
+step "The readme gets a `Formats` section and a link to it in the contents. It shows how to set an `ObjectId` format and check it with `TypeCompiler` and `Value`." {
+    file "readme.md" changed {
+        insert "- [Formats](#formats)\n" before "- [Benchmark](#benchmark)\n"
+        insert "## Formats\n" before "\n\n## Benchmark"
+        insert "Use the `Format` module to define custom string formats.\n\n```typescript\nimport { Format } from '@sinclair/typebox/format'\n```\n\nFormats are shared between `Value` and the `TypeCompiler` modules.\n\n```typescript\n//--------------------------------------------------------------------------------------------\n//\n// Use Format.Set(...) to define a format\n//\n//--------------------------------------------------------------------------------------------\n\nFormat.Set('ObjectId', value => /^[0-9a-fA-F]{24}$/.test(value))\n\n//--------------------------------------------------------------------------------------------\n//\n// The format is now available to TypeCompiler and Value modules\n//\n//--------------------------------------------------------------------------------------------\n\nconst T = Type.String({ format: 'ObjectId' })\n\nconst R1 = TypeCompiler.Compile(T).Check('507f1f77bcf86cd799439011')\n\nconst R2 = Value.Check(T, '507f1f77bcf86cd799439011')                \n```\n" before "\n## Benchmark"
+    }
+}
+
+step "The doc comments of both `Value.Check` overloads now say that it returns true for a matching value." {
+    file "src/value/value.ts" {
+        text "Checks a value matches the given type" => "Returns true if the value matches the given type."
+    }
+}
+
+step "The package version goes from 0.24.28 to 0.24.29." {
+    file "package.json" changed "0.24.28" => "0.24.29"
+}

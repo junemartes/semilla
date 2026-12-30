@@ -1,0 +1,61 @@
+step "The Test Multiple Builds workflow also runs the tests in production mode. Before, its matrix had only `development`." {
+    step "The matrix now has `development` and `production`." {
+        file ".github/workflows/test-multiple-builds.yml" changed {
+            replace "env: [development] # [development, production]" => "env: [development, production]"
+        }
+    }
+    step "In the production job, `sed` replaces `process.env.NODE_ENV` with `\"production\"` in `dist/*.js` and `dist/*/*.js`. Only the built files change, because `act()` needs React in development mode." {
+        file ".github/workflows/test-multiple-builds.yml" changed {
+            insert "      - name: Patch dist for production # React itself must stay in development mode for act() to work\n        if: ${{ matrix.env == 'production' }}\n        run: |\n          sed -i~ 's/process\\.env\\.NODE_ENV/\"production\"/g' dist/*.js dist/*/*.js\n" before "      - name: Patch for ESM"
+        }
+    }
+    step "The test step no longer sets `NODE_ENV` from the matrix, also in the development job. So React does not get `NODE_ENV=production` in the production job." {
+        file ".github/workflows/test-multiple-builds.yml" changed {
+            delete "        env:\n          NODE_ENV: ${{ matrix.env }}\n"
+        }
+    }
+}
+
+step "New tests check the default of the `devtools` option `enabled`. The default itself does not change." {
+    file "tests/devtools.test.tsx" {
+        step "Without `enabled`, `devtools` must call the extension's `connect` once. The `[DEV-ONLY]` tag makes the production job skip this test." {
+            add { it('[DEV-ONLY] connects to the extension by default', …); }
+        }
+        step "With `NODE_ENV` stubbed to `production`, `devtools` must not call `connect`. The test removes the stub before the assertion." {
+            add { it('does not connect to the extension by default in production', …); }
+        }
+    }
+}
+
+step "The cleanup test now passes `enabled: true`. It relied on the development default, so it needs the option in production mode." {
+    file "tests/devtools.test.tsx" {
+        in stmt { it('should unsubscribe from devtools when cleanup is called', …) } {
+            replace { { name: 'test' } } => { { name: 'test', enabled: true } }
+        }
+    }
+}
+
+step "The batching test now calls `inc()` twice directly in the effect. It no longer wraps the calls in `ReactDOM.unstable_batchedUpdates`." {
+    file "tests/basic.test.tsx" {
+        replace { ReactDOM.unstable_batchedUpdates(() => { $..calls }) } => { $..calls }
+        remove { import ReactDOM from 'react-dom' }
+    }
+}
+
+step "The SSR tests import `hydrateRoot` statically from `react-dom/client`. Before, two tests loaded it with `vi.importActual`, for React 17." {
+    file "tests/ssr.test.tsx" {
+        add { import { hydrateRoot } from 'react-dom/client' }
+        rewrite { const { hydrateRoot } = await vi.importActual<…>(…) } => { }
+        replace { 'ssr behavior with react 18+' } => { 'ssr behavior' }
+    }
+}
+
+step "The step name in the Test Multiple Versions workflow drops `matrix.devtools-skip`. The matrix has no such key." {
+    file ".github/workflows/test-multiple-versions.yml" changed " ${{ matrix.devtools-skip }}" => ""
+}
+
+step "The README removes the link to the guide on calling actions outside a React event handler before React 18." {
+    file "README.md" changed {
+        delete "- [Calling actions outside a React event handler in pre-React 18](https://zustand.docs.pmnd.rs/learn/guides/event-handler-in-pre-react-18).\n"
+    }
+}

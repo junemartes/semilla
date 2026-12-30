@@ -1,0 +1,29 @@
+step "The typings no longer use the ES2015 `Promise` type. A local `Thenable<R>` interface takes its place in two validation function signatures." {
+    step "The new `ajv.Thenable<R>` interface declares only `then`, with optional fulfil and reject callbacks. TypeScript code can thus not call `catch` on this type. The reject callback types `error` as an explicit `any`." {
+        file "lib/ajv.d.ts" {
+            add interface Thenable
+        }
+    }
+    step "`ValidateFunction` and `SchemaValidateFunction` now return `boolean | Thenable<boolean>` instead of `boolean | Promise<boolean>`." {
+        file "lib/ajv.d.ts" {
+            rewrite { Promise<boolean> } => { Thenable<boolean> }
+        }
+    }
+}
+
+step "`removeSchema` now declares a `void` return and `errorsText` a `string` return. Before, neither had a return type, so both were implicitly `any`." {
+    file "lib/ajv.d.ts" {
+        in fn removeSchema { add { : void } }
+        in fn errorsText { add { : string } }
+    }
+}
+
+step "The callback that `loadSchema` receives now types `err` as `Error` and `schema` as `Object`. Before, both were implicitly `any`." {
+    file "lib/ajv.d.ts" {
+        replace { (err, schema) => any } => { (err: Error, schema: Object) => any }
+    }
+}
+
+step "The `test-ts` script now compiles `lib/ajv.d.ts` for ES5 instead of ES2015. It also sets `--noImplicitAny`, so the check fails on an implicit `any`." {
+    file "package.json" changed "tsc --target ES2015 lib/ajv.d.ts" => "tsc --target ES5 --noImplicitAny lib/ajv.d.ts"
+}

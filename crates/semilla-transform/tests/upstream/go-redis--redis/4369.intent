@@ -1,0 +1,17 @@
+step "`Cmd.Uint64` and `Cmd.Uint64Slice` now return an error for a negative RESP integer reply. Before, they cast it to a huge `uint64` with no error, so `-1` gave 18446744073709551615. `Uint64Slice` returns no slice when one element is negative. Non-negative integers convert as before." {
+    file "command.go" {
+        in fn toUint64 {
+            // `toUint64` formats a negative `int64` as decimal text and calls itself. `strconv.ParseUint` then gives the same "invalid syntax" error as for a bulk string.
+            add { if val < 0 { … } }
+        }
+    }
+}
+
+step "`TestCmdHelpersRESP3NumberReply` gets three rows for RESP integer replies. Each listed helper must give the same result as for the same number in a bulk string." {
+    file "command_resp3_number_test.go" {
+        in fn TestCmdHelpersRESP3NumberReply {
+            // For `-1` the rows check `Int`, `Int64` and `Uint64`. For `42` they check `Uint64`. For the array of `42` and `-1` they check `Int64Slice` and `Uint64Slice`.
+            add { {":-1\r\n", …}, … {"*2\r\n:42\r\n:-1\r\n", …} }
+        }
+    }
+}

@@ -1,0 +1,11 @@
+step "`operator<<` for a `Column` now writes `getBytes()` bytes, so text after an embedded `\\0` reaches the stream. Before, the output stopped at the first `\\0`. The new unformatted `write` also ignores the stream width and fill, which the old insertion applied." {
+    file "src/Column.cpp" {
+        replace { aStream << $text; } => { aStream.write($text, aColumn.getBytes()); }
+    }
+}
+
+step "The new test `Column.stream` inserts a 19-byte `std::string` with an embedded `\\0` into an in-memory database. It reads the value back through `operator<<` into a `std::stringstream`. It expects the streamed content to equal the whole original string." {
+    file "tests/Column_test.cpp" {
+        add fn TEST after { TEST(Column, getName) { … } }
+    }
+}

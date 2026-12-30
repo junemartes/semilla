@@ -1,0 +1,59 @@
+step "Parse the empty object `{}` and the empty array `[]` correctly. Before, both start functions went past the closing bracket but then set `*more` to 1. Now they return at once, so `*more` stays 0." {
+    file "include/flatcc/flatcc_json_parser.h" {
+        in fn flatcc_json_parser_object_start {
+            replace {
+                *more = 0;
+                buf = $space;
+            } => {
+                *more = 0;
+                return $space;
+            }
+        }
+        in fn flatcc_json_parser_array_start {
+            replace {
+                *more = 0;
+                buf = $space;
+            } => {
+                *more = 0;
+                return $space;
+            }
+        }
+    }
+}
+step "Set `*more` to 0 when the input does not start with the expected `{` or `[`. Before, the object and array start functions reported the error and did not write `*more`." {
+    file "include/flatcc/flatcc_json_parser.h" {
+        in fn flatcc_json_parser_object_start {
+            replace {
+                return flatcc_json_parser_set_error($..error);
+            } => {
+                *more = 0;
+                return flatcc_json_parser_set_error($..error);
+            }
+        }
+        in fn flatcc_json_parser_array_start {
+            replace {
+                return flatcc_json_parser_set_error($..error);
+            } => {
+                *more = 0;
+                return flatcc_json_parser_set_error($..error);
+            }
+        }
+    }
+}
+step "Generate a global scope parser that compiles when the schema has no enum or union types to look up. Before, the generated function set `*more`, which it does not declare. It also had no closing brace." {
+    file "src/compiler/codegen_c_json_parser.c" {
+        in fn gen_global_scope_parser {
+            remove { println(out, "*more = 0;"); }
+            replace { println(out, "return buf; /* unmatched; */"); println(out, ""); } => { println(out, "return buf; /* unmatched; */"); unindent(); println(out, "}"); }
+        }
+    }
+}
+step "Make the generated `prefix` branch of the key trie compare `w` with the tag of key `x`. Before, when `x` was not the first key of the range, the lookup of key `x - 1` overwrote that tag. The generated comments of this branch now also name key `x`." {
+    file "src/compiler/codegen_c_json_parser.c" {
+        in fn gen_trie {
+            in stmt { if (y > b) } {
+                move { get_dict_tag(&trie->dict[x], pos, &tag, &mask, &name, &len); } to before { println(out, "if (w == 0x%"PRIx64") { /* prefix \"%.*s\" */", …); }
+            }
+        }
+    }
+}

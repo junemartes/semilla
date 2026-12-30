@@ -1,0 +1,19 @@
+step "`Value.Diff` now escapes each object key in an edit path: `~` becomes `~0` and `/` becomes `~1`. `Value.Patch` decodes these escapes. Before, a key with `/`, `~0`, or `~1` could make `Patch` throw or change the wrong property." {
+    step "Import the existing `EncodeFragment` function from the schema engine." {
+        file "src/value/delta/diff.ts" {
+            add { import { EncodeFragment } from '../../schema/engine/_pathing.ts' }
+        }
+    }
+    step "Insert, update, and delete paths of object properties encode the new key. A key with `~` now gives a different path string, such as `/a~0b` for `a~b`. Each object level encodes only its own key, so no key is encoded twice. The unsafe-key check still reads the raw key." {
+        file "src/value/delta/diff.ts" {
+            in fn FromObject {
+                rewrite { `${path}/${key}` } => { `${path}/${EncodeFragment(key)}` }
+            }
+        }
+    }
+}
+step "A new test applies the diff with `Value.Patch` and expects the target value. It covers insert, update, and delete for the keys `a/b`, `a~b`, `a~1b`, and `~/`. Each case runs at the root and inside `{ outer: [ … ] }`." {
+    file "test/typebox/runtime/value/delta/diff.ts" {
+        add { Test('Should round trip slash and tilde property keys', …) }
+    }
+}

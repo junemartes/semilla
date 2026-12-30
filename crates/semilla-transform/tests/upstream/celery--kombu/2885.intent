@@ -1,0 +1,62 @@
+step "A forked child that closes an inherited Redis channel no longer reads the parent's pending BRPOP reply. It also no longer deletes the parent's auto-delete fanout bindings. In the process that created the channel, `close` behaves as before." {
+    step "Each channel records the PID of the process that creates it. The fork check in `close` uses this PID, not a PID of the Redis connection." {
+        file "kombu/transport/redis.py" {
+            in fn __init__ in class Channel {
+                add { self._owner_pid = os.getpid() }
+            }
+        }
+    }
+    step "`close` treats the channel as forked when the recorded PID differs from the current PID. A forked channel skips `_brpop_read` even when `_in_poll` is set. This prevents the child from blocking on the inherited socket." {
+        file "kombu/transport/redis.py" {
+            in fn close in class Channel {
+                add { forked = self._owner_pid != os.getpid() }
+                add comment "# Only the owning process may consume the pending BRPOP response." before { if self._in_poll: … }
+                replace { self._in_poll } => { self._in_poll and not forked }
+            }
+        }
+    }
+    step "A forked channel also skips `queue_delete` for its auto-delete fanout queues. The rest of `close` still runs in the child, including pool disconnection and `virtual.Channel.close`." {
+        file "kombu/transport/redis.py" {
+            in fn close in class Channel {
+                replace { client is not None } => { client is not None and not forked }
+            }
+        }
+    }
+}
+
+step "The unit tests cover `close` for both a forked channel and an owned channel. They fake a fork by setting `_owner_pid` to the current PID plus one, so no real process forks." {
+    step "A new test closes a forked channel, with and without a pending BRPOP. It checks that neither `queue_delete` nor `_brpop_read` is called. The channel must still be closed, removed from the poller cycle, and its client connection disconnected." {
+        file "t/unit/transport/test_redis.py" {
+            add fn test_close_in_fork_skips_autodelete_fanout_queues
+        }
+    }
+    step "A second new test closes a forked channel with a pending BRPOP. It checks that the connection is disconnected and the queued BRPOP data stays unread." {
+        file "t/unit/transport/test_redis.py" {
+            add fn test_close_in_poll_skips_read_in_forked_process        }
+    }
+    step "`test_close_in_poll` now sets `_in_poll` to the connection instead of `True`. It also deletes the `pid` attribute of the mock connection before `close`, and it still expects the data to be read." {
+        file "t/unit/transport/test_redis.py" {
+            in fn test_close_in_poll {
+                add { del conn1.pid }
+                replace { c._in_poll = True } => { c._in_poll = conn1 }
+            }
+        }
+    }
+    step "`test_close_when_in_poll_read_fails` now sets `_in_poll` to the client connection instead of `True`. It now also asserts that `_brpop_read` is called exactly once." {
+        file "t/unit/transport/test_redis.py" {
+            in fn test_close_when_in_poll_read_fails {
+                replace { chan._in_poll = True } => { chan._in_poll = chan.client.connection }
+                replace { chan._brpop_read = _brpop_read } => { chan._brpop_read = Mock(side_effect=_brpop_read) }
+                add { chan._brpop_read.assert_called_once_with() }
+            }
+        }
+    }
+    step "The mock Redis connection now stores the PID of its creating process in `pid`. The production change does not read this attribute." {
+        file "t/unit/transport/test_redis.py" {
+            add { import os } after { import importlib }
+            in class _sconnection {
+                in fn __init__ { add { self.pid = os.getpid() } }
+            }
+        }
+    }
+}

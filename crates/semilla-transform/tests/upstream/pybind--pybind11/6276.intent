@@ -1,0 +1,276 @@
+step "Loading a Python sequence into a `std::array` of plain elements now assigns the elements in a loop. Before, each fixed-size array was built from an `index_sequence` of `Size` elements, which compiles very slowly for a large `Size` (#5765). Arrays of other elements, such as `std::string`, and custom fixed-size arrays keep that construction and its compile cost." {
+        step "The new trait `is_plain_array_element` is true for scalars, for `std::complex` of an arithmetic type, and for nested `std::array`s of these. It is false for every other class type, also for a trivially copyable one. The header includes `<complex>` itself, so the result does not depend on an include of `pybind11/complex.h`." {
+          file "include/pybind11/stl.h" changed {
+            insert "#include <complex>\n" before "#include <deque>\n"
+            insert "// The element types for which `array_caster` assigns the elements of a `std::array`, instead of
+// constructing them: types for which that makes no difference.
+// * Scalar types, which have no constructors, assignment operators or destructors.
+// * `std::complex` of an arithmetic type. It is matched here, not through a trait that
+//   pybind11/complex.h specializes: the result must not depend on the headers included.
+// * `std::array`s of such types.
+// Other class types are always constructed. Type traits cannot identify the ones for which
+// assigning would be equivalent: they miss constructor templates that take over from the copy
+// and move constructors, and the difference between direct- and copy-initialization.
+template <typename T>
+struct is_plain_array_element : std::is_scalar<T> {};
+template <typename T>
+struct is_plain_array_element<std::complex<T>> : std::is_arithmetic<T> {};
+template <typename T, size_t N>
+struct is_plain_array_element<std::array<T, N>> : is_plain_array_element<T> {};
+
+" before "template <typename ArrayType, typename Value, bool Resizable, size_t Size = 0>\nstruct array_caster {\n"
+          }
+        }
+        step "The two-argument `convert_elements` now only selects the path at compile time. A resizable array always takes the assignment path. A fixed-size array takes it only if it is exactly `std::array<Value, Size>` with a plain `Value`. The element caster must also yield `Value` itself, and that result must be assignable to an element, which excludes `const` elements." {
+          file "include/pybind11/stl.h" changed {
+            insert "    // On the heap because `ArrayType` is not necessarily default constructible.\n" before "    std::unique_ptr<ArrayType> value;\n"
+            replace "    // Both `convert_elements` overloads index `l` up to a size that is determined only once,
+    // rather than iterating over `l`: the accesses stay in bounds even if the length of `l`
+    // changes underneath (e.g. if another thread resizes a list in a free-threaded build).
+
+    template <bool R = Resizable, enable_if_t<R, int> = 0>
+" => "    // A `std::array` is aggregate-initialized from a temporary `std::vector`, which needs an
+    // `index_sequence` of `Size` elements: very slow to compile for large `Size` (#5765).
+    // Assigning to the elements of a default-constructed array avoids that, but is used only
+    // for the `Value` types for which it makes no difference: `is_plain_array_element`.
+    // (In general it does: `boost::multi_array`, for example, does not resize on assignment.)
+    // It is also used only for `std::array` itself: another `ArrayType` does not need to have a
+    // default constructor or a mutable `operator[]`.
+"
+            replace "        auto l = reinterpret_borrow<sequence>(seq);
+        const size_t size = l.size();
+        value.reset(new ArrayType{});
+" => "        // Not in class scope: a `value_conv` that is only used for `cast()` does not need to
+        // have a `cast_op_type`.
+        using value_cast_op_type = typename value_conv::template cast_op_type<Value &&>;
+        // The caster also has to yield a `Value`, rather than something that converts to it, and
+        // the assignment has to be possible: it is not for a `std::array` of `const` elements.
+        using assign_elements = bool_constant<
+            Resizable
+            || (std::is_same<ArrayType, std::array<Value, Size>>::value
+                && is_plain_array_element<Value>::value
+                && std::is_same<remove_cv_t<remove_reference_t<value_cast_op_type>>,
+                                remove_cv_t<Value>>::value
+                && std::is_assignable<Value &, value_cast_op_type>::value)>;
+        return convert_elements(seq, convert, assign_elements{});
+    }
+
+"
+          }
+        }
+        step "`make_array` now creates the storage of the assignment path. For a resizable array it still calls `new ArrayType{}` and then `resize(size)`, so an initializer-list constructor stays usable. For a fixed-size array it returns `nullptr` when `size` differs from `Size`." {
+          file "include/pybind11/stl.h" changed {
+            replace "        // Using `resize` to preserve the behavior exactly as it was before PR #5305
+        // For the `resize` to work, `Value` must be default constructible.
+        // For `std::valarray`, this is a requirement:
+        // https://en.cppreference.com/w/cpp/named_req/NumericType
+" => "    // Returns storage for `size` elements, or `nullptr` if `size` is not acceptable.
+    static std::unique_ptr<ArrayType> make_array(size_t size, std::true_type /*Resizable*/) {
+        // Custom resizable arrays may rely on an initializer-list constructor.
+        std::unique_ptr<ArrayType> array(new ArrayType{});
+        array->resize(size);
+        return array;
+    }
+    static std::unique_ptr<ArrayType> make_array(size_t size, std::false_type /*Resizable*/) {
+        return std::unique_ptr<ArrayType>(size == Size ? new ArrayType() : nullptr);
+    }
+
+"
+          }
+        }
+        step "Both paths now share one element loop, `load_elements`. The loop of the former resizable overload stays in its place and becomes the body of this function. It passes each loaded caster to a `sink` callback, which stores the element. The first item that fails to load still ends the load with `false`." {
+          file "include/pybind11/stl.h" changed {
+            replace "        value->resize(size);\n" => "    // Loads the items of `l` one by one and passes each loaded caster to `sink(i, conv)`.
+    // Indexes `l` up to `size`, which the caller determines only once, rather than iterating
+    // over `l`: the accesses stay in bounds even if the length of `l` changes underneath (e.g.
+    // if another thread resizes a list in a free-threaded build).
+    template <typename Sink>
+    bool load_elements(const sequence &l, size_t size, bool convert, Sink &&sink) {
+"
+            replace "            // Constructed before the item is fetched.\n" => "            // Before the item is fetched, as when iterating over `l`.\n" after "        value->resize(size);\n        value_casters.clear();\n        for (size_t i = 0; i < size; i++) {\n"
+            replace "            (*value)[i] = cast_op<Value &&>(std::move(conv));\n" => "            sink(i, std::move(conv));\n"
+          }
+        }
+        step "The assignment path is a new overload with a `std::true_type` tag. It returns `false` when `make_array` gives no storage, which is the case for a wrong length. It fills a local `result` and stores it in `value` only after all elements load. Before, a failed element left a partly filled resizable array in `value`." {
+          file "include/pybind11/stl.h" changed {
+            replace "    template <bool R = Resizable, enable_if_t<!R, int> = 0>\n" => "    bool convert_elements(handle seq, bool convert, std::true_type /*assign_elements*/) {
+        auto l = reinterpret_borrow<sequence>(seq);
+        const size_t size = l.size();
+        auto result = make_array(size, bool_constant<Resizable>{});
+        if (!result) {
+            return false;
+        }
+        if (!load_elements(l, size, convert, [&](size_t i, value_conv &&conv) {
+                (*result)[i] = cast_op<Value &&>(std::move(conv));
+            })) {
+            return false;
+        }
+        value = std::move(result);
+        return true;
+    }
+
+"
+          }
+        }
+        step "The former fixed-size overload stays the construction path, selected by a `std::false_type` tag. It still rejects a wrong length first, collects the elements in a `std::vector`, and constructs the array from that vector. Its own copy of the loop becomes a call of `load_elements`." {
+          file "include/pybind11/stl.h" changed {
+            replace "    bool convert_elements(handle seq, bool convert) {\n" => "    bool convert_elements(handle seq, bool convert, std::false_type /*assign_elements*/) {\n" after "    template <bool R = Resizable, enable_if_t<!R, int> = 0>\n"
+            delete "        // The `temp` storage is needed to support `Value` types that are not
+        // default-constructible.
+        // Deliberate choice: no template specializations, for simplicity, and
+        // because the compile time overhead for the specializations is deemed
+        // more significant than the runtime overhead for the `temp` storage.
+"
+            replace "        value_casters.clear();
+        for (size_t i = 0; i < size; i++) {
+            // Constructed before the item is fetched.
+            typename element_casters<Value>::slot slot(value_casters);
+            value_conv &conv = slot.caster;
+            const object item = l[i]; // Keeps the item alive while `conv` is in use.
+            if (!conv.load(item, convert)) {
+                return false;
+            }
+            temp.emplace_back(cast_op<Value &&>(std::move(conv)));
+        }
+" => "        if (!load_elements(l, size, convert, [&](size_t, value_conv &&conv) {
+                temp.emplace_back(cast_op<Value &&>(std::move(conv)));
+            })) {
+            return false;
+        }
+"
+        }
+    }
+}
+
+step "New C++ bindings in the test module `stl` give each path of `array_caster` a test input." {
+    file "tests/test_stl.cpp" {
+        step "The test file includes the headers that the new bindings use. `pybind11/complex.h` supplies the caster for the `std::complex` elements." {
+            add { #include <pybind11/complex.h> }
+            add {
+                #include <array>
+                #include <complex>
+                #include <initializer_list>
+                #include <numeric>
+            }
+            add { #include <valarray> }
+        }
+        step "Compile-time checks fix the result of `is_plain_array_element`. It must be true for `int`, an enum, a pointer, `std::complex<double>`, and a nested array of `std::complex<float>`. It must be false for `std::string`, `NoDefaultCtor`, and an array of `std::string`." {
+            in fn TEST_SUBMODULE {
+                add { enum class ArrayElementEnum {}; … static_assert(!py::detail::is_plain_array_element<std::array<std::string, 2>>::value, ""); }
+            }
+        }
+        step "Five element classes must be constructed, because assignment or a default constructor would fail or give a different value. Each binding for them returns the `val` of the two elements. `load_array_enum` returns the two enum values as integers and covers the assignment path." {
+            step "`CtorTemplateLvalue` has a constructor template that takes over construction from a non-const lvalue and adds 100. The value thus shows that the element was constructed. `array_element_vals` reads the `val` of both elements." {
+                add struct CtorTemplateLvalue before { int pass_std_vector_int(const std::vector<int> &v) { … } }
+                add fn array_element_vals before { int pass_std_vector_int(const std::vector<int> &v) { … } }
+            }
+            in fn TEST_SUBMODULE {
+                step "`NotCopyAssignable` has a deleted copy assignment. The copy assignment of `AssignIsNoOp` does nothing. The default constructor of `ThrowingDefaultCtor` throws." {
+                    add struct NotCopyAssignable
+                    add struct AssignIsNoOp
+                    add struct ThrowingDefaultCtor
+                }
+                step "`NoDefaultCtor` gets an `int` constructor in Python, so a test can pass a list of them." {
+                    replace { py::class_<NoDefaultCtor>(m, "NoDefaultCtor") } => { py::class_<NoDefaultCtor>(m, "NoDefaultCtor").def(py::init<int>()) }
+                }
+                add { py::enum_<ArrayElementEnum>(m, "ArrayElementEnum"); … m.def("load_array_ctor_template_lvalue", &array_element_vals<CtorTemplateLvalue>); }
+            }
+        }
+        step "`CastOnlyElement` has a caster with `cast` only, with no `load` and no `cast_op_type`. A function that returns an array of it must still compile." {
+            add struct CastOnlyElement
+            add { namespace PYBIND11_NAMESPACE { namespace detail { template <> struct type_caster<CastOnlyElement> { … }; } } }
+            in fn TEST_SUBMODULE { add { m.def("cast_array_cast_only_element", …); } }
+        }
+        step "The nested bindings cover arrays of `std::complex<double>` arrays and arrays of `std::string` arrays. `std::array<const int, 2>` is an opaque type, and an array of it must be constructed because its elements cannot be assigned." {
+            add { using OpaqueConstIntArray = std::array<const int, 2>; }
+            add { PYBIND11_MAKE_OPAQUE(OpaqueConstIntArray) }
+            in fn TEST_SUBMODULE { add { py::class_<OpaqueConstIntArray>(m, "OpaqueConstIntArray"); … m.def("nested_array_cast_sequence", …); } }
+        }
+        step "`sum_large_array` loads a `std::array<int, 102400>`, the size from #5765, and returns the sum of its elements." {
+            in fn TEST_SUBMODULE { add { m.def("sum_large_array", …); } }
+        }
+        step "Two custom array types use `array_caster` directly." {
+            step "`FixedArray3` has no default constructor and no `operator[]`, so the caster can only construct it from a braced list." {
+                add struct FixedArray3
+                add { namespace PYBIND11_NAMESPACE { namespace detail { template <> struct type_caster<FixedArray3> : array_caster<FixedArray3, double, false, 3> {}; } } }
+                in fn TEST_SUBMODULE { add { m.def("fixed_array3_cast_sequence", …); } }
+            }
+            step "`ResizableArray` has an initializer-list constructor and no default constructor, so `new ArrayType{}` must keep its braces." {
+                add struct ResizableArray
+                add { namespace PYBIND11_NAMESPACE { namespace detail { template <> struct type_caster<ResizableArray> : array_caster<ResizableArray, int, true> {}; } } }
+                in fn TEST_SUBMODULE { add { m.def("load_resizable_array", …); } }
+            }
+        }
+    }
+}
+
+step "The Python tests check the values and the errors of each path." {
+    file "tests/test_stl.py" {
+        step "New assertions extend two existing tests. A generator of two `NoDefaultCtor` objects now loads into `arr`. A list with a wrong second item raises `TypeError` and leaves `arr` unchanged. A `std::valarray` loads from a generator and from an empty list, and `[1, \"x\"]` raises `TypeError`." {
+            in fn test_array_no_default_ctor {
+                add {
+                    lst.arr = (m.NoDefaultCtor(i) for i in (5, 6))
+                    assert [e.val for e in lst.arr] == [5, 6]
+                    with pytest.raises(TypeError):
+                        lst.arr = [m.NoDefaultCtor(7), 8]
+                    assert [e.val for e in lst.arr] == [5, 6]
+                }
+            }
+            in fn test_valarray {
+                add { assert m.valarray_cast_sequence(i * i for i in range(4)) == [0, 1, 4, 9] … with pytest.raises(TypeError): … }
+            }
+        }
+        step "New tests cover the new bindings." {
+            step "`test_array_element_types` loads two items of each of the five classes and compares the values. `CtorTemplateLvalue` must give 101 and 102, which proves construction. One item, or a wrong second item, raises `TypeError`." {
+                add fn test_array_element_types
+            }
+            step "The cast-only array returns `[1, 2]`. The nested arrays return their input as lists, and a too short inner sequence raises `TypeError`. The array of the opaque `const int` array gives the sum 7." {
+                add fn test_array_cast_only_element
+                add fn test_array_nested
+            }
+            step "The 102400 integers of `range(size)` give the right sum. One item too few, or a string as the last item, raises `TypeError`." {
+                add fn test_array_large
+            }
+            step "Both custom array types load `[1, 2, 3]`. The fixed-size one raises `TypeError` for two items." {
+                add fn test_array_custom_type
+                add fn test_array_custom_resizable_type
+            }
+        }
+        step "The tests for a sequence that changes its length now run with three loaders: enum array, `std::valarray`, and `NoDefaultCtor` array. Before, they ran with an `int` array and `std::valarray`. An `int` array now takes the assignment path, so the `NoDefaultCtor` array covers the construction path." {
+            step "Each entry of `ARRAY_CASTER_LOADS` now also gives the item type and the array size." {
+                move { ARRAY_CASTER_LOADS = [m.array_cast_sequence, m.valarray_cast_sequence] } to before { class SequenceWithChangingLen: … } {
+                    replace { ARRAY_CASTER_LOADS = [m.array_cast_sequence, m.valarray_cast_sequence] } => {
+                        # (load, item_type, size): one entry for each of the element loops in `array_caster`.
+                        ARRAY_CASTER_LOADS = [
+                            pytest.param(m.load_array_enum, m.ArrayElementEnum, 2, id="array_assign"),
+                            pytest.param(m.valarray_cast_sequence, int, 3, id="valarray"),
+                            pytest.param(
+                                m.load_array_no_default_ctor, m.NoDefaultCtor, 2, id="array_construct"
+                            ),
+                        ]
+                    }
+                }
+                rewrite { "load" } => { ("load", "item_type", "size") }
+            }
+            step "The length test builds `size + 1` items and reports a length of `size`, then one less or one more. It expects exactly the first `size` items and indexes." {
+                in fn test_array_caster_len_changes {
+                    replace { (load, len_change) } => { (load, item_type, size, len_change) }
+                    replace { seq = SequenceWithChangingLen(list(range(4)), [3, 3 + len_change]) } => { items = [item_type(i) for i in range(size + 1)]
+                        seq = SequenceWithChangingLen(items, [size, size + len_change]) }
+                    rewrite { [0, 1, 2] } => { list(range(size)) }
+                }
+            }
+            step "The test with too few items builds `size - 1` items and still expects `IndexError` at the last index." {
+                in fn test_array_caster_len_exceeds_items {
+                    replace { (load) } => { (load, item_type, size) }
+                    replace { seq = SequenceWithChangingLen([0, 1], [3]) } => { items = [item_type(i) for i in range(size - 1)]
+                        seq = SequenceWithChangingLen(items, [size]) }
+                    replace { [0, 1, 2] } => { list(range(size)) }
+                }
+            }
+            step "A new test loads from a sequence that creates each item on access and keeps no reference to it. The loaded values must still be correct." {
+                add fn test_array_caster_items_created_on_the_fly
+            }
+        }
+    }
+}

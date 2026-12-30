@@ -1,0 +1,45 @@
+step "Fix the batched path of uv__udp_sendmsgv, used when count is more than 1. Before, i advanced while a batch was prepared and again by the number sent. With 61 datagrams labelled 0 to 60, it sent 0-19 and 40-59, then returned 40." {
+    file "src/unix/udp.c" {
+        in fn uv__udp_sendmsgv {
+            step "Each batch size n is now the remaining count, limited to the 20 slots of m. It is set before the preparation loop." {
+                replace { $keep1 unsigned int n; } => { unsigned int j, k, n; $keep1 }
+                add { n = count - i;
+                      if (n > ARRAY_SIZE(m))
+                          n = ARRAY_SIZE(m); } before { for (n = 0; …) … }
+            }
+            step "The new index j reads the input and k fills m, so preparation leaves i unchanged. Only the number that the send call reports as sent now advances i. After a partial send, the same call now tries again from the first unsent datagram, also when count is 20 or less." {
+                replace { for (n = 0; i < count && n < ARRAY_SIZE(m); i++, n++) $body } => { for (j = i, k = 0; k < n; j++, k++) $body }
+                replace { uv__udp_prep_pkt(&m[n].msg_hdr, bufs[i], nbufs[i], addrs[i]) } => { uv__udp_prep_pkt(&m[k].msg_hdr, bufs[j], nbufs[j], addrs[j]) }
+            }
+        }
+    }
+}
+
+step "Add two tests that send 61 one-byte datagrams, numbered 0 to 60, over loopback with uv_udp_try_send2. The server checks that the numbers arrive in order with no gap." {
+    file "test/test-udp-try-send.c" {
+        step "The receive callback expects one byte that equals the count of datagrams received before it. It closes both handles after 61 datagrams." {
+            add macro BATCH_DATAGRAMS
+            add var batch_received
+            add fn batch_recv_cb
+        }
+        step "The shared helper calls uv_udp_try_send2 again from the returned offset until all 61 are sent. Each of these calls must return more than 0 and at most the remaining count. In partial mode, datagram 5 first holds 64 KiB. The first call must return 5, and a retry from datagram 5 must return UV_EMSGSIZE. The helper then restores that datagram." {
+            add fn try_send2_batches
+        }
+        step "udp_try_send2_many runs the helper with all datagrams valid. udp_try_send2_partial runs it with the oversized datagram, where the old code returned 25 instead of 5." {
+            add { TEST_IMPL(udp_try_send2_many) { … } }
+            add { TEST_IMPL(udp_try_send2_partial) { … } }
+        }
+    }
+    file "test/test-list.h" {
+        step "Register both tests in the declarations and in the task list." {
+            replace { TEST_DECLARE (udp_try_send) } => {
+                TEST_DECLARE (udp_try_send)
+                TEST_DECLARE (udp_try_send2_many)
+                TEST_DECLARE (udp_try_send2_partial) }
+            replace { TEST_ENTRY (udp_try_send) } => {
+                TEST_ENTRY (udp_try_send)
+                TEST_ENTRY (udp_try_send2_many)
+                TEST_ENTRY (udp_try_send2_partial) }
+        }
+    }
+}

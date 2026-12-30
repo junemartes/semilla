@@ -1,0 +1,165 @@
+step "Stop allowing interpreted subclasses of `WebSocketDataQueue` and `WebSocketReader` in the mypyc build. An interpreted Python class that inherits from one of the compiled classes now fails with a `TypeError`. The pure-Python build still accepts such subclasses. The message says that only the tests needed the option." {
+    file "aiohttp/_websocket/reader.py" {
+        remove { @mypyc_attr(allow_interpreted_subclasses=True) }
+        replace { @mypyc_attr(allow_interpreted_subclasses=True, weakrefs=True) } => { @mypyc_attr(weakrefs=True) }
+    }
+}
+
+step "Run the missing-PONG heartbeat test on the real `WebSocketDataQueue`. The test still expects an `ERROR` message with `ServerTimeoutError` and the close code `ABNORMAL_CLOSURE`." {
+    file "tests/test_client_ws_functional.py" {
+        step "Remove the empty subclass `PatchableWebSocketDataQueue` and the import of its base class. The subclass existed only so that a test could patch its methods." {
+            remove { from aiohttp._websocket.reader import WebSocketDataQueue }
+            remove class PatchableWebSocketDataQueue
+        }
+        in fn test_heartbeat_no_pong_concurrent_receive {
+            step "Stop replacing the queue class in `aiohttp.web_ws` and `aiohttp.client`. The server and the client now create their normal queues." {
+                replace {
+                    with mock.patch("aiohttp.web_ws.WebSocketDataQueue", PatchableWebSocketDataQueue):
+                        $..body
+                } => { $..body }
+                replace {
+                    with mock.patch("aiohttp.client.WebSocketDataQueue", PatchableWebSocketDataQueue):
+                        $..body
+                } => { $..body }
+            }
+            step "Stop replacing `feed_eof` with a mock that does nothing, on both sides. If the connection closes during the test, the real `feed_eof` now marks the queue as ended." {
+                replace {
+                    with mock.patch.object(ws._reader, "feed_eof", autospec=True, spec_set=True, return_value=None):
+                        $..body
+                } => { $..body }
+                replace {
+                    with mock.patch.object(resp._reader, "feed_eof", autospec=True, spec_set=True, return_value=None):
+                        $..body
+                } => { $..body }
+            }
+        }
+    }
+}
+
+step "Test the real `WebSocketReader` in the parser tests, without a subclass. The old helper `parse_frame` replaced `_handle_frame` with a recorder, so its frames never reached the real handler. The tests that checked its frames now call `_feed_data` and read the state and the queue that the real handler leaves." {
+    file "tests/test_websocket_parser.py" {
+        step "Remove `PatchableWebSocketReader` with its `parse_frame` helper. The fixtures and the tests create and annotate `WebSocketReader` with the same arguments as before." {
+            remove class PatchableWebSocketReader
+            rewrite { PatchableWebSocketReader } => { WebSocketReader }
+        }
+        step "Feed the bytes with `_feed_data`, which returns no frames. The five tests that called `parse_frame` and expect a `WebSocketError` from a bad header still expect it from the same bytes." {
+            rewrite { $p.parse_frame($data) } => { $p._feed_data($data) }
+        }
+        step "Add `assert_frame`, which compares the FIN flag, the opcode, and the compression state of the reader with expected values. It reads the private fields that the header parsing sets, not a returned frame. The tests also import the reader constants that they compare with." {
+            add fn assert_frame
+            replace { from $module import $overhead, WebSocketDataQueue } => {
+                from $module import (
+                    COMPRESSED_FALSE,
+                    COMPRESSED_TRUE,
+                    $overhead,
+                    OP_CODE_TEXT,
+                    WebSocketDataQueue,
+                )
+            }
+        }
+        step "Check uncompressed frames without FIN through the reader state. The payload must be in `_partial`, where the real handler collects the fragments of an unfinished message." {
+            step "A one-byte payload that arrives after its header must give `_partial == b\"1\"`." {
+                in fn test_parse_frame {
+                    replace {
+                        res = $call
+                        fin, opcode, payload, compress = res[0]
+                    } => { $call }
+                    replace { assert (0, 1, b"1", 0) == (fin, opcode, payload, not not compress) } => {
+                        assert_frame(parser, fin=False, opcode=1, compressed=COMPRESSED_FALSE)
+                        assert parser._partial == b"1"
+                    }
+                }
+            }
+            step "An empty frame leaves `_partial` empty, so that check alone cannot show that the frame was handled. The test also expects `_opcode == OP_CODE_TEXT`, which only `_handle_frame` sets." {
+                in fn test_parse_frame_length0 {
+                    replace { fin, opcode, payload, compress = $call[0] } => { $call }
+                    replace { assert (0, 1, b"", 0) == (fin, opcode, payload, not not compress) } => {
+                        assert_frame(parser, fin=False, opcode=1, compressed=COMPRESSED_FALSE)
+                        # Only _handle_frame() sets _opcode, so an empty frame was dispatched.
+                        assert parser._opcode == OP_CODE_TEXT
+                        assert parser._partial == b""
+                    }
+                }
+            }
+            step "A header with the 16-bit length 4, sent in two reads, must give `_partial == b\"1234\"` after the payload read." {
+                in fn test_parse_frame_length2 {
+                    replace {
+                        res = $call
+                        fin, opcode, payload, compress = res[0]
+                    } => { $call }
+                    replace { assert (0, 1, b"1234", 0) == (fin, opcode, payload, not not compress) } => {
+                        assert_frame(parser, fin=False, opcode=1, compressed=COMPRESSED_FALSE)
+                        assert parser._partial == b"1234"
+                    }
+                }
+            }
+            step "A 16-bit length of 32768 must give all 32768 bytes in `_partial` when the payload arrives in one read." {
+                in fn test_parse_frame_length2_multi_byte {
+                    remove { expected_payload = b"1" * 32768 }
+                    replace {
+                        res = $call
+                        fin, opcode, payload, compress = res[0]
+                    } => { $call }
+                    replace { assert (0, 1, expected_payload, 0) == (fin, opcode, payload, not not compress) } => {
+                        assert_frame(parser, fin=False, opcode=1, compressed=COMPRESSED_FALSE)
+                        assert parser._partial == b"1" * 32768
+                    }
+                }
+            }
+            step "The same payload in four reads must stay out of `_partial` until the last read completes the frame. The test checks this after each of the first three payload reads. It no longer checks that the two header reads produce no frame." {
+                in fn test_parse_frame_length2_multi_byte_multi_packet {
+                    remove { expected_payload = b"1" * 32768 }
+                    replace {
+                        assert $flags == []
+                        assert $length == []
+                        assert $part == []
+                        assert parser.parse_frame(b"1" * 8192) == []
+                        assert parser.parse_frame(b"1" * 8192) == []
+                    } => {
+                        $flags
+                        $length
+                        for _ in range(3):
+                            $part
+                            assert parser._partial == b""
+                    }
+                    replace {
+                        res = $call
+                        fin, opcode, payload, compress = res[0]
+                        assert len(payload) == 32768
+                        assert (0, 1, expected_payload, 0) == (fin, opcode, payload, not not compress)
+                    } => {
+                        $call
+                        assert_frame(parser, fin=False, opcode=1, compressed=COMPRESSED_FALSE)
+                        assert parser._partial == b"1" * 32768
+                    }
+                }
+            }
+            step "The length marker 127 selects the 64-bit length field. The test sends the length 4 there and expects `_partial == b\"1234\"`." {
+                in fn test_parse_frame_length4 {
+                    replace { fin, opcode, payload, compress = $call[0] } => { $call }
+                    replace { assert (0, 1, b"1234", 0) == (fin, opcode, payload, compress) } => {
+                        assert_frame(parser, fin=False, opcode=1, compressed=COMPRESSED_FALSE)
+                        assert parser._partial == b"1234"
+                    }
+                }
+            }
+            step "A masked frame must give the unmasked byte `0x01` in `_partial`." {
+                in fn test_parse_frame_mask {
+                    replace { fin, opcode, payload, compress = $call[0] } => { $call }
+                    replace { assert (0, 1, b"\x01", 0) == (fin, opcode, payload, compress) } => {
+                        assert_frame(parser, fin=False, opcode=1, compressed=COMPRESSED_FALSE)
+                        assert parser._partial == b"\x01"
+                    }
+                }
+            }
+        }
+        step "Send valid deflate data in the two compressed-frame tests, because the real handler decompresses a finished message. The old payloads `1` and `1234` were not compressed text. The recorder returned them unchanged." {
+            step "A single compressed frame with FIN must put the decompressed text `1` in the queue." {
+                replace fn test_parse_compress_frame_single
+            }
+            step "A compressed message in two fragments must stay compressed until FIN and arrive as `12345678`. The second fragment now has the continuation opcode 0. The old test sent opcode 1 there, which the real handler rejects after a partial payload. A following text frame without RSV1 must arrive uncompressed as `1234`." {
+                replace fn test_parse_compress_frame_multi
+            }
+        }
+    }
+}

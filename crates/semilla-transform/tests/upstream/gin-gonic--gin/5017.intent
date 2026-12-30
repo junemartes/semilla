@@ -1,0 +1,20 @@
+step "A multipart binding no longer builds a `multipart.FileHeader` from a text value when the key has no uploaded file. A browser sends an unselected file input as such a value. Before, `*multipart.FileHeader` fields became non-nil, slice fields got an empty entry, and `binding:\"required\"` passed. The `Form` binding does not call this method, so it behaves as before." {
+    step "With no file for the key, `TrySet` now returns not set and no error for a file header type. This also applies to non-empty text under that key. A `default=` tag on such a field no longer creates an empty header. For a single header or pointer field, `mapping` then walks the header's own fields, so a `Filename` or `Size` value still fills it." {
+        file "binding/multipart_form_mapping.go" {
+            in fn TrySet {
+                add { if isFileHeaderType(value.Type()) { … } }
+            }
+        }
+    }
+    step "`isFileHeaderType` strips pointers, slices and arrays at any depth, then tests for `multipart.FileHeader`. A self-referencing slice type such as `type T []T` makes this recursion endless. Such a field now overflows the stack, even when the form has nothing under its key." {
+        file "binding/multipart_form_mapping.go" {
+            add fn isFileHeaderType
+        }
+    }
+}
+
+step "A new test sends a file part with an empty filename to value, pointer, slice and array file fields. It expects no error, zero or nil file fields, and a bound `title` text field. It also expects an error for a `required` file pointer." {
+    file "binding/multipart_form_mapping_test.go" {
+        add fn TestFormMultipartBindingEmptyFilePart
+    }
+}

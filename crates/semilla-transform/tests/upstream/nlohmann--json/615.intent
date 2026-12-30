@@ -1,0 +1,46 @@
+step "Remove the built-in std::pair conversions in both directions. The pull request says that the representation of a pair depends on context." {
+    step "A std::pair with a string-like first member no longer converts to JSON. Before, it gave an object with one member, keyed by the first value." {
+        file "src/json.hpp" {
+            remove { template <…> void to_json(BasicJsonType& j, std::pair<CompatibleString, T> const& p) { … } } unlike fn to_json: "the pair overload is gone; the other overload handles a different type and stays unchanged"
+        }
+    }
+    step "JSON no longer converts to such a std::pair. The removed overload threw type_error 302 for a non-object and other_error 502 for a size other than one. The error table in json.hpp still names std::pair for 502." {
+        file "src/json.hpp" {
+            remove { template <…> void from_json(const BasicJsonType& j, std::pair<CompatibleString, T>& p) { … } } unlike fn from_json: "the pair overload is gone; the object overload handles map-like types"
+        }
+    }
+    step "Remove the test of the pair round trip and the tests of errors 302 and 502 for pair conversion." {
+        file "test/src/unit-constructor1.cpp" {
+            remove { SECTION("std::pair<CompatibleString, T>") { … } }
+            remove { SECTION("std::pair<CompatibleString, T> with error") { … } }
+        }
+    }
+}
+
+step "The conversion from a JSON object to a map-like container now inserts into the target. Before, it replaced the target with a new container, so this changes the result for a non-empty target. get() passes an empty value to from_json, so its result for such a container does not change." {
+    file "src/json.hpp" {
+        step "Each converted member goes straight into the target, with no temporary vector. Existing entries now stay. In a std::map, an existing key keeps its old value, not the JSON value." {
+            remove { std::vector<value_type> v; }
+            remove { v.reserve(j.size()); }
+            replace { inner_object->end(), std::back_inserter(v) } => { inner_object->end(),
+                std::inserter(obj, obj.begin()) }
+        }
+        step "Remove the final assignment that replaced the target. If a value conversion throws, the target now keeps the members that were inserted before the failure." {
+            remove { obj = CompatibleObjectType(…); }
+        }
+        step "The lambda builds each value_type with parentheses instead of braces, from the same key and converted value." {
+            replace {
+                return value_type
+                {
+                    p.first,
+                    p.second
+                    .template get<typename CompatibleObjectType::mapped_type>()};
+            } => {
+                return value_type(
+                    p.first,
+                    p.second
+                    .template get<typename CompatibleObjectType::mapped_type>());
+            }
+        }
+    }
+}

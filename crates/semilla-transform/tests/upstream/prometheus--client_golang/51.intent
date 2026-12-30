@@ -1,0 +1,23 @@
+step "`SampleValue.String` now writes each finite value as a decimal number without an exponent. It uses the fewest digits that give back the same `float64`. Before, `fmt.Sprint` wrote very large and very small values in exponent form." {
+    file "model/samplevalue.go" {
+        add { "strconv" } after { "fmt" }
+        in fn String {
+            replace { fmt.Sprint($a) } => { strconv.FormatFloat($a, 'f', -1, 64) }
+        }
+    }
+}
+step "The JSON form of a `SampleValue` is now the `String` result in quotes, because `%s` calls `String`. Before, `%f` wrote each finite value with six decimal places, so for example `1e-7` became `\"0.000000\"`." {
+    file "model/samplevalue.go" {
+        in fn MarshalJSON {
+            replace { `"%f"` } => { `"%s"` }
+        }
+    }
+}
+step "`Timestamp.String` now writes the seconds with only the digits that it needs. Before, it always wrote six decimal places, so one second was `1.000000` and is now `1`. `Timestamp.MarshalJSON` returns this string unquoted, so the JSON output changes too." {
+    file "model/timestamp.go" {
+        replace { "fmt" } => { "strconv" }
+        in fn String {
+            replace { fmt.Sprintf("%f", $a) } => { strconv.FormatFloat($a, 'f', -1, 64) }
+        }
+    }
+}

@@ -1,0 +1,18 @@
+step "With `withCredentials: false`, the `Fetch` transport now passes `credentials: \"same-origin\"` to `fetch()` instead of `\"omit\"`. `false` is the default value of `withCredentials`. So a browser sends cookies with same-origin polls and writes, and stores the cookies of their responses. This matches `XMLHttpRequest`, so cookie-based sticky sessions can work with `Fetch` too. Cross-origin requests still carry no cookies, and `withCredentials: true` still gives `\"include\"`." {
+    file "packages/engine.io-client/lib/transports/polling-fetch.ts" {
+        replace { "omit" } => { "same-origin" }
+        add comment "// same behavior as XMLHttpRequest: cookies are always sent for same-origin requests, and only with\n// `withCredentials: true` for cross-origin requests" before { credentials: … }
+    }
+}
+step "New Node.js tests check which `credentials` value the `Fetch` transport passes to `fetch()`. They do not check any cookie, although their names say that cookies are sent." {
+    step "The test file now also imports `Fetch` from the package, to select it as the only transport." {
+        file "packages/engine.io-client/test/node.js" {
+            add { Fetch } after { Socket }
+        }
+    }
+    step "Before each test, a wrapper replaces the global `fetch()`, records `init.credentials` of each call, and calls the original. After each test, the original `fetch()` comes back. Each test waits for `open`: `withCredentials: false` must give exactly `[\"same-origin\"]`, and `true` exactly `[\"include\"]`." {
+        file "packages/engine.io-client/test/node.js" {
+            add { describe("credentials mode of the fetch() transport", …); }
+        }
+    }
+}

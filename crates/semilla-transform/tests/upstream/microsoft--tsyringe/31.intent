@@ -1,0 +1,83 @@
+step "Split `src/decorators.ts` into one file for each decorator under `src/decorators/`. The message gives tree shaking as the reason. The five public names and the bodies of the decorators stay the same. Imports of `./decorators` now resolve to `src/decorators/index.ts`, so `src/index.ts` and the tests keep their import paths." {
+    step "`index.ts` re-exports the default export of each file under its old name: `autoInjectable`, `inject`, `injectable`, `registry`, and `singleton`. The old module file goes away." {
+        add file "src/decorators/index.ts"
+        remove file "src/decorators.ts"
+    }
+    step "`injectable` moves to its own file and becomes the default export. It still stores the constructor parameter types of the class in the shared `typeInfo` map." {
+        add file "src/decorators/injectable.ts"
+        file "src/decorators.ts" {
+            move { export function injectable<T>(): (target: constructor<T>) => void { … } } to file "src/decorators/injectable.ts" { remove { export } }
+        }
+    }
+    step "`singleton` moves to its own file and becomes the default export. It now imports `injectable` from `./injectable`, because the two functions no longer share a module." {
+        add file "src/decorators/singleton.ts"
+        file "src/decorators.ts" {
+            move { export function singleton<T>(): (target: constructor<T>) => void { … } } to file "src/decorators/singleton.ts" { remove { export } }
+        }
+    }
+    step "`autoInjectable` moves to its own file and becomes the default export. It still resolves the missing constructor arguments from the global container. The error text for a dependency that fails to resolve stays the same." {
+        add file "src/decorators/auto-injectable.ts"
+        file "src/decorators.ts" {
+            move { export function autoInjectable(): (target: constructor<any>) => any { … } } to file "src/decorators/auto-injectable.ts" { remove { export } }
+        }
+    }
+    step "`inject` moves to its own file and becomes the default export. It still writes the token for the parameter index into the metadata of the constructor." {
+        add file "src/decorators/inject.ts"
+        file "src/decorators.ts" {
+            move { export function inject … } to file "src/decorators/inject.ts" { remove { export } }
+        }
+    }
+    step "`registry` moves to its own file and becomes the default export. In the type of `registrations`, `;` replaces `,` between the two members, which does not change the type." {
+        add file "src/decorators/registry.ts"
+        file "src/decorators.ts" {
+            move { export function registry(…): (target: any) => any { … } } to file "src/decorators/registry.ts" {
+                remove { export }
+                replace { { token: InjectionToken, options?: RegistrationOptions } } => { { token: InjectionToken; options?: RegistrationOptions; } }
+            }
+        }
+    }
+}
+
+step "Run prettier on the source and the tests. Most of the edits change only spaces and line breaks, which need no statement here. The statements below are the edits that change tokens, and none of them changes behavior." {
+    step "In `resolve`, the parentheses around `registration.instance || (…)` go away in the token branch and the class branch. A singleton still returns its cached instance, or creates and stores one." {
+        file "src/dependency-container.ts" {
+            in fn resolve {
+                rewrite { (registration.instance || $a) } => { registration.instance || $a }
+            }
+        }
+    }
+    step "The condition in `predicateAwareClassFactory` gets a second pair of parentheses. It is still an assignment, not a comparison: it stores the current predicate and branches on it." {
+        file "src/factories.ts" {
+            in fn predicateAwareClassFactory {
+                replace { if (previousPredicate = currentPredicate) { $..b } else { $..c } } => { if ((previousPredicate = currentPredicate)) { $..b } else { $..c } }
+            }
+        }
+    }
+    step "The union type `Provider<T>` gets a leading `|`. Its four members and their order stay the same." {
+        file "src/providers.ts" {
+            replace { export type Provider<T> = $..members; } => { export type Provider<T> = | $..members; }
+        }
+    }
+    step "In the `instanceCachingFactory` test with branching logic, the conditional that the arrow function returns gets parentheses. The test checks the same result." {
+        file "src/__tests__/global-container.test.ts" {
+            replace { instanceCachingFactory(() => useA ? $a : $b) } => { instanceCachingFactory(() => (useA ? $a : $b)) }
+        }
+    }
+}
+
+step "The lint rule `object-curly-spacing` changes from `never` to `always`. TSLint now requires the spaces inside braces that prettier writes, as in `{ singleton: true }`, and reports the old style `{singleton: true}`." {
+    file "tslint.json" changed "\"object-curly-spacing\": [true, \"never\"]" => "\"object-curly-spacing\": [true, \"always\"]"
+}
+
+step "Lay out four arrays in `tslint.json` again, with the same values. No rule changes its behavior here." {
+    step "The arrays of `extends`, `no-inferrable-types`, and `quotemark` now take one line each." {
+        file "tslint.json" changed {
+            replace "[\n    \"tslint-eslint-rules\"\n  ]" => "[\"tslint-eslint-rules\"]"
+            replace "[\n      true,\n      \"ignore-params\",\n      \"ignore-properties\"\n    ]" => "[true, \"ignore-params\", \"ignore-properties\"]"
+            replace "[\n      true,\n      \"double\",\n      \"avoid-escape\"\n    ]" => "[true, \"double\", \"avoid-escape\"]"
+        }
+    }
+    step "The `variable-name` array has one value on each line." {
+        file "tslint.json" changed "[true, \"ban-keywords\", \"check-format\", \"allow-leading-underscore\"]" => "[\n      true,\n      \"ban-keywords\",\n      \"check-format\",\n      \"allow-leading-underscore\"\n    ]"
+    }
+}

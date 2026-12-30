@@ -1,0 +1,46 @@
+step "Fix typos in the Markdown files of the project. Only the wording changes." {
+    step "The README license paragraph now says \"acknowledgments\" instead of the misspelled \"acknolwedgements\"." {
+        file "README.md" changed "acknolwedgements" => "acknowledgments"
+    }
+    step "The TODO note on counted iterators now spells \"regardless\" correctly." {
+        file "TODO.md" changed "regarless" => "regardless"
+    }
+    step "The user guide now spells \"constraints\" correctly. The `view::partial_sum` entry drops a doubled \"the\"." {
+        file "doc/index.md" changed {
+            replace "constraits" => "constraints"
+            replace "is the the result" => "is the result"
+        }
+    }
+    step "The D4128 proposal text gets four spelling fixes and loses one doubled \"the\"." {
+        file "doc/std/D4128.md" changed {
+            replace "consequnces" => "consequences"
+            replace "the the same" => "the same"
+            replace "mutabiliy" => "mutability"
+            replace "refering" => "referring"
+            replace "eample" => "example"
+        }
+    }
+}
+
+step "Fix typos in C++ comments of the library headers and one test. No code changes, so behavior and test checks stay the same." {
+    step "Algorithm comments now spell \"matches\", \"exhausted\", \"recursive\" and \"second\" correctly. The `find_end` line still says \"mininum\"." {
+        text "matchs" => "matches"
+        text "exhaused" => "exhausted"
+        text "recurisve" => "recursive"
+        text "secod" => "second"
+    }
+    step "The `///` documentation in `meta.hpp` drops a doubled \"type\" for `id`. It also fixes \"occurrence\" in two places." {
+        text "returns type type" => "returns type"
+        text "occurance" => "occurrence"
+    }
+    step "Comments in the range, iterator, concept, swap and zip headers get spelling fixes. The \"Apparantly\" typo in `common_iterator.hpp` stays." {
+        text "inadvertant" => "inadvertent"
+        text "generatess" => "generates"
+        text "accomodate" => "accommodate"
+        text "referants" => "referents"
+        text "refences" => "references"
+    }
+    step "A comment in the `sort` action test now spells \"algorithms\" correctly." {
+        text "algoritms" => "algorithms"
+    }
+}

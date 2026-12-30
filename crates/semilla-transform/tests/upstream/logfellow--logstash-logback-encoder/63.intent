@@ -1,0 +1,87 @@
+step "Extract the TCP sending code of `LogstashTcpSocketAppender` into the new abstract class `AbstractLogstashTcpSocketAppender<E>`. The event type becomes the parameter `E`, so an appender for a different event type can use the same code. The queue, the connection, and the error handling work as before." {
+    step "The new file declares the abstract class, which still extends `AppenderBase` and handles connector exceptions. It carries the class comment of the old class. It also declares a private field `pst` that no code sets or reads." {
+        add file "src/main/java/net/logstash/logback/appender/AbstractLogstashTcpSocketAppender.java"
+    }
+    file "src/main/java/net/logstash/logback/appender/LogstashTcpSocketAppender.java" {
+        step "The constants and the connection state move with the same values. The defaults stay port 4560, 30 seconds between connection attempts, 10000 queue entries, and a 100 ms wait for queue space. The queue and the encoder now take `E`. The link in the `encoder` comment now names `java.io.OutputStream` in full." {
+            move { public static final int DEFAULT_PORT = 4560; … protected Encoder<ILoggingEvent> encoder; } to class AbstractLogstashTcpSocketAppender in file "src/main/java/net/logstash/logback/appender/AbstractLogstashTcpSocketAppender.java" {
+                replace { BlockingQueue<ILoggingEvent> } => { BlockingQueue<E> }
+                replace { Encoder<ILoggingEvent> } => { Encoder<E> }
+                text "{@link OutputStream}" => "{@link java.io.OutputStream}"
+            }
+        }
+        step "The encoder accessors move and now take and return `Encoder<E>`. For `LogstashTcpSocketAppender`, `E` is `ILoggingEvent`, so its callers see the same types." {
+            move fn getEncoder to class AbstractLogstashTcpSocketAppender in file "src/main/java/net/logstash/logback/appender/AbstractLogstashTcpSocketAppender.java" {
+                replace { Encoder<ILoggingEvent> } => { Encoder<E> }
+            }
+            move fn setEncoder to class AbstractLogstashTcpSocketAppender in file "src/main/java/net/logstash/logback/appender/AbstractLogstashTcpSocketAppender.java" {
+                replace { Encoder<ILoggingEvent> } => { Encoder<E> }
+            }
+        }
+        step "The encoder setup, `start`, and `stop` move. `start` still reports a missing encoder, port, or host, or an unknown host, and then does not start the appender." {
+            move { protected void encoderInit(OutputStream outputStream) { … } … public void stop() { … } } to class AbstractLogstashTcpSocketAppender in file "src/main/java/net/logstash/logback/appender/AbstractLogstashTcpSocketAppender.java" {
+                replace { new LinkedBlockingQueue<ILoggingEvent>(queueSize) } => { new LinkedBlockingQueue<E>(queueSize) }
+            }
+        }
+        step "`append` moves and now calls the new abstract method `prepareForDeferredProcessing` before it puts the event into the queue. Each subclass must implement this method for its event type. When the queue stays full for the delay limit, `append` still drops the event and adds an info status." {
+            move fn append to class AbstractLogstashTcpSocketAppender in file "src/main/java/net/logstash/logback/appender/AbstractLogstashTcpSocketAppender.java" {
+                replace { ILoggingEvent event } => { E event }
+            }
+        }
+        step "The connection loop, the dispatch loop, and the connector methods move. `dispatchEvents` now takes events of type `E` from the queue. The comment links of `newConnector` and `getSocketFactory` now use full class names. The comment of `dispatchEvents` loses only a trailing space." {
+            move { public final void run() { … } … protected SocketFactory getSocketFactory() { … } } to class AbstractLogstashTcpSocketAppender in file "src/main/java/net/logstash/logback/appender/AbstractLogstashTcpSocketAppender.java" {
+                replace { ILoggingEvent event = queue.take(); } => { E event = queue.take(); }
+                doc fn dispatchEvents
+                doc fn newConnector
+                text "{@link SocketFactory}" => "{@link javax.net.SocketFactory}"
+            }
+        }
+        step "The setters and getters of the connection and queue properties move with no change to their code. Only the comment of `setReconnectionDelay` changes: its link names `Duration` in full." {
+            move { public void setRemoteHost(String host) { … } … public void setQueueSize(int queueSize) { … } } to class AbstractLogstashTcpSocketAppender in file "src/main/java/net/logstash/logback/appender/AbstractLogstashTcpSocketAppender.java" {
+                text "{@link Duration}" => "{@link ch.qos.logback.core.util.Duration}"
+            }
+        }
+    }
+}
+
+step "`LogstashTcpSocketAppender` becomes a small subclass for `ILoggingEvent`. Its class name and its public methods stay available, so existing configurations and `SSLLogstashTcpSocketAppender` need no change." {
+    file "src/main/java/net/logstash/logback/appender/LogstashTcpSocketAppender.java" {
+        step "The class extends the new base class. The base class now supplies `Runnable` and `SocketConnector.ExceptionHandler`. The class comment is now on the base class, and this class has none." {
+            replace { extends AppenderBase<ILoggingEvent> implements Runnable, SocketConnector.ExceptionHandler } => { extends AbstractLogstashTcpSocketAppender<ILoggingEvent> }
+            doc class LogstashTcpSocketAppender
+        }
+        step "The event preparation moves from `append` into the override of `prepareForDeferredProcessing`. It still reads the caller data only when `includeCallerData` is true." {
+            in fn append {
+                move { event.prepareForDeferredProcessing(); if (includeCallerData) { … } } => { prepareForDeferredProcessing(event); } to fn prepareForDeferredProcessing in class LogstashTcpSocketAppender after { private boolean includeCallerData; }
+            }
+        }
+        step "`getPST` moves to the end of the class with the same code. Its comment loses only a trailing space." {
+            move { public PreSerializationTransformer<ILoggingEvent> getPST() { … } } to after { public void setIncludeCallerData(boolean includeCallerData) { … } } {
+                doc fn getPST
+            }
+        }
+        step "`LogstashTcpSocketAppender` no longer uses these imports. They move to the base class with the code that needs them." {
+            move { import java.io.BufferedOutputStream; … import java.net.UnknownHostException; } to file "src/main/java/net/logstash/logback/appender/AbstractLogstashTcpSocketAppender.java"
+            move { import javax.net.SocketFactory; } to file "src/main/java/net/logstash/logback/appender/AbstractLogstashTcpSocketAppender.java"
+            move { import ch.qos.logback.core.AppenderBase; … import ch.qos.logback.core.net.SocketConnector; } to file "src/main/java/net/logstash/logback/appender/AbstractLogstashTcpSocketAppender.java"
+            move { import ch.qos.logback.core.status.ErrorStatus; … import ch.qos.logback.core.util.Duration; } to file "src/main/java/net/logstash/logback/appender/AbstractLogstashTcpSocketAppender.java"
+        }
+        step "The six single imports from `java.util.concurrent` go away, because the base class imports the full package with `*`. The imports of `ClassicConstants` and `SocketAppender` served only the class comment. The links in that comment now name these types in full." {
+            remove { import java.util.concurrent.BlockingQueue; … import java.util.concurrent.TimeUnit; }
+            remove { import ch.qos.logback.classic.ClassicConstants; }
+            remove { import ch.qos.logback.classic.net.SocketAppender; }
+        }
+    }
+}
+
+step "Add `LogstashAccessTcpSocketAppender`, which sends logback access events (`IAccessEvent`) over TCP. Before this change, the TCP appenders accepted only `ILoggingEvent`. The change adds no test for the new appender." {
+    step "The class adds only the event preparation and `getPST` to the base class. The preparation calls `prepareForDeferredProcessing` on the event before `append` puts it into the queue. No code in the repository calls `getPST`." {
+        add file "src/main/java/net/logstash/logback/appender/LogstashAccessTcpSocketAppender.java"
+    }
+}
+
+step "The README shows how to send access logs directly to logstash. The example sets the remote host, the port, and a `LogstashAccessEncoder` on the new appender." {
+    file "README.md" changed {
+        insert "or if you want to log directly into logstash,\n\n```xml\n<appender name=\"stash\" class=\"net.logstash.logback.appender.LogstashAccessTcpSocketAppender\">\n  <remoteHost>........</remoteHost>\n  <port>.....</port>\n  <encoder class=\"net.logstash.logback.encoder.LogstashAccessEncoder\" />\n</appender>\n\n<appender-ref ref=\"stash\" />\n```\n\n" before "The default field names used for access logs"
+    }
+}

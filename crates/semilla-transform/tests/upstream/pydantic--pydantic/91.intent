@@ -1,0 +1,182 @@
+step "The benchmarks get a plain marshmallow case, copied from the toasted-marshmallow case. It reports the package `marshmallow` and does not set the JIT." {
+    step "`skills` is now a `fields.Nested` field, so the schema validates it. Before, a bare schema instance was not a field. `location` is still a bare instance, so marshmallow does not validate it. On success, `validate` now returns the loaded data, not the empty errors." {
+        add file "benchmarks/test_marshmallow.py"
+        copy class TestToastedMarshmallow in file "benchmarks/test_toasted_marshmallow.py" to TestMarshmallow in file "benchmarks/test_marshmallow.py" {
+            replace { 'toastedmarshmallow' } => { 'marshmallow' }
+            remove { self.schema.jit = toastedmarshmallow.Jit }
+            replace { skills = SkillSchema(many=True) } => { skills = fields.Nested(SkillSchema(many=True)) }
+            replace { return not result.errors, result.errors } => {
+                if result.errors:
+                    return False, result.errors
+                else:
+                    return True, result.data
+            }
+        }
+    }
+
+    step "The benchmark requirements name `marshmallow` directly, with the same `pyup: ignore` mark as the other packages." {
+        file "benchmarks/requirements.txt" changed {
+            insert "marshmallow          # pyup: ignore\n" before "toastedmarshmallow "
+        }
+    }
+}
+
+step "`TestToastedMarshmallow` now inherits the schema and `validate` from `TestMarshmallow`. It keeps its own package name and adds the JIT. It thus gets the nested `skills` field and the new success result." {
+    file "benchmarks/test_toasted_marshmallow.py" {
+        step "The marshmallow import line moves to the new module. This module imports the base class in its place." {
+            move { from marshmallow import Schema, fields, validate } to file "benchmarks/test_marshmallow.py"
+            add { from test_marshmallow import TestMarshmallow }
+        }
+        step "The class takes the base class, and its package name changes from `toastedmarshmallow` to `toasted-marshmallow`." {
+            replace { class TestToastedMarshmallow: $..body } => { class TestToastedMarshmallow(TestMarshmallow): $..body }
+            replace { 'toastedmarshmallow' } => { 'toasted-marshmallow' }
+        }
+        step "`__init__` calls the base `__init__` in place of its own copy of the schemas, then sets `schema.jit` as before." {
+            in fn __init__ {
+                remove class LocationSchema unlike class LocationSchema: "the copy to TestMarshmallow keeps this code; the subclass runs it through super"
+                remove class SkillSchema unlike class SkillSchema: "the copy to TestMarshmallow keeps this code; the subclass runs it through super"
+                remove class Model
+                remove { self.allow_extra = allow_extra }
+                remove { self.schema = Model() }
+                add { super().__init__(allow_extra) }
+            }
+        }
+        step "The own `validate` method goes away." {
+            remove fn validate
+        }
+    }
+}
+
+step "The benchmark run includes plain marshmallow and collects a CSV table of the results. It writes the table to the docs only on request." {
+    file "benchmarks/run.py" {
+        step "The script imports the new test class and the CSV tools." {
+            add { import csv }
+            add { from io import StringIO }
+            add { from test_marshmallow import TestMarshmallow }
+        }
+        in fn main {
+            step "The full run adds `TestMarshmallow` and uses a new fixed order. The comment says this is the performance order for the CSV; the code does not sort results. `pydantic-only` still runs pydantic alone." {
+                replace { tests = [TestPydantic, TestTrafaret, TestDRF, TestToastedMarshmallow] } => {
+                    # in order of performance for csv
+                    tests = [TestPydantic, TestToastedMarshmallow, TestMarshmallow, TestTrafaret, TestDRF]
+                }
+            }
+            step "Each package adds one CSV row with no header: name, mean time with 1 decimal, standard deviation with 3. Both times end in `μs`. Both are divided by `repeats` once too often for a time per iteration." {
+                add { csv_file = StringIO() }
+                add { csv_writer = csv.writer(csv_file) }
+                add { avg = $a } { move { mean(times) / model_count * 1e6 } to $a }
+                add { sd = $b } { move { stdev(times) / model_count * 1e6 } to $b }
+                add { csv_writer.writerow([p, f'{avg:0.1f}μs', f'{sd:0.3f}μs']) }
+            }
+            step "The printed lines right-align the package name in 40 characters, not left-align it in 10. The summary drops `per iteration:` and marks each value `μs/iter`." {
+                rewrite { f'{p:10} time={time:0.3f}s, success={success:0.2f}%' } => { f'{p:>40} time={time:0.3f}s, success={success:0.2f}%' }
+                replace { f'{p:10} best={min(times):0.3f}s, avg={mean(times):0.3f}s, stdev={stdev(times):0.3f}s' } => { f'{p:>40} best={min(times):0.3f}s, avg={mean(times):0.3f}s, stdev={stdev(times):0.3f}s' }
+                replace {
+                    results.append(f'{p:10} per iteration: best={min(times) / model_count * 1e6:0.3f}μs, '
+                                   f'avg={mean(times) / model_count * 1e6:0.3f}μs, '
+                                   f'stdev={stdev(times) / model_count * 1e6:0.3f}μs')
+                } => {
+                    results.append(f'{p:>40} best={min(times) / model_count * 1e6:0.3f}μs/iter '
+                                   f'avg={avg:0.3f}μs/iter stdev={sd:0.3f}μs/iter')
+                }
+            }
+            step "If the environment has `SAVE`, with any value, the run overwrites `docs/benchmarks.csv`. A `pydantic-only` run then leaves only the pydantic row. The write sets no encoding, so `μ` depends on the locale." {
+                add {
+                    if 'SAVE' in os.environ:
+                        p = Path(THIS_DIR / '../docs/benchmarks.csv')
+                        print(f'saving results to {p}')
+                        p.write_text(csv_file.getvalue())
+                }
+            }
+        }
+    }
+}
+
+step "The `diff` mode also compares plain marshmallow with pydantic. It prints a mismatch with `devtools.debug`." {
+    file "benchmarks/run.py" {
+        step "The list of compared libraries gets `TestMarshmallow`." {
+            in fn diff {
+                replace { others = [TestTrafaret(allow_extra), TestDRF(allow_extra), TestToastedMarshmallow(allow_extra)] } => {
+                    others = [
+                        TestTrafaret(allow_extra),
+                        TestDRF(allow_extra),
+                        TestMarshmallow(allow_extra),
+                        TestToastedMarshmallow(allow_extra)
+                    ]
+                }
+            }
+        }
+        step "After the mismatch line, one `debug` call replaces the JSON dump of the case and the two labeled results." {
+            in fn diff {
+                remove { print(json.dumps(case, indent=2)) }
+                remove { print(f'pydantic result: {pydantic_result}') }
+                remove { print(f'{other.package} result: {other_result}') }
+                add { debug(case, pydantic_result, other_result) }
+            }
+        }
+        step "The script imports `debug` at the top, so the timing run also needs `devtools`." {
+            add { from devtools import debug }
+        }
+    }
+    step "`devtools` is now listed in the benchmark requirements." {
+        file "benchmarks/requirements.txt" changed {
+            insert "devtools             # pyup: ignore\n" before "python-dateutil"
+        }
+    }
+}
+
+step "The DRF case reports the package name `django-restful-framework` in place of `drf`." {
+    file "benchmarks/test_drf.py" {
+        replace { 'drf' } => { 'django-restful-framework' }
+    }
+}
+
+step "The docs publish a benchmark table and claim that pydantic is faster than all other tested libraries." {
+    step "A new CSV holds the mean and deviation for five packages. Its means run from 25.5μs for pydantic to 207.5μs for django-restful-framework." {
+        add file "docs/benchmarks.csv"
+    }
+    step "The `fast` paragraph no longer says pydantic is about twice as fast as trafaret. It drops the list of comparisons to come and links to the new section." {
+        file "docs/index.rst" changed {
+            replace "In `benchmarks <https://github.com/samuelcolvin/pydantic/tree/master/benchmarks>`_ pydantic is around twice as\n    fast as `trafaret <https://github.com/tailhook/trafaret>`_. Other comparisons to cerberus, marshmallow,\n    DRF, jsonmodels etc. to come." => "In :ref:`benchmarks <benchmarks_tag>` pydantic is faster than all other tested libraries."
+        }
+    }
+    step "A new `Benchmarks` section before the history shows the CSV as a table. It links to the benchmark code and invites more benchmarks." {
+        file "docs/index.rst" changed {
+            insert ".. _benchmarks_tag:\n\nBenchmarks\n----------\n\nBelow are the results of crude benchmarks comparing *pydantic* to other validation libraries.\n\n.. csv-table::\n   :header: \"Package\", \"Mean deserialization time\", \"std. dev.\"\n   :align: center\n   :file: benchmarks.csv\n\n(See `the benchmarks code <https://github.com/samuelcolvin/pydantic/tree/master/benchmarks>`_\nfor more details on the test case. Feel free to submit more benchmarks or improve an existing one.)\n\n" before ".. include:: ../HISTORY.rst"
+        }
+    }
+}
+
+step "The project drops the spelling check of the docs and the `lint` targets that ran it. CI and `make publish` no longer check spelling." {
+    step "CI no longer runs `make docs-lint`." {
+        file ".travis.yml" changed {
+            delete "- make docs-lint\n"
+        }
+    }
+    step "The root `Makefile` drops the `docs-lint` target, and `publish` now depends on `docs` only." {
+        file "Makefile" changed {
+            delete ".PHONY: docs-lint\ndocs-lint:\n\tmake -C docs lint\n\n"
+            replace "publish: docs-lint docs" => "publish: docs"
+        }
+    }
+    step "The docs `Makefile` drops the `spelling` and `lint` targets." {
+        file "docs/Makefile" changed {
+            delete "\n.PHONY: spelling\nspelling:\n\tmkdir -p $(STATICDIR)\n\t$(SPHINXBUILD) -b spelling $(ALLSPHINXOPTS) $(BUILDDIR)/spelling\n\n.PHONY: lint\nlint: spelling\n\t@echo\n\t@echo \"linting complete\"\n"
+        }
+    }
+    step "Sphinx no longer loads the spelling extension or its settings, and its requirement and word list go away." {
+        file "docs/conf.py" {
+            remove { 'sphinxcontrib.spelling' }
+            remove { spelling_lang = 'en_GB' }
+            remove { spelling_word_list_filename = 'spelling_wordlist.txt' }
+        }
+        file "docs/requirements.txt" changed {
+            delete "sphinxcontrib-spelling==4.0.1\n"
+        }
+        remove file "docs/spelling_wordlist.txt"
+    }
+}
+
+step "A new `runtime.txt` at the root names Python version 3.6.2." {
+    add file "runtime.txt"
+}

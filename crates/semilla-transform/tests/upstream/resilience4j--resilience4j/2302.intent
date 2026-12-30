@@ -1,0 +1,13 @@
+step "`CircuitBreakerConfig.Builder` gets a public three-argument `slidingWindow(size, minimumCalls, type)` again, for issue #2272. It passes its arguments to the four-argument overload with the default strategy, `SYNCHRONIZED`. So it has the same argument checks and the same `COUNT_BASED` limit of the minimum calls to the window size. It also replaces a strategy that an earlier builder call set, such as with `slidingWindowSynchronizationStrategy(…)`." {
+    file "resilience4j-circuitbreaker/src/main/java/io/github/resilience4j/circuitbreaker/CircuitBreakerConfig.java" {
+        in class Builder {
+            add { public Builder slidingWindow(int slidingWindowSize, int minimumNumberOfCalls, SlidingWindowType slidingWindowType) { … } }
+        }
+    }
+}
+
+step "A new test calls the three-argument overload with 1000, 1000, and `COUNT_BASED`. It checks that the window size is 1000 and the strategy is `SYNCHRONIZED`. It does not check the window type or the minimum number of calls." {
+    file "resilience4j-circuitbreaker/src/test/java/io/github/resilience4j/circuitbreaker/CircuitBreakerConfigTest.java" {
+        add fn shouldUseSynchronizedStrategyByDefault
+    }
+}

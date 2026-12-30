@@ -1,0 +1,84 @@
+step "When a message merges, a `bytes` field with a `has_` flag or a oneof case now follows presence, not the data pointer. An unset later field now takes an earlier explicit empty value and its flag or case. With a `has_` flag, a later explicit empty value now wins over an earlier non-empty value. A field with no `has_` flag and no oneof case merges only a non-empty earlier value into an empty later value, as before for unpacked messages." {
+    file "protobuf-c/protobuf-c.c" {
+        in fn merge_messages {
+            replace {
+                uint8_t *e_data =
+                    ((ProtobufCBinaryData *) earlier_elem)->data;
+                uint8_t *l_data =
+                    ((ProtobufCBinaryData *) latter_elem)->data;
+                const ProtobufCBinaryData *d_bd =
+                    (ProtobufCBinaryData *) def_val;
+                need_to_merge =
+                    (e_data != NULL &&
+                     (d_bd == NULL ||
+                      e_data != d_bd->data)) &&
+                    (l_data == NULL ||
+                     (d_bd != NULL &&
+                      l_data == d_bd->data));
+            } => {
+                const ProtobufCBinaryData *e_bd = earlier_elem;
+                const ProtobufCBinaryData *l_bd = latter_elem;
+
+                if (field->quantifier_offset == 0) {
+                    /* No has field: proto3 implicit-presence
+                     * field, the empty value is the default. */
+                    need_to_merge =
+                        e_bd->len > 0 && l_bd->len == 0;
+                } else {
+                    /* Could be has field or case enum, the
+                     * logic is equivalent, since 0 (FALSE)
+                     * means not set for oneof */
+                    need_to_merge =
+                        (*earlier_case_p != 0) &&
+                        (*latter_case_p == 0);
+                }
+            }
+        }
+    }
+}
+
+step "A new proto2 test checks that empty `bytes` values keep their presence through a merge." {
+    file "t/generated-code2/test-generated-code2.c" {
+        step "A new helper packs two `TestMessSubMess` messages back to back and unpacks them as one, so the second merges into the first." {
+            add fn merge_two_sub_mess
+        }
+        step "The test first expects a later explicit empty optional value to replace `\"abc\"`. It then expects an earlier explicit empty value to keep `has_test_bytes` when the later message leaves it unset. Last, an earlier empty oneof `test_bytes` must stay selected when the later oneof is unset. Each case also expects length 0 and a NULL data pointer." {
+            add fn test_bytes_merge_presence
+        }
+        step "The test table runs the new test as `test bytes merge presence`." {
+            add { { "test bytes merge presence", test_bytes_merge_presence } }
+        }
+    }
+}
+
+step "The proto3 test now checks merges of a `bytes` field that has no `has_` flag. These cases check behavior that this change keeps for unpacked messages." {
+    step "The proto3 `Person` message gets a `bytes photo` field with number 5." {
+        file "t/test-proto3.proto" changed {
+            insert "  bytes photo = 5;\n" after "  repeated PhoneNumber phone = 4;\n"
+        }
+    }
+    step "A new helper, built only with `PROTO3`, merges two packed `LookupResult` messages. It checks the length and the bytes of the merged person's `photo`." {
+        file "t/generated-code/test-generated-code.c" {
+            add { #ifdef PROTO3 … #endif } after { #include <stdio.h> }
+        }
+    }
+    step "With `PROTO3`, `main` expects an empty later photo to keep the earlier `\"abc\"`. It expects a later `\"x\"` to win over an empty value and over `\"abc\"`." {
+        file "t/generated-code/test-generated-code.c" {
+            in fn main {
+                add {
+                    #ifdef PROTO3
+                    check_photo_merge ("abc", "", "abc"); /* the empty latter value is the default */
+                    check_photo_merge ("", "x", "x");
+                    check_photo_merge ("abc", "x", "x"); /* both set: the latter wins */
+                    #endif
+                }
+            }
+        }
+    }
+}
+
+step "The changelog announces that message merging honors `has_` presence for `bytes` fields." {
+    file "CHANGELOG.md" changed {
+        insert "* Merging messages honors the presence of `has_` member for `bytes` (@mti4V2)\n" after "run-on-arch-action v3 on Ubuntu 24.04 by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819\n"
+    }
+}

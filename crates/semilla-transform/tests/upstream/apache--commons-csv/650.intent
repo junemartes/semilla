@@ -1,0 +1,13 @@
+step "Correct the Javadoc of three printRecords methods. The old text said that input with only simple objects prints as a single record. The code prints each simple element as a separate record of one value. Only comments change, so the output stays the same." {
+    file "src/main/java/org/apache/commons/csv/CSVPrinter.java" {
+        step "For printRecords(Iterable), the Javadoc now states one record for each simple element. It contrasts this with printRecord(Iterable), which prints all elements as one record." {
+            text "a single record like\n{@link #printRecord(Iterable)}. If the given Iterable contains nested collections/arrays those nested elements\nwill each be printed" => "each of them as a record of one value,\nwhere {@link #printRecord(Iterable)} prints them as a single record. If the given Iterable contains nested\ncollections/arrays those nested elements will each be printed"
+        }
+        step "For printRecords(Object...), the Javadoc now states one record for each simple element. It contrasts this with printRecord(Object...), which prints all values as one record." {
+            text "a single record like\n{@link #printRecord(Object...)}. If the given collections contain nested collections or arrays, those nested\nelements will each" => "each of them as a record of one value,\nwhere {@link #printRecord(Object...)} prints them as a single record. If the given collections contain nested\ncollections or arrays, those nested elements will each"
+        }
+        step "For printRecords(Stream), the Javadoc now states one record for each simple element. The contrast link now names printRecord(Stream) instead of printRecord(Iterable), so it matches the input type." {
+            text "a single record like\n{@link #printRecord(Iterable)}. If the given Stream contains nested collections/arrays those nested elements\nwill each be printed" => "each of them as a record of one value,\nwhere {@link #printRecord(Stream)} prints them as a single record. If the given Stream contains nested\ncollections/arrays those nested elements will each be printed"
+        }
+    }
+}

@@ -1,0 +1,67 @@
+step "Black keeps trailing whitespace in a multiline docstring that contains `>>>`, in the stable style and in preview. Before, it stripped the end of each line, so a doctest could fail after formatting when its output ended in a space. Docstrings without `>>>` format as before." {
+    file "src/black/strings.py" {
+        in fn fix_multiline_docstring {
+            step "The test for a doctest is only the text `>>>` anywhere in the docstring. Black does not parse the prompt, so prose with `>>>` and a malformed prompt such as `>>>print(1)` also count." {
+                add { has_doctest = ">>>" in docstring }
+            }
+            step "The function returns the docstring unchanged when it has both `>>>` and a tab at any place. The lines keep their old indentation even when Black reindents the code around them. Reindentation would change the columns that doctest gets when it expands tabs to eight-column stops." {
+                add { if has_doctest and "\t" in docstring: … }
+            }
+            step "A docstring with `>>>` and no tab is still reindented, but its lines keep their trailing whitespace. This applies to the prose lines too." {
+                step "The first line loses only its leading whitespace when the docstring has `>>>`. Without `>>>`, it still loses both ends." {
+                    wrap { lines[0].strip() } => { lines[0].lstrip() if has_doctest else … }
+                }
+                step "Each later line loses the common indentation, and `rstrip()` now runs only without `>>>`. With `>>>`, a line of only spaces keeps the spaces beyond the common indentation. Closing quotes that are indented deeper than the text therefore stay deeper; before, Black aligned them with the code." {
+                    replace { stripped_line = $rest.rstrip() } => {
+                        stripped_line = $rest
+                        if not has_doctest:
+                            stripped_line = stripped_line.rstrip()
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Formatting fixtures and two tests check that Black keeps the whitespace and that the doctests still pass." {
+    step "Four new fixtures give the expected format of docstrings with `>>>`. Three have no `# output` part, so Black must leave them unchanged." {
+        step "Six functions have trailing spaces in prose, in expected output, or inside a multiline string of the example source. Three docstrings are normal and three are raw." {
+            add file "tests/data/cases/docstring_doctest_whitespace.py"
+        }
+        step "Six classes have tabs in expected output and in example source, with code indented by four spaces, one tab, or three spaces. The expected output reindents the code to four spaces. The docstring lines after the first keep their old indentation, also where it no longer matches the code." {
+            add file "tests/data/cases/docstring_doctest_tabs.py"
+        }
+        step "The prompt `>>>print(\"value\")` has no space after `>>>`. The fixture expects Black to keep the trailing spaces on that line and on the summary line." {
+            add file "tests/data/cases/docstring_doctest_malformed.py"
+        }
+        step "The example uses the directive `+BLACK_TEST_OPTION`, which doctest does not know by default. Its expected output ends in a space that Black must keep." {
+            add file "tests/data/cases/docstring_doctest_custom_option.py"
+        }
+    }
+    file "tests/test_black.py" {
+        step "The new tests import `doctest` to run the examples." {
+            add { import doctest }
+        }
+        step "This test runs the doctests of the whitespace and tab fixtures before and after formatting, with preview off and on. It expects 6 and 18 examples and no failure. The exact counts make the test fail when an example is not found." {
+            add fn test_docstring_doctests_remain_executable
+        }
+        step "This test formats the custom directive fixture in a new Black process, where the option is not registered, and compares the result with the fixture. It then registers the option in a patched copy of the doctest table. The one example must pass before and after formatting." {
+            add fn test_docstring_with_custom_doctest_option
+        }
+    }
+}
+
+step "The documents describe the new docstring rules." {
+    step "The changelog announces that trailing whitespace and tab expansion are preserved in multiline docstrings with doctests." {
+        file "CHANGES.md" changed {
+            insert "- Preserve trailing whitespace and tab expansion in multiline docstrings containing\n  doctests so formatting no longer breaks their source or expected output (#5687)\n" before "- Fix `# fmt: skip` on the last line of a multi-line conditional expression in a\n"
+        }
+    }
+    step "The style guide names `>>>` as the condition for keeping trailing whitespace, and literal tabs as the added condition for keeping indentation. The conversion of leading tabs to spaces now applies only otherwise. The other two edits only move line breaks." {
+        file "docs/the_black_code_style/current_style.md" changed {
+            replace "All leading tabs are converted" => "In multiline docstrings containing `>>>`, trailing\nwhitespace is preserved because it can be significant in both doctest source and\nexpected output. If such a docstring contains literal tabs, its indentation is also\npreserved, since reindentation changes how doctest expands tabs. Otherwise, leading tabs\nare converted"
+            replace "but tabs\ninside text" => "but tabs inside text"
+            replace "Whitespace leading and trailing one-line docstrings is\nremoved." => "Whitespace leading and\ntrailing one-line docstrings is removed."
+        }
+    }
+}

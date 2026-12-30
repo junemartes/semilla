@@ -1,0 +1,26 @@
+step "The default `stringify()` now escapes `</style` and `<!--` when its top node is not a `Root` or `Document`. Before, a direct call on a `Rule`, `AtRule`, `Declaration` or `Comment` printed them unescaped. `Root` and `Document` keep their old path, so markup in `Document` raws stays as is. If escaping changes the text, a custom builder gets everything from the first chunk with `<` in one call, without `type`." {
+    file "lib/stringify.js" {
+        in fn stringify {
+            wrap { str.stringify(node) } => {
+                // Root escapes its own output and keeps markup in Document raws
+                if (node.type === 'root' || node.type === 'document') {
+                    …
+                } else {
+                    str.escapeHTML(node, () => str.stringify(node))
+                }
+            }
+        }
+    }
+}
+
+step "A new test checks the escaped output of a `Rule`, `Declaration`, `AtRule` and `Comment` through `toString()`. It includes a payload split inside a rule, where `<script>` stays unchanged. It also checks a detached `Declaration` with uppercase `</STYLE>`, and a direct call of the default stringifier with a custom builder." {
+    file "test/stringifier.test.js" {
+        add { test('escapes </style in output of every node type', …) }
+    }
+}
+
+step "The title of an existing test drops the word `Root`, because the default stringifier no longer escapes only `Root` output. Its assertions do not change. The first one still expects `/style>` from a child whose `<` is in the raws before it." {
+    file "test/stringifier.test.js" {
+        text "escapes only Root output" => "escapes only output"
+    }
+}

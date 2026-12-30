@@ -1,0 +1,68 @@
+step "Add `NewTextEncoder`, a public log encoder that writes one line for people instead of JSON. A default line looks like `[I] 1970-01-01T00:00:00Z Something happened. foo=bar`. A caller passes the encoder to `zap.New`. No existing encoder or default changes." {
+    step "`WriteEntry` writes the level, time, message, fields, and a line break, and it does not change its receiver. The level is `[D]`, `[I]`, `[W]`, `[E]`, `[P]`, or `[F]`, and an unknown level prints its number. A nil sink returns `errNilSink`. A failed write returns its error, and a short write without an error returns an `incomplete write` error." {
+        step "Each field becomes `key=value`, with a space between fields. Keys, values, and messages get no quotes or escapes, so a line break in one splits the entry. Floats use no exponent, and `NaN` and the infinities appear as plain text. `AddObject` formats a value with `%+v` and always returns nil." {
+            step "`AddMarshaler` writes the fields of an object between `{` and `}`. The flag `firstNested` leaves out the space before the first of them. When `MarshalLog` fails, the method returns the error, but the key and the braces stay in the output." {
+                step "`TextTimeFormat` sets the timestamp layout, which is RFC3339 by default. `TextNoTime` sets an empty layout, and an empty layout omits the timestamp. Both return the new public type `TextOption`." {
+                    step "`NewTextEncoder`, `Clone`, and `WriteEntry` take encoders from a new pool, and `Free` returns them. `Clone` copies the fields, the layout, and `firstNested`, so later fields of one encoder do not reach the other. `NewTextEncoder` resets the buffer and the layout but not `firstNested`." {
+                        add file "text_encoder.go"
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Test the text encoder directly and through a logger." {
+    step "`TestTextEncoderFields` checks the text of each field type, alone and after `foo=bar`. The cases include an empty string, the largest integers, `NaN`, and the infinities. A failing marshaler must return an error and leave `k={}`." {
+        step "`TestTextWriteEntry` expects RFC3339 by default and RFC822 when the option sets it. An empty layout and `TextNoTime` must give no timestamp. Its default case has the wrong name `RFC822`, which affects only failure messages. `TestTextWriteEntryLevels` expects the letter of each named level and `[42]` for level 42." {
+            step "`TestTextClone` checks that a parent and its clone do not share later fields. `TestTextWriteEntryFailure` expects an error for a nil sink, a failing sink, and a partial write. `TestTextTimeOptions` sets no time option, despite its name: it checks that a field follows the message." {
+                add file "text_encoder_test.go" unlike { time . Date ( 1970 , … ) }: "TestTextTimeOptions declares its own local epoch, which hides the shared variable"
+            }
+        }
+    }
+    step "The logger tests run without timestamps, with Debug enabled, and fail when the logger reports an internal error. They expect `[D] foo` for a Debug message and `m={loggable=yes number=1}` for a nested object. The string value `{` before that object must not remove the space after it. An empty object gives `m={}`, and the next field still gets its space." {
+        add file "text_logger_test.go"
+    }
+}
+
+step "Share one `epoch` test variable, 1970-01-01 00:00 UTC, across the tests of the package. The changed JSON tests keep the same time and the same expected output." {
+    step "The time expression of the local `ts` in `TestTimeFormatters` moves to the new package variable `epoch`. `TestJSONOptions` built the same time inline and now passes `epoch`." {
+        file "json_encoder_test.go" {
+            add { var epoch = $a } { file "json_options_test.go" { move { time.Date(1970, time.January, 1, 0, 0, 0, 0, time.UTC) } to $a } }
+            replace { time.Date(1970, time.January, 1, 0, 0, 0, 0, time.UTC) } => { epoch }
+        }
+    }
+    step "`TestTimeFormatters` no longer declares `ts` and passes `epoch` to each formatter. The file no longer needs the `time` import." {
+        file "json_options_test.go" {
+            remove { "time" }
+            in fn TestTimeFormatters {
+                remove { ts := time.Date(…) }
+                replace { tt.formatter(ts) } => { tt.formatter(epoch) }
+            }
+        }
+    }
+}
+
+step "Show the text encoder in the package examples." {
+    step "`ExampleNew_textEncoder` logs through a logger with the text encoder and no timestamp. `go test` checks its output, `[I] This is a text log. foo=42`." {
+        file "example_test.go" { add fn ExampleNew_textEncoder }
+    }
+    step "`ExampleNewTextEncoder` shows the default encoder, `TextNoTime`, and `TextTimeFormat(time.RFC822)`. It has no `Output:` comment, so `go test` compiles it but does not run it." {
+        file "example_test.go" { add fn ExampleNewTextEncoder }
+    }
+    step "`ExampleNew` only changes its layout: the comment about timestamps now stands beside `zap.NoTime()`. The call and the expected output stay the same." {
+        file "example_test.go" {
+            in fn ExampleNew {
+                replace {
+                    zap.New(
+                        zap.NewJSONEncoder(zap.NoTime()), // drop timestamps in tests
+                    )
+                } => {
+                    zap.New(zap.NewJSONEncoder(
+                        zap.NoTime(), // drop timestamps in tests
+                    ))
+                }
+            }
+        }
+    }
+}

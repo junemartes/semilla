@@ -1,0 +1,310 @@
+step "Users can register a body parser for a content type with `addContentTypeParser`. Before, `POST`, `PUT`, `PATCH`, and `OPTIONS` requests with a type other than `application/json` always got a 415 response. The pull request text calls the method `addParseStrategy`, but the code has no such name." {
+    step "The new class `ContentTypeParser` keeps the parsers of one scope. `add` throws when the exact content type is already present in the scope or its parents." {
+        add file "lib/ContentTypeParser.js"
+    }
+    step "`fastHasHeader` tells if a registered type is a substring of the request header. It throws a `TypeError` when the header is undefined and the scope has a parser." {
+        file "lib/ContentTypeParser.js" { add { ContentTypeParser.prototype.fastHasHeader = … } }
+    }
+    step "`getHandler` returns the parser of the first registered type that is a substring of the header. Thus the registration order decides when two types fit." {
+        file "lib/ContentTypeParser.js" { add { ContentTypeParser.prototype.getHandler = … } }
+    }
+    step "`run` calls the custom parser with the raw request and a `done` callback. An `Error` given to `done` goes to `reply.send`, which answers with status 500 by default. Each other value becomes the body for the schema check, the `preHandler` hooks, and the route handler." {
+        file "lib/ContentTypeParser.js" { add { ContentTypeParser.prototype.run = … } }
+    }
+    step "`buildContentTypeParser` makes the store of a child scope. The child inherits the parsers of its parent through the prototype chain. A parser that the child adds does not reach the parent. After the child adds its own parser, the router does not use later parsers of the parent for routes of the child." {
+        file "lib/ContentTypeParser.js" { add fn buildContentTypeParser }
+    }
+    step "The server has two new public methods, `addContentTypeParser` and `hasContentTypeParser`. Both use the store of the instance on which the user calls them." {
+        file "fastify.js" {
+            step "The root instance gets the two methods and an empty parser store." {
+                add { const ContentTypeParser = require('./lib/ContentTypeParser') } before { const hooksManager = require('./lib/hooks') }
+                add { fastify.addContentTypeParser = addContentTypeParser … fastify._contentTypeParser = new ContentTypeParser() }
+            }
+            step "`addContentTypeParser` returns undefined, so a user cannot chain it. It accepts `application/json` without an error, but the router never uses that parser for JSON bodies." {
+                add fn addContentTypeParser
+            }
+            step "`hasContentTypeParser` looks for the exact type, not for a substring. It ignores its second parameter `fn`." {
+                add fn hasContentTypeParser
+            }
+        }
+    }
+    step "Each route keeps the parser store of the instance that declares it. A parser added to that instance after the route also applies, because the route holds the store itself." {
+        file "fastify.js" {
+            in fn _route { add { contentTypeParser: self._contentTypeParser } }
+            in fn route { add { opts.contentTypeParser = opts.contentTypeParser || this._contentTypeParser } }
+        }
+    }
+    step "The router tries a custom parser only after the `application/json` check fails. A type that no parser fits still gets a 415 response." {
+        file "lib/tier-node.js" {
+            step "For `OPTIONS`, this applies only when the request has a content type." {
+                in stmt { if (req.method === 'OPTIONS') } {
+                    replace { if (req.headers['content-type'].indexOf('application/json') > -1) { $..j } } => {
+                        // application/json content type
+                        if (req.headers['content-type'].indexOf('application/json') > -1) {
+                            $..j
+                        // custom parser for a given content type
+                        } else if (handle.contentTypeParser.fastHasHeader(req.headers['content-type'])) {
+                            return handle.contentTypeParser.run(req.headers['content-type'], handler, handle, params, req, res, urlUtil.parse(req.url, true).query)
+                        }
+                    }
+                }
+            }
+            step "For `POST`, `PUT`, and `PATCH`, the check also runs when the request has no content type. If the scope has a custom parser, such a request throws a `TypeError` instead of the 415 response. The router does not catch this error. With no custom parser, the request still gets 415." {
+                in stmt { if (req.method === 'POST' || …) } {
+                    replace { if (req.headers['content-type'] && $c) { $..j } } => {
+                        // application/json content type
+                        if (req.headers['content-type'] && $c) {
+                            $..j
+                        // custom parser fir a given content type
+                        } else if (handle.contentTypeParser.fastHasHeader(req.headers['content-type'])) {
+                            return handle.contentTypeParser.run(req.headers['content-type'], handler, handle, params, req, res, urlUtil.parse(req.url, true).query)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "Some new parser tests send `POST` requests with custom content types to a real server." {
+        step "They check one parser, two parsers on two routes, and status 500 when the parser gives an `Error`. No test sends a request without a content type." {
+            add file "test/custom-parser.test.js" unlike { t . plan ( 1 ) }: "each new test states its own number of assertions"
+        }
+        step "A parser of a plugin is visible in the nested plugin and not in the root instance." {
+            file "test/custom-parser.test.js" { add { test('contentTypeParser should support encapsulation', …) } }
+        }
+        step "A parser added in a plugin after the route parses the body for that route." {
+            file "test/custom-parser.test.js" { add { test('contentTypeParser should support encapsulation, second try', …) } }
+        }
+    }
+    step "A new page documents `addContentTypeParser` and its scope, and the README links to it. The page says that a parser for `application/json` is not possible. The code does not refuse one, it only never uses it for JSON bodies." {
+        add file "docs/ContentTypeParser.md"
+        file "README.md" changed {
+            insert "* <a href=\"https://github.com/fastify/fastify/blob/master/docs/ContentTypeParser.md\"><code><b>Content Type Parser</b></code></a>\n" before "* <a href=\"https://github.com/fastify/fastify/blob/master/docs/Plugins.md\">"
+        }
+    }
+}
+
+step "A `preHandler` hook now applies only to the scope that adds it and to its child scopes. Before, all routes of the server shared one list of `preHandler` hooks. The hooks `onRequest`, `preRouting`, and `onClose` stay global." {
+    step "The closure `hooksManager` becomes the constructor `Hooks` with one public array for each hook." {
+        file "lib/hooks.js" {
+            step "The arrays are now properties of the instance, so the getter functions go away." {
+                rename hooksManager => Hooks
+                in fn hooksManager {
+                    replace { const hooks = { onRequest: [], preRouting: [], preHandler: [], onClose: [] } } => {
+                        this.onRequest = []
+                        this.preRouting = []
+                        this.preHandler = []
+                        this.onClose = []
+                    }
+                    remove fn get
+                    remove { get.onRequest = … }
+                    remove { get.preRouting = … }
+                    remove { get.preHandler = … }
+                    remove { get.onClose = … }
+                    remove { return { add: add, get: get } }
+                }
+            }
+            step "`add` becomes a prototype method with the same three argument checks and errors. It no longer returns `this`." {
+                add { Hooks.prototype.add = function (hook, fn) $a } before { module.exports = hooksManager } {
+                    move { { if (typeof hook !== 'string') … return this } } to $a {
+                        replace { hooks[hook] } => { this[hook] }
+                        remove { return this }
+                    }
+                }
+                remove fn add
+            }
+            step "`buildHooks` makes the hooks of a child scope. The child shares three arrays with its parent, so a hook added to them in a plugin is global. Its `preHandler` list inherits from the list of the parent, so a new entry stays in the child. After the child adds its own `preHandler` hook, later `preHandler` hooks of the parent do not reach the child." {
+                add fn buildHooks before { module.exports = hooksManager }
+                add { module.exports.buildHooks = buildHooks } after { module.exports = hooksManager }
+            }
+        }
+    }
+    step "Each instance has its own `_hooks` object. `addHook` adds to the object of the instance on which the user calls it." {
+        file "fastify.js" {
+            step "The root instance creates the `Hooks` object. The local hook manager and its getters go away." {
+                move { const hooksManager = require('./lib/hooks') } to after { const decorator = require('./lib/decorate') } {
+                    replace { hooksManager } => { Hooks }
+                }
+                remove { const hooks = hooksManager() }
+                rewrite { const $name = hooks.get.$name } => { }
+                add { fastify._hooks = new Hooks() }
+            }
+            step "`addHook` now returns undefined. Before, it returned the instance, so chained `addHook` calls now throw a `TypeError`. The unchanged file `examples/hooks.js` still chains the calls and fails." {
+                replace { fastify.addHook = hooks.add } => { fastify.addHook = addHook }
+                add fn addHook
+            }
+            step "The close sequence reads the shared `onClose` list from the root instance. Its behavior stays the same." {
+                in fn close { replace { onClose() } => { fastify._hooks.onClose } }
+            }
+        }
+    }
+    step "Each registered plugin gets its own parser store and hooks object, derived from those of its parent. A plugin with `skip-override` still gets the instance of the parent. The parameter `server` of `override` is now `instance`." {
+        file "fastify.js" {
+            in fn override {
+                rename server => instance
+                add { instance._contentTypeParser = ContentTypeParser.buildContentTypeParser(instance._contentTypeParser) … instance._hooks = Hooks.buildHooks(instance._hooks) } after { server._Request = buildRequest(server._Request) }
+            }
+        }
+    }
+    step "Each route keeps the hooks object of the instance that declares it. The handler reads the `preHandler` list from the route." {
+        step "The route options get a `hooks` property, and `buildNode` no longer takes the global hooks." {
+            file "fastify.js" {
+                in fn _route { add { hooks: self._hooks } }
+                in fn route {
+                    add { opts.hooks = opts.hooks || this._hooks }
+                    replace { buildNode(opts.url, router, hooks.get) } => { buildNode(opts.url, router) }
+                }
+            }
+        }
+        step "The functions of `lib/tier-node.js` lose their `hooks` parameter." {
+            file "lib/tier-node.js" {
+                replace { function handler (hooks, $..p) { $..b } } => { function handler ($..p) { $..b } }
+                rewrite { handler(hooks, $..a) } => { handler($..a) }
+                rewrite { bodyParsed(hooks, $..a) } => { bodyParsed($..a) }
+                replace { function routerHandler (node, hooks) { $..b } } => { function routerHandler (node) { $..b } }
+            }
+        }
+    }
+    step "The tests of the public hook API check the new scopes." {
+        file "test/hooks.test.js" {
+            step "The test that `addHook` returns the instance goes away with that behavior." {
+                remove { test('hooks - addHook returns an instance of fastify', …) }
+            }
+            step "Each new test creates its own server." {
+                add { const Fastify = require('..') }
+            }
+            step "Two tests check that an `onRequest` hook of a plugin is also in the list of the root instance." {
+                add { test('onRequest hook should not support encapsulation / 1', …) }
+                add { test('onRequest hook should not support encapsulation / 2', …) }
+            }
+            step "A third test sends requests and checks that this hook runs for a root route." {
+                add { test('onRequest hook should not support encapsulation / 3', …) }
+            }
+            step "One test checks that a `preRouting` hook of a plugin runs for a root route." {
+                add { test('preRouting hook should not support encapsulation / 4', …) }
+            }
+            step "One test checks that a `preHandler` hook of a plugin does not run for a root route. The route of the plugin runs the hooks of both scopes." {
+                add { test('preHandler hook should support encapsulation / 5', …) }
+            }
+        }
+    }
+    step "The unit tests of `lib/hooks.js` make a new `Hooks` object in each test and read its arrays directly." {
+        file "test/internals/hooks.test.js" {
+            step "The two shared hook managers go away. The test that compared them goes away too." {
+                replace { const hooksManager = require('../../lib/hooks') } => { const Hooks = require('../../lib/hooks') }
+                remove { const hooks = hooksManager() }
+                remove { const otherHooks = hooksManager() }
+                remove { test('different instances does not affect each other', …) }
+            }
+            step "The first test now also checks that `onClose` is an array." {
+                replace { 'hooks should store an object with the hooks and .get should return it' } => { 'hooks should have 4 array with the registered hooks' }
+                step "The object under test is a new `Hooks`, not the result of `get()`." {
+                    replace { hooks.get() } => { new Hooks() }
+                    rename h => hooks
+                }
+                step "The number of assertions goes from 4 to 5." {
+                    replace { 4 } => { 5 }
+                    add { t.ok(Array.isArray(hooks.onClose)) } after { t.ok(Array.isArray(h.preHandler)) }
+                }
+            }
+            step "The test of `add` now also adds an `onClose` hook and checks the list." {
+                in stmt { test('hooks.add should add an hook to the given hook', …) } {
+                    replace { t.plan(6) } => { t.plan(8) }
+                    add { const hooks = new Hooks() }
+                    rewrite { hooks.get.$n() } => { hooks.$n }
+                    add { hooks.add('onClose', noop) … t.is(typeof hooks.onClose[0], 'function') } after { t.is(typeof hooks.get.preHandler()[0], 'function') }
+                }
+            }
+            step "The two tests of the errors create their own object. The expected errors stay the same." {
+                in stmt { test('hooks should throw on unexisting handler', …) } { add { const hooks = new Hooks() } }
+                in stmt { test('should throw on wrong parameters', …) } { add { const hooks = new Hooks() } }
+            }
+        }
+    }
+    step "The unit tests of `lib/tier-node.js` give the hooks in the route object, not as an argument." {
+        file "test/internals/tier-node.test.js" {
+            step "Each route object that reaches the handler gets a new `Hooks` object." {
+                replace { const hooksManager = require('../../lib/hooks') } => { const Hooks = require('../../lib/hooks') }
+                remove { const hooks = hooksManager().get }
+                rewrite { Request: Request } => { Request: Request, hooks: new Hooks() }
+            }
+            step "The calls of the three internal functions lose the `hooks` argument." {
+                rewrite { internals.bodyParsed(hooks, $..a) } => { internals.bodyParsed($..a) }
+                rewrite { internals.handler(hooks, $..a) } => { internals.handler($..a) }
+                rewrite { internals.routerHandler($a, hooks) } => { internals.routerHandler($a) }
+            }
+        }
+    }
+    step "The hooks page explains which hooks have a scope. It no longer says that a hook accepts more than one function and that the API is chainable." {
+        file "docs/Hooks.md" changed {
+            delete "You can add more than one function to every hook and as all the others, the api is chainable.\n\n"
+            insert "<a name=\"scope\"></a>\n### Scope\nTalking about scope, the hooks works in a slightly different way from the Request/Reply encapsulation model. For instance, `onRequest`, `preRouting` and `onClose` are never encapsulated, not matter where you are declaring them, while the `preHandler` hook is always encapsulated if you declare it inside a `register`.\n" at end
+        }
+    }
+}
+
+step "The `onRequest`, `preRouting`, and `preHandler` hooks now start in a `setImmediate` callback. Before, the server started them in the same call. The `onClose` hooks still start directly." {
+    step "The server reads the global `onRequest` and `preRouting` lists from the root instance." { file "fastify.js" {
+        in fn fastify { replace { runHooks($state, hookIterator, onRequest(), middlewareCallback) } => { setImmediate(runHooks, $state, hookIterator, fastify._hooks.onRequest, middlewareCallback) } }
+        in fn _runMiddlewares { replace { runHooks($state, hookIterator, preRouting(), routeCallback) } => { setImmediate(runHooks, $state, hookIterator, fastify._hooks.preRouting, routeCallback) } }
+    } }
+    step "The handler creates the request and the reply before it schedules the `preHandler` hooks, as arguments of `State`. The list comes from the `hooks` property of the route." {
+        file "lib/tier-node.js" {
+            in fn handler {
+                replace { runHooks($state, hookIterator, hooks.preHandler(), preHandlerCallback) } => { setImmediate(runHooks, $state, hookIterator, handle.hooks.preHandler, preHandlerCallback) }
+                inline let request
+                inline let reply
+            }
+        }
+    }
+}
+
+step "The router passes the HTTP method to the route function as a fourth argument. The function selects the route and the body rules from this argument, not from `req.method`. The server passes `req.method`, so the selection stays the same." {
+    step "`routeCallback` gives the method to the router, which passes it on." {
+        file "fastify.js" {
+            in fn routeCallback { replace { router($..a) } => { router($..a, this.req.method) } }
+        }
+    }
+    step "The route function takes the new parameter `method` and uses it in each check. Its name changes from `_routeHanlder` to `_routerHandler`." {
+        file "lib/tier-node.js" {
+            in fn routerHandler {
+                replace { function _routeHanlder ($..p) { $..b } } => { function _routerHandler ($..p, method) { $..b } }
+                replace { const handle = node[req.method] } => { var handle = node[method] }
+                rewrite { req.method } => { method } except in let handle
+            }
+        }
+    }
+    step "Two unit tests now pass `'GET'` as the fourth argument. The tests for a missing route and an unhandled method pass no method. Both now get 404 from the first check, so the second test no longer reaches the last 404 branch." {
+        file "test/internals/tier-node.test.js" {
+            in stmt { test('routerHandler function - call handle', …) } { replace { handle($..a) } => { handle($..a, 'GET') } }
+            in stmt { test('reply function - error 500', …) } { replace { handle($..a) } => { handle($..a, 'GET') } }
+        }
+    }
+}
+
+step "`handler` no longer answers 404 when the route object is missing. `routerHandler` already gives this response before it calls `handler`. The unit test that called `handler` with no route object goes away." {
+    file "lib/tier-node.js" { in fn handler { remove { if (!handle) { … } } } }
+    file "test/internals/tier-node.test.js" { remove { test('handler function - missing handler', …) } }
+}
+
+step "Small cleanups in `lib/` do not change the behavior of a request." {
+    step "`build` moves to the top of the file, and `bodyParsed` moves below `routerHandler`. Both lose their `hooks` parameter, because the hooks now come from the route." {
+        file "lib/tier-node.js" {
+            move { function build (url, router, hooks) { … } } to before { function routerHandler (node, hooks) { … } } {
+                replace { function build (url, router, hooks) { $..b } } => { function build (url, router) { $..b } }
+                replace { routerHandler(node, hooks) } => { routerHandler(node) }
+            }
+            move { function bodyParsed (hooks, handle, params, req, res) { … } } to after { function routerHandler (node, hooks) { … } } {
+                replace { function bodyParsed (hooks, $..p) { $..b } } => { function bodyParsed ($..p) { $..b } }
+            }
+        }
+    }
+    step "Two local variables change from `const` to `var`." {
+        file "lib/tier-node.js" {
+            replace { const valid = $v } => { var valid = $v }
+            replace { const result = $v } => { var result = $v }
+        }
+    }
+    step "The description of the internal params symbol loses a spelling error." {
+        file "lib/validation.js" { replace { 'params-scehma' } => { 'params-schema' } }
+    }
+}

@@ -1,0 +1,20 @@
+step "For line number selection, `translate` now returns its input position when the source map entry lacks an original line or column. Before, it built a position from the missing values, for example a `NaN` line. The comment says that such entries occur with `ts-node/register`. Each call start, call end, and test call site is checked alone, so translated and untranslated positions can mix." {
+    file "lib/worker/line-numbers.js" {
+        in const translate {
+            replace {
+                const entry = $find; // Source maps are 0-based
+                return {line: $line, …};
+            } => {
+                const entry = $find; // Source maps are 0-based
+
+                // When used with ts-node/register, we've seen entries without original values. Return the
+                // original position.
+                if (entry.originalLine === undefined || entry.originalColumn === undefined) {
+                    return pos;
+                }
+
+                return {line: $line, …};
+            }
+        }
+    }
+}

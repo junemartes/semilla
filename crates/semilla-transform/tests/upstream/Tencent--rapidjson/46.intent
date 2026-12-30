@@ -1,0 +1,122 @@
+step "The name lookups of GenericValue that take a `const Ch*` now build a constant-string value from the name and call the overload that takes a GenericValue, so the two overloads share one implementation. A found name and a missing name give the same result as before. A null name is different: `internal::StrLen` now reads the pointer before an assert can check it." {
+    file "include/rapidjson/document.h" {
+        step "`operator[](const Ch*)` calls `operator[](const GenericValue&)`. A missing name still fails an assert and returns a static null value, which is now the static value of that overload." {
+            replace {
+                GenericValue& operator[](const Ch* name) {
+                    MemberIterator member = FindMember(name);
+                    if (member != MemberEnd())
+                        return member->value;
+                    else {
+                        RAPIDJSON_ASSERT(false);
+                        static GenericValue NullValue;
+                        return NullValue;
+                    }
+                }
+            } => {
+                GenericValue& operator[](const Ch* name) {
+                    GenericValue n(name, internal::StrLen(name));
+                    return (*this)[n];
+                }
+            }
+        }
+        step "`FindMember(const Ch*)` calls `FindMember(const GenericValue&)`, so its own search loop goes away. Its assert that `name` is not null goes away too. The called overload still asserts that the value is an object." {
+            replace {
+                RAPIDJSON_ASSERT(name);
+                RAPIDJSON_ASSERT(IsObject());
+
+                SizeType len = $length;
+                MemberIterator member = MemberBegin();
+                for (; member != MemberEnd(); ++member)
+                    if (member->name.data_.s.length == len && memcmp(member->name.data_.s.str, name, len * sizeof(Ch)) == 0)
+                        break;
+                return member;
+            } => {
+                GenericValue n(name, $length);
+                return FindMember(n);
+            }
+        }
+        step "`RemoveMember(const Ch*)` calls `RemoveMember(const GenericValue&)`. It still returns true when it removes a member and false when no member has the name." {
+            replace {
+                bool RemoveMember(const Ch* name) {
+                    MemberIterator m = FindMember(name);
+                    if (m != MemberEnd()) {
+                        RemoveMember(m);
+                        return true;
+                    }
+                    else
+                        return false;
+                }
+            } => {
+                bool RemoveMember(const Ch* name) {
+                    GenericValue n(name, internal::StrLen(name));
+                    return RemoveMember(n);
+                }
+            }
+        }
+    }
+}
+step "The constant-string constructor with a length now calls `SetStringRaw` instead of a copy of its body. The assert that `s` is not null, the flags, the pointer and the length stay the same." {
+    file "include/rapidjson/document.h" {
+        in fn GenericValue {
+            replace {
+                RAPIDJSON_ASSERT(s != NULL);
+                flags_ = kConstStringFlag;
+                data_.s.str = s;
+                data_.s.length = length;
+            } => {
+                SetStringRaw(s, length);
+            }
+        }
+    }
+}
+step "A parse error inside a number now reports the offset that the parser reached. `ParseNumber` reads through a local stream `s`; for stream types with `copyOptimization`, such as StringStream and InsituStringStream, `is` does not move until the function returns, so the old offset was the start of the number. For other stream types the offset does not change. This applies to the errors for an invalid value, a too big number, a missing fraction and a missing exponent." {
+    file "include/rapidjson/reader.h" {
+        in fn ParseNumber {
+            rewrite { is.Tell() } => { s.Tell() }
+        }
+    }
+}
+step "The public error code `kParesErrorNumberTooBig` is now `kParseErrorNumberTooBig`, which corrects the spelling. No alias keeps the old name, so user code with the old name does not compile. The enum, the English message table, the reader and the reader tests use the new name; the numeric value and the message do not change." {
+    rename kParesErrorNumberTooBig => kParseErrorNumberTooBig
+}
+step "Three RapidJson performance tests change `Doucment` to `Document` in their names, so a test filter with the old spelling no longer selects them." {
+    file "test/perftest/rapidjsontest.cpp" {
+        rename DoucmentParseInsitu_MemoryPoolAllocator => DocumentParseInsitu_MemoryPoolAllocator
+        rename DoucmentParse_MemoryPoolAllocator => DocumentParse_MemoryPoolAllocator
+        rename DoucmentParse_CrtAllocator => DocumentParse_CrtAllocator
+    }
+}
+step "The calls in the library headers that passed the literal `0` as parse flags now pass `kParseDefaultFlags`. Its value is 0, so the parse behavior stays the same." {
+    step "In GenericDocument, the `ParseStream`, `ParseInsitu` and `Parse` overloads that take no flags pass the named constant." {
+        file "include/rapidjson/document.h" {
+            replace { ParseStream<0, Encoding, InputStream>(is) } => { ParseStream<kParseDefaultFlags, Encoding, InputStream>(is) }
+            replace { ParseInsitu<0, Encoding>(str) } => { ParseInsitu<kParseDefaultFlags, Encoding>(str) }
+            replace { Parse<0>(str) } => { Parse<kParseDefaultFlags>(str) }
+        }
+    }
+    step "In GenericReader, the `Parse` overload that takes no flags passes the named constant." {
+        file "include/rapidjson/reader.h" {
+            replace { Parse<0>(is, handler) } => { Parse<kParseDefaultFlags>(is, handler) }
+        }
+    }
+}
+step "The `elements` pointer of the internal `Array` struct now uses the short name `GenericValue*`. Inside the class it is the same type as before." {
+    file "include/rapidjson/document.h" {
+        replace { GenericValue<Encoding, Allocator>* elements; } => { GenericValue* elements; }
+    }
+}
+step "The SSE2 version of `SkipWhitespace_SIMD` now casts the inverted `_mm_movemask_epi8` mask to `unsigned short` explicitly. The stored value is the same as with the implicit conversion." {
+    file "include/rapidjson/reader.h" {
+        replace { ~_mm_movemask_epi8(x) } => { (unsigned short)~_mm_movemask_epi8(x) }
+    }
+}
+step "The test template `TestCopyFrom` now writes `typename` before `Value::AllocatorType`. C++ requires it for a type name that depends on a template parameter." {
+    file "test/unittest/valuetest.cpp" {
+        replace { Value::AllocatorType a; } => { typename Value::AllocatorType a; }
+    }
+}
+step "Git no longer ignores the directories `bin/data`, `bin/encodings` and `bin/jsonchecker`; the other direct entries of `bin` stay ignored." {
+    file ".gitignore" changed {
+        insert "!/bin/data\n!/bin/encodings\n!/bin/jsonchecker\n" after "/bin/*\n"
+    }
+}

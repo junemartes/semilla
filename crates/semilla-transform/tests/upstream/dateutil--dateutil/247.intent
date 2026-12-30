@@ -1,0 +1,39 @@
+step "The tokenizer now raises `TypeError` for an input that is not a string, bytes, or an object with `read`. Before, inputs such as `13` or `None` failed with `AttributeError`. The error message names the class of the input." {
+    file "dateutil/parser.py" {
+        in fn __init__ in class _timelex {
+            add { if getattr(instream, 'read', None) is None: … } after { if isinstance(instream, text_type): … }
+        }
+    }
+}
+step "New tests cover invalid input types and stream input to `parse`." {
+    file "dateutil/test/test_parser.py" {
+        step "`testNone` and `testInvalidType` expect `TypeError` from `parse(None)` and `parse(13)`." {
+            add fn testNone
+            add fn testInvalidType
+        }
+        step "`testDuckTyping` passes an object that only forwards `read` to a stream. It expects the date 2014-01-19." {
+            add fn testDuckTyping
+        }
+        step "`testParseStream` passes a `StringIO` with the same text and expects the same date." {
+            add fn testParseStream
+        }
+        step "The tests import `StringIO` from `six.moves` to build these streams." {
+            add { from six.moves import StringIO }
+        }
+        step "The test file also imports `six`, but no code in the file uses that name." {
+            add { import six }
+        }
+    }
+}
+step "Four string, Unicode, and null-character tests move earlier in `ParserTest`. Their code stays the same." {
+    file "dateutil/test/test_parser.py" {
+        step "`testParseStr` and `testParserParseStr` still compare the parse results of `str_str` and `uni_str`." {
+            move { def testParseStr … } to before { def testDateCommandFormat … }
+            move { def testParserParseStr … } to before { def testDateCommandFormat … }
+        }
+        step "`testParseUnicodeWords` and `testParseWithNulls` keep their Russian month name and leading null-character cases." {
+            move { def testParseUnicodeWords … } to before { def testDateCommandFormat … }
+            move { def testParseWithNulls … } to before { def testDateCommandFormat … }
+        }
+    }
+}

@@ -1,0 +1,130 @@
+step "The library now tests and sets poll flags with its own LWS_POLLIN, LWS_POLLOUT and LWS_POLLHUP names. Each platform defines these names with its own values." {
+    step "On non-Windows builds, LWS_POLLIN and LWS_POLLOUT equal POLLIN and POLLOUT. LWS_POLLHUP combines POLLHUP and POLLERR, so one test covers both." {
+        file "lib/private-libwebsockets.h" {
+            add { #define LWS_POLLHUP (POLLHUP|POLLERR) } after { #define LWS_INVALID_FILE -1 }
+            add { #define LWS_POLLIN (POLLIN) } after { #define LWS_INVALID_FILE -1 }
+            add { #define LWS_POLLOUT (POLLOUT) } after { #define LWS_INVALID_FILE -1 }
+        }
+    }
+    step "On Windows, the new LWS_POLLHUP is FD_CLOSE. LWS_POLLIN and LWS_POLLOUT keep their FD_ values." {
+        file "lib/private-libwebsockets.h" {
+            add { #define LWS_POLLHUP (FD_CLOSE) } after { #define LWS_EWOULDBLOCK WSAEWOULDBLOCK }
+        }
+    }
+    step "The Windows fallback definitions of POLLIN, POLLOUT, POLLERR and POLLHUP go away. They applied to MinGW and to targets older than Windows Vista (0x0600)." {
+        file "lib/private-libwebsockets.h" {
+            remove {
+                #if defined(__MINGW32__) || defined(__MINGW64__) || _WIN32_WINNT < 0x0600
+                …
+                #endif
+            }
+        }
+    }
+    step "The hang-up checks test LWS_POLLHUP instead of POLLERR or POLLHUP. They cover the proxy connection, the server response and the session socket. Non-Windows behavior stays the same." {
+        rewrite { (POLLERR | POLLHUP) } => { LWS_POLLHUP }
+    }
+    step "Uses of POLLIN that set or test socket events now use LWS_POLLIN. They cover the service paths, the dummy pipe, libev and flow control." {
+        rewrite { POLLIN } => { LWS_POLLIN }
+    }
+    step "Code that requests, clears or tests writability now uses LWS_POLLOUT. The POSIX branch of lws_send_pipe_choked still uses POLLOUT directly." {
+        rewrite { lws_change_pollfd($w, 0, POLLOUT) } => { lws_change_pollfd($w, 0, LWS_POLLOUT) }
+        rewrite { lws_change_pollfd($w, POLLOUT, 0) } => { lws_change_pollfd($w, LWS_POLLOUT, 0) }
+        rewrite { pollfd->revents & POLLOUT } => { pollfd->revents & LWS_POLLOUT }
+        rewrite { eventfd.revents |= POLLOUT } => { eventfd.revents |= LWS_POLLOUT }
+        replace { pfd->events & POLLOUT } => { pfd->events & LWS_POLLOUT }
+        replace { pfd->revents = POLLOUT; } => { pfd->revents = LWS_POLLOUT; }
+    }
+}
+
+step "On Windows, socket events now use the FD_ bits directly, so a close event can reach the hang-up check. External poll code on Windows now receives and must pass FD_ values, not POLL values." {
+    step "libwebsocket_service copies all reported network events into revents. Before, it translated only read, accept and write events into POLL values." {
+        file "lib/libwebsockets.c" {
+            replace { (networkevents.lNetworkEvents & LWS_POLLIN) ? POLLIN : 0 } => { networkevents.lNetworkEvents }
+        }
+    }
+    step "The write-ready test in libwebsocket_service now reads revents. It still clears sock_send_blocking, but no longer has to add POLLOUT to revents." {
+        file "lib/libwebsockets.c" {
+            replace {
+                if (networkevents.lNetworkEvents & LWS_POLLOUT) {
+                    $s;
+                    pfd->revents |= POLLOUT;
+                }
+            } => {
+                if (pfd->revents & LWS_POLLOUT)
+                    $s;
+            }
+        }
+    }
+    step "When lws_change_pollfd changes the events, it now also asks WSAEventSelect for FD_CLOSE. The first selection at socket insertion still asks only for LWS_POLLIN, without FD_CLOSE." {
+        file "lib/libwebsockets.c" {
+            replace { long networkevents = FD_WRITE; } => { long networkevents = LWS_POLLOUT | LWS_POLLHUP; }
+        }
+    }
+}
+
+step "The private header now picks system includes by the same Windows test as the rest of its platform settings." {
+    step "The errno, fcntl, netdb, signal, strings and unistd headers move into the non-Windows branch. The old separate guards used _MSC_VER, _WIN32 and MinGW tests." {
+        file "lib/private-libwebsockets.h" {
+            move { #include <errno.h> } to before { #include <sys/types.h> }
+            move { #include <fcntl.h> } to before { #include <sys/types.h> }
+            move { #include <netdb.h> } to before { #include <sys/types.h> }
+            move { #include <signal.h> } to before { #include <sys/types.h> }
+            move { #include <strings.h> } to before { #include <sys/types.h> }
+            move { #include <unistd.h> } to before { #include <sys/types.h> }
+            remove {
+                #if _MSC_VER > 1000 || defined(_WIN32)
+                #else
+                …
+                #endif
+            }
+            remove {
+                #ifdef __MINGW64__
+                #else
+                #ifdef __MINGW32__
+                #elif _MSC_VER > 1000 || defined(_WIN32)
+                #else
+                …
+                #endif
+                #endif
+            }
+        }
+    }
+    step "Every platform now includes time.h from the common list. This replaces the non-Windows include and a Windows include spelled with a space, which MinGW builds skipped." {
+        file "lib/private-libwebsockets.h" {
+            move { #include <time.h> } to after { #include <string.h> }
+            remove {
+                #ifdef __MINGW64__
+                #else
+                #ifdef __MINGW32__
+                #else
+                #include <time.h >
+                #endif
+                #endif
+            }
+        }
+    }
+}
+
+step "The public header no longer defines ssize_t for non-MinGW Windows builds. Application code that relied on this typedef must now get it elsewhere." {
+    step "The guarded typedef of ssize_t from SSIZE_T is removed." {
+        file "lib/libwebsockets.h" {
+            remove {
+                #ifdef __MINGW64__
+                #else
+                #ifdef __MINGW32__
+                #else
+                #ifndef __SSIZE_T
+                #define __SSIZE_T
+                typedef SSIZE_T ssize_t;
+                #endif // __SSIZE_T
+                #endif
+                #endif
+            }
+        }
+    }
+    step "The read length in lws_server_socket_service is now an int, so the server code no longer needs ssize_t." {
+        file "lib/server.c" {
+            replace { ssize_t len; } => { int len; }
+        }
+    }
+}

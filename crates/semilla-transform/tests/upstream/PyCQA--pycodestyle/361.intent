@@ -1,0 +1,51 @@
+step "E251 no longer reports spaces around `=` after a parameter annotation, as in `def foo(arg: int = 42):`. Before, the check reported each such space. The exemption applies only to logical lines that start with `def`, so `async def` lines are still reported." {
+    file "pep8.py" {
+        step "`in_def` records that the logical line starts with `def`. `annotated_func_arg` starts as false." {
+            in fn whitespace_around_named_parameter_equals {
+                add { annotated_func_arg = False } after { prev_end = None }
+                add { in_def = logical_line.startswith('def') } before { message = … }
+            }
+        }
+        step "A `:` at parenthesis depth 1 in a `def` line marks the current parameter as annotated. A `,` at depth 1 clears the mark. The check does not count `[]` or `{}`, so the comma in `a: Dict[str, int] = None` clears it and E251 is still reported." {
+            in fn whitespace_around_named_parameter_equals {
+                add { elif in_def and text == ':' and parens == 1: … } after { elif text == ')': … }
+                add { elif parens and text == ',' and parens == 1: … } before { elif parens and text == '=': … }
+            }
+        }
+        step "While the mark is set, the check skips each `=`, also in nested calls of the default value. It still does not require spaces there, so `arg: int=42` passes as before." {
+            in fn whitespace_around_named_parameter_equals {
+                replace { parens and text == '=' } => { parens and text == '=' and not annotated_func_arg }
+            }
+        }
+        step "The mark is also cleared when the parenthesis depth is 0, after the closing `)` of the parameter list." {
+            in fn whitespace_around_named_parameter_equals {
+                add { if not parens: … } after {
+                    if text == '(':
+                        …
+                    elif text == ')':
+                        …
+                    elif parens and text == '=':
+                        …
+                }
+            }
+        }
+    }
+}
+
+step "The docstring of the check gets the `Okay` example `def foo(arg: int = 42):`." {
+    file "pep8.py" {
+        doc fn whitespace_around_named_parameter_equals
+    }
+}
+
+step "The E25 test file gets an `Okay` case, the function `munge`. It expects no error for spaced defaults on annotated parameters, next to the unannotated `limit=1000` and a return annotation." {
+    file "testsuite/E25.py" {
+        add fn munge
+    }
+}
+
+step "The changelog announces that spaces around `=` are allowed in an annotated function, for issue #357." {
+    file "CHANGES.txt" changed {
+        insert "* Allow spaces around the equals sign in an annotated function. (Issue #357)\n\n" before "Bug fixes:\n\n* Don't crash if Checker.build_tokens_line()"
+    }
+}

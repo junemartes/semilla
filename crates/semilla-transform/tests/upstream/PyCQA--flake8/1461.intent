@@ -1,0 +1,119 @@
+step "`main` now returns the exit status as an `int` and does not end the process itself. Callers such as tests can read the status directly. `--help`, `--version` and `--bug-report` still raise `SystemExit` inside `run`." {
+    step "`Application.exit_code` replaces `Application.exit` and returns 0 or 1 instead of raising `SystemExit`. The rules stay: `--exit-zero` counts only a catastrophic failure. Otherwise a reported violation also gives 1. The documentation still names `Application.exit`." {
+        file "src/flake8/main/application.py" {
+            replace {
+                def exit(self) -> None:
+                    """Handle finalization and exiting the program.
+
+                    This should be the last thing called on the application instance. It
+                    will check certain options and exit appropriately.
+                    """
+                    $..body
+            } => {
+                def exit_code(self) -> int:
+                    """Return the program exit code."""
+                    $..body
+            }
+            in fn exit {
+                replace { raise SystemExit(self.catastrophic_failure) } => { return int(self.catastrophic_failure) }
+                replace { raise SystemExit((self.result_count > 0) or self.catastrophic_failure) } => { return int((self.result_count > 0) or self.catastrophic_failure) }
+            }
+        }
+    }
+    step "`cli.main` returns the value of `exit_code`. The `flake8` console script still points to this function. Its exit status now depends on the script passing the return value to `sys.exit`." {
+        file "src/flake8/main/cli.py" {
+            in fn main {
+                replace { -> None } => { -> int }
+                replace { app.exit() } => { return app.exit_code() }
+            }
+        }
+    }
+    step "`python -m flake8` now raises `SystemExit` with the value that `main` returns. An import of `flake8.__main__` no longer runs flake8." {
+        file "src/flake8/__main__.py" {
+            replace { from flake8.main import cli } => { from flake8.main.cli import main }
+            replace { cli.main() } => {
+                if __name__ == "__main__":
+                    raise SystemExit(main())
+            }
+        }
+    }
+}
+
+step "`Application.run` now prints the `--count` total, which the removed `exit` method printed before. A direct caller of `run` therefore gets this output too. If a handled error stops `run` before it sets the options, the new assert raises `AssertionError`. Before, `exit` raised that error." {
+    file "src/flake8/main/application.py" {
+        move { if self.options.count: … } to fn run
+        in fn run {
+            add { assert self.options is not None }
+        }
+    }
+}
+
+step "With `--diff` and an empty diff, flake8 no longer exits during option parsing. It now continues through setup and reporting, and checks no files." {
+    step "Option parsing no longer calls `exit` when the parsed diff is empty. Plugins now receive their options, and the formatter starts and stops. So `--output-file` now opens its file in this case." {
+        file "src/flake8/main/application.py" {
+            in fn parse_configuration_and_cli {
+                remove { if not self.parsed_diff: … }
+            }
+        }
+    }
+    step "`run_checks` returns before it starts the file checker manager when the diff names no files. Without this return, the manager would check `.` for an empty list. `end_time` stays `None`, so `--benchmark` now fails with `AssertionError` in `report_benchmarks`." {
+        file "src/flake8/main/application.py" {
+            in fn run_checks {
+                add { if not files: return }
+            }
+        }
+    }
+}
+
+step "The tests read the returned status instead of catching `SystemExit` from every call." {
+    step "`_call_main` compares the return value of `cli.main` with the expected status." {
+        file "tests/integration/test_main.py" {
+            in fn _call_main {
+                replace {
+                    with pytest.raises(SystemExit) as excinfo:
+                        cli.main(argv)
+                    assert excinfo.value.code == retv
+                } => {
+                    exit_code = cli.main(argv)
+                    assert exit_code == retv
+                }
+            }
+        }
+    }
+    step "The `--bug-report` test and the `--help` test from `sys.argv` now catch `SystemExit` themselves. Each one checks that its code is 0." {
+        file "tests/integration/test_main.py" {
+            in fn test_bug_report_successful {
+                wrap { _call_main(["--bug-report"]) } => {
+                    with pytest.raises(SystemExit) as excinfo:
+                        …
+                }
+                add { assert excinfo.value.args[0] == 0 } unlike { excinfo . value . args [ … ] }: "a new check of the --bug-report exit code; the removed unit test line checks a different call"
+            }
+            in fn test_obtaining_args_from_sys_argv_when_not_explicity_provided {
+                wrap { with mock.patch("sys.argv", ["flake8", "--help"]): … } => {
+                    with pytest.raises(SystemExit) as excinfo:
+                        …
+                }
+                add { assert excinfo.value.args[0] == 0 } unlike { excinfo . value . args [ … ] }: "a new check of the --help exit code; the removed unit test line checks a different call"
+            }
+        }
+    }
+    step "The unit test of the exit status expects 0 or 1 from `exit_code`, where it expected a boolean in `SystemExit`. It compares with `==`, so a boolean result would also pass. Its name and docstring stay and no longer fit." {
+        file "tests/unit/test_application.py" {
+            replace {
+                [(0, False, False, False), (0, True, False, True), (2, False, False, True), (2, True, False, True), (0, True, True, True), (2, False, True, False), (2, True, True, True)]
+            } => {
+                [(0, False, False, 0), (0, True, False, 1), (2, False, False, 1), (2, True, False, 1), (0, True, True, 1), (2, False, True, 0), (2, True, True, 1)]
+            }
+            in fn test_exit_does_raise {
+                replace {
+                    with pytest.raises(SystemExit) as excinfo:
+                        application.exit()
+                    assert excinfo.value.args[0] is value
+                } => {
+                    assert application.exit_code() == value
+                }
+            }
+        }
+    }
+}

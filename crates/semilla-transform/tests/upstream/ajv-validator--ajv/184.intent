@@ -1,0 +1,31 @@
+step "Editors can now show JSDoc help for the `Ajv` methods from the TypeScript definitions. The message says that Visual Studio reads tooltips from this file. The comments copy those in the JavaScript sources, without the parameters that TypeScript does not declare.The method signatures stay the same." {
+    file "lib/ajv.d.ts" {
+        in interface Ajv {
+            step "The `validate` comment describes the schema cache and where to read errors. For `$async` schemas, `validate` returns before it sets `ajv.errors`, but the comment does not say this. The `compile` and `compileAsync` comments describe the schema argument and the validating function. The `compileAsync` comment also names the `loadSchema` option and the callback." {
+                doc fn validate
+                doc fn compile
+                doc fn compileAsync
+            }
+            step "These comments cover adding, checking, reading and removing schemas. `addSchema` ignores `key` for an array. `removeSchema` keeps meta-schemas when it gets no argument or a RegExp." {
+                doc fn addSchema
+                doc fn addMetaSchema
+                doc fn validateSchema
+                doc fn getSchema
+                doc fn removeSchema
+            }
+            step "These comments cover custom formats, custom keywords and error text. `errorsText` uses the errors of the instance when the caller passes none." {
+                doc fn addFormat
+                doc fn addKeyword
+                doc fn errorsText
+            }
+        }
+    }
+}
+
+step "The `Ajv` interface now declares an optional `errors` property of type `Array<ErrorObject>`. TypeScript code can now read `ajv.errors`, which `validate` already sets after a synchronous validation. The declared type does not include `null`." {
+    file "lib/ajv.d.ts" {
+        in interface Ajv {
+            add { errors?: Array<ErrorObject>; }
+        }
+    }
+}

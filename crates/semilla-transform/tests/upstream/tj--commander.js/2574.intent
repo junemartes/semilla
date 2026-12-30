@@ -1,0 +1,187 @@
+step "Run the table-driven tests of seven files as subtests at test time. Before, a `describe` callback ran each loop while the file loaded, and the loop only registered tests. Now a parent `test` runs the loop and awaits one `t.test` for each case. The case titles, inputs, and assertions stay the same." {
+    step "Each of the six `.action()` groups becomes a parent test with one awaited subtest for each way to declare the argument. `getTestCases` now builds its commands when the parent test runs, not when the file loads." {
+        file "tests/command.action.test.js" {
+            rewrite {
+                describe($title, () => {
+                    getTestCases($arg).forEach(([methodName, program]) => {
+                        test($name, (t) => { $..body });
+                    });
+                });
+            } => {
+                test($title, async (t) => {
+                    for (const [methodName, program] of getTestCases($arg)) {
+                        await t.test($name, (t) => { $..body });
+                    }
+                });
+            }
+        }
+    }
+    step "The seven argument groups change in the same way. Their helpers `getSingleArgCases` and `getMultipleArgCases` now create the commands inside the parent test." {
+        file "tests/command.argumentVariations.test.js" {
+            rewrite {
+                describe($title, () => {
+                    $cases.forEach(([methodName, cmd]) => {
+                        test($name, () => { $..body });
+                    });
+                });
+            } => {
+                test($title, async (t) => {
+                    for (const [methodName, cmd] of $cases) {
+                        await t.test($name, () => { $..body });
+                    }
+                });
+            }
+        }
+    }
+    step "The excess-argument file has three levels, and each level is now a test. The top-level `describe` becomes a `test`, so this file has no suite any more. Its import of `describe` stays but is now unused. The group for each `hasActionHandler` value and the tests in it are awaited subtests." {
+        file "tests/command.allowExcessArguments.test.js" {
+            replace {
+                describe('Command.allowExcessArguments()', () => {
+                    const cases = $values;
+                    cases.forEach((hasActionHandler) => {
+                        describe($name, () => { $..body });
+                    });
+                });
+            } => {
+                test('Command.allowExcessArguments()', async (t) => {
+                    const cases = $values;
+                    for (const hasActionHandler of cases) {
+                        await t.test($name, async (t) => { $..body });
+                    }
+                });
+            }
+            rewrite { test($name, () => { $..body }) } => { await t.test($name, () => { $..body }) }
+        }
+    }
+    step "The color variable cases move from an inline array to the local `testCases`. Each subtest still sets one variable in `process.env` and restores it after its assertions." {
+        file "tests/command.configureOutput.test.js" {
+            replace {
+                describe('environment variable tests', () => {
+                    [$..rows].forEach(([envvar, expected]) => {
+                        test($name, () => { $..body });
+                    });
+                });
+            } => {
+                test('environment variable tests', async (t) => {
+                    const testCases = [$..rows];
+                    for (const [envvar, expected] of testCases) {
+                        await t.test($name, () => { $..body });
+                    }
+                });
+            }
+        }
+    }
+    step "The four node eval and print flags also move to a local `testCases`. Each subtest still replaces `process.argv` and `process.execArgv` around `program.parse()`." {
+        file "tests/command.parse.test.js" {
+            replace {
+                describe('when node execArgv includes node flags', () => {
+                    [$..flags].forEach((flag) => {
+                        test($name, () => { $..body });
+                    });
+                });
+            } => {
+                test('when node execArgv includes node flags', async (t) => {
+                    const testCases = [$..flags];
+                    for (const flag of testCases) {
+                        await t.test($name, () => { $..body });
+                    }
+                });
+            }
+        }
+    }
+    step "The command and option suggestion tables stay as they are. The group around each table becomes a parent test, and each table row becomes an awaited subtest." {
+        file "tests/help.suggestion.test.js" {
+            rewrite {
+                describe($title, () => {
+                    const $table = $rows;
+                    $table.forEach(([arg, commandNames, expected, description]) => {
+                        test($name, () => { $..body });
+                    });
+                });
+            } => {
+                test($title, async (t) => {
+                    const $table = $rows;
+                    for (const [arg, commandNames, expected, description] of $table) {
+                        await t.test($name, () => { $..body });
+                    }
+                });
+            }
+        }
+    }
+    step "The negative-number group becomes a parent test, and its loop awaits seven subtests for each value." {
+        file "tests/negatives.test.js" {
+            replace {
+                describe('negative numbers in args', () => {
+                    // boolean is whether is a consumable argument when negative numbers allowed
+                    const negativeNumbers = $rows;
+                    negativeNumbers.forEach(([value, consume]) => { $..body });
+                });
+            } => {
+                test('negative numbers in args', async (t) => {
+                    // boolean is whether is a consumable argument when negative numbers allowed
+                    const negativeNumbers = $rows;
+                    for (const [value, consume] of negativeNumbers) { $..body }
+                });
+            }
+            in stmt { negativeNumbers.forEach } {
+                rewrite { test($name, () => { $..body }) } => { await t.test($name, () => { $..body }) }
+            }
+            step "Two new comments suppress `node-test/no-conditional-assertion` in the helper `callProgram`. The helper still asserts in both branches of `if (consume)`." {
+                in fn callProgram {
+                    add comment "// eslint-disable-next-line node-test/no-conditional-assertion" before { assert.doesNotThrow(…); }
+                    add comment "// eslint-disable-next-line node-test/no-conditional-assertion" before { assert.throws(…); }
+                }
+            }
+        }
+    }
+}
+
+step "Skip tests on Windows with the `skip` option of `node:test`. Before, an alias selected `test.skip` or `describe.skip` on `win32`. The same tests are skipped on Windows, and they still run on other platforms. `command.executableSubcommand.search.test.cjs` keeps its own `describeOrSkipOnWindows` alias." {
+    step "The two symlink lookup tests call `test` with `{ skip: isWindows }`. A new comment at each option suppresses `node-test/no-skip-test`. The old comment about false positive warnings from the alias goes away." {
+        file "tests/command.executableSubcommand.lookup.test.js" {
+            comment "Suppress false positive warnings due to use of testOrSkipOnWindows" => ""
+            replace { const testOrSkipOnWindows = $onWindows ? test.skip : test; } => { const isWindows = $onWindows; }
+            rewrite { testOrSkipOnWindows($name, $body); } => {
+                test(
+                    $name,
+                    // eslint-disable-next-line node-test/no-skip-test
+                    { skip: isWindows },
+                    $body,
+                );
+            }
+        }
+    }
+    step "The ENOENT and EACCES tests use the same option, and the old comment about the alias goes away. The options need no lint comment, because the `node-test` rules apply only to `**/*.js` files and this file is `.cjs`." {
+        file "tests/command.executableSubcommand.mock.test.cjs" {
+            comment "Suppress false positive warnings due to use of testOrSkipOnWindows" => ""
+            replace { const testOrSkipOnWindows = $onWindows ? test.skip : test; } => { const isWindows = $onWindows; }
+            rewrite { testOrSkipOnWindows($name, $body); } => { test($name, { skip: isWindows }, $body); }
+        }
+    }
+    step "The signals suite passes the option to its top-level `describe`, so Windows still skips the whole suite. A new comment suppresses `node-test/no-skip-test` there." {
+        file "tests/command.executableSubcommand.signals.test.js" {
+            replace { const describeOrSkipOnWindows = $onWindows ? describe.skip : describe; } => { const isWindows = $onWindows; }
+            replace { describeOrSkipOnWindows($name, $body); } => {
+                // eslint-disable-next-line node-test/no-skip-test
+                describe($name, { skip: isWindows }, $body);
+            }
+        }
+    }
+}
+
+step "Exchange one `node-test` lint rule for another in the `**/*.js` files. The lint no longer asks for a `describe` around a top-level `test`. The new rule targets code that runs directly in a `describe` callback." {
+    step "The config removes `node-test/require-top-level-describe` and sets `node-test/require-hook` to `error`. The new comment says that the rule detects loops with tests at the top level of a `describe`, because they run at file load time. Some `for` loops of this form stay with no suppression, for example in `command.executableSubcommand.signals.test.js` and `options.env.test.js`." {
+        file "eslint.config.js" {
+            replace { 'node-test/require-top-level-describe': 'error' } => { 'node-test/require-hook': 'error' }
+            comment "Enforce top-level describe for providing context" => "// Detect code, especially loops with embedded tests, at top level of describe as runs at file load time."
+        }
+    }
+    step "Four test files lose the comment that suppressed the removed rule. Their tests do not change." {
+        file "tests/command.nested.test.js", "tests/command.summary.test.js", "tests/options.bool.small.combined.test.js" {
+            comment "eslint-disable-next-line node-test/require-top-level-describe" => ""
+        }
+        file "tests/command.executableSubcommand.test.js" {
+            text "no action handlers\n// eslint-disable-next-line node-test/require-top-level-describe" => "no action handlers"
+        }
+    }
+}

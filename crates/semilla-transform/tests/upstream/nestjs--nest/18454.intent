@@ -1,0 +1,39 @@
+step "Express no longer copies the length of a `StreamableFile` into `Content-Length` when the response already has a `Transfer-Encoding`. Before, the response carried both headers, which HTTP forbids. A `Content-Length` that the route set itself is not removed." {
+    file "packages/platform-express/adapters/express-adapter.ts" {
+        in fn applyStreamHeaders {
+            wrap { this.setHeaderIfNotExists(response, 'Content-Length', headers.length); } => {
+                // A "Transfer-Encoding" forbids a "Content-Length" (RFC 9112)
+                if (response.getHeader('Transfer-Encoding') === undefined) {
+                    …
+                }
+            }
+        }
+    }
+}
+
+step "Fastify also skips the `Content-Length` of a `StreamableFile` when the reply already has a `Transfer-Encoding`. Before, the reply carried both headers. A `Content-Length` that the route set itself is not removed." {
+    file "packages/platform-fastify/adapters/fastify-adapter.ts" {
+        in fn reply {
+            replace { $length && streamHeaders.length !== undefined } => { $length && fastifyReply.getHeader('Transfer-Encoding') === undefined && streamHeaders.length !== undefined }
+            add comment "// A \"Transfer-Encoding\" forbids a \"Content-Length\" (RFC 9112)" before { if (… && streamHeaders.length !== undefined) { … } }
+        }
+    }
+}
+
+step "New tests cover the header rule in both adapters." {
+    step "With a mock response and no `Transfer-Encoding`, Express must still set `Content-Length` to the file length of 11." {
+        file "packages/platform-express/test/adapters/express-adapter.spec.ts" {
+            add { it('should set the Content-Length of the file', …); }
+        }
+    }
+    step "With a mock response whose `Transfer-Encoding` is `chunked`, Express must not set `Content-Length`." {
+        file "packages/platform-express/test/adapters/express-adapter.spec.ts" {
+            add { it('should leave out the Content-Length when the Transfer-Encoding is set', …); }
+        }
+    }
+    step "Through `inject`, a Fastify route with `Transfer-Encoding: chunked` must answer with that header, no `Content-Length`, and the body `hello world`." {
+        file "packages/platform-fastify/test/adapters/fastify-adapter.spec.ts" {
+            add { it('should leave out the Content-Length of a StreamableFile when the Transfer-Encoding is set', …); }
+        }
+    }
+}

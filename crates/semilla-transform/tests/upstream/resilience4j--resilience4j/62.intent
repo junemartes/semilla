@@ -1,0 +1,25 @@
+step "A new `AtomicRateLimiter` now starts with `limitForPeriod` permissions in cycle 0, not with 0 permissions. Before, a call in cycle 0 found no permission because no refill ran. The limiter counts cycles from the zero point of `System.nanoTime()`, not from its creation. For a negative cycle number, the first refill still computes zero or fewer permissions before the cast to `int`." {
+    file "resilience4j-ratelimiter/src/main/java/io/github/resilience4j/ratelimiter/internal/AtomicRateLimiter.java" {
+        replace { new State(0, 0, 0) } => { new State(0, permissionsPerCycle, 0) }
+    }
+}
+
+step "A new test checks the permissions that the limiter reports in cycle 0." {
+    file "resilience4j-ratelimiter/src/test/java/io/github/resilience4j/ratelimiter/internal/AtomicRateLimiterTest.java" {
+        step "`permissionsInFirstCycle` sets the time to 10 ns before the end of cycle 0. It expects `getAvailablePermissions()` to equal the limit of 1. The old code returns 0 there." {
+            add fn permissionsInFirstCycle
+        }
+        step "The new constant `PERMISSIONS_RER_CYCLE` holds the value 1. The setup passes it to `limitForPeriod` in place of the literal, and the new test expects it." {
+            add { private static final int PERMISSIONS_RER_CYCLE = 1; }
+            in fn setup {
+                replace { limitForPeriod(1) } => { limitForPeriod(PERMISSIONS_RER_CYCLE) }
+            }
+        }
+    }
+}
+
+step "The README heading for the list of companies now names Resilience4j, not javaslang-circuitbreaker." {
+    file "README.adoc" changed {
+        replace "javaslang-circuitbreaker" => "Resilience4j" after "== Companies who use "
+    }
+}

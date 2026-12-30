@@ -1,0 +1,13 @@
+step "CompilationErrorsTest and TypeSimplifierTest stop using Guava's Charsets, which the pull request calls obsolescent. Both still write their temporary Java sources as UTF-8, now with Charset.forName(\"UTF-8\")." {
+    file "value/src/test/java/com/google/auto/value/processor/CompilationErrorsTest.java", "value/src/test/java/com/google/auto/value/processor/TypeSimplifierTest.java" {
+        rewrite { Charsets.UTF_8 } => { Charset.forName("UTF-8") }
+        rewrite { import com.google.common.base.Charsets; } => { }
+        add { import java.nio.charset.Charset; }
+    }
+}
+step "NoVelocityLoggingTest no longer uses StandardCharsets, because Java 6 does not have it. The test still reads the log file as UTF-8 and expects it to be empty." {
+    file "value/src/test/java/com/google/auto/value/processor/NoVelocityLoggingTest.java" {
+        replace { import java.nio.charset.StandardCharsets; } => { import java.nio.charset.Charset; }
+        replace { StandardCharsets.UTF_8 } => { Charset.forName("UTF-8") }
+    }
+}

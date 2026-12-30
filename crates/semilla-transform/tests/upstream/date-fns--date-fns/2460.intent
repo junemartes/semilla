@@ -1,0 +1,5 @@
+step "The constants module moves from JavaScript to TypeScript with no type annotations. `maxTime` and `minTime` change from `var` to `const`, with the same values. `scripts/_lib/getConstants.js` still points the typings build at `src/constants/index.js`. That file no longer exists, so the script cannot read the constants from it." {
+    file "src/constants/index.js" => "src/constants/index.ts" {
+        rewrite { export var $name = $value } => { export const $name = $value }
+    }
+}

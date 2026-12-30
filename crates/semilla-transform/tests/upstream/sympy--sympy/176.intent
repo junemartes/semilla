@@ -1,0 +1,173 @@
+step "`Max` and `Min` accept one or more arguments. Before, any count other than two raised `TypeError`. The result keeps only the arguments that the comparisons cannot remove. If one argument is left, the call returns it without a wrapper." {
+    step "The new base class `MinMaxBase` filters the arguments and stores them as a set, so `Max(x, y) == Max(y, x)` is now true. Nested calls of the same function become one call. The filters ignore `evaluate=False`, which kept a call unevaluated before." {
+        step "An argument that is known not to be real, or is `zoo`, raises `ValueError`. The check stops at the limit: `Max(oo, I)` gives `oo`, but `Max(I, oo)` raises. A new value replaces only one weaker value, then the search stops. So `Max(n, n_, p)` with negative `n`, `n_` and positive `p` can keep a negative symbol, depending on set order." {
+            file "sympy/functions/elementary/miscellaneous.py" {
+                add class MinMaxBase before { class Max(Function): … }
+            }
+        }
+        step "The module imports the base classes of the new hierarchy and the `ShortCircuit` exception, which ends the filter at the limit." {
+            file "sympy/functions/elementary/miscellaneous.py" {
+                add { from sympy.core.basic import Basic … from sympy.core.expr import Expr } after { from sympy.core import S, C, sympify, Function }
+            }
+        }
+    }
+    step "The pair comparison moves from `Max.eval` to `MinMaxBase._is_asneeded`. It answers whether `x` must replace `y`; `eval` returned the winner." {
+        step "The method moves into the base class with a new name and docstring." {
+            file "sympy/functions/elementary/miscellaneous.py" {
+                move fn eval in class Max to class MinMaxBase {
+                    rename fn eval => _is_asneeded
+                    doc fn eval
+                }
+            }
+        }
+        step "The comparisons go through `_rel` and `_rel_inversed`, so `Min` can reverse the direction." {
+            file "sympy/functions/elementary/miscellaneous.py" {
+                in fn eval in class Max {
+                    replace { return max($..args) } => {
+                        if cls._rel($..args):
+                            return True
+                    }
+                    replace { x > y } => { cls._rel(x, y) }
+                    replace { y > x } => { cls._rel_inversed(x, y) }
+                }
+            }
+        }
+        step "Each exit returns a truth value. Equal arguments give `False`, because no replacement is necessary. A pair with no known order also gives `False`, where `eval` returned `None`." {
+            file "sympy/functions/elementary/miscellaneous.py" {
+                in fn eval in class Max {
+                    replace { if x == y: return x } => { if (x == y): return False }
+                    replace {
+                        if xy:
+                            return x
+                        return y
+                    } => {
+                        if xy:
+                            return True
+                        return False
+                    }
+                    replace {
+                        if isinstance(yx, bool):
+                            if yx:
+                                return y # never occurs?
+                            return x
+                    } => {
+                        if isinstance(yx, bool):
+                            if yx:
+                                return False # never occurs?
+                            return True
+                        return False
+                    }
+                }
+            }
+        }
+    }
+    step "`Max` and `Min` keep only their direction and their limits. The fixed `nargs = 2` goes away, so `nargs` is now the `None` of `Application`." {
+        step "Both classes derive from `MinMaxBase` and `Application`, no longer from `Function`. An `isinstance(e, Function)` test on an unevaluated `Max` or `Min` is now false." {
+            file "sympy/functions/elementary/miscellaneous.py" {
+                rewrite { Function } => { MinMaxBase, Application, Basic } except in fn sqrt
+                in use sympy.core { remove { Function } }
+            }
+        }
+        step "`Max` returns `oo` as soon as the filter reaches `oo`, and it drops `-oo`. A value wins when it is greater. The docstring describes the algorithm and gives examples." {
+            file "sympy/functions/elementary/miscellaneous.py" {
+                doc class Max
+                in class Max {
+                    replace { nargs = 2 } => {
+                        zero = S.Infinity
+                        identity = S.NegativeInfinity
+                    }
+                    add {
+                        @classmethod
+                        def _rel(cls, x, y): …
+                        @classmethod
+                        def _rel_inversed(cls, x, y): …
+                    } after { nargs = 2 }
+                }
+            }
+        }
+        step "`Min` uses the opposite limits and the opposite comparison. Before, `Min.eval` called `Max` and returned the argument that `Max` did not choose." {
+            file "sympy/functions/elementary/miscellaneous.py" {
+                doc class Min
+                in class Min {
+                    remove fn eval
+                    replace { nargs = 2 } => {
+                        zero = S.NegativeInfinity
+                        identity = S.Infinity
+                    }
+                    add {
+                        @classmethod
+                        def _rel(cls, x, y): …
+                        @classmethod
+                        def _rel_inversed(cls, x, y): …
+                    } after { nargs = 2 }
+                }
+            }
+        }
+    }
+}
+step "The tests cover argument lists, symbolic arguments, and the new errors." {
+    step "The test file imports `raises`, `S`, `I`, `cos`, and `sin` for the new checks." {
+        file "sympy/functions/elementary/tests/test_miscellaneous.py" {
+            replace { from sympy import oo } => { from sympy import S }
+            add { from sympy.utilities.pytest import raises }
+            add { from sympy import I, cos, sin, oo }
+        }
+    }
+    step "`test_Min` now checks argument order, nested calls, and mixed lists such as `Min(n, oo, -7, p, p, 2) == Min(n, -7)`. It expects `ValueError` for `Min()`, `I`, and `S.ComplexInfinity`, and when `subs` puts `I` into `Min(cos(x), sin(x))`." {
+        file "sympy/functions/elementary/tests/test_miscellaneous.py" {
+            in fn test_Min {
+                add { from sympy.abc import x, y, z }
+                add { raises(ValueError, 'Min()') … raises(ValueError, 'Min(S.ComplexInfinity, x)') }
+            }
+        }
+    }
+    step "`test_Max` had one assertion. It now checks argument order, nested calls, mixed lists, and `Max(x, x + 1, x - 1) == 1 + x`. It expects `ValueError` in the same cases as `test_Min`." {
+        file "sympy/functions/elementary/tests/test_miscellaneous.py" {
+            copy { n = Symbol('n', negative=True) … np_ = Symbol('np_', nonpositive=True) } to before { assert Max(5, 4) == 5 }
+            in fn test_Max {
+                add { from sympy.abc import x, y, z }
+                replace { assert Max(5, 4) == 5 } => {
+                    assert Max(5, 4) == 5
+
+                    # lists
+
+                    raises(ValueError, 'Max()')
+                    assert Max(x, y) == Max(y, x)
+                    assert Max(x, y, z) == Max(z, y, x)
+                    assert Max(x, Max(y, z)) == Max(z, y, x)
+                    assert Max(x, Min(y, oo)) == Max(x, y)
+                    assert Max(n, -oo, n_,  p, 2) == Max(p, 2)
+                    assert Max(n, -oo, n_,  p) == p
+                    assert Max(2, x, p, n, -oo, S.NegativeInfinity, n_,  p, 2) == Max(2, x, p)
+                    assert Max(0, x, 1, y) == Max(1, x, y)
+                    assert Max(x, x + 1, x - 1) == 1 + x
+                    assert Max(1000, 100, -100, x, p, n) == Max(p, x, 1000)
+                    assert Max(cos(x), sin(x)) == Max(sin(x), cos(x))
+                    assert Max(cos(x), sin(x)).subs(x, 1) == sin(1)
+                    assert Max(cos(x), sin(x)).subs(x, S(1)/2) == cos(S(1)/2)
+                    raises(ValueError, 'Max(cos(x), sin(x)).subs(x, I)')
+                    raises(ValueError, 'Max(I)')
+                    raises(ValueError, 'Max(I, x)')
+                    raises(ValueError, 'Max(S.ComplexInfinity, 1)')
+                }
+            }
+        }
+        step "A comment at the end records that `Max(n, -oo, n_, p, 1000) == Max(p, 1000)` gives `False`. The test does not assert this wrong result." {
+            file "sympy/functions/elementary/tests/test_miscellaneous.py" {
+                in fn test_Max {
+                    add comment "# interesting:\n# Max(n, -oo, n_,  p, 2) == Max(p, 2)\n# True\n# Max(n, -oo, n_,  p, 1000) == Max(p, 1000)\n# False" after { assert Max(5, 4) == 5 }
+                }
+            }
+        }
+    }
+}
+step "`test_functions` no longer checks that `Max` and `Min` can be pickled. The pull request gives no reason, and no other test in this file covers them." {
+    file "sympy/utilities/tests/test_pickling.py" {
+        step "The import from `sympy.functions` drops the two names, which the file no longer uses." {
+            in use sympy.functions { remove { Max }; remove { Min } }
+        }
+        step "The tuple `two_var` drops them, so the loop no longer checks each class and its call with `x` and `y`." {
+            in fn test_functions { remove { Max }; remove { Min } }
+        }
+    }
+}

@@ -1,0 +1,13 @@
+step "When an option-like token leaves an argument with too few values, the error is now \"Too few arguments for '<name>'.\", not \"Too few arguments\". <name> is the spelling used on the command line, so an alias shows as typed. A positional argument gets no spelling from the parser, so its message is \"Too few arguments for ''.\"." {
+    file "include/argparse/argparse.hpp" {
+        in fn consume {
+            replace { throw std::runtime_error("Too few arguments"); } => { throw std::runtime_error("Too few arguments for '" +
+                                   std::string(m_used_name) + "'."); }
+        }
+    }
+}
+step "A new test parses `--config --foo`, where `--config` needs one value and `--foo` is another option. It expects a std::runtime_error with the message \"Too few arguments for '--config'.\"." {
+    file "test/test_parse_args.cpp" {
+        add { TEST_CASE("Missing argument, not last" * test_suite("parse_args")) { … } }
+    }
+}

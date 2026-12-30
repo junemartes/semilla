@@ -1,0 +1,344 @@
+step "Two new encoder parameters control the handling of Base64 data. The feature is experimental and off by default. It acts only at qualities 2 to 9, so it has no effect at the default quality 11. The change adds no test." {
+    step "`BROTLI_PARAM_BASE64_MODE` (10) takes the new enum `BrotliEncoderBase64Mode`: 0 disables the feature, 1 enables the detection. `BROTLI_PARAM_MAX_BASE64_REGIONS` (11) limits the recorded regions, with default 16. The encoder applies this limit to each metablock, which the comment does not say." {
+        file "c/include/brotli/encode.h" {
+            step "The enum and the two default values become part of the public header." {
+                add { typedef enum BrotliEncoderBase64Mode … }
+                add macro BROTLI_DEFAULT_BASE64_MODE
+                add macro BROTLI_DEFAULT_MAX_BASE64_REGIONS
+            }
+            step "The parameter enum gets the values 10 and 11. The existing values stay the same." {
+                add { BROTLI_PARAM_BASE64_MODE = 10 }
+                add { BROTLI_PARAM_MAX_BASE64_REGIONS = 11 }
+            }
+        }
+    }
+    step "The encoder parameters store the mode and the limit. A new encoder starts with mode 0 and limit 16." {
+        file "c/enc/params.h" {
+            add { int base64_mode; }
+            add { size_t max_base64_regions; }
+        }
+        file "c/enc/encode.c" {
+            in fn BrotliEncoderInitParams {
+                add { params->base64_mode = (int)BROTLI_DEFAULT_BASE64_MODE; … params->max_base64_regions = BROTLI_DEFAULT_MAX_BASE64_REGIONS; }
+            }
+        }
+    }
+    step "`BrotliEncoderSetParameter` accepts the two parameters before the encoder starts and rejects no value. For the mode it keeps only the lowest bit, so 2 disables the feature and still returns `BROTLI_TRUE`. It stores the region limit with no upper bound." {
+        file "c/enc/encode.c" {
+            in fn BrotliEncoderSetParameter {
+                add { case BROTLI_PARAM_BASE64_MODE: … }
+                add { case BROTLI_PARAM_MAX_BASE64_REGIONS: … }
+            }
+        }
+    }
+    step "The man page lists the new enum, its two values, and the two parameters. It does not list the two new default macros." {
+        file "docs/encode.h.3" changed {
+            insert ".RI \"typedef enum \\fBBrotliEncoderBase64Mode\\fP \\fBBrotliEncoderBase64Mode\\fP\"\n.br\n.RI \"\\fIOptions for \\fBBROTLI_PARAM_BASE64_MODE\\fP parameter\\&. \\fP\"\n.ti -1c\n" before ".RI \"typedef enum \\fBBrotliEncoderMode\\fP"
+            insert ".SS \"typedef enum \\fBBrotliEncoderBase64Mode\\fP  \\fBBrotliEncoderBase64Mode\\fP\"\n\n.PP\nOptions for \\fBBROTLI_PARAM_BASE64_MODE\\fP parameter\\&. \n" before ".SS \"typedef enum \\fBBrotliEncoderMode\\fP"
+            insert ".SS \"enum \\fBBrotliEncoderBase64Mode\\fP\"\n\n.PP\nOptions for \\fBBROTLI_PARAM_BASE64_MODE\\fP parameter\\&. \n.PP\n\\fBEnumerator\\fP\n.in +1c\n.TP\n\\fB\\fIBROTLI_BASE64_MODE_DISABLED \\fP\\fP\nBase64 optimization is disabled\\&. \n.TP\n\\fB\\fIBROTLI_BASE64_MODE_DETECTION \\fP\\fP\nAutomatic detection of Base64 zones and direct jump (skipping dictionary and LZ77 lookups)\\&. \n" before ".SS \"enum \\fBBrotliEncoderMode\\fP\""
+            insert ".TP\n\\fB\\fIBROTLI_PARAM_BASE64_MODE \\fP\\fP\nBase64 encoding mode\\&. Controls how the encoder handles Base64 content\\&. Currently supports 0 (disabled) and 1 (automatic detection and skip dictionary lookups)\\&. \n.TP\n\\fB\\fIBROTLI_PARAM_MAX_BASE64_REGIONS \\fP\\fP\nMaximum number of Base64 regions to detect\\&. Default is 16\\&. \n" before ".SH \"Function Documentation\""
+        }
+    }
+}
+
+step "With the mode on, the match search jumps over Base64 data that follows the text `;base64,`. The skipped bytes become literals, with no history or dictionary lookup. Only `CreateBackwardReferences` does this, so qualities 10 and 11 never detect a region. The search sees one input block at a time, so it does not skip payload that continues into the next block." {
+    step "New helpers classify the payload bytes and find the trigger." {
+        step "`kIsBase64` marks the 64 characters of standard Base64: letters, digits, `+`, and `/`. It excludes `=` and the URL-safe `-` and `_`." {
+            file "c/enc/backward_references.c" changed {
+                insert "BROTLI_INTERNAL const BROTLI_MODEL(\"small\")\n    uint8_t kIsBase64[256] = {\n        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,\n        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,\n        0, 0, 0, 1, /* 43 '+', 47 '/' (45 '-' is 0) */\n        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, /* 48-57 '0'-'9' (61 '='\n                                                           is 0) */\n        0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, /* 65-79 'A'-'O' */\n        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, /* 80-90 'P'-'Z' */\n        0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, /* 97-111 'a'-'o' */\n        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, /* 112-122 'p'-'z' */\n        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,\n        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,\n        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,\n        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,\n        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,\n        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};\n\nstatic const size_t kBase64TriggerLen = 8;\n\nstatic BROTLI_INLINE BROTLI_BOOL IsBase64Char(uint8_t c) {\n  return TO_BROTLI_BOOL(kIsBase64[c]);\n}\n\n" after "#include \"quality.h\"  /* IWYU pragma: keep for inc */\n\n"
+            }
+        }
+        step "`FindNextBase64Trigger` returns the position of the next `;base64,` that lies fully before `end`, or `end` when there is none. The match is case-sensitive. It also works across the end of the ring buffer." {
+            file "c/enc/backward_references.c" changed {
+                insert "static BROTLI_INLINE BROTLI_BOOL MatchTrigger(const uint8_t* ringbuffer,\n                                              size_t mask, size_t pos) {\n  const char* trigger = \";base64,\";\n  size_t i;\n  for (i = 0; i < kBase64TriggerLen; ++i) {\n    if (ringbuffer[(pos + i) & mask] != trigger[i]) return BROTLI_FALSE;\n  }\n  return BROTLI_TRUE;\n}\n\nstatic size_t FindNextBase64Trigger(const uint8_t* ringbuffer, size_t mask,\n                                    size_t pos, size_t end) {\n  while (pos + kBase64TriggerLen <= end) {\n    size_t ringbuffer_size = mask + 1;\n    size_t pos_index = pos & mask;\n    size_t contiguous_len = ringbuffer_size - pos_index;\n    size_t max_scan_len = end - pos;\n    size_t scan_len = BROTLI_MIN(size_t, contiguous_len, max_scan_len);\n\n    const uint8_t* p =\n        (const uint8_t*)memchr(&ringbuffer[pos_index], ';', scan_len);\n    if (p != NULL) {\n      size_t offset = (size_t)(p - &ringbuffer[pos_index]);\n      if (pos + offset + kBase64TriggerLen <= end) {\n        if (MatchTrigger(ringbuffer, mask, pos + offset)) {\n          return pos + offset;\n        }\n      } else {\n        return end;\n      }\n      pos += offset + 1;\n    } else {\n      pos += scan_len;\n    }\n  }\n  return end;\n}\n\n" after "#include \"quality.h\"  /* IWYU pragma: keep for inc */\n\n"
+            }
+        }
+    }
+    step "The search loop looks up the first trigger only when the mode is on and the region limit is not reached. Otherwise `next_base64_pos` is the end of the input, and the loop works as before." {
+        file "c/enc/backward_references_inc.h" {
+            replace {
+                while (position + FN(HashTypeLength)() < pos_end) {
+                    $..body
+                }
+            } => {
+                size_t next_base64_pos = pos_end;
+                if (params->base64_mode &&
+                    hasher->common.num_base64_regions < params->max_base64_regions) {
+                  next_base64_pos =
+                      FindNextBase64Trigger(ringbuffer, ringbuffer_mask, position, pos_end);
+                }
+                while (position + FN(HashTypeLength)() < pos_end) {
+                    $..body
+                }
+            }
+        }
+    }
+    step "At a trigger, the loop skips the 8 trigger bytes, the Base64 characters, and the `=` padding. It records the payload without the padding as a region, unless the payload is empty. It does not add the skipped positions to the hash table. When a copy or a sparse-search jump passes the trigger, the loop takes the next 8 bytes as the trigger, whatever they contain." {
+        file "c/enc/backward_references_inc.h" {
+            replace { size_t max_length = pos_end - position; } => {
+                if (position >= next_base64_pos) {
+                  /* Find where it ends */
+                  size_t scan_pos = position + kBase64TriggerLen;
+                  size_t first_equal_pos = 0;
+                  while (scan_pos < pos_end) {
+                    uint8_t c = ringbuffer[scan_pos & ringbuffer_mask];
+                    if (IsBase64Char(c)) {
+                      if (first_equal_pos != 0) {
+                        scan_pos = first_equal_pos;
+                        break;
+                      }
+                      scan_pos++;
+                    } else if (c == '=') {
+                      if (first_equal_pos == 0) {
+                        first_equal_pos = scan_pos;
+                      }
+                      scan_pos++;
+                    } else {
+                      break;
+                    }
+                  }
+                  /* Jump directly to the end of base64 block */
+                  /* Skip the ';base64,' trigger */
+                  size_t start_pos = position + kBase64TriggerLen;
+                  size_t length = scan_pos - start_pos;
+                  /* Exclude '=' characters from the flat 6-bit entropy block */
+                  while (length > 0 &&
+                         ringbuffer[(start_pos + length - 1) & ringbuffer_mask] == '=') {
+                    length--;
+                  }
+                  if (length > 0) {
+                    hasher->common.base64_regions[hasher->common.num_base64_regions]
+                        .start_literal_pos = start_pos;
+                    hasher->common.base64_regions[hasher->common.num_base64_regions]
+                        .length = length;
+                    hasher->common.num_base64_regions++;
+                  }
+                  insert_length += (scan_pos - position);
+                  position = scan_pos;
+                  if (hasher->common.num_base64_regions < params->max_base64_regions) {
+                    next_base64_pos = FindNextBase64Trigger(ringbuffer, ringbuffer_mask,
+                                                            position, pos_end);
+                  } else {
+                    next_base64_pos = pos_end;
+                  }
+                  continue;
+                }
+                size_t max_length = pos_end - position;
+            }
+        }
+    }
+    step "The hasher owns the list of regions. A region holds a start position in the input and a length in bytes." {
+        file "c/enc/hash.h" {
+            step "The common hasher state gets the list and its count." {
+                add { typedef struct { size_t start_literal_pos; … } Base64Region; }
+                add { Base64Region* base64_regions; }
+                add { size_t num_base64_regions; }
+            }
+            step "`HasherSetup` allocates the list once for `max_base64_regions` entries, when the mode is on and the limit is not 0. When the allocation fails, it returns before it marks the hasher as set up. `DestroyHasher` frees the list. On 32-bit targets, a very large limit overflows the allocation size, so region writes can pass the end of the list." {
+                in fn HasherInit { add { hasher->common.base64_regions = NULL; } }
+                in fn DestroyHasher { add { if (hasher->common.base64_regions != NULL) { … } } }
+                in fn HasherSetup {
+                    replace {
+                        for (i = 0; i < 4; ++i) {
+                          $..loop
+                        }
+                    } => {
+                        for (i = 0; i < 4; ++i) {
+                          $..loop
+                        }
+                        if (params->base64_mode && params->max_base64_regions > 0) {
+                          hasher->common.base64_regions = BROTLI_ALLOC(
+                              m, Base64Region, params->max_base64_regions);
+                          if (BROTLI_IS_OOM(m) || BROTLI_IS_NULL(hasher->common.base64_regions)) {
+                            return;
+                          }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "The region count starts at 0 and returns to 0 after each written metablock. Input blocks that merge into one metablock share one count." {
+        file "c/enc/encode.c" {
+            in fn BrotliEncoderInitState { add { s->hasher_.common.num_base64_regions = 0; } }
+            in fn EncodeData { add { s->hasher_.common.num_base64_regions = 0; } before { s->last_bytes_ = (uint16_t)(storage[storage_ix >> 3]); s->last_bytes_bits_ = storage_ix & 7u; s->last_flush_pos_ = s->input_pos_; } }
+        }
+    }
+}
+
+step "The metablock builders receive the regions and add one literal block type for Base64. As written, no literal gets this type: the greedy builder passes a wrong position, and the other builder never receives a region." {
+    step "`EncodeData` passes the regions of the hasher through `WriteMetaBlockInternal` to the two builders. Qualities 2 and 3 use no block split, so they ignore the regions." {
+        file "c/enc/encode.c" {
+            step "`WriteMetaBlockInternal` takes the list and its count after `is_last`." {
+                in fn WriteMetaBlockInternal {
+                    add { const Base64Region* base64_regions }
+                    add { size_t num_base64_regions }
+                }
+                in fn EncodeData {
+                    replace { is_last, literal_context_mode } => { is_last, s->hasher_.common.base64_regions, s->hasher_.common.num_base64_regions, literal_context_mode }
+                }
+            }
+            step "Each builder call passes both values after `mask`." {
+                in fn WriteMetaBlockInternal {
+                    replace { mask, prev_byte, prev_byte2, literal_context_lut } => { mask, base64_regions, num_base64_regions, prev_byte, prev_byte2, literal_context_lut }
+                    replace { mask, &block_params } => { mask, base64_regions, num_base64_regions, &block_params }
+                }
+            }
+        }
+    }
+    step "The builders take the two new parameters after `mask`, in the header and in the definitions." {
+        file "c/enc/metablock.h" {
+            step "The header declares the new signatures." {
+                replace { const size_t mask, BrotliEncoderParams* params } => { const size_t mask, const Base64Region* base64_regions, size_t num_base64_regions, BrotliEncoderParams* params }
+                replace { size_t mask, uint8_t prev_byte } => { size_t mask, const Base64Region* base64_regions, size_t num_base64_regions, uint8_t prev_byte }
+            }
+        }
+        file "c/enc/metablock.c" {
+            step "The definitions follow the header. `BrotliBuildMetaBlockGreedy` forwards the regions to its internal function in both branches." {
+                in fn BrotliBuildMetaBlock {
+                    replace { const size_t mask, BrotliEncoderParams* params } => { const size_t mask, const Base64Region* base64_regions, size_t num_base64_regions, BrotliEncoderParams* params }
+                }
+                in fn BrotliBuildMetaBlockGreedyInternal {
+                    replace { size_t mask, uint8_t prev_byte } => { size_t mask, const Base64Region* base64_regions, size_t num_base64_regions, uint8_t prev_byte }
+                }
+                in fn BrotliBuildMetaBlockGreedy {
+                    replace { size_t mask, uint8_t prev_byte } => { size_t mask, const Base64Region* base64_regions, size_t num_base64_regions, uint8_t prev_byte }
+                    rewrite { mask, prev_byte } => { mask, base64_regions, num_base64_regions, prev_byte }
+                }
+            }
+        }
+    }
+    step "`ForceBase64LiteralSplits` cuts the literal blocks at the region borders and gives the parts inside a region a new block type. It always adds this type, also when no block meets a region. It compares byte offsets in the metablock with block lengths that count literals only. The two agree only when no copy comes before the region in the metablock." {
+        file "c/enc/metablock.c" {
+            add fn ForceBase64LiteralSplits
+        }
+    }
+    step "`BrotliBuildMetaBlock` runs only at qualities 10 and 11, where the region count is always 0. So its new code does not run now." {
+        file "c/enc/metablock.c" {
+            in fn BrotliBuildMetaBlock {
+                step "With a region and fewer than 256 literal types, it splits the blocks right after `BrotliSplitBlock`." {
+                    add { BROTLI_BOOL base64_applied = BROTLI_FALSE; }
+                    add { if (num_base64_regions > 0 && …) { … } }
+                }
+                step "After the clustering, it appends one empty histogram and maps all 64 contexts of the Base64 type to it. With literal context modeling disabled, the next loop overwrites this mapping." {
+                    add { if (base64_applied) { … } }
+                }
+            }
+        }
+    }
+    step "The greedy builder (qualities 4 to 9) splits after the literal splitter finishes and appends one empty histogram for each static context. It passes `pos`, which the loop above has moved to the end of the metablock. Each region offset then wraps below zero, so no block matches and the output only gains an unused block type. The check limits the block types but not the histograms, so their number can exceed 256." {
+        file "c/enc/metablock.c" {
+            in fn BrotliBuildMetaBlockGreedyInternal {
+                add { if (num_base64_regions > 0 && …) { … } }
+            }
+        }
+    }
+}
+
+step "The Base64 block type gets a fixed literal code with 6 bits for each of the 64 characters. All other bytes get length 0, so the code cannot represent them. The encoder writes this code to the stream even when no block uses the type." {
+    step "`MetaBlockSplit` gets a bit set with one bit for each of 256 literal block types. `ForceBase64LiteralSplits` sets the bit of the Base64 type." {
+        file "c/enc/metablock.h" {
+            add { uint8_t literal_is_base64[32]; }
+            in fn InitMetaBlockSplit { add { memset(mb->literal_is_base64, …); } }
+        }
+    }
+    step "`BuildAndStoreEntropyCodes` takes the new argument `is_base64_histogram`. For a marked histogram with 256 symbols, it ignores the counts and stores the fixed code. All other histograms still get a code from their counts." {
+        file "c/enc/block_encoder_inc.h" {
+            step "The template declares the shared table `kIsBase64`. A guard keeps the declaration single, because `brotli_bit_stream.c` includes this file three times." {
+                add { #if !defined(BROTLI_BASE64_LUT_) … #endif } at start
+            }
+            step "The loop selects the fixed code or the old call for each histogram." {
+                replace {
+                    (MemoryManager* m, BlockEncoder* self,
+                        const HistogramType* histograms, const size_t histograms_size,
+                        const size_t alphabet_size, HuffmanTree* tree,
+                        size_t* storage_ix, uint8_t* storage)
+                } => {
+                    (
+                        MemoryManager* m, BlockEncoder* self, const HistogramType* histograms,
+                        const size_t histograms_size, const size_t alphabet_size, HuffmanTree* tree,
+                        const uint8_t* is_base64_histogram, size_t* storage_ix, uint8_t* storage)
+                }
+                replace {
+                    BuildAndStoreHuffmanTree(&histograms[i].data_[0], self->histogram_length_,
+                        alphabet_size, tree, &self->depths_[ix], &self->bits_[ix],
+                        storage_ix, storage);
+                } => {
+                    if (self->histogram_length_ == 256 && is_base64_histogram &&
+                        is_base64_histogram[i]) {
+                      size_t k;
+                      memset(&self->depths_[ix], 0, 256);
+                      for (k = 0; k < 256; ++k) {
+                        if (kIsBase64[k]) {
+                          self->depths_[ix + k] = 6;
+                        }
+                      }
+                      BrotliConvertBitDepthsToSymbols(&self->depths_[ix], 256,
+                                                      &self->bits_[ix]);
+                      BrotliStoreHuffmanTree(&self->depths_[ix], 256, tree, storage_ix,
+                                             storage);
+                    } else {
+                        BuildAndStoreHuffmanTree(
+                            &histograms[i].data_[0], self->histogram_length_, alphabet_size,
+                            tree, &self->depths_[ix], &self->bits_[ix], storage_ix, storage);
+                    }
+                }
+            }
+        }
+    }
+    step "`BrotliStoreMetaBlock` checks only the last literal type and marks the histogram of its context 0. With more than one static context, the other histograms of this type stay unmarked and empty. An index above 255 writes past the local array of 256 entries. The command and distance calls pass `NULL`, so their codes do not change." {
+        file "c/enc/brotli_bit_stream.c" {
+            in fn BrotliStoreMetaBlock {
+                add { { uint8_t is_base64_histogram[256] = {0}; … $call } } {
+                    move { BuildAndStoreEntropyCodesLiteral(…); } to $call {
+                        replace { tree, storage_ix } => { tree, is_base64_histogram, storage_ix }
+                    }
+                }
+                in stmt { BuildAndStoreEntropyCodesCommand(…); } { replace { tree, storage_ix } => { tree, NULL, storage_ix } }
+                in stmt { BuildAndStoreEntropyCodesDistance(…); } { replace { tree, storage_ix } => { tree, NULL, storage_ix } }
+            }
+        }
+    }
+}
+
+step "`WriteMetaBlockInternal` now passes the full flush position, cast to `size_t`, and not the position that `WrapPosition` reduces to 32 bits. This applies with the mode off too. The ring buffer reads stay the same, because they mask the position. The regions still hold wrapped positions, so they do not match the flush position after 3 GiB of input." {
+    file "c/enc/encode.c" {
+        in fn WriteMetaBlockInternal {
+            remove { const uint32_t wrapped_last_flush_pos = WrapPosition(last_flush_pos); }
+            rewrite { wrapped_last_flush_pos } => { (size_t)last_flush_pos }
+        }
+    }
+}
+
+step "The metablock files include `hash.h` for the type `Base64Region`. The includes from `../common` move below the local includes." {
+    file "c/enc/metablock.h" {
+        step "`metablock.h` moves two includes and adds one." {
+            add { #include "hash.h" }
+            move { #include "../common/context.h" } to after { #include "params.h" }
+            move { #include "../common/platform.h" } to after { #include "params.h" }
+        }
+    }
+    file "c/enc/metablock.c" {
+        step "`metablock.c` adds the same include." {
+            add { #include "hash.h" }
+        }
+        step "`metablock.c` moves three includes to the end of its list." {
+            move { #include "../common/constants.h" } to after { #include "prefix.h" }
+            move { #include "../common/context.h" } to after { #include "prefix.h" }
+            move { #include "../common/platform.h" } to after { #include "prefix.h" }
+        }
+    }
+}
+
+step "`block_encoder_inc.h` loses its comments, including the copyright and MIT license notice. The pull request gives no reason." {
+    file "c/enc/block_encoder_inc.h" {
+        step "The lint exemption, the license notice, and the note about the template parameter go." {
+            comment "NOLINT(build/header_guard)" => ""
+            comment "Copyright 2014 Google Inc." => ""
+            comment "template parameters: FN" => ""
+        }
+        step "The description of `BuildAndStoreEntropyCodes` goes too." {
+            comment "Creates entropy codes for all block types" => ""
+        }
+    }
+}

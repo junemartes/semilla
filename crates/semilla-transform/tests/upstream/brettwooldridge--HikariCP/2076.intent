@@ -1,0 +1,23 @@
+step "`registerHealthChecks` no longer throws `ClassCastException` for a metric registry that is not a Dropwizard `MetricRegistry`, such as a Micrometer `MeterRegistry`. Before, the unconditional cast failed before any health check was registered. Now `ConnectivityCheck` is registered and `Connection99Percent` is skipped without an error." {
+    file "src/main/java/com/zaxxer/hikari/metrics/dropwizard/CodahaleHealthChecker.java" {
+        in fn registerHealthChecks {
+            step "The method now reads the registry into an `Object` variable, so this read does no cast." {
+                add { final Object metricRegistryObj = hikariConfig.getMetricRegistry(); }
+            }
+            step "The `Connection99Percent` block now requires an `instanceof MetricRegistry` match, which also rejects `null`. The percentile test now comes first." {
+                replace { metricRegistry != null && expected99thPercentile > 0 } => { expected99thPercentile > 0 && metricRegistryObj instanceof MetricRegistry }
+            }
+            step "The cast moves into this block, so it runs only after the type test passes." {
+                move { final var metricRegistry = (MetricRegistry) hikariConfig.getMetricRegistry(); } to before { var timers = …; } {
+                    replace { hikariConfig.getMetricRegistry() } => { metricRegistryObj }
+                }
+            }
+        }
+    }
+}
+
+step "The three `java.*` imports move below the other imports. The set of imports stays the same." {
+    file "src/main/java/com/zaxxer/hikari/metrics/dropwizard/CodahaleHealthChecker.java" {
+        move { import java.sql.Connection; … import java.util.concurrent.TimeUnit; } to after { import com.zaxxer.hikari.pool.HikariPool; }
+    }
+}

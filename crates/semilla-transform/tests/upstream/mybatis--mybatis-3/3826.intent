@@ -1,0 +1,157 @@
+step "Split the `notNullColumn` list with a regular expression instead of `StringTokenizer`. A value with a comma still splits at braces, commas and spaces, and empty parts are still skipped." {
+    file "src/main/java/org/apache/ibatis/builder/MapperBuilderAssistant.java" {
+        step "The parameter and the result set become `final`. The test for a comma now uses `contains`." {
+            in fn parseMultipleColumnNames {
+                replace { String columnName } => { final String columnName }
+                replace { Set<String> columns = new HashSet<>(); } => { final Set<String> columns = new HashSet<>(); }
+                replace { columnName.indexOf(',') > -1 } => { columnName.contains(",") }
+            }
+        }
+        step "A `Pattern.splitAsStream` pipeline adds each non-empty part to the set. It replaces the token loop." {
+            in fn parseMultipleColumnNames {
+                replace {
+                    StringTokenizer parser = new StringTokenizer(columnName, "{}, ", false);
+                    while (parser.hasMoreTokens()) {
+                        String column = parser.nextToken();
+                        columns.add(column);
+                    }
+                } => {
+                    Pattern.compile("[{}, ]+").splitAsStream(columnName).filter(column -> !column.isEmpty()).forEach(columns::add);
+                }
+            }
+            add { import java.util.regex.Pattern; }
+        }
+    }
+}
+
+step "Split a composite `column` value into a token list and read the list in pairs. With an odd number of tokens, the new code silently ignores the last one. Before, `nextToken` threw `NoSuchElementException`." {
+    file "src/main/java/org/apache/ibatis/builder/MapperBuilderAssistant.java" {
+        step "Import `Arrays` and `Collectors` for the token list. Remove the `StringTokenizer` import, which the class no longer uses." {
+            add { import java.util.Arrays; }
+            add { import java.util.stream.Collectors; }
+            remove { import java.util.StringTokenizer; }
+        }
+        in fn parseCompositeColumnName {
+            step "The parameter and the result list become `final`. The test for `=` or `,` now uses `contains` and accepts the same values." {
+                replace { String columnName } => { final String columnName }
+                replace { List<ResultMapping> composites = new ArrayList<>(); } => { final List<ResultMapping> composites = new ArrayList<>(); }
+                replace { columnName.indexOf('=') > -1 || columnName.indexOf(',') > -1 } => { columnName.contains("=") || columnName.contains(",") }
+            }
+            step "A regular expression splits at braces, commas, equals signs and spaces. The code drops empty parts." {
+                replace { StringTokenizer parser = new StringTokenizer(columnName, "{}=, ", false); } => {
+                    final String[] columns = Pattern.compile("[{},= ]+").split(columnName);
+                    final List<String> tokens = Arrays.stream(columns).filter(column -> !column.isEmpty())
+                        .collect(Collectors.toList());
+                }
+            }
+            step "The loop takes a property and a column only while two tokens remain. It builds the same `ResultMapping` as before." {
+                replace {
+                    while (parser.hasMoreTokens()) {
+                        String property = parser.nextToken();
+                        String column = parser.nextToken();
+                        ResultMapping complexResultMapping = $value;
+                        $add;
+                    }
+                } => {
+                    for (int i = 0; i + 1 < tokens.size(); i += 2) {
+                        final String property = tokens.get(i);
+                        final String column = tokens.get(i + 1);
+                        final ResultMapping complexResultMapping = $value;
+                        $add;
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`removeExtraWhitespaces` now replaces each run of `\\s` characters with one space and then calls `trim`. Unlike before, a vertical tab counts as whitespace. `trim` also removes other control characters at the start and the end." {
+    file "src/main/java/org/apache/ibatis/builder/SqlSourceBuilder.java" {
+        in fn removeExtraWhitespaces {
+            replace { String original } => { final String original }
+            replace {
+                StringTokenizer tokenizer = new StringTokenizer(original);
+                StringBuilder builder = new StringBuilder();
+                boolean hasMoreTokens = tokenizer.hasMoreTokens();
+                while (hasMoreTokens) {
+                    builder.append(tokenizer.nextToken());
+                    hasMoreTokens = tokenizer.hasMoreTokens();
+                    if (hasMoreTokens) {
+                        builder.append(' ');
+                    }
+                }
+                return builder.toString();
+            } => {
+                return original.replaceAll("\\s+", " ").trim();
+            }
+        }
+        remove { import java.util.StringTokenizer; }
+    }
+}
+
+step "`parseOverrides` splits `prefixesToOverride` and `suffixesToOverride` at `|` with `String.split`. It skips empty parts and upper-cases the others, so the list is the same as before." {
+    file "src/main/java/org/apache/ibatis/scripting/xmltags/TrimSqlNode.java" {
+        in fn parseOverrides {
+            replace { String overrides } => { final String overrides }
+            replace {
+                final StringTokenizer parser = new StringTokenizer(overrides, "|", false);
+                final List<String> list = new ArrayList<>(parser.countTokens());
+                while (parser.hasMoreTokens()) {
+                    list.add(parser.nextToken().toUpperCase(Locale.ENGLISH));
+                }
+            } => {
+                final List<String> list = new ArrayList<>();
+                for (final String override : overrides.split("\\|")) {
+                    if (!override.isEmpty()) {
+                        list.add(override.toUpperCase(Locale.ENGLISH));
+                    }
+                }
+            }
+        }
+        remove { import java.util.StringTokenizer; }
+    }
+}
+
+step "`getUrlAsStream` now builds the URL with `URI.create(…).toURL()`, which is stricter than `new URL`. A string with a raw space or with no scheme now throws the unchecked `IllegalArgumentException`. This also affects `getUrlAsReader`, `getUrlAsProperties`, and the `url` attributes in the XML configuration. Before, a missing scheme threw the checked `MalformedURLException`, and `new URL` accepted a raw space." {
+    file "src/main/java/org/apache/ibatis/io/Resources.java" {
+        in fn getUrlAsStream { replace { new URL(urlString) } => { URI.create(urlString).toURL() } }
+        add { import java.net.URI; }
+    }
+}
+
+step "`DefaultVFS` also builds its URLs with `URI.create(…).toURL()`, which rejects characters such as a raw space." {
+    file "src/main/java/org/apache/ibatis/io/DefaultVFS.java" {
+        step "In `list`, a child name with a raw space now throws an uncaught `IllegalArgumentException`. The child URL is the parent URL plus the name, with no encoding." {
+            in fn list { replace { new URL(prefix + child) } => { URI.create(prefix + child).toURL() } }
+        }
+        step "`findJarForResource` also catches `IllegalArgumentException` to end the loop that unwraps nested URLs. A nested URL with a raw space now stops the unwrapping, where `new URL` accepted it." {
+            in fn findJarForResource {
+                replace { new URL(url.getFile()) } => { URI.create(url.getFile()).toURL() }
+                in stmt { while (continueLoop) } { replace { MalformedURLException e } => { IllegalArgumentException | MalformedURLException e } }
+            }
+        }
+        step "The test of the extracted JAR URL still catches only `MalformedURLException`. So a raw space in that URL makes `findJarForResource` throw `IllegalArgumentException`. Before, `new URL` accepted the space." {
+            in fn findJarForResource { replace { new URL(jarUrl.toString()) } => { URI.create(jarUrl.toString()).toURL() } }
+        }
+        step "Import `URI` and reword the comment on the loop over the children." {
+            add { import java.net.URI; }
+            text "immediate children, adding files and recurring into directories" => "immediate child and recursively list their contents"
+        }
+    }
+}
+
+step "`UnpooledDataSourceTest` builds its two driver JAR URLs with `URI.create(…).toURL()`. The URL strings and the assertions stay the same." {
+    file "src/test/java/org/apache/ibatis/datasource/unpooled/UnpooledDataSourceTest.java" {
+        rewrite { new URL($s) } => { URI.create($s).toURL() }
+        add { import java.net.URI; }
+    }
+}
+
+step "Set the end year of the copyright header to 2026." {
+    file "src/main/java/org/apache/ibatis/builder/SqlSourceBuilder.java", "src/main/java/org/apache/ibatis/io/Resources.java" {
+        text "2009-2025" => "2009-2026"
+    }
+    file "src/test/java/org/apache/ibatis/datasource/unpooled/UnpooledDataSourceTest.java" {
+        text "2009-2023" => "2009-2026"
+    }
+}

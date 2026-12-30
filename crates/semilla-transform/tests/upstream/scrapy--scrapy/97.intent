@@ -1,0 +1,159 @@
+step "`TextResponse` takes its encoding detection from `w3lib.encoding` instead of Scrapy's own code. Detection still reads the declared encodings first and guesses from the body only when none is declared." {
+    file "scrapy/http/response/text.py" {
+        step "Import the five `w3lib.encoding` helpers. `resolve_encoding` keeps its name, but its alias table now comes from w3lib and not from the Scrapy settings." {
+            replace { from scrapy.http.response.dammit import UnicodeDammit } => {
+                from w3lib.encoding import html_to_unicode, resolve_encoding, \
+                    html_body_declared_encoding, http_content_type_encoding, to_unicode
+            }
+            remove { from scrapy.utils.encoding import encoding_exists, resolve_encoding }
+        }
+        step "`encoding` returns the first declared encoding exactly as `_declared_encoding` gives it. Before, `_get_encoding` ignored an unknown name and resolved aliases. Now `encoding='latin1'` in the constructor gives `latin1`, not `cp1252`. An unknown constructor encoding is no longer replaced by a guess, so a unicode URL with it raises `LookupError`." {
+            replace { return self._get_encoding(infer=True) } => { return self._declared_encoding() or self._body_inferred_encoding() }
+            remove fn _get_encoding
+        }
+        step "`_headers_encoding` passes the `Content-Type` value, or `None` when the header is absent, to `http_content_type_encoding`. The result is now a resolved name: the tests expect `cp1252` for `charset=iso-8859-1`. Before, the method returned the label as written if Python had a codec for it or for its alias." {
+            remove { _ENCODING_RE = re.compile(r'charset=([\w-]+)', re.I) }
+            remove { import re }
+            in fn _headers_encoding {
+                replace {
+                    if content_type:
+                        m = self._ENCODING_RE.search(content_type)
+                        if m:
+                            encoding = m.group(1)
+                            if encoding_exists(encoding):
+                                return encoding
+                } => { return http_content_type_encoding(content_type) }
+            }
+        }
+        step "`body_as_unicode` decodes with `to_unicode` from w3lib. The `scrapy_replace` error handler goes away. It put one U+FFFD for a bad byte and continued at the next byte. Code outside Scrapy that decodes with `scrapy_replace` now fails at a bad byte, because nothing registers that name." {
+            in fn body_as_unicode {
+                replace { self.body.decode(self.encoding, 'scrapy_replace') } => { to_unicode(self.body, self.encoding) }
+            }
+            remove { codecs.register_error('scrapy_replace', lambda exc: (u'\ufffd', exc.start+1)) }
+            remove { import codecs }
+        }
+        step "`_body_inferred_encoding` gets the encoding and the decoded body from one `html_to_unicode` call." {
+            in fn _body_inferred_encoding {
+                step "The call receives the `Content-Type` header, the body, the detection callback, and `DEFAULT_RESPONSE_ENCODING` as the default. Before, `UnicodeDammit` tried the declared or default encoding first." {
+                    replace {
+                        enc = self._get_encoding()
+                        dammit = UnicodeDammit(self.body, [enc])
+                        benc = dammit.originalEncoding
+                    } => {
+                        content_type = self.headers.get('Content-Type')
+                        benc, ubody = html_to_unicode(content_type, self.body, \
+                                auto_detect_fun=self._auto_detect_fun, \
+                                default_encoding=self._DEFAULT_ENCODING)
+                    }
+                }
+                step "When the inference runs, the decoded body always goes into `_cached_ubody`, also when that cache already has a value. The old code kept an existing value. It also skipped the cache for `utf-16`, because `UnicodeDammit` decoded that badly. For a body guessed as `windows-1252`, that class put XML entities such as `&#x201C;` in the text for smart quotes." {
+                    replace {
+                        # UnicodeDammit is buggy decoding utf-16
+                        if self._cached_ubody is None and benc != 'utf-16':
+                            self._cached_ubody = dammit.unicode
+                    } => { self._cached_ubody = ubody }
+                }
+            }
+            step "The callback `_auto_detect_fun` tries `DEFAULT_RESPONSE_ENCODING`, `utf-8`, and `cp1252` in this order. It returns the resolved name of the first one that decodes the whole text without an error. It returns `None` if all three fail, for example for a byte that `cp1252` does not define. An unknown name in the setting raises `LookupError`, which the callback does not catch." {
+                add fn _auto_detect_fun
+            }
+        }
+    }
+}
+
+step "`TextResponse` itself now looks for an encoding declaration in the body, with `html_body_declared_encoding` from w3lib. HTML and XML responses share this one method, so the class of the response no longer selects the declaration syntax." {
+    step "The base method returned `None` before, so `_declared_encoding` of a plain `TextResponse` ignored the body. The result is now memoized for each response, as it was in the two subclasses." {
+        file "scrapy/http/response/text.py" {
+            in fn _body_declared_encoding {
+                replace {
+                    # implemented in subclasses (XmlResponse, HtmlResponse)
+                    return None
+                } => { return html_body_declared_encoding(self.body) }
+            }
+            add { @memoizemethod_noargs } before { def _body_declared_encoding(self): … }
+        }
+    }
+    step "`HtmlResponse` becomes an empty subclass. Its two `<meta>` patterns and its search in the first 5000 bytes go away. The public class attributes `METATAG_RE` and `METATAG2_RE` no longer exist." {
+        file "scrapy/http/response/html.py" {
+            step "The `<meta>` patterns give way to `pass`, and `HtmlResponse` inherits `_body_declared_encoding`." {
+                in class HtmlResponse {
+                    replace {
+                        _template = r'''%s\s*=\s*["']?\s*%s\s*["']?'''
+                        _httpequiv_re = _template % ('http-equiv', 'Content-Type')
+                        _content_re = _template % ('content', r'(?P<mime>[^;]+);\s*charset=(?P<charset>[\w-]+)')
+                        _content2_re = _template % ('charset', r'(?P<charset>[\w-]+)')
+                        METATAG_RE = re.compile(r'<meta\s+%s\s+%s' % (_httpequiv_re, _content_re), re.I)
+                        METATAG2_RE = re.compile(r'<meta\s+%s' % _content2_re, re.I)
+                    } => { pass }
+                    remove fn _body_declared_encoding
+                }
+            }
+            step "`html.py` no longer compiles a pattern or memoizes a method, so it drops `re` and `memoizemethod_noargs`." {
+                remove { import re }
+                remove { from scrapy.utils.python import memoizemethod_noargs }
+            }
+        }
+    }
+    step "`XmlResponse` becomes an empty subclass. Its `<?xml … encoding=…>` pattern and its search in the first 5000 bytes go away. The public class attribute `XMLDECL_RE` no longer exists." {
+        file "scrapy/http/response/xml.py" {
+            step "The XML declaration pattern gives way to `pass`, and `XmlResponse` uses the method of `TextResponse`." {
+                in class XmlResponse {
+                    replace {
+                        _template = r'''%s\s*=\s*["']?\s*%s\s*["']?'''
+                        _encoding_re = _template % ('encoding', r'(?P<charset>[\w-]+)')
+                        XMLDECL_RE = re.compile(r'<\?xml\s.*?%s' % _encoding_re, re.I)
+                    } => { pass }
+                    remove fn _body_declared_encoding
+                }
+            }
+            step "The imports of `re` and `memoizemethod_noargs` have no use left in `xml.py`." {
+                remove { import re }
+                remove { from scrapy.utils.python import memoizemethod_noargs }
+            }
+        }
+    }
+}
+
+step "Remove the fork of BeautifulSoup's `UnicodeDammit` that had `chardet` disabled. `TextResponse` was its only user. The original class in `scrapy/xlib/BeautifulSoup.py` stays." {
+    remove file "scrapy/http/response/dammit.py"
+}
+
+step "Remove Scrapy's own encoding aliases. A project that sets `ENCODING_ALIASES` gets no error, but the setting no longer has an effect. `docs/topics/settings.rst` still documents both settings." {
+    step "The defaults `ENCODING_ALIASES` and `ENCODING_ALIASES_BASE` go away. The base table mapped, for example, `gb2312` and `gbk` to `gb18030`, and `latin1` to `cp1252`." {
+        file "scrapy/settings/default_settings.py" {
+            remove const ENCODING_ALIASES
+            remove const ENCODING_ALIASES_BASE
+        }
+    }
+    step "The module `scrapy.utils.encoding` goes away with `encoding_exists` and `resolve_encoding`. No module remains to forward the old import path, so an import of it fails." {
+        remove file "scrapy/utils/encoding.py"
+    }
+    step "The tests of these two functions go away with no replacement here. They checked a custom alias table and the refusal of an alias to an unknown codec." {
+        remove file "scrapy/tests/test_utils_encoding.py"
+    }
+}
+
+step "`setup.py` requires `w3lib>=1.1` instead of any version, for installs with setuptools. The dependency on `python-w3lib` in `debian/control` still has no minimum version." {
+    file "setup.py" {
+        replace { 'w3lib' } => { 'w3lib>=1.1' }
+    }
+}
+
+step "The response tests now compare against w3lib's names. The message says that all earlier encoding test cases pass, but two assertions get new expected values here." {
+    step "For the header `charset=iso-8859-1`, `test_encoding` expects `cp1252` from `_headers_encoding` and `_declared_encoding`. It expected `iso-8859-1` before." {
+        file "scrapy/tests/test_http_response.py" {
+            in stmt { self.assertEqual(r3._headers_encoding(), "iso-8859-1") } { replace { "iso-8859-1" } => { "cp1252" } }
+            in stmt { self.assertEqual(r3._declared_encoding(), "iso-8859-1") } { replace { "iso-8859-1" } => { "cp1252" } }
+        }
+    }
+    step "Two test files compute the expected encoding with `resolve_encoding` from w3lib instead of `scrapy.utils.encoding`. An alias in an expected name therefore follows w3lib's table." {
+        file "scrapy/tests/test_http_response.py" {
+            move { from scrapy.utils.encoding import resolve_encoding } to before { from scrapy.http import … } {
+                replace { scrapy.utils.encoding } => { w3lib.encoding }
+            }
+        }
+        file "scrapy/tests/test_downloadermiddleware_httpcompression.py" {
+            replace { from scrapy.utils.encoding import resolve_encoding } => { from w3lib.encoding import resolve_encoding }
+        }
+    }
+}

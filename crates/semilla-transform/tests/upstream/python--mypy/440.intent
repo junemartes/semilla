@@ -1,0 +1,74 @@
+step "The 3.2 `random` stub no longer declares overloads, so it imports `Union` and drops the `overload` import." {
+    file "stubs/3.2/random.py" {
+        in use typing {
+            remove { overload }
+            add { Union } after { AbstractSet }
+        }
+    }
+}
+step "`randrange` changes from two overloads to one signature, both as a `Random` method and as a module function. `stop` now defaults to `None`, and `step` still defaults to 1. Calls with `start` and `step` but no `stop`, or with `stop=None`, now type-check. A call that passes only the keyword `stop=` no longer type-checks, because the one-argument form now names its parameter `start`." {
+    file "stubs/3.2/random.py" {
+        in class Random {
+            replace {
+                @overload
+                def randrange(self, stop: int) -> int: pass
+                @overload
+                def randrange(self, start: int, stop: int, step: int = 1) -> int: pass
+            } => {
+                def randrange(self, start: int, stop: Union[int, None] = None, step: int = 1) -> int: pass
+            }
+        }
+        replace {
+            @overload
+            def randrange(stop: int) -> int: pass
+            @overload
+            def randrange(start: int, stop: int, step: int = 1) -> int: pass
+        } => {
+            def randrange(start: int, stop: Union[None, int] = None, step: int = 1) -> int: pass
+        }
+    }
+}
+step "`shuffle` changes from two overloads to one signature, both as a method and as a module function. The `random` argument is now optional with default `None`, so an explicit `None` also type-checks." {
+    file "stubs/3.2/random.py" {
+        in class Random {
+            replace {
+                @overload
+                def shuffle(self, x: List[Any]) -> None: pass
+                @overload
+                def shuffle(self, x: List[Any], random: Function[[], float]) -> None: pass
+            } => {
+                def shuffle(self, x: List[Any], random: Union[Function[[], float], None] = None) -> None: pass
+            }
+        }
+        replace {
+            @overload
+            def shuffle(x: List[Any]) -> None: pass
+            @overload
+            def shuffle(x: List[Any], random: Function[[], float]) -> None: pass
+        } => {
+            def shuffle(x: List[Any], random: Union[Function[[], float], None] = None) -> None: pass
+        }
+    }
+}
+step "`sample` changes from two overloads to one signature, both as a method and as a module function. `population` is now a `Union` of `Sequence[t]` and `AbstractSet[t]`, and the result is still `List[t]`." {
+    file "stubs/3.2/random.py" {
+        in class Random {
+            replace {
+                @overload
+                def sample(self, population: Sequence[t], k: int) -> List[t]: pass
+                @overload
+                def sample(self, population: AbstractSet[t], k: int) -> List[t]: pass
+            } => {
+                def sample(self, population: Union[Sequence[t], AbstractSet[t]], k: int) -> List[t]: pass
+            }
+        }
+        replace {
+            @overload
+            def sample(population: Sequence[t], k: int) -> List[t]: pass
+            @overload
+            def sample(population: AbstractSet[t], k: int) -> List[t]: pass
+        } => {
+            def sample(population: Union[Sequence[t], AbstractSet[t]], k: int) -> List[t]: pass
+        }
+    }
+}

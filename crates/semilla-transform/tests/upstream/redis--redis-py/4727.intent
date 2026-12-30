@@ -1,0 +1,405 @@
+step "A command such as `BLPOP key 5` no longer times out after `socket_timeout` alone while the server still holds the reply. The client finds the block time in the sent arguments. A static table says where each blocking command carries it." {
+    file "redis/commands/metadata.py" {
+        step "`_BLOCK_TIME_SPECS` gives 13 commands an argument position and a factor to seconds. `XREAD` and `XREADGROUP` have the position `None`, which means the value after `BLOCK`. `_BLOCK_TIME_ARGUMENTS` holds the same entries under the upper case and the lower case name. A name in mixed case such as `BLpop` is not a key, so that command keeps `socket_timeout`." {
+            add const _BLOCK_TIME_SPECS
+            add const _BLOCK_TIME_ARGUMENTS
+        }
+        step "`_block_time_seconds` returns the block time in seconds. It returns `None` for a command that is not in the table and for `XREAD` without `BLOCK` before `STREAMS`. A missing, negative, non-numeric, or infinite value also gives `None`, so the server can reject it. The function does not raise for these values, because the command is already sent and its reply must still be read." {
+            add { import math }
+            add fn _block_time_seconds
+        }
+        step "`_upper_token` lets the scan for `BLOCK`, `GROUP`, and `STREAMS` accept `str` and `bytes` in any case. An argument of another type gives `None`. The scan jumps over the group and consumer names after `GROUP`, so a group named `BLOCK` is not read as the option." {
+            add fn _upper_token
+        }
+    }
+}
+
+step "The sync connection reads the reply to a blocking command with the block time plus `socket_timeout`. A block time of 0 removes the deadline. An expired deadline takes the existing path: it disconnects by default and raises `TimeoutError`." {
+    file "redis/connection.py" {
+        step "`AbstractConnection.read_response` gets the internal keyword `_block_time`. With `_block_time` set, an open socket, and a `socket_timeout`, it stores the end of the block and arms the longer timeout on the socket. With `socket_timeout=None` it changes nothing. It does not use the per-call timeout of the parser, because the parser arms that again before each `recv` and would undo a maintenance relaxation." {
+            in fn read_response in class AbstractConnection {
+                step "The new keyword defaults to `None`, which keeps the previous behavior. The docstring now describes it." {
+                    add { _block_time: Optional[float] = None } after { push_request=False }
+                    doc fn read_response
+                }
+                step "The timeout is armed inside the `try`, before the parser reads. The end of the block is `math.inf` for a block time of 0. The timeout applies to each `recv`, so a push that does not change the timeout still starts the full wait again." {
+                    add { block_deadline_armed = False } after { host_error = self._host_error() }
+                    add { if _block_time is not None: … } before { if self.protocol in ["3", 3]: … }
+                }
+                step "A new `finally` clears the end of the block and restores `socket_timeout`, also after an error. It runs only when this read armed the longer timeout." {
+                    replace {
+                        try:
+                            $..body
+                        except socket.timeout as e:
+                            $..first
+                        $..handlers
+                    } => {
+                        try:
+                            $..body
+                        except socket.timeout as e:
+                            $..first
+                        $..handlers
+                        finally:
+                            if block_deadline_armed:
+                                self._read_block_end = None
+                                self._restore_socket_timeout()
+                    }
+                }
+            }
+        }
+        step "`_read_block_end` holds the end of the block on the monotonic clock, and `None` outside such a read. `_restore_socket_timeout` arms the current `socket_timeout` again. It ignores a missing socket and an `OSError` from a closed one, so the outcome of the read is what the caller sees." {
+            in fn __init__ in class AbstractConnection {
+                add { self._read_block_end: Optional[float] = None } after { self._sock = None }
+            }
+            add fn _restore_socket_timeout in class AbstractConnection
+            add { import math }
+        }
+        step "A maintenance notification can change the timeout during the block. The new timeout now starts at the end of the block, or immediately when the block is over. Before, `update_current_socket_timeout` armed the plain value, which could end the read before the block ended. With `socket_timeout=None` no block end is stored, so a relaxed timeout still starts immediately." {
+            in fn update_current_socket_timeout in class MaintNotificationsAbstractConnection {
+                replace { conn_socket.settimeout(timeout) } => { conn_socket.settimeout(self._timeout_past_block_end(timeout)) }
+            }
+            add fn _timeout_past_block_end in class MaintNotificationsAbstractConnection
+            step "A sum above `_MAX_SOCKET_TIMEOUT`, about 24.8 days, means no deadline. `poll()` takes the wait as a C int of milliseconds, so a larger value fails or is truncated. The async connection has no such limit." {
+                add const _MAX_SOCKET_TIMEOUT
+            }
+        }
+        step "The two abstract `read_response` declarations get the same keyword. They have no behavior." {
+            in fn read_response in class ConnectionInterface {
+                add { _block_time: Optional[float] = None } after { push_request=False }
+            }
+            in fn read_response in class MaintNotificationsAbstractConnection {
+                add { _block_time: Optional[float] = None } after { push_request=False }
+            }
+        }
+    }
+}
+
+step "The async connection applies the same deadline: the block time plus `socket_timeout`, and none for a block time of 0 or for `socket_timeout=None`. An expired deadline disconnects by default and raises `TimeoutError`." {
+    file "redis/asyncio/connection.py" {
+        step "`AbstractConnection.read_response` gets the internal keyword `_block_time`, with the default `None`. When it is set, it decides the read timeout, and the `timeout` argument does not. The docstring tells callers to leave `timeout` at `None`." {
+            in fn read_response in class AbstractConnection {
+                add { _block_time: float | None = None } after { push_request: bool | None = False }
+                doc fn read_response
+                replace {
+                    if timeout == math.inf:
+                        $..inf
+                    else:
+                        $..other
+                } => {
+                    if _block_time is not None:
+                        if _block_time == 0 or self.socket_timeout is None:
+                            read_timeout = None
+                        else:
+                            read_timeout = _block_time + self.socket_timeout
+                    elif timeout == math.inf:
+                        $..inf
+                    else:
+                        $..other
+                }
+            }
+        }
+        step "While such a read has a deadline, `_active_read_block_end` holds the end of the block on the loop clock. The `finally` clears it. The class declares the attribute in its slots and sets it to `None` at the start." {
+            step "The read sets the value before it waits for the parser and clears it afterwards, also after an error." {
+                in fn read_response in class AbstractConnection {
+                    add {
+                        if _block_time is not None:
+                            self._active_read_block_end = (
+                                asyncio.get_running_loop().time() + _block_time
+                            )
+                    } after { self._active_read_timeout = active_timeout }
+                    add {
+                        if _block_time is not None:
+                            self._active_read_block_end = None
+                    } after { self._active_read_timeout = None }
+                }
+            }
+            step "A new connection has no block in flight." {
+                in class AbstractConnection {
+                    add { "_active_read_block_end" } after { "_active_read_timeout" }
+                    in fn __init__ {
+                        add { self._active_read_block_end: float | None = None } after { self._active_read_timeout = None }
+                    }
+                }
+            }
+        }
+        step "A maintenance notification during the block moves the deadline to the end of the block plus the new timeout. After the end of the block, or for any other read, the deadline is the current time plus the timeout, as before." {
+            in fn _reschedule_active_read_timeout {
+                add { block_end = getattr(self, "_active_read_block_end", None) } after { timeout_context = getattr(self, "_active_read_timeout", None) }
+                replace {
+                    # Active read timeouts are stored as loop-time deadlines, not durations.
+                    deadline = $clock + timeout
+                } => {
+                    # Active read timeouts are stored as loop-time deadlines, not durations.
+                    # During the reply to a blocking command the read may first wait out the
+                    # rest of the block, so the new timeout never cuts the block short.
+                    now = $clock
+                    deadline = (now if block_end is None else max(now, block_end)) + timeout
+                }
+            }
+        }
+        step "The abstract `read_response` declaration gets the same keyword. It has no behavior." {
+            in fn read_response in class AsyncMaintNotificationsAbstractConnection {
+                add { _block_time: float | None = None } after { push_request: bool | None = False }
+            }
+        }
+    }
+}
+
+step "The connection classes that wrap or extend another `read_response` pass `_block_time` on, but only when it is set. Every other read makes the same inner call as before." {
+    step "`CacheProxyConnection` keeps the old call when `_block_time` is `None`. Thus a wrapped connection class without the new argument fails only for a blocking command." {
+        file "redis/connection.py" {
+            in fn read_response in class CacheProxyConnection {
+                add { _block_time: Optional[float] = None } after { push_request=False }
+                replace { response = self._conn.read_response($..args) } => {
+                    if _block_time is None:
+                        response = self._conn.read_response($..args)
+                    else:
+                        # Passed only for a blocking command, so a wrapped connection
+                        # that predates the argument keeps working for every other one.
+                        response = self._conn.read_response(
+                            disable_decoding=disable_decoding,
+                            timeout=timeout,
+                            disconnect_on_error=disconnect_on_error,
+                            push_request=push_request,
+                            _block_time=_block_time,
+                        )
+                }
+            }
+        }
+    }
+    step "The sync `SentinelManagedConnection` passes the block time to its parent class. Both calls stay inside the `try`, so a `ReadOnlyError` gets the same handling." {
+        file "redis/sentinel.py" {
+            in fn read_response in class SentinelManagedConnection {
+                add { _block_time: Optional[float] = None } after { push_request: Optional[bool] = False }
+                replace { return super().read_response($..args) } => {
+                    if _block_time is None:
+                        return super().read_response($..args)
+                    return super().read_response(
+                        disable_decoding=disable_decoding,
+                        timeout=timeout,
+                        disconnect_on_error=disconnect_on_error,
+                        push_request=push_request,
+                        _block_time=_block_time,
+                    )
+                }
+            }
+        }
+    }
+    step "The async `SentinelManagedConnection` does the same with awaited calls." {
+        file "redis/asyncio/sentinel.py" {
+            in fn read_response in class SentinelManagedConnection {
+                add { _block_time: float | None = None } after { push_request: Optional[bool] = False }
+                replace { return await super().read_response($..args) } => {
+                    if _block_time is None:
+                        return await super().read_response($..args)
+                    return await super().read_response(
+                        disable_decoding=disable_decoding,
+                        timeout=timeout,
+                        disconnect_on_error=disconnect_on_error,
+                        push_request=push_request,
+                        _block_time=_block_time,
+                    )
+                }
+            }
+        }
+    }
+}
+
+step "The four command paths compute the block time from the sent arguments and give it to `parse_response`. Raw `execute_command` calls get the deadline too. A command name sent as `bytes` is not looked up and keeps `socket_timeout`. Queued pipeline and transaction commands do not change." {
+    step "The sync `Redis` client covers normal commands. It also covers the commands that a watched standalone pipeline sends immediately, because they use the same method." {
+        file "redis/client.py" {
+            step "`_send_command_parse_response` passes `None` for each command that is not in the table." {
+                replace { from redis.commands.metadata import MetadataResolver } => {
+                    from redis.commands.metadata import (
+                        _BLOCK_TIME_ARGUMENTS,
+                        MetadataResolver,
+                        _block_time_seconds,
+                    )
+                }
+                in fn _send_command_parse_response in class Redis {
+                    replace { self.parse_response(conn, command_name, **options) } => {
+                        self.parse_response(
+                            conn,
+                            command_name,
+                            _block_time=(
+                                _block_time_seconds(args)
+                                if isinstance(command_name, str)
+                                and command_name in _BLOCK_TIME_ARGUMENTS
+                                else None
+                            ),
+                            **options,
+                        )
+                    }
+                }
+            }
+            step "`parse_response` takes the keyword `_block_time` and gives it to `read_response` only when it is set. A read with `NEVER_DECODE` ignores it and keeps `socket_timeout`." {
+                in fn parse_response in class Redis {
+                    replace { connection, command_name, **options } => { connection, command_name, *, _block_time=None, **options }
+                    replace {
+                        if NEVER_DECODE in options:
+                            $..raw
+                        else:
+                            $..plain
+                    } => {
+                        if NEVER_DECODE in options:
+                            $..raw
+                        elif _block_time is None:
+                            $..plain
+                        else:
+                            # A blocking command: the connection reads its reply with the
+                            # block time plus socket_timeout.
+                            response = connection.read_response(_block_time=_block_time)
+                    }
+                }
+            }
+        }
+    }
+    step "The async `Redis` client gets the same change in the same two methods." {
+        file "redis/asyncio/client.py" {
+            step "`_send_command_parse_response` computes the block time, also for the immediate commands of a watched pipeline." {
+                add { from redis.commands.metadata import _BLOCK_TIME_ARGUMENTS, _block_time_seconds }
+                in fn _send_command_parse_response in class Redis {
+                    replace { self.parse_response(conn, command_name, **options) } => {
+                        self.parse_response(
+                            conn,
+                            command_name,
+                            _block_time=(
+                                _block_time_seconds(args)
+                                if isinstance(command_name, str)
+                                and command_name in _BLOCK_TIME_ARGUMENTS
+                                else None
+                            ),
+                            **options,
+                        )
+                    }
+                }
+            }
+            step "`parse_response` gives `_block_time` to `read_response` only when it is set. A read with `NEVER_DECODE` ignores it." {
+                in fn parse_response in class Redis {
+                    add { *, _block_time: float | None = None } after { command_name: Union[str, bytes] }
+                    replace {
+                        if NEVER_DECODE in options:
+                            $..raw
+                        else:
+                            $..plain
+                    } => {
+                        if NEVER_DECODE in options:
+                            $..raw
+                        elif _block_time is None:
+                            $..plain
+                        else:
+                            # A blocking command: the connection reads its reply with the
+                            # block time plus socket_timeout.
+                            response = await connection.read_response(_block_time=_block_time)
+                    }
+                }
+            }
+        }
+    }
+    step "The sync `RedisCluster` passes the block time to `parse_response` of the node client in `_execute_command`. The immediate commands of a watched cluster transaction use a different method, which does not change. They keep `socket_timeout`." {
+        file "redis/cluster.py" {
+            in use redis.commands.metadata {
+                add { _BLOCK_TIME_ARGUMENTS } before { _DEFAULT_KEYED_METADATA }
+                add { _block_time_seconds } after { StaticMetadataResolver }
+            }
+            in fn _execute_command in class RedisCluster {
+                replace { redis_node.parse_response(connection, command, **kwargs) } => {
+                    redis_node.parse_response(
+                        connection,
+                        command,
+                        _block_time=(
+                            _block_time_seconds(args)
+                            if isinstance(command, str)
+                            and command in _BLOCK_TIME_ARGUMENTS
+                            else None
+                        ),
+                        **kwargs,
+                    )
+                }
+            }
+        }
+    }
+    step "The async cluster gets the change in `ClusterNode`, which has its own `parse_response`. The immediate commands of a watched async cluster transaction also keep `socket_timeout`." {
+        file "redis/asyncio/cluster.py" {
+            step "`ClusterNode.execute_command` computes the block time from its arguments." {
+                in use redis.commands.metadata {
+                    add { _BLOCK_TIME_ARGUMENTS } before { _DEFAULT_KEYED_METADATA }
+                    add { _block_time_seconds } after { ResponsePolicy }
+                }
+                in fn execute_command in class ClusterNode {
+                    replace { return await self.parse_response(connection, args[0], **kwargs) } => {
+                        command = args[0]
+                        return await self.parse_response(
+                            connection,
+                            command,
+                            _block_time=(
+                                _block_time_seconds(args)
+                                if isinstance(command, str) and command in _BLOCK_TIME_ARGUMENTS
+                                else None
+                            ),
+                            **kwargs,
+                        )
+                    }
+                }
+            }
+            step "The `parse_response` of the node takes the new keyword, with the default `None`. Only a set value changes the `read_response` call. The `NEVER_DECODE` branch comes first and drops the value." {
+                in fn parse_response in class ClusterNode {
+                    add { *, _block_time: float | None = None } after { command: str }
+                    replace {
+                        if NEVER_DECODE in kwargs:
+                            $..raw
+                        else:
+                            $..plain
+                    } => {
+                        if NEVER_DECODE in kwargs:
+                            $..raw
+                        elif _block_time is None:
+                            $..plain
+                        else:
+                            # A blocking command: the connection reads its reply with the
+                            # block time plus socket_timeout.
+                            response = await connection.read_response(_block_time=_block_time)
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Tests that send no blocking command check the table, the argument scan, and the forwarding of `_block_time`." {
+    step "`TestBlockTime` checks the block time of each command in the table, and that both spellings are `str` keys. It expects `None` for invalid values, for `10**400`, for `BLpop`, and for a group or a stream named `BLOCK`." {
+        file "tests/test_command_metadata.py" {
+            in use redis.commands.metadata {
+                add { _BLOCK_TIME_ARGUMENTS, _BLOCK_TIME_SPECS } after { _DEFAULT_KEYLESS_METADATA }
+                add { _block_time_seconds } after { _MEMO_MAX_ENTRIES }
+            }
+            add class TestBlockTime
+        }
+    }
+    step "The proxy and sentinel tests call `read_response(_block_time=2.5)` and expect the inner call to get 2.5 with the default values of the other arguments. The async sentinel test also passes `None` and expects an inner call without `_block_time`." {
+        file "tests/test_connection.py" {
+            add fn test_read_response_block_time_passed_through in class TestUnitCacheProxyConnection
+        }
+        file "tests/test_sentinel_managed_connection.py" {
+            add fn test_read_response_block_time_passed_through in class TestSentinelManagedConnectionReadResponseTimeout
+        }
+        file "tests/test_asyncio/test_sentinel_managed_connection.py" {
+            add fn test_read_response_block_time_passed_through
+        }
+    }
+}
+
+step "New tests run blocking commands against a live server, with a `socket_timeout` of 0.25 s and a block time of 0.6 s. The main cases are `BLPOP`, `BZPOPMIN`, `BLMPOP`, `XREAD`, and `WAIT`, each with RESP2 and RESP3." {
+    step "The sync file defines the cases, the constants, and the helpers that both files use. `BytesName` is a command name that fails the test when code compares it with a `str`. Single tests cover that name, a raw `blpop`, `socket_timeout=None`, and a block time of 10**10 s." {
+        add file "tests/test_blocking_command_timeouts.py"
+        step "Without data, the command must wait for the block time and return the empty reply. A command that is unblocked after 0.4 s must return, for a block time of 0.6 s and of 0. When `DEBUG SLEEP` holds the reply past the deadline, the test expects `TimeoutError`. After each of these cases, the next command must get its own reply." {
+            file "tests/test_blocking_command_timeouts.py" { add class TestBlockTimeLongerThanSocketTimeout }
+        }
+        step "`BLPOP` with RESP3 blocks while the timeout changes. An invalidation push stands in for the maintenance notification, which the tests cannot make the server send. A relaxed timeout of 2 s must let the read outlast the original deadline. A relaxed timeout of 0.2 s must not end the read before data arrives at 0.4 s." {
+            file "tests/test_blocking_command_timeouts.py" { add class TestRelaxedTimeoutDuringBlock }
+        }
+    }
+    step "The async file imports the cases and constants of the sync file and repeats its tests with the async client. It expects the same replies, the same `TimeoutError` after an expired deadline, and the same effect of a relaxed timeout." {
+        add file "tests/test_asyncio/test_blocking_command_timeouts.py"
+    }
+}

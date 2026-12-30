@@ -1,0 +1,59 @@
+step "`ParameterSpec.get(VariableElement)` no longer copies the annotations of the element into the returned spec. Before, a parameter such as `@Nullable final String bar` kept `@Nullable`. A caller that needs annotations must now add them." {
+    file "src/main/java/com/squareup/javapoet/ParameterSpec.java" {
+        step "`get` no longer reads or adds the annotation mirrors. It still copies the type, the simple name, and the modifiers. The unused `Collectors` import goes." {
+            in fn get {
+                remove { List<AnnotationSpec> annotations = …; }
+                remove { .addAnnotations(annotations) }
+            }
+            remove { import java.util.stream.Collectors; }
+        }
+        step "A new comment says that the omission is deliberate, because copied parameter annotations can be incorrect. It links to issue 482." {
+            in fn get {
+                add comment "// Copying parameter annotations can be incorrect so we're deliberately not including them.\n// See https://github.com/square/javapoet/issues/482." before { return …; }
+            }
+        }
+    }
+}
+
+step "`MethodSpec.overriding` now adds the specs from `ParameterSpec.parametersOf` without changes. Before, it rebuilt each spec to clear its annotations. `parametersOf` uses `ParameterSpec.get`, so the overriding method still gets no parameter annotations." {
+    file "src/main/java/com/squareup/javapoet/MethodSpec.java" {
+        in fn overriding {
+            replace {
+                ParameterSpec.parametersOf(method)
+                    .stream()
+                    .map(parameterSpec -> {
+                      ParameterSpec.Builder builder = parameterSpec.toBuilder();
+                      builder.annotations.clear();
+                      return builder.build();
+                    })
+                    .collect(Collectors.toList())
+            } => { ParameterSpec.parametersOf(method) }
+            comment "Copying parameter annotations from the overridden method" => ""
+        }
+        remove { import java.util.stream.Collectors; }
+    }
+}
+
+step "The existing test of `ParameterSpec.get` now expects `java.lang.String arg0` for a `@Nullable` parameter. Before, it expected the `@javax.annotation.Nullable` prefix." {
+    file "src/test/java/com/squareup/javapoet/ParameterSpecTest.java" {
+        replace { "@javax.annotation.Nullable java.lang.String arg0" } => { "java.lang.String arg0" }
+    }
+}
+
+step "A new test checks that an override of a method with a privately annotated parameter compiles. The old `overriding` also cleared parameter annotations, so this test guards behavior that stays." {
+    file "src/test/java/com/squareup/javapoet/MethodSpecTest.java" {
+        step "The fixture declares a private annotation type and puts it on the parameter of the abstract method `foo`." {
+            add class AbstractClassWithPrivateAnnotation
+        }
+        step "The test builds class `Impl`, which extends the fixture and overrides `foo`. It compiles the source with `javac` and expects success. A copied private annotation would not be accessible from `Impl`." {
+            add fn overrideDoesNotCopyParameterAnnotations
+        }
+        step "These imports serve the new test." {
+            add { import com.google.testing.compile.Compilation; }
+            add { import javax.lang.model.util.ElementFilter; }
+            add { import javax.tools.JavaFileObject; }
+            add { import com.google.testing.compile.CompilationSubject; }
+            add { import static com.google.testing.compile.Compiler.javac; }
+        }
+    }
+}

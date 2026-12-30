@@ -1,0 +1,37 @@
+step "The devtools import now removes every `__proto__` key from the pasted or loaded JSON, at any depth. Before, such a key could replace the prototype of an existing store state during the patch. A root `__proto__` key could also make the patch write into `Object.prototype`." {
+    step "Clipboard paste and file import now pass the raw JSON text to `loadStoresState`, which parses it. Invalid JSON still reaches the same error handler of each caller." {
+        file "packages/pinia/src/devtools/actions.ts" {
+            rewrite { loadStoresState(pinia, JSON.parse($text)) } => { loadStoresState(pinia, $text) }
+            in fn loadStoresState {
+                replace { state: Record<string, unknown> } => { json: string }
+            }
+        }
+    }
+    step "The `JSON.parse` reviver drops each `__proto__` entry. Thus an import can no longer set a state property with that name, even a declared one." {
+        file "packages/pinia/src/devtools/actions.ts" {
+            in fn loadStoresState {
+                add { const state: Record<string, unknown> = JSON.parse(…); } before { for (…) { … } }
+            }
+        }
+    }
+}
+
+step "A root value that is `null`, a primitive, or an array now throws `Invalid state: expected an object.` before any write. The caller logs the error and shows its failure message. Before, a string or an array could add index keys to the state. The values of the single stores are still not validated." {
+    file "packages/pinia/src/devtools/actions.ts" {
+        in fn loadStoresState {
+            add { if (!state || …) { … } } before { for (…) { … } }
+        }
+    }
+}
+
+step "The import now patches an existing entry only when `pinia.state.value` has the key as its own property. Before, a key such as `constructor` found an inherited object, and `Object.assign` wrote into it. Now the imported value becomes the initial state for that key." {
+    file "packages/pinia/src/devtools/actions.ts" {
+        in fn loadStoresState {
+            replace { const storeState = pinia.state.value[key] } => { const storeState = Object.hasOwn(pinia.state.value, key) && pinia.state.value[key] }
+        }
+    }
+}
+
+step "New tests paste JSON with `__proto__` and `constructor` keys and check that `Object.prototype`, `Object`, and the store state get no `polluted` property. They also check that `n` becomes 1 and that `constructor` becomes a normal state entry. For the roots `null`, `42`, `\"ab\"`, and `[{}]`, they expect an empty state and a `console.error` call. Only the clipboard path is tested, not the file import." {
+    add file "packages/pinia/__tests__/devtools.actions.spec.ts"
+}

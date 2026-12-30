@@ -1,0 +1,57 @@
+step "Add a standalone console program that keeps integer keys in a red-black tree. Some insert and delete sequences hang, crash, or lose nodes, as the steps below state." {
+    step "The file goes into a new folder, `Data Structure`, beside the existing `data_structures`. No `CMakeLists.txt` names the new folder. The change adds no tests." {
+        add file "Data Structure/RBTree.cpp"
+    }
+    step "A `node` holds a key, a color character, and links to its parent and its two children. The code uses 'r' for red and 'b' for black. A missing child is `NULL`, not a black sentinel node." {
+        file "Data Structure/RBTree.cpp" { add struct node }
+    }
+    step "`RBtree` starts empty. The methods `insert`, `del`, and `search` take no argument, because they read the key from `cin`. The class has no destructor, so it never frees its nodes." {
+        file "Data Structure/RBTree.cpp" { add class RBtree }
+    }
+}
+
+step "Insert a key and restore the colors. The repair handles a red uncle and a missing uncle, but not a black uncle." {
+    step "`insert` reads a key and links a new red node as a leaf. A key equal to an existing key goes into the left subtree, so the tree accepts duplicates." {
+        file "Data Structure/RBTree.cpp" { add fn RBtree::insert }
+    }
+    step "While the parent is red, a red uncle causes a recolor and the loop continues at the grandparent. A missing uncle causes one or two rotations. A black uncle that is not `NULL` changes nothing, so the loop never ends. Inserting 1 to 8 in ascending order hangs at 8." {
+        file "Data Structure/RBTree.cpp" { add fn RBtree::insertfix }
+    }
+}
+
+step "Rotate a node with its right or left child. Both functions leave a wrong parent link when they rotate the root." {
+    step "`leftrotate` lifts the right child, and does nothing when that child is missing. When `p` is the root, the new root keeps `p` as its parent instead of `NULL`. A later rotation at that root does not update `root`. For example, insert 1, 2, 3, delete 1, and insert 4: the tree then reaches only 2." {
+        file "Data Structure/RBTree.cpp" { add fn RBtree::leftrotate }
+    }
+    step "`rightrotate` is the mirror of `leftrotate` for the left child. It has the same error in the parent link of a new root." {
+        file "Data Structure/RBTree.cpp" { add fn RBtree::rightrotate }
+    }
+}
+
+step "Delete a key and try to repair the colors. The delete can crash, keep the deleted root, or leave wrong colors." {
+    step "`del` reads a key and prints the node before it unlinks it. An empty tree or an unknown key only prints a message. For a node with two children, it copies the key and also the color of the replacement node, which can break the color rules. If a root with at most one child has the wrong parent link from a rotation, `root` does not change and the key stays." {
+        file "Data Structure/RBTree.cpp" { add fn RBtree::del }
+    }
+    step "Despite its name, `successor` returns the largest node of the left subtree when a left child exists. `del` calls it only for a node with two children, so `del` always uses the predecessor." {
+        file "Data Structure/RBTree.cpp" { add fn RBtree::successor }
+    }
+    step "`del` calls `delfix` with the child that replaces a removed black node. If that child is `NULL` and the tree is not empty, `delfix` dereferences `NULL`. A red child stays red, because the final recolor is inside the loop. In one branch, `s->left->color == 'b';` compares instead of assigning, so it has no effect." {
+        file "Data Structure/RBTree.cpp" { add fn RBtree::delfix }
+    }
+}
+
+step "Show the tree or one node on the console. Each node prints its key, its color, and the keys of its parent and children." {
+    step "`disp` starts `display` at the root. `display` prints a node before its left and right subtrees, or `Empty Tree.` when there is no root. After a rotation at the root, it prints a child as the parent of the root." {
+        file "Data Structure/RBTree.cpp" {
+            add fn RBtree::disp
+            add fn RBtree::display
+        }
+    }
+    step "`search` reads a key and prints the first match on the path from the root. It prints `Element Not Found.` for an unknown key and `Empty Tree` for an empty tree." {
+        file "Data Structure/RBTree.cpp" { add fn RBtree::search }
+    }
+}
+
+step "`main` repeats a menu: insert, delete, search, display, and exit. An unknown number prints `Enter a Valid Choice.` and shows the menu again. Input that is not a number makes the menu repeat without end, because the code never clears the `cin` error. Choice 5 ends the program with exit status 1, which normally means failure." {
+    file "Data Structure/RBTree.cpp" { add fn main }
+}

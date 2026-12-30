@@ -1,0 +1,28 @@
+step "Make `GuiLoadStyleFromMemory()` a public function, so a program can load a binary `.rgs` style from a buffer. Before, the function was `static`. Only the source file that defines `RAYGUI_IMPLEMENTATION` could call it." {
+    file "src/raygui.h" {
+        step "The prototype moves from the internal declarations to the public style functions, directly after `GuiLoadStyle()`. `RAYGUIAPI` replaces `static`, so builds that define `BUILD_LIBTYPE_SHARED` export the function. The parameters and the comment at the end of the line stay the same. The banner of the internal declarations stays in its section, now above `GetTextBounds()`." {
+            move { static void GuiLoadStyleFromMemory(const unsigned char *fileData, int dataSize); } to after { RAYGUIAPI void GuiLoadStyle(const char *fileName); } {
+                replace { static } => { RAYGUIAPI }
+            }
+            move comment "Module Internal Functions Declaration" to before { static Rectangle GetTextBounds(int control, Rectangle bounds); }
+        }
+        step "The definition loses `static` and gets external linkage. The body has no new checks for its new callers. It never reads `dataSize`, so a buffer shorter than its content declares causes reads past the end. Data without the `rGS ` signature changes no style and gives no error or log message." {
+            in fn GuiLoadStyleFromMemory { remove { static } }
+        }
+    }
+}
+
+step "Put the definition directly after `GuiLoadStyle()`, with the other public style functions. Before, it was the first function in the section for internal functions. The body does not change. `GuiLoadStyle()` still calls the function for binary files." {
+    file "src/raygui.h" {
+        step "The definition moves with its two comment lines, which say that it loads binary files only. The section banner directly above these lines does not go with it." {
+            move { static void GuiLoadStyleFromMemory(const unsigned char *fileData, int dataSize) { … } } to after { void GuiLoadStyle(const char *fileName) { … } } {
+                comment "Module Internal Functions Definition" => "// Load style from memory\n// WARNING: Binary files only"
+            }
+        }
+        step "The banner `Module Internal Functions Definition` stays at the start of its section. It is now above `GetTextBounds()`, the first function that remains there." {
+            in fn GetTextBounds {
+                comment "Get text bounds considering control bounds" => "//----------------------------------------------------------------------------------\n// Module Internal Functions Definition\n//----------------------------------------------------------------------------------\n// Get text bounds considering control bounds"
+            }
+        }
+    }
+}

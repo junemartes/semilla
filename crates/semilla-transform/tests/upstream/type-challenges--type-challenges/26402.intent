@@ -1,0 +1,14 @@
+step "Add medium challenge 26401, JSON Schema to TypeScript. The solver must write `JSONSchema2TS<T>`, which returns the TypeScript type for a given JSON schema." {
+    step "The README states the task. It names `additionalProperties`, `oneOf`, `anyOf`, `allOf`, `minLength` and `maxLength` as additional challenges. No test case uses these keywords." {
+        add file "questions/26401-medium-json-schema-to-typescript/README.md"
+    }
+    step "The metadata sets difficulty `medium`, tag `JSON` and GitHub author `aswinsvijay`. The author name is `null`." {
+        add file "questions/26401-medium-json-schema-to-typescript/info.yml"
+    }
+    step "The starting template defines `JSONSchema2TS<T>` as `any` for every input. The solver replaces this definition." {
+        add file "questions/26401-medium-json-schema-to-typescript/template.ts"
+    }
+    step "The tests require an exact type for 14 schemas: primitives give primitive types, and `enum` gives a literal union. An `object` without `properties` gives `Record<string, unknown>`, but empty `properties` gives `{}`. An `array` gives `unknown[]` without `items`, else an array of the item type. A property is optional unless the `required` list of its own object names it, also when nested." {
+        add file "questions/26401-medium-json-schema-to-typescript/test-cases.ts"
+    }
+}

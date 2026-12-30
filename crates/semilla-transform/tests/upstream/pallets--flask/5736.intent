@@ -1,0 +1,509 @@
+step "Three `App` decorators now also work without parentheses: `template_filter`, `template_test`, and `template_global`. When `name` is callable, the method registers it under its `__name__` and returns it unchanged. Before, `@app.template_filter` registered nothing and replaced the function with the inner `decorator`. The forms `()`, `(\"x\")`, and `(name=\"x\")` still take the old path." {
+    file "src/flask/sansio/app.py" {
+        add {
+            if callable(name):
+                self.add_template_filter(name)
+                …
+        } before { def decorator(…) -> T_template_filter: … }
+        add {
+            if callable(name):
+                self.add_template_test(name)
+                …
+        } before { def decorator(…) -> T_template_test: … }
+        add {
+            if callable(name):
+                self.add_template_global(name)
+                …
+        } before { def decorator(…) -> T_template_global: … }
+    }
+}
+
+step "The three `Blueprint` decorators with the prefix `app_` get the same bare form. A callable `name` goes to the matching `add_app_template_*` method, and the decorator returns it unchanged. The registration on the app still waits until the app registers the blueprint." {
+    file "src/flask/sansio/blueprints.py" {
+        add {
+            if callable(name):
+                self.add_app_template_filter(name)
+                …
+        } before { def decorator(…) -> T_template_filter: … }
+        add {
+            if callable(name):
+                self.add_app_template_test(name)
+                …
+        } before { def decorator(…) -> T_template_test: … }
+        add {
+            if callable(name):
+                self.add_app_template_global(name)
+                …
+        } before { def decorator(…) -> T_template_global: … }
+    }
+}
+
+step "The type hints of the six decorators describe both forms. This step has no effect at run time." {
+    step "The implementation signature accepts a function, a string, or `None` as `name`. It returns the function or a decorator. The parameter keeps its name, so calls with `name=\"x\"` stay valid." {
+        file "src/flask/sansio/app.py", "src/flask/sansio/blueprints.py" {
+            rewrite { def $f(self, name: str | None = None) -> t.Callable[[$t], $t]: $..b } => { def $f(self, name: $t | str | None = None) -> $t | t.Callable[[$t], $t]: $..b }
+        }
+    }
+    step "Two overloads on each `App` decorator let a type checker select the result. A function gives the same function type. A string, `None`, or no argument gives a decorator." {
+        file "src/flask/sansio/app.py" {
+            add {
+                @t.overload
+                def template_filter(self, name: T_template_filter) -> T_template_filter: ...
+                @t.overload
+                def template_filter(self, name: str | None = None) -> t.Callable[[T_template_filter], T_template_filter]: ...
+            } before {
+                @setupmethod
+                def template_filter(…) -> …: …
+            }
+            add {
+                @t.overload
+                def template_test(self, name: T_template_test) -> T_template_test: ...
+                @t.overload
+                def template_test(self, name: str | None = None) -> t.Callable[[T_template_test], T_template_test]: ...
+            } before {
+                @setupmethod
+                def template_test(…) -> …: …
+            }
+            add {
+                @t.overload
+                def template_global(self, name: T_template_global) -> T_template_global: ...
+                @t.overload
+                def template_global(self, name: str | None = None) -> t.Callable[[T_template_global], T_template_global]: ...
+            } before {
+                @setupmethod
+                def template_global(…) -> …: …
+            }
+        }
+    }
+    step "The `Blueprint` decorators get the same two overloads: function in and function out, or name in and decorator out." {
+        file "src/flask/sansio/blueprints.py" {
+            add {
+                @t.overload
+                def app_template_filter(self, name: T_template_filter) -> T_template_filter: ...
+                @t.overload
+                def app_template_filter(self, name: str | None = None) -> t.Callable[[T_template_filter], T_template_filter]: ...
+            } before {
+                @setupmethod
+                def app_template_filter(…) -> …: …
+            }
+            add {
+                @t.overload
+                def app_template_test(self, name: T_template_test) -> T_template_test: ...
+                @t.overload
+                def app_template_test(self, name: str | None = None) -> t.Callable[[T_template_test], T_template_test]: ...
+            } before {
+                @setupmethod
+                def app_template_test(…) -> …: …
+            }
+            add {
+                @t.overload
+                def app_template_global(self, name: T_template_global) -> T_template_global: ...
+                @t.overload
+                def app_template_global(self, name: str | None = None) -> t.Callable[[T_template_global], T_template_global]: ...
+            } before {
+                @setupmethod
+                def app_template_global(…) -> …: …
+            }
+        }
+    }
+}
+
+step "A blueprint now registers its filters, tests, and globals through the public `App.add_template_*` methods. Before, its deferred callback wrote directly into `app.jinja_env`. The registered name and function stay the same. An `App` subclass that overrides one of these methods now also receives the registrations of blueprints." {
+    file "src/flask/sansio/blueprints.py" {
+        step "The filter callback calls `add_template_filter`. Its local name changes from `register_template` to `register_template_filter`." {
+            in fn add_app_template_filter {
+                replace { state.app.jinja_env.filters[name or f.__name__] = f } => { state.app.add_template_filter(f, name=name) }
+                rename register_template => register_template_filter
+            }
+        }
+        step "The test callback calls `add_template_test`. Its local name changes to `register_template_test`." {
+            in fn add_app_template_test {
+                replace { state.app.jinja_env.tests[name or f.__name__] = f } => { state.app.add_template_test(f, name=name) }
+                rename register_template => register_template_test
+            }
+        }
+        step "The global callback calls `add_template_global`. Its local name changes to `register_template_global`." {
+            in fn add_app_template_global {
+                replace { state.app.jinja_env.globals[name or f.__name__] = f } => { state.app.add_template_global(f, name=name) }
+                rename register_template => register_template_global
+            }
+        }
+    }
+}
+
+step "The change rewrites the docstrings of twelve methods. They have no `versionchanged` entry for the bare form." {
+    step "Each `App` decorator docstring says that the parentheses are optional and points to its `add_template_*` method. The text for `name` in `template_test` wrongly says \"register the filter as\". The new `is_prime_test` example is not valid Python, because its last line `return True` has the wrong indent." {
+        file "src/flask/sansio/app.py" {
+            replace {
+        """A decorator that is used to register custom template filter.
+        You can specify a name for the filter, otherwise the function
+        name will be used. Example::
+
+          @app.template_filter()
+          def reverse(s):
+              return s[::-1]
+
+        :param name: the optional name of the filter, otherwise the
+                     function name will be used.
+        """
+            } => {
+        """Decorate a function to register it as a custom Jinja filter. The name
+        is optional. The decorator may be used without parentheses.
+
+        .. code-block:: python
+
+            @app.template_filter("reverse")
+            def reverse_filter(s):
+                return reversed(s)
+
+        The :meth:`add_template_filter` method may be used to register a
+        function later rather than decorating.
+
+        :param name: The name to register the filter as. If not given, uses the
+            function's name.
+        """
+            }
+            replace {
+        """A decorator that is used to register custom template test.
+        You can specify a name for the test, otherwise the function
+        name will be used. Example::
+
+          @app.template_test()
+          def is_prime(n):
+              if n == 2:
+                  return True
+              for i in range(2, int(math.ceil(math.sqrt(n))) + 1):
+                  if n % i == 0:
+                      return False
+              return True
+
+        .. versionadded:: 0.10
+
+        :param name: the optional name of the test, otherwise the
+                     function name will be used.
+        """
+            } => {
+        """Decorate a function to register it as a custom Jinja test. The name
+        is optional. The decorator may be used without parentheses.
+
+        .. code-block:: python
+
+            @app.template_test("prime")
+            def is_prime_test(n):
+                if n == 2:
+                    return True
+                for i in range(2, int(math.ceil(math.sqrt(n))) + 1):
+                    if n % i == 0:
+                        return False
+              return True
+
+        The :meth:`add_template_test` method may be used to register a function
+        later rather than decorating.
+
+        :param name: The name to register the filter as. If not given, uses the
+            function's name.
+
+        .. versionadded:: 0.10
+        """
+            }
+            replace {
+        """A decorator that is used to register a custom template global function.
+        You can specify a name for the global function, otherwise the function
+        name will be used. Example::
+
+            @app.template_global()
+            def double(n):
+                return 2 * n
+
+        .. versionadded:: 0.10
+
+        :param name: the optional name of the global function, otherwise the
+                     function name will be used.
+        """
+            } => {
+        """Decorate a function to register it as a custom Jinja global. The name
+        is optional. The decorator may be used without parentheses.
+
+        .. code-block:: python
+
+            @app.template_global
+            def double(n):
+                return 2 * n
+
+        The :meth:`add_template_global` method may be used to register a
+        function later rather than decorating.
+
+        :param name: The name to register the global as. If not given, uses the
+            function's name.
+
+        .. versionadded:: 0.10
+        """
+            }
+        }
+    }
+    step "Each `App.add_template_*` docstring points back to its decorator and now documents the parameter `f`." {
+        file "src/flask/sansio/app.py" {
+            doc fn add_template_filter
+            doc fn add_template_test
+            doc fn add_template_global
+        }
+    }
+    step "Each `Blueprint` decorator docstring says that the parentheses are optional and points to its `add_app_template_*` method. It still says that all templates can use the function, now with an explicit contrast to the templates of the blueprint. The text for `name` in `app_template_test` also wrongly says \"filter\"." {
+        file "src/flask/sansio/blueprints.py" {
+            replace {
+        """Register a template filter, available in any template rendered by the
+        application. Equivalent to :meth:`.Flask.template_filter`.
+
+        :param name: the optional name of the filter, otherwise the
+                     function name will be used.
+        """
+            } => {
+        """Decorate a function to register it as a custom Jinja filter. The name
+        is optional. The decorator may be used without parentheses.
+
+        The :meth:`add_app_template_filter` method may be used to register a
+        function later rather than decorating.
+
+        The filter is available in all templates, not only those under this
+        blueprint. Equivalent to :meth:`.Flask.template_filter`.
+
+        :param name: The name to register the filter as. If not given, uses the
+            function's name.
+        """
+            }
+            replace {
+        """Register a template test, available in any template rendered by the
+        application. Equivalent to :meth:`.Flask.template_test`.
+
+        .. versionadded:: 0.10
+
+        :param name: the optional name of the test, otherwise the
+                     function name will be used.
+        """
+            } => {
+        """Decorate a function to register it as a custom Jinja test. The name
+        is optional. The decorator may be used without parentheses.
+
+        The :meth:`add_app_template_test` method may be used to register a
+        function later rather than decorating.
+
+        The test is available in all templates, not only those under this
+        blueprint. Equivalent to :meth:`.Flask.template_test`.
+
+        :param name: The name to register the filter as. If not given, uses the
+            function's name.
+
+        .. versionadded:: 0.10
+        """
+            }
+            replace {
+        """Register a template global, available in any template rendered by the
+        application. Equivalent to :meth:`.Flask.template_global`.
+
+        .. versionadded:: 0.10
+
+        :param name: the optional name of the global, otherwise the
+                     function name will be used.
+        """
+            } => {
+        """Decorate a function to register it as a custom Jinja global. The name
+        is optional. The decorator may be used without parentheses.
+
+        The :meth:`add_app_template_global` method may be used to register a
+        function later rather than decorating.
+
+        The global is available in all templates, not only those under this
+        blueprint. Equivalent to :meth:`.Flask.template_global`.
+
+        :param name: The name to register the global as. If not given, uses the
+            function's name.
+
+        .. versionadded:: 0.10
+        """
+            }
+        }
+    }
+    step "Each `Blueprint.add_app_template_*` docstring gets the same wording about all templates. It points back to its decorator and now documents the parameter `f`." {
+        file "src/flask/sansio/blueprints.py" {
+            doc fn add_app_template_filter
+            doc fn add_app_template_test
+            doc fn add_app_template_global
+        }
+    }
+}
+
+step "The app tests cover three forms of each decorator: bare, a positional name, and the keyword `name`. Each case checks the key in `jinja_env` and that the stored function is the decorated one." {
+    file "tests/test_templating.py" {
+        step "`test_template_filter` also calls each stored filter and expects `\"dcba\"` for `\"abcd\"`." {
+            in fn test_template_filter {
+                add {
+                    @app.template_filter
+                    def my_reverse_2(s): …
+                    …
+                    assert app.jinja_env.filters["my_reverse_custom_name_4"]("abcd") == "dcba"
+                }
+            }
+        }
+        step "`test_template_test` also calls each stored test with `False` and expects a true result." {
+            in fn test_template_test {
+                add {
+                    @app.template_test
+                    def boolean_2(value): …
+                    …
+                    assert app.jinja_env.tests["my_boolean_custom_name_2"](False)
+                }
+            }
+        }
+        step "`test_add_template_global` also renders each global and compares the text. The asserts of the form `assert f(), \"get_stuff_1\"` check only that the result is truthy, because the string is the assert message." {
+            in fn test_add_template_global {
+                add {
+                    @app.template_global
+                    def get_stuff_1(): …
+                    …
+                    assert rv == "get_stuff_3"
+                }
+            }
+        }
+    }
+}
+
+step "The blueprint tests cover the same three forms for the `app_template_*` decorators. The checks run after `app.register_blueprint`." {
+    file "tests/test_blueprints.py" {
+        step "`test_template_filter` declares three more filters. It expects each one in `jinja_env.filters`, with the result `\"dcba\"` for `\"abcd\"`." {
+            in fn test_template_filter {
+                add {
+                    @bp.app_template_filter
+                    def my_reverse_2(s): …
+                    …
+                    @bp.app_template_filter(name="my_reverse_custom_name_4")
+                    def my_reverse_4(s): …
+                }
+                add { assert "my_reverse_2" in app.jinja_env.filters.keys() … assert app.jinja_env.filters["my_reverse_custom_name_4"]("abcd") == "dcba" }
+            }
+        }
+        step "`test_template_test` declares three more tests. It expects each one in `jinja_env.tests`, with a true result for `False`." {
+            in fn test_template_test {
+                add {
+                    @bp.app_template_test
+                    def boolean_2(value): …
+                    …
+                    @bp.app_template_test(name="my_boolean_custom_name_2")
+                    def boolean_4(value): …
+                }
+                add { assert "boolean_2" in app.jinja_env.tests.keys() … assert app.jinja_env.tests["my_boolean_custom_name_2"](False) }
+            }
+        }
+        step "`test_template_global` declares three more globals. It compares the rendered text of each one. Its `assert f(), \"…\"` lines check only that the result is truthy." {
+            in fn test_template_global {
+                add {
+                    @bp.app_template_global
+                    def get_stuff_1(): …
+                    …
+                    @bp.app_template_global(name="my_get_stuff_custom_name_3")
+                    def get_stuff_3(): …
+                }
+                add { assert "get_stuff_1" in app.jinja_env.globals.keys() … assert app.jinja_env.globals["my_get_stuff_custom_name_3"](), "get_stuff_3" }
+                add { rv = flask.render_template_string("{{ get_stuff_1() }}") … assert rv == "get_stuff_3" }
+            }
+        }
+    }
+}
+
+step "The templating guide now covers filters, tests, and globals, for the app and for blueprints." {
+    step "The section gets a wider title and introduction. It says that the examples show only filters because all three kinds follow one pattern. The link label `registering-filters` stays." {
+        file "docs/templating.rst" changed {
+            replace "Registering Filters
+-------------------
+" => "Registering Filters, Tests, and Globals
+---------------------------------------
+"
+            replace "If you want to register your own filters in Jinja2 you have two ways to do
+that.  You can either put them by hand into the
+:attr:`~flask.Flask.jinja_env` of the application or use the
+:meth:`~flask.Flask.template_filter` decorator.
+" => "The Flask app and blueprints provide decorators and methods to register your own
+filters, tests, and global functions for use in Jinja templates. They all follow
+the same pattern, so the following examples only discuss filters.
+"
+        }
+    }
+    step "The first example uses the bare `@app.template_filter`. The second passes the name `\"reverse\"`. The filters now return `reversed(s)`, an iterator, where the old example returned `s[::-1]`." {
+        file "docs/templating.rst" changed {
+            replace "The two following examples work the same and both reverse an object::
+
+    @app.template_filter('reverse')
+    def reverse_filter(s):
+        return s[::-1]
+" => "Decorate a function with :meth:`~.Flask.template_filter` to register it as a
+template filter.
+
+.. code-block:: python
+
+    @app.template_filter
+    def reverse(s):
+        return reversed(s)
+
+.. code-block:: jinja
+
+    {% for item in data | reverse %}
+    {% endfor %}
+
+By default it will use the name of the function as the name of the filter, but
+that can be changed by passing a name to the decorator.
+
+.. code-block:: python
+
+    @app.template_filter(\"reverse\")
+    def reverse_filter(s):
+        return reversed(s)
+"
+        }
+    }
+    step "The example for separate registration calls `app.add_template_filter`. Before, it wrote into `app.jinja_env.filters`. New text names the methods for tests, globals, and blueprints, with the typo \"avaialble\". It still allows direct changes to `jinja_env`." {
+        file "docs/templating.rst" changed {
+            insert "
+A filter can be registered separately using :meth:`~.Flask.add_template_filter`.
+The name is optional and will use the function name if not given.
+
+.. code-block:: python
+" before "
+    def reverse_filter(s):
+        return s[::-1]
+    app.jinja_env"
+            replace "        return s[::-1]
+    app.jinja_env.filters['reverse'] = reverse_filter
+" => "        return reversed(s)
+"
+            replace "In case of the decorator the argument is optional if you want to use the
+function name as name of the filter.  Once registered, you can use the filter
+in your templates in the same way as Jinja2's builtin filters, for example if
+you have a Python list in context called `mylist`::
+
+    {% for x in mylist | reverse %}
+    {% endfor %}
+" => "    app.add_template_filter(reverse_filter, \"reverse\")
+
+For template tests, use the :meth:`~.Flask.template_test` decorator or
+:meth:`~.Flask.add_template_test` method. For template global functions, use the
+:meth:`~.Flask.template_global` decorator or :meth:`~.Flask.add_template_global`
+method.
+
+The same methods also exist on :class:`.Blueprint`, prefixed with ``app_`` to
+indicate that the registered functions will be avaialble to all templates, not
+only when rendering from within the blueprint.
+
+The Jinja environment is also available as :attr:`~.Flask.jinja_env`. It may be
+modified directly, as you would when using Jinja outside Flask.
+"
+        }
+    }
+}
+
+step "The changelog announces that the `template_filter`, `template_test`, and `template_global` decorators work without parentheses, for issue 5729. It does not name the `app_template_*` decorators of `Blueprint`." {
+    file "CHANGES.rst" changed {
+        insert "-   ``template_filter``, ``template_test``, and ``template_global`` decorators
+    can be used without parentheses. :issue:`5729`
+" after "-   Remove previously deprecated code: ``__version__``. :pr:`5648`
+"
+    }
+}

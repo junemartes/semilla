@@ -1,0 +1,73 @@
+step "Flag name completion now offers an already set flag again when its value type has `GetSlice() []string`. Before, only the type name decided this, so custom multi-value types with other names were not offered again." {
+    step "The new exported interface `SliceValue` requires only `GetSlice`. It does not require the `Append` and `Replace` methods of `pflag.SliceValue`." {
+        file "completions.go" {
+            add interface SliceValue
+        }
+    }
+    step "A set flag is offered again if its value implements `SliceValue`. The old type name checks stay: `Slice`, `Array`, or the prefix `stringTo`." {
+        file "completions.go" {
+            in fn getCompletions {
+                replace { if !flag.Changed ||
+                        $slice ||
+                        $array ||
+                        $stringTo { $..body } } => { _, acceptsMultiple := flag.Value.(SliceValue)
+                        acceptsMultiple = acceptsMultiple ||
+                        $slice ||
+                        $array ||
+                        $stringTo
+                        if !flag.Changed || acceptsMultiple { $..body } }
+            }
+        }
+    }
+}
+
+step "`TestFlagNameCompletionRepeat` now also checks a custom multi-value flag whose type name matches none of the old checks." {
+    step "The new test type `customMultiString` has the type name `multi string`. Each `Set` call appends a value. A compile-time assertion checks that it implements `SliceValue`." {
+        file "completions_test.go" {
+            add type customMultiString
+            add { var _ SliceValue = (*customMultiString)(nil) }
+            add fn String
+            add fn Set
+            add fn Type
+            add fn GetSlice
+        }
+    }
+    step "The test registers this type as the flag `--multi` with the shorthand `-m`." {
+        file "completions_test.go" {
+            in fn TestFlagNameCompletionRepeat {
+                add { rootCmd.Flags().VarP(&customMultiString{}, "multi", "m", "multi string flag")
+                    multiFlag := rootCmd.Flags().Lookup("multi") }
+            }
+        }
+    }
+    step "The third case now also passes `--multi val`, and still expects `--multi` in the completions. This case checks the new detection." {
+        file "completions_test.go" {
+            in fn TestFlagNameCompletionRepeat {
+                add { "--multi", "val" }
+            }
+        }
+    }
+    step "The expected lists of the first four cases now include `--multi`. The fourth case, with short names, also expects `-m`." {
+        file "completions_test.go" {
+            in fn TestFlagNameCompletionRepeat {
+                rewrite { "--help", "--second" } => { "--help", "--multi", "--second" }
+                rewrite { "--help", "--slice" } => { "--help", "--multi", "--slice" }
+                replace { "-h", "--second" } => { "-h", "--multi", "-m", "--second" }
+            }
+        }
+    }
+    step "The test now resets `multiFlag.Changed` after the third, fourth, and fifth cases." {
+        file "completions_test.go" {
+            in fn TestFlagNameCompletionRepeat {
+                add { multiFlag.Changed = false } after { bsliceFlag.Changed = false }
+                replace { output, err = executeCommand(rootCmd, ShellCompNoDescRequestCmd, "-l", "1", "-l=2", "-a", "val", "-")
+                    $..between
+                    arrayFlag.Changed = false } => { output, err = executeCommand(rootCmd, ShellCompNoDescRequestCmd, "-l", "1", "-l=2", "-a", "val", "-")
+                    $..between
+                    arrayFlag.Changed = false
+                    multiFlag.Changed = false }
+                add { multiFlag.Changed = false } before { expected = strings.Join([]string{ "-a", ":4", … }, "\n") }
+            }
+        }
+    }
+}

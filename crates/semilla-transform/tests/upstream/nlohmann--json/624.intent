@@ -1,0 +1,140 @@
+step "Add a C++11 version of the C++14 `index_sequence` tools to `detail`. The new tuple conversions use them to expand the element indices. The set is `index_sequence`, the helper `merge_and_renumber`, `make_index_sequence`, and `index_sequence_for`." {
+    // `index_sequence` has the members `type` and `value_type`, and `size()`.
+    file "src/json.hpp" {
+        add { template <std::size_t... Ints> struct index_sequence … using index_sequence_for = make_index_sequence<sizeof...(Ts)>; }
+    }
+}
+
+step "A `std::pair` or a `std::tuple` now converts to JSON. The library had no `to_json` overload for these types before. The header uses `std::tuple` but does not add `#include <tuple>`." {
+    step "A pair becomes `{p.first, p.second}`, and `to_json_tuple_impl` puts all tuple elements into one braced list. The initializer list rules of `basic_json` apply, so elements that all look like `[string, value]` give an object, not an array. An empty tuple gives `null`, not an empty array." {
+        file "src/json.hpp" {
+            replace {
+                template <typename BasicJsonType, typename T, std::size_t N,
+                          $..c>
+                void to_json(BasicJsonType& j, T (&arr)[N])
+                {
+                    $..b
+                }
+            } => {
+                template <typename BasicJsonType, typename T, std::size_t N,
+                          $..c>
+                void to_json(BasicJsonType& j, T (&arr)[N])
+                {
+                    $..b
+                }
+
+                template <typename BasicJsonType, typename... Args>
+                void to_json(BasicJsonType& j, const std::pair<Args...>& p)
+                {
+                    j = {p.first, p.second};
+                }
+
+                template <typename BasicJsonType, typename Tuple, std::size_t... Idx>
+                void to_json_tuple_impl(BasicJsonType& j, const Tuple& t, index_sequence<Idx...>)
+                {
+                    j = {std::get<Idx>(t)...};
+                }
+
+                template <typename BasicJsonType, typename... Args>
+                void to_json(BasicJsonType& j, const std::tuple<Args...>& t)
+                {
+                    to_json_tuple_impl(j, t, index_sequence_for<Args...> {});
+                }
+            }
+        }
+    }
+}
+
+step "JSON now converts to a `std::pair` or a `std::tuple`. Elements are read by position, and extra JSON elements are silently ignored." {
+    step "A pair takes `j.at(0)` and `j.at(1)`. A tuple copies `j.at(Idx)` for each index into a temporary tuple of JSON values, then assigns it to the target. For both, a non-array throws `type_error` 304 and a too short array throws `out_of_range` 401. An empty tuple accepts any JSON value." {
+        file "src/json.hpp" {
+            replace {
+                struct to_json_fn
+                {
+                    $..b
+                };
+            } => {
+                template <typename BasicJsonType, typename... Args>
+                void from_json(const BasicJsonType& j, std::pair<Args...>& p)
+                {
+                    p = {j.at(0), j.at(1)};
+                }
+
+                template <typename BasicJsonType, typename Tuple, std::size_t... Idx>
+                void from_json_tuple_impl(const BasicJsonType& j, Tuple& t, index_sequence<Idx...>)
+                {
+                    t = std::make_tuple(j.at(Idx)...);
+                }
+
+                template <typename BasicJsonType, typename... Args>
+                void from_json(const BasicJsonType& j, std::tuple<Args...>& t)
+                {
+                    from_json_tuple_impl(j, t, index_sequence_for<Args...> {});
+                }
+
+                struct to_json_fn
+                {
+                    $..b
+                };
+            }
+        }
+    }
+}
+
+step "JSON now converts to a `std::array<T, N>`. Before, this conversion did not compile, because the generic path inserts elements into the target." {
+    step "A new `from_json_array_impl` overload assigns `j.at(i)` to each of the `N` slots. It ignores extra JSON elements and throws `out_of_range` 401 for a too short array. The dispatch now starts at `priority_tag<2>`, so this overload wins, while other containers still reach the older overloads." {
+        file "src/json.hpp" {
+            replace {
+                template<typename BasicJsonType, typename CompatibleArrayType, $..c>
+                void from_json$keep1
+                {
+                    $..b
+                    from_json_array_impl(j, arr, priority_tag<1> {});
+                }
+            } => {
+                template <typename BasicJsonType, typename T, std::size_t N>
+                void from_json_array_impl(const BasicJsonType& j, std::array<T, N>& arr, priority_tag<2>)
+                {
+                    for (std::size_t i = 0; i < N; ++i)
+                    {
+                        arr[i] = j.at(i).template get<T>();
+                    }
+                }
+
+                template<typename BasicJsonType, typename CompatibleArrayType,
+                         $..c>
+                void from_json$keep1
+                {
+                    $..b
+                    from_json_array_impl(j, arr, priority_tag<2> {});
+                }
+            }
+        }
+    }
+}
+
+step "Test the new conversions in the constructor tests." {
+    step "The pair and tuple tests check the array type, the size, and each element of the JSON result." {
+        file "test/src/unit-constructor1.cpp" {
+            add { SECTION("std::pair") { … } }
+            add { SECTION("std::tuple") { … } }
+        }
+    }
+    step "Two tests read a longer array into a pair and into a tuple. They check that the leading elements match and that no error occurs." {
+        file "test/src/unit-constructor1.cpp" {
+            add { SECTION("std::pair with discarded values") { … } }
+            add { SECTION("std::tuple with discarded values") { … } }
+        }
+    }
+    step "A one-element array must throw when read as a two-element pair, a two-element tuple, or a three-element `std::array`. The test does not check the exception type." {
+        file "test/src/unit-constructor1.cpp" {
+            add { SECTION("std::pair/tuple/array failures") { … } }
+        }
+    }
+    step "The existing `std::array` test now also reads the JSON back into `std::array<json, 6>` and compares it with the source. Its section name now states 6 elements instead of 5." {
+        file "test/src/unit-constructor1.cpp" {
+            replace { "std::array<json, 5>" } => { "std::array<json, 6>" }
+            add { const auto a2 = j.get<std::array<json, 6>>(); CHECK(a2 == a); } after { std::array<json, 6> a … CHECK(j == j_reference); }
+        }
+    }
+}

@@ -1,0 +1,17 @@
+step "`pytest --help` now lists `PY_COLORS`, `NO_COLOR` and `FORCE_COLOR` under \"Environment variables\", after `PYTEST_THEME_MODE`. Before, the list omitted these variables, although `should_do_markup()` already read them. The color logic does not change. The new help lines omit the precedence: `PY_COLORS` set to 1 or 0 wins, then `NO_COLOR`, then `FORCE_COLOR`." {
+    file "src/_pytest/helpconfig.py" {
+        in fn showhelp {
+            add { ("PY_COLORS", "Set to 1 to use color, or 0 to disable color in output"), ("NO_COLOR", "Set to a non-empty value to disable color in terminal output"), ("FORCE_COLOR", "Set to a non-empty value to use color in terminal output") }
+        }
+    }
+}
+
+step "The new test `test_help_color_envvars` runs `pytest --help` and expects exit code `OK`. It checks that lines with `PY_COLORS`, `NO_COLOR` and `FORCE_COLOR` follow the \"Environment variables:\" line in this order. It does not check the description texts." {
+    file "testing/test_helpconfig.py" {
+        add fn test_help_color_envvars
+    }
+}
+
+step "A new changelog entry for issue 15783 announces that `pytest --help` documents the three color variables." {
+    add file "changelog/15783.doc.rst"
+}

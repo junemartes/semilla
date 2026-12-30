@@ -1,0 +1,138 @@
+step "Convert Base64 region starts from input byte positions to literal indices before the Base64 split. Before, the split compared byte positions with literal block lengths, so copies before a region shifted it." {
+    file "c/enc/metablock.c" {
+        step "The new helper counts the literals before each region start by walking the commands. A start inside a copy maps to the next literal. The region length stays the same." {
+            add fn MapBase64RegionsToLiteralPositions
+        }
+        step "The non-greedy builder passes the converted regions to the split, with offset 0. It now uses only the first 256 regions." {
+            in fn BrotliBuildMetaBlock {
+                add {
+                    Base64Region local_b64[256];
+                    size_t safe_num_b64 = …;
+                    MapBase64RegionsToLiteralPositions(…);
+                } before { ForceBase64LiteralSplits(…); }
+                replace { ForceBase64LiteralSplits(m, &mb->literal_split, base64_regions, num_base64_regions, pos, mb); }
+                    => { ForceBase64LiteralSplits(m, &mb->literal_split, local_b64, safe_num_b64, 0, mb); }
+            }
+        }
+        step "The greedy builder saves the metablock start, because its literal loop advances `pos`. Before, it passed the end position to the split, so regions inside the metablock did not match." {
+            in fn BrotliBuildMetaBlockGreedyInternal {
+                add { const size_t start_pos = pos; }
+            }
+        }
+        step "The greedy builder also converts at most 256 regions and passes them with offset 0." {
+            in fn BrotliBuildMetaBlockGreedyInternal {
+                add {
+                    Base64Region local_b64[256];
+                    size_t safe_num_b64 = …;
+                    MapBase64RegionsToLiteralPositions(…);
+                } before { ForceBase64LiteralSplits(…); }
+                replace { ForceBase64LiteralSplits(m, &mb->literal_split, base64_regions, num_base64_regions, pos, mb); }
+                    => { ForceBase64LiteralSplits(m, &mb->literal_split, local_b64, safe_num_b64, 0, mb); }
+            }
+        }
+    }
+}
+
+step "The non-greedy builder now forces the Base64 split after it builds and clusters the literal histograms. The histograms of the other types therefore now count the Base64 literals. With literal context modeling disabled, the context distribution no longer overwrites the Base64 context map entries." {
+    file "c/enc/metablock.c" {
+        in fn BrotliBuildMetaBlock {
+            move { if (num_base64_regions > 0 && …) { … } } to before { BROTLI_DCHECK(mb->distance_context_map == 0); } {
+                replace { if (!BROTLI_IS_OOM(m)) { base64_applied = BROTLI_TRUE; } }
+                    => { if (!BROTLI_IS_OOM(m)) { AppendBase64Histogram(m, mb); }
+                         if (BROTLI_IS_OOM(m)) return; }
+            }
+            remove { BROTLI_BOOL base64_applied = BROTLI_FALSE; }
+        }
+    }
+}
+
+step "The code that appends the Base64 histogram moves into a new function, which also builds a larger context map. Before, the split ran early enough that the context map already had room for the new type." {
+    file "c/enc/metablock.c" {
+        step "The new function allocates the histograms and a context map sized for the new type count. It copies the old entries and points all 64 contexts of the Base64 type at the empty histogram. On allocation failure it frees both new buffers and returns. Its branch for a missing context map cannot run, because the only caller always allocates the map." {
+            add fn AppendBase64Histogram
+            in fn BrotliBuildMetaBlock {
+                move { size_t base64_type_id = …; size_t b64_histo_id = …; } to fn AppendBase64Histogram
+                move { HistogramLiteral* new_histos = …; } to fn AppendBase64Histogram
+                move { if (BROTLI_IS_OOM(m) || BROTLI_IS_NULL(new_histos)) { … } } to fn AppendBase64Histogram {
+                    replace { if (BROTLI_IS_OOM(m) || BROTLI_IS_NULL(new_histos)) { return; } }
+                        => { if (BROTLI_IS_OOM(m) || BROTLI_IS_NULL(new_histos) ||
+      BROTLI_IS_NULL(new_context_map)) {
+    BROTLI_FREE(m, new_histos);
+    BROTLI_FREE(m, new_context_map);
+    return;
+  } }
+                }
+                move { memcpy(new_histos, …); … HistogramClearLiteral(…); } to fn AppendBase64Histogram
+                move { mb->literal_histograms_size++; } to fn AppendBase64Histogram
+                move { for (i = 0; i < 64; ++i) { mb->literal_context_map[(base64_type_id << 6) + i] = …; } } to fn AppendBase64Histogram
+            }
+        }
+        step "The old wrapper that tested `base64_applied` goes away." {
+            in fn BrotliBuildMetaBlock {
+                remove { if (base64_applied) { … } }
+            }
+        }
+    }
+}
+
+step "Skip the Base64 split when the new histograms would not fit in the 256 histogram ids, which must fit in one byte. The metablock then gets no Base64 block type." {
+    file "c/enc/metablock.c" {
+        step "The non-greedy builder needs room for one more histogram." {
+            in fn BrotliBuildMetaBlock {
+                replace { num_base64_regions > 0 && mb->literal_split.num_types < 256 }
+                    => { num_base64_regions > 0 && mb->literal_split.num_types < 256 && mb->literal_histograms_size < 256 }
+                    unlike { num_base64_regions > 0 & & mb }: "each builder has its own condition, and both change in place"
+            }
+        }
+        step "The greedy builder needs room for `num_contexts` more histograms." {
+            in fn BrotliBuildMetaBlockGreedyInternal {
+                replace { num_base64_regions > 0 && mb->literal_split.num_types < 256 }
+                    => { num_base64_regions > 0 && mb->literal_split.num_types < 256 && mb->literal_histograms_size + num_contexts <= 256 }
+                    unlike { num_base64_regions > 0 & & mb }: "each builder has its own condition, and both change in place"
+            }
+        }
+    }
+}
+
+step "Mark each histogram that any context of a Base64 block type uses, so each one gets the Base64 code. Before, only context 0 of the last literal type was marked, although the greedy builder adds `num_contexts` histograms. Without a context map, the type id is still the histogram id." {
+    file "c/enc/brotli_bit_stream.c" {
+        in fn BrotliStoreMetaBlock {
+            replace { if (mb->literal_split.num_types > 0) {
+                        size_t b64_type_id = mb->literal_split.num_types - 1;
+                        if (b64_type_id < 256 && (mb->literal_is_base64[b64_type_id >> 3] & (1u << (b64_type_id & 7)))) {
+                          uint32_t b64_histo_id = mb->literal_context_map ? mb->literal_context_map[b64_type_id << 6] : (uint32_t)b64_type_id;
+                          is_base64_histogram[b64_histo_id] = 1;
+                        }
+                      } }
+                => { size_t max_type_id = BROTLI_MIN(size_t, mb->literal_split.num_types, 256);
+                     size_t type_id;
+                     for (type_id = 0; type_id < max_type_id; ++type_id) {
+                       if (mb->literal_is_base64[type_id >> 3] & (1u << (type_id & 7))) {
+                         if (mb->literal_context_map) {
+                           size_t j;
+                           for (j = 0; j < (1u << BROTLI_LITERAL_CONTEXT_BITS); ++j) {
+                             uint32_t b64_histo_id =
+                                 mb->literal_context_map[(type_id << BROTLI_LITERAL_CONTEXT_BITS) + j];
+                             if (b64_histo_id < 256) {
+                               is_base64_histogram[b64_histo_id] = 1;
+                             }
+                           }
+                         } else {
+                           uint32_t b64_histo_id = (uint32_t)type_id;
+                           if (b64_histo_id < 256) {
+                             is_base64_histogram[b64_histo_id] = 1;
+                           }
+                         }
+                       }
+                     } }
+        }
+    }
+}
+
+step "Read `is_base64_histogram` only for histogram indices below 256, the size of the array. A histogram at a higher index gets the normal entropy code." {
+    file "c/enc/block_encoder_inc.h" {
+        replace { self->histogram_length_ == 256 && is_base64_histogram && is_base64_histogram[i] }
+            => { self->histogram_length_ == 256 && is_base64_histogram && i < 256 &&
+          is_base64_histogram[i] }
+    }
+}

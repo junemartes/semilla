@@ -1,0 +1,86 @@
+step "The constant `MaxInt` becomes the private `maxInt` with the same value. Code outside the package that uses `toml.MaxInt` no longer compiles. The slice parser and three slice tests use the new name." {
+    rename const MaxInt => maxInt
+}
+
+step "`TomlTree.Query` declares `q` and `err` before the `if`, with no `else` branch after the early return. It still returns the compile error, or else the result of `q.Execute(t)` with a nil error." {
+    file "toml.go" {
+        in fn TomlTree.Query {
+            replace {
+                if q, err := CompileQuery(query); err != nil {
+                    return nil, err
+                } else {
+                    $ret
+                }
+            } => {
+                q, err := CompileQuery(query)
+                if err != nil {
+                    return nil, err
+                }
+                $ret
+            }
+        }
+    }
+}
+
+step "Two conditions lose their redundant outer parentheses, so they test the same as before." {
+    file "lexer.go" {
+        in fn lexComment {
+            replace { ($a && $b) } => { $a && $b }
+        }
+    }
+    file "query_test.go" {
+        in fn assertArrayContainsInAnyOrder {
+            replace { ($a != $b) } => { $a != $b }
+        }
+    }
+}
+
+step "Doc comments of exported items now start with the item name, the form that Go lint tools expect." {
+    step "The `NodeFilterFn` comment now starts with the type name. It also loses its extra indent. The type itself does not change." {
+        file "query.go" {
+            replace {
+                //  Type of a user-defined filter function, for use with Query.SetFilter().
+                //
+                //  The return value of the function must indicate if 'node' is to be included
+                //  at this stage of the TOML path.  Returning true will include the node, and
+                //  returning false will exclude it.
+                //
+                //  NOTE: Care should be taken to write script callbacks such that they are safe
+                //  to use from multiple goroutines.
+                type NodeFilterFn $t
+            } => {
+                // NodeFilterFn represents a user-defined filter function, for use with
+                // Query.SetFilter().
+                //
+                // The return value of the function must indicate if 'node' is to be included
+                // at this stage of the TOML path.  Returning true will include the node, and
+                // returning false will exclude it.
+                //
+                // NOTE: Care should be taken to write script callbacks such that they are safe
+                // to use from multiple goroutines.
+                type NodeFilterFn $t
+            }
+        }
+    }
+    step "Six other comments in the query API get the item name in front. Longer ones are wrapped again. The `Positions` comment still says `Value()`, but the method is `Values()`." {
+        file "query.go" {
+            doc struct QueryResult
+            text "Set of values within a QueryResult.  The order of values is not guaranteed\n// to be in document order, and may be different each time a query is executed." => "Values is a set of values within a QueryResult.  The order of values is not\n// guaranteed to be in document order, and may be different each time a query is\n// executed."
+            text "Set of positions for values within a QueryResult.  Each index in Positions()\n// corresponds to the entry in Value() of the same index." => "Positions is a set of positions for values within a QueryResult.  Each index\n// in Positions() corresponds to the entry in Value() of the same index."
+            text "Compiles a TOML path expression.  The returned Query can be used to match\n// elements within a TomlTree and its descendants." => "CompileQuery compiles a TOML path expression.  The returned Query can be used\n// to match elements within a TomlTree and its descendants."
+            doc fn Execute
+            text "Sets a user-defined filter function.  These may be used inside \"?(..)\" query\n// expressions to filter TOML document elements within a query." => "SetFilter sets a user-defined filter function.  These may be used inside\n// \"?(..)\" query expressions to filter TOML document elements within a query."
+        }
+    }
+    step "`TreeFromMap` and `TomlTree.Query` had no doc comment and get one." {
+        file "toml.go" {
+            doc fn TreeFromMap
+            doc fn TomlTree.Query
+        }
+    }
+    step "The comment of the private `appendResult` only gets a final period." {
+        file "query.go" {
+            doc fn appendResult
+        }
+    }
+}

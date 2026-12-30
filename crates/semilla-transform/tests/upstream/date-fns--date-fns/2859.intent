@@ -1,0 +1,244 @@
+step "The six source files of the `sk` locale become TypeScript files. Their folders and the default export of each file stay the same." {
+    step "The locale entry and its date and time formats move from `.js` to `.ts`." {
+        step "All code of the locale entry goes to `index.ts`." {
+            remove file "src/locale/sk/index.js"
+            file "src/locale/sk/index.js" {
+                move { import formatDistance from './_lib/formatDistance/index' … export default locale } to file "src/locale/sk/index.ts" at end
+            }
+        }
+        step "All code of `formatLong` goes to `formatLong/index.ts`." {
+            remove file "src/locale/sk/_lib/formatLong/index.js"
+            file "src/locale/sk/_lib/formatLong/index.js" {
+                move { import buildFormatLongFn from '../../../_lib/buildFormatLongFn/index' … export default formatLong } to file "src/locale/sk/_lib/formatLong/index.ts" at end
+            }
+        }
+    }
+    step "The distance and relative date formatters move from `.js` to `.ts`." {
+        step "All code of `formatDistance` goes to `formatDistance/index.ts`. The header comment does not move: the note that the file should be improved and the link to the CLDR chart are gone." {
+            remove file "src/locale/sk/_lib/formatDistance/index.js"
+            file "src/locale/sk/_lib/formatDistance/index.js" {
+                move { function declensionGroup … export default function formatDistance(token, count, options) { … } } to file "src/locale/sk/_lib/formatDistance/index.ts" at end
+            }
+        }
+        step "All code of `formatRelative` goes to `formatRelative/index.ts`." {
+            remove file "src/locale/sk/_lib/formatRelative/index.js"
+            file "src/locale/sk/_lib/formatRelative/index.js" {
+                move { import isSameUTCWeek from '../../../../_lib/isSameUTCWeek/index' } to file "src/locale/sk/_lib/formatRelative/index.ts"
+                move { var accusativeWeekdays = … export default function formatRelative(token, date, baseDate, options) { … } } to file "src/locale/sk/_lib/formatRelative/index.ts" at end
+            }
+        }
+    }
+    step "The localizer and the parser patterns move from `.js` to `.ts`." {
+        step "All code of `localize` goes to `localize/index.ts`." {
+            remove file "src/locale/sk/_lib/localize/index.js"
+            file "src/locale/sk/_lib/localize/index.js" {
+                move { import buildLocalizeFn from '../../../_lib/buildLocalizeFn/index' … export default localize } to file "src/locale/sk/_lib/localize/index.ts" at end
+            }
+        }
+        step "All code of `match` goes to `match/index.ts`." {
+            remove file "src/locale/sk/_lib/match/index.js"
+            file "src/locale/sk/_lib/match/index.js" {
+                move { import buildMatchPatternFn from '../../../_lib/buildMatchPatternFn/index' … export default match } to file "src/locale/sk/_lib/match/index.ts" at end
+            }
+        }
+    }
+}
+
+step "Slovak week distances now use the word for week instead of the word for month, which was marked `TODO`. For example, `xWeeks` with count 2 returned `2 mesiace` and now returns `2 týždne`. The pull request text says there are no functional changes, but this output changes. `formatDuration` requests `xWeeks` for the weeks of a duration, so its output changes too." {
+    file "src/locale/sk/_lib/formatDistance/index.js" {
+        replace {
+            xWeeks: {
+                one: {
+                    $k1: 'mesiac', // TODO
+                    past: 'mesiacom', // TODO
+                    future: 'mesiac' // TODO
+                },
+                twoFour: {
+                    $k2: '{{count}} mesiace', // TODO
+                    past: '{{count}} mesiacmi', // TODO
+                    future: '{{count}} mesiace' // TODO
+                },
+                other: {
+                    $k3: '{{count}} mesiacov', // TODO
+                    past: '{{count}} mesiacmi', // TODO
+                    future: '{{count}} mesiacov' // TODO
+                }
+            }
+        } => {
+            xWeeks: {
+                one: {
+                    $k1: 'týždeň',
+                    past: 'týždňom',
+                    future: 'týždeň'
+                },
+                twoFour: {
+                    $k2: '{{count}} týždne',
+                    past: '{{count}} týždňami',
+                    future: '{{count}} týždne'
+                },
+                other: {
+                    $k3: '{{count}} týždňov',
+                    past: '{{count}} týždňami',
+                    future: '{{count}} týždňov'
+                }
+            }
+        }
+    }
+}
+
+step "A distance unit can now omit its `one` and `twoFour` forms. The lookup then uses the `other` form. Only `halfAMinute` omits them: a direct call with a count from 1 to 4 threw a `TypeError` and now returns the text. `formatDistance` of the library passes `null` as the count for this unit, so its result does not change." {
+    file "src/locale/sk/_lib/formatDistance/index.js" {
+        in fn declensionGroup {
+            replace { count === 1 } => { count === 1 && scheme.one }
+            replace { count >= 2 && count <= 4 } => { count >= 2 && count <= 4 && scheme.twoFour }
+        }
+        step "The lookup no longer falls back to the group itself when a tense is missing. Every group in the table has all three tenses, so no result changes." {
+            in fn declension {
+                replace { group[time] || group } => { group[time] }
+            }
+        }
+    }
+}
+
+step "`localize.era` gets the default width `wide`, which was only a comment before. A call with no width, or with a width that has no era names, threw a `TypeError`. It now returns the wide name, such as `pred Kristom`. The `format` function always passes a width that has era names, so its output stays the same." {
+    file "src/locale/sk/_lib/localize/index.js" {
+        replace { values: eraValues } => { values: eraValues, defaultWidth: 'wide' }
+        comment "defaultWidth: 'wide'" => ""
+    }
+}
+
+step "The distance formatter gets types. Except for the week words and the `halfAMinute` lookup of the steps above, it returns the same text." {
+    step "`Tense` requires the three forms of a phrase. `FormatDistanceTokenValue` requires only the `other` group of a unit. The pull request text mentions stubs for missing values, but the table contains none." {
+        file "src/locale/sk/_lib/formatDistance/index.ts" {
+            add { import type { FormatDistanceFn } from '../../../types' }
+            add type Tense
+            add type FormatDistanceTokenValue
+        }
+    }
+    file "src/locale/sk/_lib/formatDistance/index.js" {
+        step "The form for a distance with no suffix is now named `present` instead of `regular`. The table and its one lookup change together." {
+            rename regular => present
+            replace { 'regular' } => { 'present' }
+        }
+        step "The declension helpers accept only a typed unit, a numeric count, and a key of `Tense`. `String(count)` makes explicit the conversion that `replace` did itself." {
+            replace { function declensionGroup(scheme, count) { $..b } } => { function declensionGroup(scheme: FormatDistanceTokenValue, count: number) { $..b } }
+            replace { function declension(scheme, count, time) { $..b } } => { function declension(scheme: FormatDistanceTokenValue, count: number, time: keyof Tense) { $..b } }
+            replace { finalText.replace('{{count}}', count) } => { finalText.replace('{{count}}', String(count)) }
+        }
+        step "The token, preposition, and text helpers take a `string`." {
+            replace { function extractPreposition(token) { $..b } } => { function extractPreposition(token: string) { $..b } }
+            rewrite { function $f(preposition) { $..b } } => { function $f(preposition: string) { $..b } }
+            replace { function lowercaseFirstLetter(string) { $..b } } => { function lowercaseFirstLetter(string: string) { $..b } }
+        }
+    }
+    step "`formatDistance` becomes a constant of type `FormatDistanceFn` and stays the default export. Missing options still mean no suffix, now through `?.` instead of a default object. A missing or zero `comparison` still selects the past form with `pred`." {
+        step "The function becomes an arrow function without the default object for the options." {
+            file "src/locale/sk/_lib/formatDistance/index.js" {
+                replace {
+                    export default function formatDistance($..p) {
+                        options = options || {}
+                        $..b
+                    }
+                } => {
+                    const formatDistance: FormatDistanceFn = ($..p) => { $..b };
+                    export default formatDistance
+                }
+            }
+        }
+        step "The body reads the optional fields safely. A cast tells the compiler that the computed key is a unit of the table, and no check at run time backs it." {
+            file "src/locale/sk/_lib/formatDistance/index.js" {
+                replace { !options.addSuffix } => { !options?.addSuffix }
+                replace { options.comparison > 0 } => { options.comparison && options.comparison > 0 }
+                replace { var key = $e } => { const key = $e as keyof typeof formatDistanceLocale }
+            }
+        }
+    }
+}
+
+step "The relative date formatter gets types. It returns the same format strings as before." {
+    step "The file now imports the types for weekdays, the formatter, and its options." {
+        file "src/locale/sk/_lib/formatRelative/index.ts" {
+            add { import type { Day } from '../../../../types' }
+            add { import type { FormatRelativeFn, FormatRelativeFnOptions } from '../../../types' }
+        }
+    }
+    file "src/locale/sk/_lib/formatRelative/index.js" {
+        step "The three weekday helpers accept only a `Day`. The callers cast the result of `getUTCDay()` to `Day`." {
+            rewrite { function $f(day) { $..b } } => { function $f(day: Day) { $..b } }
+            rewrite { date.getUTCDay() } => { date.getUTCDay() as Day }
+        }
+        step "The `lastWeek` and `nextWeek` entries become arrow functions with typed parameters. Neither body uses `this`." {
+            rewrite { function(date, baseDate, options) { $..b } } => { (date: Date, baseDate: Date, options?: FormatRelativeFnOptions) => { $..b } }
+        }
+    }
+    step "`formatRelative` becomes a constant of type `FormatRelativeFn` and stays the default export." {
+        file "src/locale/sk/_lib/formatRelative/index.js" {
+            replace { export default function formatRelative($..p) { $..b } } => { const formatRelative: FormatRelativeFn = ($..p) => { $..b }; export default formatRelative }
+        }
+    }
+}
+
+step "The localizer gets types. All Slovak names stay the same." {
+    step "The compiler now checks `localize` against the shared `Localize` type." {
+        file "src/locale/sk/_lib/localize/index.ts" { add { import type { Localize, LocalizeFn, QuarterIndex } from '../../../types' } }
+        file "src/locale/sk/_lib/localize/index.js" { replace { var localize = $v } => { const localize: Localize = $v } }
+    }
+    file "src/locale/sk/_lib/localize/index.js" {
+        step "`ordinalNumber` becomes a typed arrow function. It still returns the number with a period, such as `1.`, and ignores its options." {
+            replace { function ordinalNumber(dirtyNumber, _dirtyOptions) { $..b } } => { const ordinalNumber: LocalizeFn<number, undefined> = (dirtyNumber, _options) => { $..b }; }
+            replace { ordinalNumber: ordinalNumber } => { ordinalNumber }
+        }
+        step "The quarter callback still maps quarters 1 to 4 to indexes 0 to 3. It drops the explicit `Number()` call, because the parameter now has a numeric type." {
+            replace { function(quarter) { return Number(quarter) - 1 } } => { (quarter) => (quarter - 1) as QuarterIndex }
+        }
+    }
+}
+
+step "The parser patterns get types. All regular expressions and parsed values stay the same." {
+    step "The compiler now checks `match` against the shared `Match` type." {
+        file "src/locale/sk/_lib/match/index.ts" {
+            add { import { Quarter } from '../../../../types' }
+            add { import type { Match } from '../../../types' }
+        }
+        file "src/locale/sk/_lib/match/index.js" { replace { var match = $v } => { const match: Match = $v } }
+    }
+    file "src/locale/sk/_lib/match/index.js" {
+        step "The import of `buildMatchPatternFn` moves below the import of `buildMatchFn`." {
+            move { import buildMatchPatternFn from '../../../_lib/buildMatchPatternFn/index' } to after { import buildMatchFn from '../../../_lib/buildMatchFn/index' }
+        }
+        step "The two value callbacks become arrow functions. The ordinal callback still parses a decimal integer, and the quarter callback still adds 1 to the index." {
+            replace { function(value) { return $e } } => { (value) => $e }
+            replace { function(index) { return index + 1 } } => { (index) => (index + 1) as Quarter }
+        }
+    }
+}
+
+step "The value and pattern arrays of the localizer and the parser become `as const`. The shared builder types require tuples of a fixed length, such as 12 months or 7 days. This has no effect at run time." {
+    file "src/locale/sk/_lib/localize/index.js", "src/locale/sk/_lib/match/index.js" {
+        rewrite { [$..v] } => { [$..v] as const }
+    }
+}
+
+step "The compiler now checks the date formats against `FormatLong` and the full locale against `Locale`. The format strings and the locale options stay the same." {
+    step "The constant `formatLong` gets the type `FormatLong`." {
+        file "src/locale/sk/_lib/formatLong/index.ts" { add { import type { FormatLong } from '../../../types' } }
+        file "src/locale/sk/_lib/formatLong/index.js" { replace { var formatLong = $v } => { const formatLong: FormatLong = $v } }
+    }
+    step "The constant `locale` gets the type `Locale`." {
+        file "src/locale/sk/index.ts" { add { import type { Locale } from '../types' } }
+        file "src/locale/sk/index.js" { replace { var locale = $v } => { const locale: Locale = $v } }
+    }
+}
+
+step "The other `var` declarations of the locale become `const` or `let`. No value changes." {
+    step "Each variable that gets only one value becomes a `const`." {
+        file "src/locale/sk/_lib/formatDistance/index.js", "src/locale/sk/_lib/formatLong/index.js", "src/locale/sk/_lib/formatRelative/index.js", "src/locale/sk/_lib/localize/index.js", "src/locale/sk/_lib/match/index.js" {
+            rewrite { var $n = $v } => { const $n = $v } where $n not in { translation, key, formatLong, localize, match }
+        }
+    }
+    step "`translation` becomes a `let` in both preposition helpers, because the helpers assign to it again." {
+        file "src/locale/sk/_lib/formatDistance/index.js" {
+            rewrite { var translation = '' } => { let translation = '' }
+        }
+    }
+}

@@ -1,0 +1,22 @@
+step "Add `WatchIgnorePlugin` to ignore changes of listed files and directories in watch mode. Its argument is an array of path strings and regular expressions. With no argument, `watch` throws a TypeError when it gets a non-empty `files` or `dirs` list. A watched parent directory of an ignored path stays watched." {
+    step "On `after-environment`, the plugin replaces `compiler.watchFileSystem` with a wrapper around the current one." {
+        add file "lib/WatchIgnorePlugin.js"
+    }
+    step "The wrapper keeps the inner watch file system and the list of ignored paths." {
+        file "lib/WatchIgnorePlugin.js" { add fn IgnoringWatchFileSystem }
+    }
+    step "`watch` removes ignored entries from `files` and `dirs`, but passes `missing` unfiltered. A string ignores by prefix, so `/a/foo` also ignores `/a/foobar`. The inner callback omits `missingModified`, so the compiler gets no `contextTimestamps` and rebuilds every cached module. `watch` returns nothing, so the caller cannot pause or close the inner watcher." {
+        file "lib/WatchIgnorePlugin.js" { add const watch }
+    }
+}
+
+step "Expose the plugin as `require(\"webpack\").WatchIgnorePlugin`." {
+    file "lib/webpack.js" {
+        add { "WatchIgnorePlugin" } after { "IgnorePlugin" }
+    }
+}
+
+step "Add a config test that builds with `new webpack.WatchIgnorePlugin()` and no paths. Its one test case is empty. It does not run in watch mode, so it does not test that a path is ignored." {
+    add file "test/configCases/plugins/watch-ignore-plugin/index.js"
+    add file "test/configCases/plugins/watch-ignore-plugin/webpack.config.js"
+}

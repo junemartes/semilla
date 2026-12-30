@@ -1,0 +1,49 @@
+step "`execute` now calls `exec.shutdownNow()` in a `finally` block. Before, an exception from the sleep, `addTasks` or the wait skipped this call and left the pool running. The exception still goes to the caller. The message rules out try-with-resources, but `ExecutorService` is `AutoCloseable` on Java 21, which `pom.xml` targets." {
+    file "leader-followers/src/main/java/com/iluwatar/leaderfollowers/App.java" {
+        in fn execute {
+            wrap { workers.forEach(exec::submit); … exec.awaitTermination(2, TimeUnit.SECONDS); } => {
+                try {
+                    …
+                } finally {
+                    exec.shutdownNow();
+                }
+            }
+            remove { exec.shutdownNow(); }
+        }
+    }
+}
+
+step "`execute` now reads the result of `awaitTermination` and logs a warning when it is `false`. No code calls `exec.shutdown()` before this wait, so the pool cannot terminate during it. Thus each run that completes the 2 second wait logs the warning." {
+    file "leader-followers/src/main/java/com/iluwatar/leaderfollowers/App.java" {
+        step "The new `terminated` variable holds the result, and the `if` logs the warning. The wait stays 2 seconds." {
+            in fn execute {
+                replace { $receiver.awaitTermination($n, $unit); } => {
+                    boolean terminated = $receiver.awaitTermination($n, $unit);
+                    if (!terminated) {
+                        LOGGER.warn("Executor did not terminate in the given time.");
+                    }
+                }
+            }
+        }
+        step "Lombok `@Slf4j` on `App` supplies the `LOGGER` field, the name that `lombok.config` sets." {
+            add { import lombok.extern.slf4j.Slf4j; }
+            add { @Slf4j }
+        }
+    }
+}
+
+step "The change also removes comments from `App.java`, which the pull request message does not mention." {
+    file "leader-followers/src/main/java/com/iluwatar/leaderfollowers/App.java" {
+        step "The MIT license header at the top of the file is gone." {
+            comment "This project is licensed under the MIT license" => ""
+        }
+        step "The Javadoc of `App`, which explained the Leader/Followers pattern and its benefits, is gone." {
+            doc class App
+        }
+        step "The one-line Javadocs of `main`, `execute` and `addTasks` are gone." {
+            doc fn main
+            doc fn execute
+            doc fn addTasks
+        }
+    }
+}

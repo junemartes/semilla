@@ -1,0 +1,90 @@
+step "Let the core panel take its height from its parent element. Before, the inline panels of React, Preact, Solid, and Vue stayed at 500px when their host grew." {
+    step "In a flex column parent, `parentPanel` now starts at 500px, then grows or shrinks to the available height. `min-height: 0` lets it shrink below its content height. A parent that is not a flex container ignores the `flex` rule. Angular's `injectDevtoolsPanel` mounts this panel directly in `hostElement`, so the new rules also apply there." {
+        file "packages/query-devtools/src/Devtools.tsx" {
+            replace { css`
+      z-index: 9999;
+      display: flex;
+      height: 100%;
+      gap: ${tokens.size[0.5]};
+      & * {
+        box-sizing: border-box;
+        text-transform: none;
+      }
+
+      & *::-webkit-scrollbar {
+        width: 7px;
+      }
+
+      & *::-webkit-scrollbar-track {
+        background: transparent;
+      }
+
+      & *::-webkit-scrollbar-thumb {
+        background: ${t(colors.gray[300], colors.darkGray[200])};
+      }
+
+      & *::-webkit-scrollbar-thumb:hover {
+        background: ${t(colors.gray[400], colors.darkGray[300])};
+      }
+    ` } => { css`
+      z-index: 9999;
+      display: flex;
+      height: 100%;
+      flex: 1 1 500px;
+      min-height: 0;
+      gap: ${tokens.size[0.5]};
+      & * {
+        box-sizing: border-box;
+        text-transform: none;
+      }
+
+      & *::-webkit-scrollbar {
+        width: 7px;
+      }
+
+      & *::-webkit-scrollbar-track {
+        background: transparent;
+      }
+
+      & *::-webkit-scrollbar-thumb {
+        background: ${t(colors.gray[300], colors.darkGray[200])};
+      }
+
+      & *::-webkit-scrollbar-thumb:hover {
+        background: ${t(colors.gray[400], colors.darkGray[300])};
+      }
+    ` }
+        }
+    }
+}
+step "Make the React and Preact panel containers full-height flex columns. The default height changes from `500px` to `100%`. If the host has no set height, the core `flex-basis` supplies the 500px. `props.style` still overrides each default, but a row `flexDirection` makes the 500px basis apply to the width." {
+    file "packages/react-query-devtools/src/ReactQueryDevtoolsPanel.tsx", "packages/preact-query-devtools/src/PreactQueryDevtoolsPanel.tsx" {
+        rewrite { style={{ height: '500px', ...props.style }} } => { style={{ height: '100%', display: 'flex', flexDirection: 'column', ...props.style }} }
+    }
+}
+step "Give the Solid panel container the same full-height column default. Solid writes the key as `'flex-direction'`. `props.style` still overrides each default." {
+    file "packages/solid-query-devtools/src/devtoolsPanel.tsx" {
+        replace { style={{ height: '500px', ...props.style }} } => { style={{ height: '100%', display: 'flex', 'flex-direction': 'column', ...props.style }} }
+    }
+}
+step "Give the computed `style` of the Vue panel the same full-height column default. `props.style` still overrides each default." {
+    file "packages/vue-query-devtools/src/devtoolsPanel.vue" changed {
+        replace "height: '500px',\n" => "height: '100%',\n    display: 'flex',\n    flexDirection: 'column',\n"
+    }
+}
+step "Update the `@default` doc of the `style` option for React, Solid, and Vue. The Markdown pages under `docs/framework` do not change and still give `{ height: '500px' }` as the default." {
+    file "packages/react-query-devtools/src/ReactQueryDevtoolsPanel.tsx", "packages/vue-query-devtools/src/types.ts" {
+        text "@default { height: '500px' }" => "@default { height: '100%', display: 'flex', flexDirection: 'column' }"
+    }
+    file "packages/solid-query-devtools/src/devtoolsPanel.tsx" {
+        text "@default { height: '500px' }" => "@default { height: '100%', display: 'flex', 'flex-direction': 'column' }"
+    }
+}
+step "The React, Preact, and Solid tests that pass only a `width` in `style` now expect the new defaults. They check `height: 100%`, `display: flex`, and `flex-direction: column` on the container. They do not measure the rendered height, and no Vue test changes." {
+    file "packages/react-query-devtools/src/__tests__/ReactQueryDevtoolsPanel.test.tsx", "packages/preact-query-devtools/src/__tests__/PreactQueryDevtoolsPanel.test.tsx", "packages/solid-query-devtools/src/__tests__/devtoolsPanel.test.tsx" {
+        rewrite { height: '500px' } => { height: '100%', display: 'flex', 'flex-direction': 'column' }
+    }
+}
+step "Add a changeset that releases a patch of the core, React, Preact, Solid, and Vue devtools packages for this fix." {
+    add file ".changeset/fix-devtools-panel-height.md"
+}

@@ -1,0 +1,19 @@
+step "Remove the local integer `max` and `min` helpers, so calls in these packages use the Go built-ins. The module declares Go 1.23.0, which has both built-ins. For two `int` arguments, the results stay the same. The title gives the reason: a lint fix for newer Go versions." {
+    step "The root package drops its `max` and `min`. Size, padding, margin and alignment code now calls the built-ins." {
+        file "style.go" {
+            remove fn max
+            remove fn min
+        }
+    }
+    step "The `table` package drops its `max` and `min`. Its column, row and resize code now calls the built-ins." {
+        file "table/util.go" {
+            remove fn max
+            remove fn min
+        }
+    }
+    step "The `tree` package drops its `max`. The prefix width calculation in the renderer now calls the built-in." {
+        file "tree/renderer.go" {
+            remove fn max
+        }
+    }
+}

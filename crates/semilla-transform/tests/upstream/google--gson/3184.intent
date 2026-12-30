@@ -1,0 +1,150 @@
+step "Let a `LazilyParsedNumber` record that its string is a valid JSON number, so that `JsonWriter` can skip the validation. The written text does not change." {
+    file "gson/src/main/java/com/google/gson/internal/LazilyParsedNumber.java" {
+        step "The new field holds the flag, and `isGuaranteedValidJsonNumber()` returns it. `equals` and `hashCode` ignore it, so two numbers with the same string stay equal." {
+            add { private final boolean guaranteedValidJsonNumber; }
+            add fn isGuaranteedValidJsonNumber
+        }
+        step "A new constructor takes the flag from the caller and does not check it. The old constructor now calls it with `false`, so its callers get a number that `JsonWriter` still validates." {
+            add { public LazilyParsedNumber(String value, boolean guaranteedValidJsonNumber) { $assign this.guaranteedValidJsonNumber = guaranteedValidJsonNumber; } } {
+                move { this.value = value; } to $assign
+            }
+            add { this(value, false); }
+        }
+    }
+    step "`JsonWriter.value(Number)` no longer calls `isValidJsonNumber` for a `LazilyParsedNumber` with the flag. One without the flag still causes an `IllegalArgumentException` when its string is not a valid JSON number. The check for `NaN` and the infinities still runs first for both. The diff adds no test of the writer." {
+        file "gson/src/main/java/com/google/gson/stream/JsonWriter.java" {
+            add { import com.google.gson.internal.LazilyParsedNumber; }
+            in fn value {
+                replace {
+                    if ($finite) { $..reject } else if (numberClass != Float.class
+                        && numberClass != Double.class
+                        && !isValidJsonNumber(string)) { $..invalid }
+                } => {
+                    if ($finite) { $..reject }
+                    // Note: Non-finite Float and Double are already covered by string check above
+                    else if (!(numberClass == Float.class
+                        || numberClass == Double.class
+                        || (numberClass == LazilyParsedNumber.class
+                            && ((LazilyParsedNumber) value).isGuaranteedValidJsonNumber())
+                        || isValidJsonNumber(string))) { $..invalid }
+                }
+            }
+        }
+    }
+}
+
+step "Add the internal query `isPeekedLong`, which tells whether `nextLong()` is sure to succeed for the peeked number. It returns true only for an exact `JsonReader` (not a subclass) that already holds the peeked value as a `long`. It returns false for `-0`, which the reader does not store as a `long`." {
+    file "gson/src/main/java/com/google/gson/internal/JsonReaderInternalAccess.java" {
+        add { import com.google.gson.stream.JsonToken; }
+        add fn isPeekedLong
+    }
+    file "gson/src/main/java/com/google/gson/stream/JsonReader.java" {
+        add fn isPeekedLong
+    }
+}
+
+step "`ToNumberPolicy.LAZILY_PARSED_NUMBER` no longer always returns a `LazilyParsedNumber`. It can return an `Integer`, a `Long`, or the number object of a `JsonTreeReader`. This policy is the default for the target type `Number`. For an `Integer` or a `Long`, a cast to `LazilyParsedNumber` now fails, and `equals` with a `LazilyParsedNumber` is false." {
+    step "For a peeked `NUMBER`, the class of the reader selects the result." {
+        file "gson/src/main/java/com/google/gson/ToNumberPolicy.java" {
+            step "An exact `JsonReader` with a peeked `long` gives an `Integer` when the value fits an `int`, or else a `Long`. A `JsonTreeReader` gives the same `Number` object that the tree holds. Before, the policy made a `LazilyParsedNumber` from its text. A mutable or custom `Number` is now shared with the caller." {
+                add { if (in.peek() == JsonToken.NUMBER) { … } } before { return new LazilyParsedNumber(in.nextString()); }
+            }
+            step "All other values stay a `LazilyParsedNumber`. The flag is true only for a JSON number from an exact `JsonReader`, such as `10.0` or `-0`. It is false for a JSON string, for unquoted text, and for a custom reader class." {
+                add { boolean guaranteedValidJsonNumber = false; } before { return new LazilyParsedNumber(in.nextString()); }
+                replace { new LazilyParsedNumber($text) } => { new LazilyParsedNumber($text, guaranteedValidJsonNumber) }
+            }
+            step "Import the types that the new branch uses." {
+                add { import com.google.gson.internal.JsonReaderInternalAccess; }
+                add { import com.google.gson.internal.bind.JsonTreeReader; }
+                add { import com.google.gson.stream.JsonToken; }
+            }
+        }
+    }
+    step "`JsonTreeReader.nextJsonElement` becomes public because `ToNumberPolicy` is in a different package. Its behavior stays the same. The new Javadoc says that callers can reuse the element of the reader." {
+        file "gson/src/main/java/com/google/gson/internal/bind/JsonTreeReader.java" {
+            add { public } before { JsonElement nextJsonElement() throws IOException { … } }
+            doc fn nextJsonElement
+        }
+    }
+    step "The Javadoc of the policy no longer promises a lazily parsed number. It promises a `Number` without information loss and tells users not to rely on the implementation class. The text for `DOUBLE` only gets a paragraph break." {
+        file "gson/src/main/java/com/google/gson/ToNumberPolicy.java" {
+            doc variant DOUBLE
+            doc variant LAZILY_PARSED_NUMBER
+        }
+    }
+}
+
+step "`JsonElementTypeAdapter` stores an `Integer` or a `Long` in the `JsonPrimitive` when an exact `JsonReader` has peeked a `long`. Other numbers stay a `LazilyParsedNumber`, and the flag is true only for an exact `JsonReader`. Before, this code made a `LazilyParsedNumber` for each number, so `getAsNumber()` can now return a different class. `JsonPrimitive.equals` can now give a different result for a parsed integer with a magnitude above 2^53. The path for a `JsonTreeReader` does not change." {
+    file "gson/src/main/java/com/google/gson/internal/bind/JsonElementTypeAdapter.java" {
+        add { import com.google.gson.internal.JsonReaderInternalAccess; }
+        in fn readTerminal {
+            add { boolean guaranteedValidJsonNumber = false; … if (in.getClass() == JsonReader.class) { … } } before { String number = in.nextString(); }
+            replace { new LazilyParsedNumber($text) } => { new LazilyParsedNumber($text, guaranteedValidJsonNumber) }
+        }
+    }
+}
+
+step "Test the class of the number and the validity flag for the policy and for the adapter." {
+    step "Change the policy tests that expected a `LazilyParsedNumber` for `10`." {
+        file "gson/src/test/java/com/google/gson/functional/ToNumberPolicyFunctionalTest.java" {
+            step "With the default `Gson`, `10` and the new input `10.0` must both give the double 10.0 for `Object`. The literal `10D` becomes `10.0` with the same value." {
+                in fn testDefault {
+                    replace { 10D } => { 10.0 }
+                    add { assertThat(gson.fromJson("10.0", Object.class)).isEqualTo(10.0); }
+                }
+            }
+            step "With the default `Gson`, `10` as `Number` must now equal the integer 10. The new input `10.0` must give a `LazilyParsedNumber`." {
+                in fn testDefault {
+                    replace { new LazilyParsedNumber("10") } => { 10 }
+                    add { assertThat(gson.fromJson("10.0", Number.class)).isEqualTo(new LazilyParsedNumber("10.0")); } after { assertThat(gson.fromJson("10", Number.class)).isEqualTo(new LazilyParsedNumber("10")); }
+                }
+            }
+            step "With the policy set, `10` must be an `Integer` for both target types." {
+                in fn testAsLazilyParsedNumbers {
+                    replace { assertThat($read).isEqualTo(new LazilyParsedNumber("10")); } => {
+                        Object number = $read;
+                        assertThat(number).isEqualTo(10);
+                        assertThat(number).isInstanceOf(Integer.class);
+                    } where $read == { gson.fromJson("10", Object.class) }
+                    replace { assertThat($read).isEqualTo(new LazilyParsedNumber("10")); } => {
+                        number = $read;
+                        assertThat(number).isEqualTo(10);
+                        assertThat(number).isInstanceOf(Integer.class);
+                    } where $read == { gson.fromJson("10", Number.class) }
+                }
+            }
+            step "The limits of `int` must give an `Integer`. The values one outside them, and the limits of `long`, must give a `Long`. The values one outside `long`, and `10.0`, must give a `LazilyParsedNumber` with the flag." {
+                in fn testAsLazilyParsedNumbers {
+                    add { number = gson.fromJson(Integer.toString(Integer.MIN_VALUE), Object.class); … number = gson.fromJson("10.0", Object.class); assertThat(number).isEqualTo(new LazilyParsedNumber("10.0")); lazyNumber = (LazilyParsedNumber) number; assertThat(lazyNumber.isGuaranteedValidJsonNumber()).isTrue(); } before { assertThat(gson.fromJson("null", Number.class)).isNull(); }
+                    add { number = gson.fromJson("10.0", Number.class); … assertThat(lazyNumber.isGuaranteedValidJsonNumber()).isTrue(); } after { assertThat(gson.fromJson("10", Number.class)).isEqualTo(new LazilyParsedNumber("10")); }
+                }
+            }
+        }
+    }
+    step "Add policy tests that call `readNumber` directly on a reader." {
+        file "gson/src/test/java/com/google/gson/functional/ToNumberPolicyFunctionalTest.java" {
+            step "The flag must be false for the JSON string `\"10\"`, for a lenient `Infinity`, and for `10` from a subclass of `JsonReader`." {
+                add fn testAsLazilyParsedNumbersString
+                add fn testAsLazilyParsedNumbersNonFinite
+                add fn testAsLazilyParsedNumbersCustomReader
+            }
+            step "A number of 10000 digits, and the same text with a final `a`, must each give a `LazilyParsedNumber` without the flag. The reader is lenient because it reads such a long number as an unquoted string." {
+                add fn testAsLazilyParsedNumbersLargeNumber
+            }
+            step "A `BigDecimal` in a `JsonTreeReader` must come back as the same instance." {
+                add fn testAsLazilyParsedNumbersTreeReader
+            }
+            step "Import the types that the new tests use." {
+                add { import com.google.gson.JsonPrimitive; }
+                add { import com.google.gson.Strictness; }
+                add { import com.google.gson.internal.bind.JsonTreeReader; }
+                step "`JsonToken` is used only in a Javadoc link. The others are for the readers and the exceptions." {
+                    add { import com.google.gson.stream.JsonToken; … import java.io.StringReader; }
+                }
+            }
+        }
+    }
+    step "Add `JsonElementTypeAdapterTest`. Its number tests check the same integer limits, custom reader, and long number as the policy tests. A number of 10000 digits must become a string primitive here, also with a final `a`. A string, an array, and an object from a `JsonTreeReader` must come back as the same instances, which the adapter already did before." {
+        add file "gson/src/test/java/com/google/gson/internal/bind/JsonElementTypeAdapterTest.java"
+    }
+}

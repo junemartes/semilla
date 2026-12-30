@@ -1,0 +1,16 @@
+step "`PluginContext` gets a `markNotCacheable` method that only throws `Error('Not implemented')`. The load and transform contexts inherit it. Before, a call failed because the method did not exist. A plugin that checks for the method before the call now finds it, and the call throws." {
+    file "packages/vite/src/node/server/pluginContainer.ts" {
+        add fn markNotCacheable in class PluginContext
+    }
+}
+
+step "To fix a type error, the two context classes now declare the full Rolldown context interfaces. They no longer omit `cache` and `markNotCacheable` with `Omit`. The change adds no `cache` member." {
+    file "packages/vite/src/node/server/pluginContainer.ts" {
+        in class PluginContext {
+            replace { Omit<RollupPluginContext, 'cache' | 'markNotCacheable'> } => { RollupPluginContext }
+        }
+        in class TransformPluginContext {
+            replace { Omit<RollupTransformPluginContext, 'cache' | 'markNotCacheable'> } => { RollupTransformPluginContext }
+        }
+    }
+}

@@ -1,0 +1,117 @@
+step "The summary line now counts a failed subtest under `subtests failed`, not under `failed`. Before, a `subtests` test with one failing subtest showed `2 failed`, because its parent also fails." {
+    step "With the `subtests` plugin, the summary moves each `SubtestReport` from the `failed` count to the `subtests failed` count. The reports stay in `stats[\"failed\"]`, so the failure sections and the red color stay. Without the plugin, they still count as `failed`." {
+        file "src/_pytest/terminal.py" {
+            in fn _build_normal_summary_stats_line {
+                add { from _pytest.subtests import SubtestReport }
+                add { reports_by_key = …
+                    failed_subtests = …
+                    if failed_subtests and …: … } before { for key in known_types: … }
+                replace { reports = self._get_reports_to_display(key) } => { reports = reports_by_key[key] }
+            }
+        }
+    }
+}
+
+step "A `unittest` test with a failed `subTest` is now reported as failed, also when its own body passes. Before, it was reported as passed. The `subtests` fixture already did this." {
+    step "`addSubTest` now adds each failed subtest to the failure count of its test. It skips this when the `subtests` plugin did not set up that count." {
+        file "src/_pytest/unittest.py" {
+            add { from _pytest.subtests import failed_subtests_key }
+            in fn addSubTest {
+                add { if sub_report.failed: … } before { self.ihook.pytest_runtest_logreport(report=sub_report) }
+            }
+        }
+    }
+}
+
+step "`parseoutcomes()` now reads the two-word subtest counts under their full names. Before, each of them was read as the key `subtests`, so one count overwrote the other." {
+    step "The outcome regex now accepts an optional `subtests ` before the word. The keys are `subtests passed`, `subtests failed` and `subtests skipped`." {
+        file "src/_pytest/pytester.py" {
+            replace { r"(\d+) (\w+)" } => { r"(\d+) ((?:subtests )?\w+)" }
+            text "111 skipped\"." => "111 skipped\".\n# Subtest counts span two words: \"2 subtests passed, 1 subtests failed\"."
+        }
+    }
+    step "A new test parses one summary line that has `failed` and all three subtest counts." {
+        file "testing/test_pytester.py" { add fn test_parse_summary_line_subtests }
+    }
+}
+
+step "Tests cover the new counts and the new parent result." {
+    step "A new test fails one of three `subtests` fixture subtests. It expects `1 failed, 2 subtests passed, 1 subtests failed`, with the subtest still in the failure output." {
+        file "testing/test_subtests.py" { add fn test_subtest_failures_not_double_counted after { def test_passes(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> None: … } }
+    }
+    step "A new test expects a `unittest` test with a failed `subTest` to fail. An `@expectedFailure` test with a failed `subTest` stays XFAIL." {
+        file "testing/test_subtests.py" { in class TestUnittestSubTest { add fn test_failed_subtest_fails_test } }
+    }
+    step "A new test runs with `-p no:subtests`. It expects `1 failed, 1 passed`, so the parent passes and the subtest counts as `failed`." {
+        file "testing/test_subtests.py" { in class TestUnittestSubTest { add fn test_failed_subtest_without_subtests_plugin } }
+    }
+}
+
+step "Existing tests now expect failed subtests under `subtests failed`, apart from the failed tests." {
+    step "`test_failures` and `test_subtests_and_parametrization` expect 2 failed tests and 2 failed subtests where they expected 4 failed." {
+        file "testing/test_subtests.py" {
+            in fn test_failures {
+                rewrite { "* 4 failed, 1 passed in *" } => { "* 2 failed, 1 passed, 2 subtests failed in *" }
+                replace { "* 4 failed, 1 passed, 1 subtests passed in *" } => { "* 2 failed, 1 passed, 1 subtests passed, 2 subtests failed in *" }
+            }
+            in fn test_subtests_and_parametrization {
+                replace { "* 4 failed, 4 subtests passed in *" } => { "* 2 failed, 4 subtests passed, 2 subtests failed in *" }
+                replace { "* 4 failed in *" } => { "* 2 failed, 2 subtests failed in *" }
+            }
+        }
+    }
+    step "Three other tests expect `1 failed, 2 subtests passed, 1 subtests failed` where they expected 2 failed. `test_nested` expects 1 failed test and 2 failed subtests." {
+        file "testing/test_subtests.py" {
+            rewrite { "* 2 failed, 2 subtests passed in *" } => { "* 1 failed, 2 subtests passed, 1 subtests failed in *" }
+            in fn test_nested { replace { "* 3 failed in *" } => { "* 1 failed, 2 subtests failed in *" } }
+        }
+    }
+    step "The logging test expects 1 failed test and 1 failed subtest. `test_do_not_swallow_pytest_exit` now expects only `1 subtests failed`." {
+        file "testing/test_subtests.py" {
+            replace { "*2 failed in*" } => { "*1 failed, 1 subtests failed in*" }
+            in fn test_do_not_swallow_pytest_exit { replace { "* 1 failed in *" } => { "* 1 subtests failed in *" } }
+        }
+    }
+    step "`test_exitfirst` now checks that `parseoutcomes()` gives 1 for `failed` and 1 for `subtests failed`." {
+        file "testing/test_subtests.py" {
+            in fn test_exitfirst {
+                replace { assert $keep1["failed"] == 2 } => {
+                    outcomes = $keep1
+                    assert outcomes["failed"] == 1
+                    assert outcomes["subtests failed"] == 1
+                }
+            }
+        }
+    }
+    step "The `unittest` tests expect `F` and `FAILED` for a parent that passed before. Their `failed` count now covers only tests, so a skipped parent leaves only `subtests failed`." {
+        file "testing/test_subtests.py" {
+            in class TestUnittestSubTest {
+                replace { "* 3 failed, 2 passed in *" } => { "* 2 failed, 1 passed, 2 subtests failed in *" }
+                replace { "* 1 failed, 1 skipped in *" } => { "* 1 skipped, 1 subtests failed in *" }
+                replace { "*.py u.                                                           *            [[]100%[]]" } => { "*.py uF                                                           *            [[]100%[]]" }
+                add { "FAILED *.py::T::test_foo - contains 1 failed subtest" } before { "* 1 failed, 1 passed in *" }
+                replace { "* 1 failed, 1 passed in *" } => { "* 1 failed, 1 subtests failed in *" }
+                rewrite { "*.py::T::test_foo PASSED                                          *            [[]100%[]]" } => { "*.py::T::test_foo FAILED                                          *            [[]100%[]]" }
+                replace { "* 1 failed, 1 passed, 1 skipped in *" } => { "* 1 failed, 1 skipped, 1 subtests failed in *" }
+                replace { r"* 1 failed, 1 passed in *" } => { r"* 1 failed, 1 subtests failed in *" }
+            }
+        }
+    }
+}
+
+step "The subtests how-to shows the new summary line and says what each count means." {
+    file "doc/en/how-to/subtests.rst" changed {
+        replace "3 failed, 3 subtests passed in" => "1 failed, 3 subtests passed, 2 subtests failed in"
+        insert "* In the final summary line, ``failed`` counts tests, while ``subtests passed`` and\n  ``subtests failed`` count individual subtests.\n" after "is reported at the end on its own.\n"
+    }
+}
+
+step "A changelog entry announces the new counts, the failed `unittest` parent, and the new `parseoutcomes()` keys." {
+    add file "changelog/13986.bugfix.rst"
+}
+
+step "Eric Zhao is added to the list of authors." {
+    file "AUTHORS" changed {
+        insert "Eric Zhao\n" after "Eric Yuan\n"
+    }
+}

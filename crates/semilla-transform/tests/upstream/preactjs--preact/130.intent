@@ -1,0 +1,49 @@
+step "Each Karma run now reports test coverage. Before, Karma reported only the Mocha test results." {
+    step "The `coverage` reporter prints a text summary and writes an HTML report into a `coverage` directory." {
+        file "karma.conf.js" {
+            replace { reporters: ['mocha'] } => { reporters: ['mocha', 'coverage'] }
+            add { coverageReporter: … } after { reporters: ['mocha'] }
+        }
+    }
+    step "The new development dependency `karma-coverage` supplies this reporter." {
+        file "package.json" changed {
+            insert "    \"karma-coverage\": \"^0.5.5\",\n" before "    \"karma-mocha\": \"^0.2.0\","
+        }
+    }
+    step "Git ignores the generated `/coverage` directory at the repository root. `.npmignore` does not list it, so `npm publish` packs an existing `coverage` directory." {
+        file ".gitignore" changed {
+            insert "/coverage\n" at end
+        }
+    }
+}
+
+step "Webpack instruments the files that match `src` with `isparta`, to measure their coverage." {
+    step "The `babel` loader moves from `loaders` to `preLoaders`, so it runs before `isparta`. It still transpiles the `.js` and `.jsx` files that Webpack loads from outside `node_modules`." {
+        file "karma.conf.js" {
+            replace { loaders: $a } => { preLoaders: $a }
+            add comment "/* Transpile source and test files */" before { loaders: … }
+        }
+    }
+    step "The new `isparta` loader gets the Babel output, not the original source. So the coverage figures can describe the transpiled code. Its `include: /src/` matches any path that contains `src`, and it does not exclude `node_modules`." {
+        file "karma.conf.js" {
+            add { loaders: … } after { loaders: … }
+        }
+    }
+    step "The new development dependency `isparta-loader` supplies the loader." {
+        file "package.json" changed {
+            insert "    \"isparta-loader\": \"^2.0.0\",\n" before "    \"karma\": \"^0.13.22\","
+        }
+    }
+}
+
+step "Babel no longer runs in loose mode, because `.babelrc` drops `\"loose\": \"all\"`. The author says that `isparta` failed with this option. This also changes the Rollup build and the Mocha tests, which compile with Babel; `src/` declares no ES2015 classes." {
+    file ".babelrc" changed {
+        delete "  \"loose\": \"all\"\n"
+    }
+}
+
+step "New ESLint comments in `karma.conf.js` set the Node environment and turn off the `no-var` rule." {
+    file "karma.conf.js" {
+        add comment "/*eslint-env node */\n/*eslint no-var: 0 */" before { var path = require('path'); }
+    }
+}

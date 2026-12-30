@@ -1,0 +1,80 @@
+step "With use_sudo=True, get() and put() now give each temporary file a random uuid4 name inside temp_dir. Before, the name was a SHA-1 of the host string and remote path. So simultaneous transfers of one path on one host shared a temporary file and could fail." {
+    step "The module imports uuid and no longer imports hashlib." {
+        file "fabric/sftp.py" {
+            remove { import hashlib }
+            add { import uuid }
+        }
+    }
+    step "With use_sudo=True, get() copies the remote file to the random name before the download. It still removes that copy after the download, also when the download fails." {
+        file "fabric/sftp.py" {
+            in fn get in class SFTP {
+                replace {
+                    target_path = remote_path
+                    hasher = hashlib.sha1()
+                    hasher.update(env.host_string)
+                    hasher.update(target_path)
+                    target_path = posixpath.join(temp_dir, hasher.hexdigest())
+                } => {
+                    target_path = posixpath.join(temp_dir, uuid.uuid4().hex)
+                }
+            }
+        }
+    }
+    step "With use_sudo=True, put() uploads to the random name and then moves that file to the requested path. A failed upload or move can leave the temporary file behind. A retry now uses a new name, so it does not overwrite that leftover." {
+        file "fabric/sftp.py" {
+            in fn put in class SFTP {
+                remove { hasher = hashlib.sha1() }
+                remove { hasher.update(env.host_string) }
+                remove { hasher.update(target_path) }
+                replace { hasher.hexdigest() } => { uuid.uuid4().hex }
+            }
+        }
+    }
+}
+
+step "The sudo transfer tests can no longer predict the temporary name, so they match only the start of each command. No changed test checks that two transfers get different names." {
+    file "tests/test_operations.py" {
+        in class TestFileTransfers {
+            step "test_get_use_sudo now checks only the start of the cp, chown, chmod and rm commands. The fake SFTP get accepts any arguments. The test no longer checks that these steps use the same temporary file." {
+                in fn test_get_use_sudo {
+                    remove { name = "229a29e5693876645e39de0cb0532e43ad73311a" }
+                    replace { 'cp -p "/etc/apache2/apache2.conf" "%s"' % name } => { fudge_arg.startswith('cp -p "/etc/apache2/apache2.conf" "') }
+                    replace { 'chown username "%s"' % name } => { fudge_arg.startswith('chown username "') }
+                    replace { 'chmod 400 "%s"' % name } => { fudge_arg.startswith('chmod 400 "') }
+                    replace { 'rm -f "%s"' % name } => { fudge_arg.startswith('rm -f "') }
+                    remove { .with_args(name, fudge_arg.any_value()) }
+                }
+            }
+            step "test_get_use_sudo_temp_dir now checks only that the temporary path in each command and in the download starts with /tmp/. Its docstring no longer names a SHA-1 file name." {
+                in fn test_get_use_sudo_temp_dir {
+                    remove { name = "229a29e5693876645e39de0cb0532e43ad73311a" }
+                    replace { 'cp -p "/etc/apache2/apache2.conf" "/tmp/%s"' % name } => { fudge_arg.startswith('cp -p "/etc/apache2/apache2.conf" "/tmp/') }
+                    replace { 'chown username "/tmp/%s"' % name } => { fudge_arg.startswith('chown username "/tmp/') }
+                    replace { 'chmod 400 "/tmp/%s"' % name } => { fudge_arg.startswith('chmod 400 "/tmp/') }
+                    replace { 'rm -f "/tmp/%s"' % name } => { fudge_arg.startswith('rm -f "/tmp/') }
+                    replace { '/tmp/%s' % name } => { fudge_arg.startswith('/tmp/') }
+                    doc fn test_get_use_sudo_temp_dir
+                }
+            }
+            step "test_put_use_sudo now checks only that the command starts with mv. The fake SFTP put accepts any arguments, so the test no longer checks the temporary path or the destination of mv." {
+                in fn test_put_use_sudo {
+                    comment "the sha1 hash is the unique filename" => ""
+                    replace { 'mv "7c91837ec0b3570264a325df6b7ef949ee22bc56" "/foobar.txt"' } => { fudge_arg.startswith('mv "') }
+                    remove { .with_args(fudge_arg.any_value(), '7c91837ec0b3570264a325df6b7ef949ee22bc56') }
+                }
+            }
+            step "test_put_use_sudo_temp_dir gets the same looser checks. So it no longer verifies that put() uses temp_dir. Its old comment about a SHA-1 file name stays." {
+                in fn test_put_use_sudo_temp_dir {
+                    replace { 'mv "/tmp/7c91837ec0b3570264a325df6b7ef949ee22bc56" "/foobar.txt"' } => { fudge_arg.startswith('mv "') }
+                    remove { .with_args(fudge_arg.any_value(), '/tmp/7c91837ec0b3570264a325df6b7ef949ee22bc56') }
+                }
+            }
+        }
+    }
+}
+
+step "The changelog announces the fix for issue 1555 and credits the reporter." {
+    file "sites/www/changelog.rst" changed {
+        insert "* :bug:`1555` Multiple simultaneous `~fabric.operations.get` and/or\n  `~fabric.operations.put` with ``use_sudo=True`` and for the same remote host\n  and path could fail unnecessarily. Thanks ``@arnimarj`` for the report.\n" before "* :bug:`1427`"
+    }
+}

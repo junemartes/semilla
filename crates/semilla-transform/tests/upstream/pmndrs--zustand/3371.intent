@@ -1,0 +1,21 @@
+step "The `immer` middleware type now accepts a slice creator that returns only part of the store. Before, the creator had to return the whole store type `T`, so such a slice was a type error. The change is in types only." {
+    file "src/middleware/immer.ts" {
+        in type Immer {
+            step "`Immer` gets a type parameter `U` for the value that the creator returns. It defaults to `T`, the previous return type." {
+                add { U = T }
+            }
+            step "The accepted initializer is now a `StateCreator` that returns `U`. Its `set` function still works on the whole store `T`." {
+                replace { StateCreator<T, $m, Mcs> } => { StateCreator<T, $m, Mcs, U> }
+            }
+            step "The creator that `immer` gives back also returns `U`. So a caller can spread the slice result into a combined store." {
+                replace { StateCreator<T, Mps, $m> } => { StateCreator<T, Mps, $m, U> }
+            }
+        }
+    }
+}
+
+step "A new type test builds one store from a bear slice and a fish slice, each wrapped in `immer`. The `eatFish` action of the bear slice updates `fishes`, so a slice can change state of the other slice. The test checks the types of `bears`, `fishes`, and the `void` results of `addBear` and `eatFish`. It never renders `TestComponent` or calls an action, so only the type check verifies these types." {
+    file "tests/middlewareTypes.test.tsx" {
+        add { describe('single middleware with sliced store', …) }
+    }
+}

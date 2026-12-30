@@ -1,0 +1,83 @@
+step "Make `floatFlip` return keys that sort negative floats in the correct order. For a negative input, the old mask was 0x80000001, so only the sign bit and the lowest bit changed. A negative float with a larger magnitude then got a larger key. The result for an input with a clear sign bit stays the same." {
+    step "Use the sign-extended value as the mask, without the negation. The mask is now 0xffffffff for a negative input, so the function inverts all bits." {
+        file "include/bx/inline/math.inl" {
+            in fn floatFlip {
+                remove { const simd32_t tmp1 = simd32_i32_neg(tmp0); }
+                replace { simd32_or(tmp1, signMask) } => { simd32_or(tmp0, signMask) }
+            }
+        }
+    }
+    step "Add a test that the keys of 14 ascending floats never decrease. The test also requires that the key of -0.0 is less than the key of 0.0. For 1.0 and -1.0, the key must differ from the key of the value one bit pattern higher." {
+        file "tests/math_test.cpp" {
+            add { TEST_CASE("floatFlip", "[math]") { … } }
+        }
+    }
+}
+
+step "Correct the generic SIMD shifts with a count for each lane, for types where `simd_selb` selects bit by bit. For count bits 1 to 4, the old mask missed the lowest bits of the lane, so these bits stayed unshifted. For example, `halfToFloat` returned a wrong value for the subnormal half 0x0003. The SSE and AVX types gave correct results before, because their `simd_selb` reads only the sign bit of the mask." {
+    step "Add a helper that makes a full-lane mask from bit `BitT` of the count. It shifts the bit to the sign position, then shifts it right with sign extension. The result is 0xffffffff for a set bit and 0 for a clear bit. All other count bits have no effect." {
+        file "include/bx/inline/simd_ni.inl" {
+            add { template<int32_t BitT, typename Ty> BX_SIMD_INLINE Ty simd_x32_bit_mask_ni(Ty _count) { … } }
+        }
+    }
+    step "Use the helper for all five masks in the logical right, left, and arithmetic right shifts. Before, each mask was the negation of the isolated count bit, for example 0xfffffff0 for bit 4. The shift distance is still the count modulo 32." {
+        file "include/bx/inline/simd_ni.inl" {
+            step "Take each mask from the helper." {
+                rewrite { simd_i32_neg(b0) } => { simd_x32_bit_mask_ni<0, Ty>(_count) }
+                rewrite { simd_i32_neg(b1) } => { simd_x32_bit_mask_ni<1, Ty>(_count) }
+                rewrite { simd_i32_neg(b2) } => { simd_x32_bit_mask_ni<2, Ty>(_count) }
+                rewrite { simd_i32_neg(b3) } => { simd_x32_bit_mask_ni<3, Ty>(_count) }
+                rewrite { simd_i32_neg(b4) } => { simd_x32_bit_mask_ni<4, Ty>(_count) }
+            }
+            step "Remove the constants for the single bits, which have no use now." {
+                rewrite { const Ty $name = simd_splat<Ty>(uint32_t($bit) ); } => { } where $name in { bit0, bit1, bit2, bit3, bit4 }
+            }
+            step "Remove the variables for the isolated count bits, because the helper reads `_count` directly." {
+                rewrite { const Ty $name = simd_and(_count, $bit); } => { }
+            }
+        }
+    }
+    step "Add tests that call the helper and the three generic shifts directly with `simd128_t`. Where `simd128_t` is the SSE type, the shift test also passes with the old masks." {
+        file "tests/simd_test.cpp" {
+            step "Check the mask of each of the count bits 0 to 4. Set bits above bit 4 must give 0 in every mask. A count of 31 must set every mask." {
+                add { TEST_CASE("simd_x32_bit_mask_ni", "[simd]") { … } }
+            }
+            step "Check the three shifts with counts that differ between lanes. For the two logical shifts, a loop checks each distance from 0 to 31. The arithmetic shift has checks only for the distances 0, 4, and 31." {
+                add { TEST_CASE("simd_x32_shift_ni", "[simd]") { … } }
+            }
+        }
+    }
+}
+
+step "Stop the zero padding of the fraction for `%g` and `%G`. For example, `%g` of 0.1 gave `0.100000` and now gives `0.1`. The precision still counts digits after the decimal point, not significant digits. The pull request adds no test for this change." {
+    file "src/string.cpp" {
+        in fn write {
+            step "Limit the output precision for `%g` to the number of digits that the fraction has. `%g` of 1.0 gives `1.0`, because the converted text always has one digit there. The other float formats keep the requested precision and their zeros. The limit ignores the `#` flag, so `%#g` also loses its trailing zeros." {
+                add { const int32_t outPrec = 'g' == _param.fmt ? min(prec, curPrec) : prec; } before { if (fracEnd != strEnd) { … } else { … } }
+            }
+            step "Use the limited precision for the exponent position, the length, and the zero fill. A field width can now give wrong leading zeros, because the later padding code still reads the requested precision. `%10.6g` of 0.1 gave `  0.100000` and now gives `    0000.1`." {
+                replace { &fracBegin[prec] } => { &fracBegin[outPrec] }
+                replace { fracBegin + prec - str } => { fracBegin + outPrec - str }
+                replace { curPrec < prec } => { curPrec < outPrec }
+                replace { ii < prec } => { ii < outPrec }
+            }
+        }
+    }
+}
+
+step "Put `CountingAllocator` of the settings test into an anonymous namespace. The class now has internal linkage, so a class with the same name in a different test file cannot conflict with it. Its code stays the same." {
+    file "tests/settings_test.cpp" {
+        wrap { class CountingAllocator : public bx::AllocatorI { … }; } => {
+            namespace
+            {
+                …
+            } // namespace
+        }
+    }
+}
+
+step "Compile test files that match `tests/*-test.cpp` into `bx.test`, in addition to `tests/*_test.cpp`. No file in the tree matches the new pattern yet." {
+    file "scripts/genie.lua" changed {
+        insert "\t\tpath.join(BX_DIR, \"tests/*-test.cpp\"),\n" after "\t\tpath.join(BX_DIR, \"tests/*_test.cpp\"),\n"
+    }
+}

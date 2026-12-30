@@ -1,0 +1,53 @@
+step "Replace the conversion operator of `iter_impl` to fix an Intel icc warning. A `const_iterator` now takes an `iterator` through a converting constructor and a converting assignment." {
+    file "src/json.hpp" {
+        in class iter_impl {
+            step "Remove `operator const_iterator()`. It copied `m_object` and `m_it` only when `m_object` was not null. The new converting members copy both without this check." {
+                remove { operator const_iterator() const { … } }
+            }
+            step "Add a comment about the supported copies and conversions. It calls the copy operations implicit, but for `iterator` the two changed members are the copy operations." {
+                add comment "/*!\n        @note The conventional copy constructor and copy assignment are\n              implicitly defined.\n              Combined with the following converting constructor and assigment,\n              they support: copy from iterator to iterator,\n                            copy from const iterator to const iterator,\n                            and conversion from iterator to const iterator.\n              However conversion from const iterator to iterator is not defined.\n        */" before { operator const_iterator() const { … } }
+            }
+            step "The constructor now takes `iter_impl<basic_json>`, the non-const iterator. For `const_iterator` it converts from `iterator`, and the implicit copy constructor copies a `const_iterator`. For `iterator` it is still the user-defined copy constructor." {
+                in fn iter_impl { replace { const iter_impl& other } => { const iter_impl<basic_json>& other } }
+                text "@brief copy constructor" => "@brief converting constructor"
+                text "@param[in] other  iterator to copy from" => "@param[in] other  non-const iterator to copy from"
+            }
+            step "The assignment now takes `const iter_impl<basic_json>&` and copies both members, instead of swapping with a by-value argument. It is always `noexcept`. For `iterator` it is the user-defined copy assignment, but for `const_iterator` it is a converting assignment from `iterator`." {
+                replace {
+                    iter_impl& operator=(iter_impl other) noexcept(
+                        std::is_nothrow_move_constructible<pointer>::value and
+                        std::is_nothrow_move_assignable<pointer>::value and
+                        std::is_nothrow_move_constructible<internal_iterator>::value and
+                        std::is_nothrow_move_assignable<internal_iterator>::value
+                    )
+                    {
+                        std::swap(m_object, other.m_object);
+                        std::swap(m_it, other.m_it);
+                        return *this;
+                    }
+                } => {
+                    iter_impl& operator=(const iter_impl<basic_json>& other) noexcept
+                    {
+                        m_object = other.m_object;
+                        m_it = other.m_it;
+                        return *this;
+                    }
+                }
+                text "@brief copy assignment" => "@brief converting assignment"
+                text "@param[in,out] other  iterator to copy from" => "@param[in,out] other  non-const iterator to copy from\n@return const/non-const iterator"
+            }
+        }
+    }
+}
+
+step "Write `struct internal_iterator` in the declaration of the member `m_it`. The pull request says that Intel icc reports an error without the keyword." {
+    file "src/json.hpp" {
+        replace { internal_iterator m_it = internal_iterator(); } => { struct internal_iterator m_it = internal_iterator(); }
+    }
+}
+
+step "Add a test section for `iterator` to `const_iterator` conversion with boolean, string, array, object, integer, unsigned, float, and null values. Each case constructs from `begin()`, then assigns `begin()`, and compares with `cbegin()` after each." {
+    file "test/src/unit-iterators1.cpp" {
+        add { SECTION("conversion from iterator to const iterator") { … } }
+    }
+}

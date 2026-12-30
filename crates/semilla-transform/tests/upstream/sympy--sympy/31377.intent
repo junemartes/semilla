@@ -1,0 +1,22 @@
+step "With `evaluate=True`, discrete `expectation` now also falls back to direct summation on `NotImplementedError` or `PoleError`. These can come from the Taylor series method that uses the moment generating function (MGF). Before, only `PolynomialError` caused this fallback." {
+    file "sympy/stats/drv.py" {
+        step "Import `PoleError`, which the handler now catches." {
+            in use sympy.core.function { add { PoleError } after { Lambda } }
+        }
+        step "A `PoleError` from the MGF method no longer reaches the caller. For `NotImplementedError`, `expectation` now calls `summation` itself. Before, `compute_expectation` caught that error and built a `Sum`." {
+            in fn expectation {
+                replace { PolynomialError } => { (PolynomialError, NotImplementedError, PoleError) }
+                add comment "# An MGF may not have a Taylor series at zero." before { return summation(…) }
+            }
+        }
+    }
+}
+
+step "`test_zeta` now checks that `E(Zeta('x', 2))` and `E(Zeta('x', 3)**2)` both equal `oo`. According to the pull request, both raised `PoleError` before." {
+    file "sympy/stats/tests/test_discrete_rv.py" {
+        in fn test_zeta {
+            add { assert E(Zeta('x', 2)) == oo } after { assert simplify(…) == …; }
+            add { assert E(Zeta('x', 3)**2) == oo }
+        }
+    }
+}

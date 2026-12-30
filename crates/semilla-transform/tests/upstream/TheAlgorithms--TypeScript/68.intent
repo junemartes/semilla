@@ -1,0 +1,27 @@
+step "`naiveLCM` tries multiples of the largest input, and `lowestCommonMultiple` reduces its array with `binaryLCM`, which returns `a * b / GCF`. The import `./GreatestCommonFactor` matches no file, because the helper is `maths/greatest_common_factor.ts`, so this module cannot load. `naiveLCM` and `binaryLCM` throw on negative numbers, `binaryLCM` also on non-integers, and both array functions on `[]`. `naiveLCM` never returns for an input with 0, and `lowestCommonMultiple` returns a single element unchecked." {
+    add file "Maths/LowestCommonMultiple.ts"
+}
+
+step "Add Jest tests for the three LCM functions. They import the new module, so its unresolved helper import also makes this test file fail." {
+    step "The new test file imports all three functions from `../LowestCommonMultiple`." {
+        add file "Maths/test/LowestCommonMultiple.test.ts"
+    }
+
+    step "The `naiveLCM` tests expect correct results for two and three integers, and 0.8 for `[0.8, 0.4]`. They expect errors for `[-2, -3]` and `[]`. No test passes 0, which makes the loop run forever." {
+        file "Maths/test/LowestCommonMultiple.test.ts" {
+            add { describe("naiveLCM", …); }
+        }
+    }
+
+    step "The `binaryLCM` tests check three integer pairs. The test named for whole numbers passes `-2, -3` and expects the negative-number error. No test reaches the non-integer error. No test covers `binaryLCM(0, 0)`, which returns `NaN`." {
+        file "Maths/test/LowestCommonMultiple.test.ts" {
+            add { describe("binaryLCM", …); }
+        }
+    }
+
+    step "The `lowestCommonMultiple` tests expect correct results for four integer arrays. They expect errors for `[-2, -3]` and `[]`. No test passes a one-element array, which skips all number checks." {
+        file "Maths/test/LowestCommonMultiple.test.ts" {
+            add { describe("lowestCommonMultiple", …); }
+        }
+    }
+}

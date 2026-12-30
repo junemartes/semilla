@@ -1,0 +1,268 @@
+step "Add one decorator builder that `@observable`, `@computed`, and `@action` share. It returns an accessor for the prototype and initializes each instance later. The old decorators each handled TypeScript and Babel in their own code." {
+    step "When `createClassPropertyDecorator` gets no descriptor (a TypeScript field), the first read or write of a property initializes only that property. With a descriptor (Babel, or a TypeScript method or getter), the first access runs all queued initializers of the instance. The function only returns the accessor. Before, a decorator call with no descriptor also defined the property on the prototype." {
+        file "src/utils/decorators.ts" { add fn createClassPropertyDecorator }
+    }
+    step "`typescriptInitializeProperty` marks the property in `__mobxInitializedProps` of the instance before it calls `onInitialize`. A first write passes its value as the initial value and does not call `set`. A first read passes `undefined`." {
+        file "src/utils/decorators.ts" { add fn typescriptInitializeProperty }
+    }
+    step "`runLazyInitializers` runs the queue of an instance once, in declaration order. It sets the done flag first, so a Babel initializer that reads a later `@observable` field fails with a `TypeError`. TypeScript fields are not in the queue, although the comment on `onInitialize` says that this call initializes them." {
+        file "src/utils/decorators.ts" { add fn runLazyInitializers }
+    }
+    step "`quacksLikeADecorator` accepts two or three arguments with a string as the second one. A symbol key does not pass this test. `@computed` and `@action` then return a decorator function instead of a descriptor." {
+        add file "src/utils/decorators.ts"
+        file "src/utils/decorators.ts" { add fn quacksLikeADecorator }
+    }
+}
+
+step "Let the object administration hold a property that has no accessor on the instance. The decorators need this because their accessor stays on the prototype. `extendObservable` and `observable(object)` still define instance properties." {
+    step "Export `defineObservableProperty` for the decorators and give it the required parameter `asInstanceProperty`." {
+        file "src/types/observableobject.ts" {
+            add { export } before { function defineObservableProperty(…) { … } }
+            in fn defineObservableProperty { add { asInstanceProperty: boolean } }
+        }
+    }
+    step "With `asInstanceProperty` set to `false`, the function stores the observable in `adm.values` and skips the configurable check and `Object.defineProperty`. It still sends the `add` notification for a value that is not computed." {
+        file "src/types/observableobject.ts" {
+            in fn defineObservableProperty {
+                wrap { assertPropertyConfigurable(adm.target, propName); } => { if (asInstanceProperty) … }
+                wrap { Object.defineProperty(adm.target, propName, { … }); } => { if (asInstanceProperty) { … } }
+            }
+        }
+    }
+    step "`setObservableObjectProperty` becomes `setObservableObjectInstanceProperty` and passes `true`. `extendObservableHelper` is its only remaining caller, and its behavior stays the same." {
+        file "src/types/observableobject.ts", "src/api/extendobservable.ts" {
+            rename setObservableObjectProperty => setObservableObjectInstanceProperty
+        }
+        file "src/types/observableobject.ts" {
+            in fn setObservableObjectProperty { replace { defineObservableProperty($..args) } => { defineObservableProperty($..args, true) } }
+        }
+    }
+    step "The setter factory `createSetter` becomes the plain function `setPropertyValue`, which the prototype setter of `@observable` can also call. It finds the administration and the observable through `instance.$mobx` at each write. Interception, spy events, and listener calls stay the same." {
+        file "src/types/observableobject.ts" {
+            replace { function createSetter(adm: ObservableObjectAdministration, observable: ObservableValue<any>, name: string) { return function (newValue) { $..body }; } } => { export function setPropertyValue(instance, name: string, newValue) { const adm = instance.$$mobx; const observable = instance.$$mobx.values[name]; $..body } }
+            in fn createSetter { rewrite { object: this } => { object: instance } }
+            in fn defineObservableProperty {
+                replace { createSetter(adm, observable as ObservableValue<any>, propName) } => { function(v) { setPropertyValue(this, propName, v); } }
+            }
+        }
+    }
+}
+
+step "Run the queued initializers in `isObservableObject`, `getAtom`, and `getAdministration`.Before, a decorated Babel property was unknown to MobX until code read or wrote it, so `observe(store, 'foo')` failed (#288). A TypeScript field with no initial value is still unknown until its first read or write." {
+    step "`isObservableObject` runs the initializers of an object and then tests `$mobx`. It now returns `false` for each value that is not an object. Before, a falsy argument such as `null` came back unchanged. A second `static` `@computed` getter of a class now throws a `TypeError`." {
+        file "src/types/observableobject.ts" {
+            add { import {runLazyInitializers} from "../utils/decorators"; }
+            in fn isObservableObject {
+                replace { return thing && thing.$$mobx instanceof ObservableObjectAdministration; } => {
+                    if (typeof thing === "object" && thing !== null) {
+                        // Initializers run lazily when transpiling to babel, so make sure they are run...
+                        runLazyInitializers(thing);
+                        return thing.$$mobx instanceof ObservableObjectAdministration;
+                    }
+                    return false;
+                }
+            }
+        }
+    }
+    step "`getAtom` and `getAdministration` run the initializers before they look for `$mobx` on an object. In `getAtom`, the `else if` chain becomes separate `if` statements. Each branch returns or throws, so the split does not change which branch runs." {
+        file "src/types/type-utils.ts" {
+            add { import {runLazyInitializers} from "../utils/decorators"; }
+            in fn getAtom {
+                replace {
+                    if (isObservableArray(thing)) { $..a }
+                    else if (isObservableMap(thing)) { $..b }
+                    else if (isObservableObject(thing)) { $..c }
+                    else if ($cond) { $..d }
+                } => {
+                    if (isObservableArray(thing)) { $..a }
+                    if (isObservableMap(thing)) { $..b }
+                    // Initializers run lazily when transpiling to babel, so make sure they are run...
+                    runLazyInitializers(thing);
+                    if (isObservableObject(thing)) { $..c }
+                    if ($cond) { $..d }
+                }
+            }
+            in fn getAdministration { add { runLazyInitializers(thing); } }
+        }
+    }
+}
+
+step "Keep the accessor of an `@observable` property on the prototype. The message gives lower CPU and memory use as the reason. `Object.keys(instance)` no longer lists the property, but `for...in` does. `deepEquals` needs own properties, so `asStructure` now treats two initialized instances with equal `@observable` fields as different." {
+    step "`decoratorImpl` stores the initial value in `$mobx.values` of the instance and reads and writes it there. A function as the initial value is still stored by reference. The initial definition is still allowed in strict mode and inside a computed value. A Babel initializer can now use `this`, because the shared builder calls it on the instance." {
+        file "src/api/observabledecorator.ts" {
+            add { const decoratorImpl = createClassPropertyDecorator(
+                (target, name, baseValue) => {
+                    allowStateChanges(true, () => { $ref:stmt const adm = asObservableObject(target, undefined, ValueMode.Recursive); … });
+                },
+                …
+            ); } before { export function observableDecorator(…) { … } } {
+                move { if (typeof baseValue === "function") baseValue = asReference(baseValue); } to $ref
+            }
+        }
+    }
+    step "`@observable` on a getter now throws an error that names `@computed`. Before, it logged a deprecation and worked as `@computed`. For other properties, the function delegates to `decoratorImpl`. The check that the target is an object is gone." {
+        file "src/api/observabledecorator.ts" {
+            in fn observableDecorator {
+                comment "In typescript, observable annotations are invoked on the prototype" => ""
+                remove { if (baseDescriptor && baseDescriptor.hasOwnProperty("get")) { … } … if (!baseDescriptor) { … } else { return descriptor; } }
+                add { invariant(!baseDescriptor || !baseDescriptor.get, "@observable can not be used on getters, use @computed instead"); return decoratorImpl.apply(null, arguments); }
+            }
+        }
+    }
+    step "Import the shared builder, `defineObservableProperty`, and `setPropertyValue`. The doc comment now says `ESNext`, not `ES6`." {
+        file "src/api/observabledecorator.ts" {
+            in use "../types/observableobject" {
+                replace { setObservableObjectProperty } => { defineObservableProperty, setPropertyValue }
+            }
+            add { import {createClassPropertyDecorator} from "../utils/decorators"; } after { import {invariant, assertPropertyConfigurable, deprecated} from "../utils/utils"; }
+            text "ES6 / Typescript" => "ESNext / Typescript"
+        }
+    }
+    step "Remove the imports of the deprecated getter path. The import of `checkIfStateModificationsAreAllowed` had no use before this change." {
+        file "src/api/observabledecorator.ts" {
+            remove { import {computed} from "../api/computeddecorator"; }
+            in use "../utils/utils" { remove { deprecated } }
+            remove { import {checkIfStateModificationsAreAllowed} from "../core/derivation"; }
+        }
+    }
+}
+
+step "Build `@computed` with the shared builder. The computed value is in `$mobx.values` of the instance, and the accessor stays on the prototype and is not enumerable. A write still throws." {
+    step "The new `computedDecorator` checks for a getter when an instance initializes. Before, `@computed` on something else failed when the class was defined. A TypeScript field now fails with a `TypeError`, because it has no descriptor to read `get` from." {
+        file "src/api/computeddecorator.ts" {
+            add const computedDecorator
+            remove fn computedDecorator
+        }
+    }
+    step "Plain `@computed` still rejects a property with a setter when the class is defined. `@computed({ … })` returns its decorator before this check. A setter there is no longer an error at definition, but a write still throws." {
+        file "src/api/computeddecorator.ts" {
+            in fn computed {
+                add { invariant(!baseDescriptor || !baseDescriptor.set, `@observable properties cannot have a setter: ${keyOrScope}`); }
+            }
+        }
+    }
+    step "Import the shared builder and `defineObservableProperty`. `@computed` no longer checks that the property on the prototype is configurable, so that import is gone." {
+        file "src/api/computeddecorator.ts" {
+            in use "../types/observableobject" { replace { setObservableObjectProperty } => { defineObservableProperty } }
+            replace { import {invariant, assertPropertyConfigurable} from "../utils/utils"; } => { import {invariant} from "../utils/utils"; }
+            add { import {createClassPropertyDecorator} from "../utils/decorators"; }
+        }
+    }
+}
+
+step "Build `@action` with the shared builder. Direct calls `action(fn)` and `action(name, fn)` still wrap the function as before." {
+    step "The initializer of `actionDecorator` puts a field on the instance and a method on `target.constructor.prototype`. For a subclass instance, that is the subclass prototype, so the wrapper can replace an undecorated override there. The wrapped method is now read-only. With no custom name, the action now prefers the name of the function to the property key. A decorated override that calls its parent method through `super` can now recurse without end." {
+        file "src/core/action.ts" {
+            add { import {createClassPropertyDecorator} from "../utils/decorators"; }
+            add const actionDecorator
+        }
+    }
+    step "Remove the function that selected a decorator for a method, a Babel field, or a TypeScript field. The shared builder makes this choice now." {
+        file "src/core/action.ts" { remove fn actionDecorator }
+    }
+    step "Remove the separate decorators for Babel and TypeScript fields. Their check that the field holds a function is gone. For example, `@action f = 5` now gives a decorator function as the value of `f`, with no error." {
+        file "src/core/action.ts" {
+            remove fn babelActionValueDecorator
+            remove fn typescriptActionValueDecorator
+            remove fn addBoundAction
+        }
+    }
+    step "`action` tests for the two direct calls and passes all other arguments to `actionDecorator`. A wrong call such as `action()` or `action(\"name\", 5)` now returns a decorator function. Before, these calls threw an error." {
+        file "src/core/action.ts" {
+            in fn action {
+                replace {
+                    switch (arguments.length) {
+                        case 1:
+                            // action(someFunction)
+                            if (typeof arg1 === "function")
+                                $one
+                            // @action("custom name") someFunction () {}
+                            // @action("custom name") someFunction = () => {}
+                            else
+                                return (target, key, descriptor) => actionDecorator(arg1, target, key, descriptor);
+                        case 2:
+                            // action("custom name", someFunction)
+                            if (typeof arg2 === "function")
+                                $two
+                            else
+                                return actionDecorator(arg2, arg1, arg2, undefined); // See #269
+                        case 3:
+                            // @action someFunction () {}
+                            // @action someFunction = () => {}
+                            return actionDecorator(arg2, arg1, arg2, arg3);
+                        default:
+                            invariant(false, "Invalid arguments for (@)action, please provide a function, name and function or use it as decorator on a class instance method");
+                    }
+                } => {
+                    if (arguments.length === 1 && typeof arg1 === "function") $one
+                    if (arguments.length === 2 && typeof arg2 === "function") $two
+                    return actionDecorator.apply(null, arguments);
+                } unlike { arguments . length = = = }: "this tests the arguments of `action`; the removed test read those of `computedDecorator`"
+            }
+        }
+    }
+}
+
+step "Change the existing tests to the new decorator behavior." {
+    step "The `decorators` tests check `isObservableObject` and `isObservable(o, 'amount')` with no earlier read of `o.total`. The Babel test reads `total` after these checks. The TypeScript test no longer has that assertion." {
+        file "test/babel/babel-tests.js" {
+            move { t.equal(o.total, 6); } to after { t.equal(isObservable(o, 'amount'), true); }
+            text "hmm this is" => "TODO: remove hmm this is"
+        }
+        file "test/typescript-tests.ts" { remove { t.equal(o.total, 6); } }
+    }
+    step "`issue8` now expects that `@observable` on a getter throws an error that matches `/@computed/`. The class moves into the callback of `t.throws`, because the error occurs when the class is defined." {
+        file "test/typescript-tests.ts" {
+            add { t.throws(() => { $c:item $..s }, /@computed/); } before { var fired = 0; } {
+                move { class LoginStoreTest { … } } to $c
+                move { const store = new LoginStoreTest(); } to $s
+            }
+        }
+    }
+    step "`issue8` no longer expects the getter to work as a computed value. Before, it expected the autorun to run two times." {
+        file "test/typescript-tests.ts" {
+            in stmt { test('issue8', …) } {
+                remove { var fired = 0; }
+                remove { autorun(() => { … }); … t.equal(fired, 2); }
+            }
+        }
+    }
+    step "The Babel file loads `tape` before its first class. The title of the TypeScript test for #267 now says `typescript`, not `babel`. The TypeScript file also imports the full `mobx` namespace for the new tests." {
+        file "test/babel/babel-tests.js" { move { var test = require('tape') } to before { class Box { … } } }
+        file "test/typescript-tests.ts" {
+            text "267 (babel)" => "267 (typescript)"
+            add { import * as mobx from "../lib/mobx"; }
+        }
+    }
+}
+
+step "Add the same seven tests for Babel and for TypeScript." {
+    step "The #288 test calls `observe` on a property that no code read before. It passes when the call does not throw. It does not check the callback." {
+        file "test/babel/babel-tests.js" { add { test("288 atom not detected for object property", …) } after { test("267 (babel) should be possible to declare properties observable outside strict mode", …); } }
+        file "test/typescript-tests.ts" { add { test("288 atom not detected for object property", …) } after { test("267 (babel) should be possible to declare properties observable outside strict mode", …); } }
+    }
+    step "The performance test creates 100,000 objects and changes each one four times. It prints the times and asserts nothing about them." {
+        file "test/babel/babel-tests.js" { add { test("observable performance", …) } after { test("267 (babel) should be possible to declare properties observable outside strict mode", …); } }
+        file "test/typescript-tests.ts" { add { test("observable performance", …) } after { test("267 (babel) should be possible to declare properties observable outside strict mode", …); } }
+    }
+    step "The `@action` method `m1` is the same function on two instances and is not an own property. The `@action` field `m2` is a different function on each instance and is an own property." {
+        file "test/babel/babel-tests.js" { add { test("unbound methods", …) } after { test("267 (babel) should be possible to declare properties observable outside strict mode", …); } }
+        file "test/typescript-tests.ts" { add { test("unbound methods", …) } after { test("267 (babel) should be possible to declare properties observable outside strict mode", …); } }
+    }
+    step "A computed value of a subclass follows observables of the base class and of the subclass, separately for two instances." {
+        file "test/babel/babel-tests.js" { add { test("inheritance", …) } after { test("267 (babel) should be possible to declare properties observable outside strict mode", …); } }
+        file "test/typescript-tests.ts" { add { test("inheritance", …) } after { test("267 (babel) should be possible to declare properties observable outside strict mode", …); } }
+    }
+    step "The test `inheritance overrides observable` does not check an override. Its class `B` declares `a` itself but does not extend `A`." {
+        file "test/babel/babel-tests.js" { add { test("inheritance overrides observable", …) } after { test("267 (babel) should be possible to declare properties observable outside strict mode", …); } }
+        file "test/typescript-tests.ts" { add { test("inheritance overrides observable", …) } after { test("267 (babel) should be possible to declare properties observable outside strict mode", …); } }
+    }
+    step "An initializer can read an earlier observable field: `b = this.a + 2`. A change of `a` updates the computed values but does not run the initializer of `b` again." {
+        file "test/babel/babel-tests.js" { add { test("reusing initializers", …) } after { test("267 (babel) should be possible to declare properties observable outside strict mode", …); } }
+        file "test/typescript-tests.ts" { add { test("reusing initializers", …) } after { test("267 (babel) should be possible to declare properties observable outside strict mode", …); } }
+    }
+    step "`Object.keys` lists no decorated property, and `for...in` lists only the `@observable` one. After the reads, the `@action` field `m2` is an own property, but the `@action` method `m` is not. Before the reads, `m2` is an own property in TypeScript but not in Babel." {
+        file "test/babel/babel-tests.js" { add { test("enumerability", …) } after { test("267 (babel) should be possible to declare properties observable outside strict mode", …); } }
+        file "test/typescript-tests.ts" { add { test("enumerability", …) } after { test("267 (babel) should be possible to declare properties observable outside strict mode", …); } }
+    }
+}

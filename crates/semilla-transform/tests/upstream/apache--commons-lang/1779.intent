@@ -1,0 +1,17 @@
+step "The 8 guards of the binary converters now compute `nBools - 1 + pos` in `long`. Before, a large sum of count and position could wrap negative in `int` and skip the `IllegalArgumentException`. A count near `Integer.MIN_VALUE` can now pass the guard, where the wrapped sum threw before. In `shortToBinary`, the unchanged `int` assert then fails with `AssertionError` if assertions are enabled." {
+    file "src/main/java/org/apache/commons/lang3/Conversion.java" {
+        rewrite { nBools - 1 + $pos >= $limit } => { (long) nBools - 1 + $pos >= $limit }
+    }
+}
+
+step "The 20 guards of the byte, hex, int and short converters now compute `(count - 1) * width + pos` in `long`. Before, a large count or position could wrap the `int` result below the limit and skip the check. A count such as `Integer.MAX_VALUE` now throws `IllegalArgumentException` before the loop starts. A very negative count whose `int` result wrapped up to the limit threw before, but now passes and the loop runs zero times." {
+    file "src/main/java/org/apache/commons/lang3/Conversion.java" {
+        rewrite { ($count - 1) * $width + $pos >= $limit } => { ((long) $count - 1) * $width + $pos >= $limit }
+    }
+}
+
+step "A new test expects `IllegalArgumentException` from all 28 changed converters with `Integer.MAX_VALUE` as one argument. The `nBools` cases pass it as the position with a count of 2. All other cases pass it as the count." {
+    file "src/test/java/org/apache/commons/lang3/ConversionTest.java" {
+        add fn testOverflowingCountOrPositionThrowsIllegalArgumentException
+    }
+}

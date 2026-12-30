@@ -1,0 +1,21 @@
+step "`format_key` now writes a control character below 0x20 with no short escape in a quoted key as a `\\u00XX` escape, with lowercase hex digits. Before, it copied these bytes literally, for example U+0000 and U+0001. `\\b`, `\\t`, `\\n`, `\\f` and `\\r` keep their short escapes. DEL (0x7F) is still copied literally, although the string value escaping in this file escapes it." {
+    file "toml/serializer.hpp" {
+        in fn format_key {
+            replace { default : {serialized += c; break;} } => {
+                default: {
+                    if (c >= 0x00 && c < 0x20)
+                    {
+                        std::array<char, 7> buf;
+                        std::snprintf(buf.data(), buf.size(), "\\u00%02x", static_cast<int>(c));
+                        serialized += buf.data();
+                    }
+                    else
+                    {
+                        serialized += c;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+}

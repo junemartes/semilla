@@ -1,0 +1,60 @@
+step "Decryption now accepts GCM ciphertext whose length is not a multiple of the block size. Before, the program rejected such a file, although encryption can write one." {
+    file "programs/aes/crypt_and_hash.c" {
+        step "The size check now skips GCM. Each other cipher mode still fails when the length without IV and HMAC is not a multiple of the block size. So CTR or CFB files of such lengths are still rejected." {
+            in fn main {
+                replace { ( $length % $block ) != 0 }
+                    => { cipher_info->mode != MBEDTLS_MODE_GCM && ( $length % $block ) != 0 }
+            }
+        }
+        step "The decryption loop now handles `ilen` bytes in each pass, not always a full block." {
+          step "`ilen` uses the expression of the encryption loop, meant as the smaller of block size and remaining bytes. Defect: the cast truncates `filesize` to `unsigned int` before the subtraction. With 64-bit file offsets and 4 GiB or more of ciphertext, `fread` can overflow the 1024-byte `buffer` before the HMAC check. The encryption loop already has this fault." {
+            in fn main {
+                add { ilen = ( (unsigned int) filesize - offset > mbedtls_cipher_get_block_size( &cipher_ctx ) ) ? mbedtls_cipher_get_block_size( &cipher_ctx ) : (unsigned int) ( filesize - offset ); } before { if( fread( buffer, 1, mbedtls_cipher_get_block_size( &cipher_ctx ), fin ) != … ) { … } }
+            }
+          }
+          step "The loop reads, authenticates and decrypts exactly `ilen` bytes. The message for a failed read is unchanged and still prints the block size." {
+            in fn main {
+                replace { fread( $buf, $one, mbedtls_cipher_get_block_size( &cipher_ctx ), $in ) != (size_t) mbedtls_cipher_get_block_size( &cipher_ctx ) }
+                    => { fread( $buf, $one, ilen, $in ) != ilen }
+                replace { mbedtls_md_hmac_update( $md, $buf, mbedtls_cipher_get_block_size( &cipher_ctx ) ) }
+                    => { mbedtls_md_hmac_update( $md, $buf, ilen ) }
+                replace { mbedtls_cipher_update( $ctx, $buf, mbedtls_cipher_get_block_size( &cipher_ctx ), $out, $len ) }
+                    => { mbedtls_cipher_update( $ctx, $buf, ilen, $out, $len ) }
+            }
+          }
+        }
+    }
+}
+
+step "Encryption now uses the first 16 digest bytes as the IV without change. Before, it replaced the low four bits of the last byte with the file size modulo 16. Decryption never used that value, and still takes the whole IV from the file." {
+    file "programs/aes/crypt_and_hash.c" {
+        in fn main {
+            step "Encryption no longer writes the size bits into `IV[15]`." {
+                remove { lastn = (int)( filesize & 0x0F ); }
+                remove { IV[15] = …; }
+            }
+            step "Decryption no longer reads the bits into the unused `lastn`." {
+                remove { lastn = IV[15] & 0x0F; }
+            }
+            step "The variable `lastn` is gone." {
+                replace { int mode, lastn; } => { int mode; }
+            }
+        }
+    }
+}
+
+step "The IV formula and file layout comments no longer name AES or SHA-256. The copyright year becomes 2016." {
+    file "programs/aes/crypt_and_hash.c" {
+        step "The IV formula names the selected message digest, `MD`." {
+            text "IV = SHA-256(" => "IV = MD("
+        }
+        step "The file layout drops `AES` and gives the last field a variable length `n`. It calls that field `Hash(ciphertext)`, but the code writes an HMAC there." {
+            text "16 .. 31              AES Encrypted" => "16 .. 31              Encrypted"
+            text "(N+1)*16 - 1    AES Encrypted" => "(N+1)*16 - 1    Encrypted"
+            text "+ 32   HMAC-SHA-256(ciphertext)" => "+ n    Hash(ciphertext)"
+        }
+        step "Only the end year of the notice changes." {
+            text "2006-2015" => "2006-2016"
+        }
+    }
+}

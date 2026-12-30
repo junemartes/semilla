@@ -1,0 +1,23 @@
+step "With `responseType: 'stream'`, `_data` is now the unread `response.body`, so `$fetch` resolves to that stream. Before, this value made the code call `response.stream()`, which a standard `Response` does not have. A set `parseResponse` still forces the `json` path. `FetchError.data` returns the unread body of the last failed response, but a retry does not cancel earlier bodies." {
+    file "src/fetch.ts" {
+        replace { if (responseType === 'json') $json else $other } => {
+            if (responseType === 'json') $json else if (responseType === 'stream') {
+                ctx.response._data = ctx.response.body
+            } else $other
+        }
+    }
+}
+
+step "The types now accept `'stream'` as a `ResponseType` and map its result to `ReadableStream<Uint8Array>`. The code does not convert the body to match this type. The Node entry can fall back to `node-fetch`, whose body is a Node.js stream. A response with no body can give `null`, which the type does not show." {
+    file "src/utils.ts" {
+        in interface ResponseMap {
+            add { stream: ReadableStream<Uint8Array> }
+        }
+    }
+}
+
+step "A TODO comment holds disabled code that would detect `application/octet-stream` as `stream`. Automatic detection does not change, so a caller must set `responseType: 'stream'` to get a stream." {
+    file "src/utils.ts" {
+        add comment "// TODO\n// if (contentType === 'application/octet-stream') {\n//   return 'stream'\n// }" before { if (textTypes.has(contentType) || …) { … } }
+    }
+}

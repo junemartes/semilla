@@ -1,0 +1,18 @@
+step "The program now runs without user input. After `tests()` passes, `main` returns 0 at once. The message says this makes the file more CI-friendly." {
+    file "math/number_of_positive_divisors.cpp" {
+        step "`main` no longer reads an integer `n` from `std::cin`." {
+            in fn main {
+                remove { int n; }
+                remove { std::cin >> n; }
+            }
+        }
+        step "`main` no longer prints the divisor count of `n`. The special message for `n == 0`, that all non-zero numbers divide 0, is also gone. The unchanged function still returns 1 for `n == 0`, and `tests()` does not check this input." {
+            in fn main {
+                remove { if (n == 0) { … } else { … } }
+            }
+        }
+        step "The `<iostream>` include goes away, because the removed code was its only use." {
+            remove { #include <iostream> }
+        }
+    }
+}

@@ -1,0 +1,127 @@
+step "`parser.parse` now replaces `default` with the current day at midnight only when `default` is `None`. Before, each false value got this replacement. A false non-datetime value such as `0` or `\"\"` now reaches `default.replace` and fails." {
+    file "dateutil/parser.py" {
+        in fn parse in class parser {
+            add { default_specified = default is not None } before { if not default: … }
+            replace { if not default: $..b } => { if not default_specified: $..b }
+        }
+    }
+}
+
+step "Two `ValueError` messages of `parser.parse` change their text. Code that compares the old message text no longer matches it." {
+    file "dateutil/parser.py" {
+        in fn parse in class parser {
+            step "The message for an unparsed string is now `Unknown string format`, with a capital `U`." {
+                replace { "unknown string format" } => { "Unknown string format" }
+            }
+            step "The message for a bad `tzinfos` value now starts with `Offset` and ends with a period." {
+                replace { "offset must be tzinfo subclass, " "tz string, or int offset" } => { "Offset must be tzinfo subclass, " "tz string, or int offset." }
+            }
+        }
+    }
+}
+
+step "`parserinfo._convert` now loops with `enumerate` instead of indexes. Lists and tuples give the same dictionary as before. A word table without index access, such as a set, no longer raises `TypeError`." {
+    file "dateutil/parser.py" {
+        in fn _convert {
+            replace {
+                for i in range(len(lst)):
+                    v = lst[i]
+                    $..body
+            } => {
+                for i, v in enumerate(lst):
+                    $..body
+            }
+        }
+    }
+}
+
+step "In `_parse`, the test for three date members is now an `elif` of the one-member and two-member tests. The result stays the same, because no earlier branch changes `len_ymd`." {
+    file "dateutil/parser.py" {
+        in fn _parse {
+            replace {
+                if len_ymd > 3: $..a
+                elif len_ymd == 1 or $c: $..b
+                elif len_ymd == 2: $..d
+                if len_ymd == 3: $..e
+            } => {
+                if len_ymd > 3: $..a
+                elif len_ymd == 1 or $c: $..b
+                elif len_ymd == 2: $..d
+                elif len_ymd == 3: $..e
+            }
+        }
+    }
+}
+
+step "The reference links about date and time formats move from a comment into the module docstring." {
+    file "dateutil/parser.py" {
+        step "The docstring lists five links with titles. The `iso.ch` link is gone. The Planetary Rings, CPAN, and Java links have new URLs." {
+            doc file "dateutil/parser.py"
+            comment "Some pointers" => ""
+        }
+    }
+}
+
+step "New docstrings describe the parser API and the tokenizer. No code changes in this step." {
+    file "dateutil/parser.py" {
+        step "The `parserinfo` docstring says to subclass it to change the accepted language and values." {
+            doc class parserinfo
+        }
+        step "The `get_token` docstring explains the split at character set changes. It also explains why dotted strings need the token stack." {
+            doc fn get_token
+        }
+        step "The `parser.parse` docstring lists the parameters, the return value, and `ValueError`. It says `tzinfos` applies when `ignoretz` is `True`, but the code uses it only when `ignoretz` is false. It calls `tzinfos` a time zone, but the code expects a mapping or a callable." {
+            doc fn parse in class parser
+        }
+        step "The `_parse` docstring describes its parameters. It says `dayfirst` chooses between YDM and YMD, but the code never reads three numbers as YDM. Its example string has the year 2047, but the shown result has 2011." {
+            doc fn _parse
+        }
+    }
+}
+
+step "New comments explain the states of the tokenizer and the token split. No code changes in this step." {
+    file "dateutil/parser.py" {
+        in fn get_token {
+            step "These comments say why a read-ahead character goes to `charstack` and what the first character decides." {
+                add comment "# We only realize that we've reached the end of a token when we find\n# a character that's not part of the current token - since that\n# character may be part of the next token, it's stored in the\n# charstack." before { if self.charstack: … }
+                add comment "# First character of the token - determines if we're starting\n# to parse a word, a number or something else." before { token = nextchar }
+            }
+            step "These comments say what the word, number, and dotted states read." {
+                replace {
+                    if not nextchar: $..end
+                    elif not state: $..first
+                    elif state == 'a':
+                        seenletters = True
+                        $..word
+                    elif state == '0': $..number
+                    elif state == 'a.':
+                        seenletters = True
+                        $..dotted
+                    elif state == '0.': $..decimal
+                } => {
+                    if not nextchar: $..end
+                    elif not state: $..first
+                    elif state == 'a':
+                        # If we've already started reading a word, we keep reading
+                        # letters until we find something that's not part of a word.
+                        seenletters = True
+                        $..word
+                    elif state == '0': $..number
+                    elif state == 'a.':
+                        # If we've seen some letters and a dot separator, continue
+                        # parsing, and the tokens will be broken up later.
+                        seenletters = True
+                        $..dotted
+                    elif state == '0.': $..decimal
+                }
+                add comment "# If we've already started reading a number, we keep reading\n# numbers until we find something that doesn't fit." before { if nextchar in numchars: … }
+                add comment "# If we've seen at least one dot separator, keep going, we'll\n# break up the tokens later." before { if nextchar == '.' or nextchar in numchars: … }
+            }
+        }
+        step "A comment in `_parse` says that the `split` line makes the tokens." {
+            in fn _parse {
+                add comment "# Splits the timestr into tokens" after { l = _timelex.split(timestr) }
+            }
+        }
+    }
+}

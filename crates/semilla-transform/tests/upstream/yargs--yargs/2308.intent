@@ -1,0 +1,57 @@
+step "A coerce result now goes only to the names that are already in argv. These names are the coerced key and its aliases. This keeps the variations that the parser configuration removed out of the result." {
+    file "lib/yargs-factory.ts" {
+        in fn coerce in class YargsInstance {
+            step "The single key, after array and object input is handled, gets the name coerceKey. The registration passes the same value as before." {
+                add { const coerceKey = keys; } before { this.#options.key[keys] = true; }
+                replace { this.#options.key[keys] } => { this.#options.key[coerceKey] }
+                text "by \"keys\"" => "by \"coerceKey\""
+                replace { addCoerceMiddleware($callback, keys) } => { addCoerceMiddleware($callback, coerceKey) }
+            }
+            step "The middleware collects coerceKey and its aliases, and keeps the names that argv has as own properties. It skips coerce only when argv has none of them. Before, it skipped when argv did not have the key itself, even if an alias or camel-case form was there." {
+                remove { let aliases: Dictionary<string[]>; }
+                replace {
+                    // Skip coerce logic if related arg was not provided
+                    const shouldCoerce = Object.prototype.hasOwnProperty.call(argv, keys);
+                } => {
+                    // Narrow down the possible keys to the ones present in argv.
+                    const coerceKeyAliases = yargs.getAliases()[coerceKey] ?? [];
+                    const argvKeys = [coerceKey, ...coerceKeyAliases].filter(key =>
+                        Object.prototype.hasOwnProperty.call(argv, key)
+                    );
+                }
+                replace { !shouldCoerce } => { argvKeys.length === 0 }
+                add comment "// Skip coerce if nothing to coerce." before { if (!shouldCoerce) { … } }
+            }
+            step "The coerce callback now receives the value of the first name found. The key itself comes first when argv has it." {
+                remove { aliases = yargs.getAliases(); }
+                replace { value(argv[keys]) } => { value(argv[argvKeys[0]]) }
+            }
+            step "The result replaces the value of each name found. Before, it also wrote each alias, present or not, unless strip-aliased was true. The middleware no longer reads that setting." {
+                replace { argv[keys] = result; } => {
+                    argvKeys.forEach(key => {
+                        argv[key] = result;
+                    });
+                }
+                remove { const stripAliased = …; }
+                remove { if (aliases[keys] && stripAliased !== true) { … } }
+            }
+        }
+    }
+}
+
+step "New tests check the coerced values in argv for aliases, camel-case forms and parser settings." {
+    file "test/yargs.cjs" {
+        step "With default settings, the key and its alias, or its camel-case form, both hold the uppercased value." {
+            add { it('argv includes coerced aliases', …); }
+            add { it('argv includes coerced camelCase', …); }
+        }
+        step "With strip-dashed, argv has no foo-foo, but fooFoo still holds the coerced value. The first case registers coerce with .coerce() and passes --foo-foo. The second case passes -f and also checks the alias f." {
+            add { it('coerce still works when key used for coerce is not explicitly present in argv', …); }
+            add { it('argv does not include stripped dashes', …); }
+        }
+        step "With strip-aliased, the alias f stays absent while foo-foo and fooFoo hold the result. With camel-case-expansion off, fooFoo stays absent while foo-foo and f hold it." {
+            add { it('argv does not include stripped aliases', …); }
+            add { it('argv does not include disabled camel-case-expansion', …); }
+        }
+    }
+}

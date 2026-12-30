@@ -1,0 +1,29 @@
+step "Keep a `config` object on each route's store, so that code with access to the store can read route properties. A handler reads it as `reply.store.config`." {
+    file "fastify.js" {
+        step "`Store` takes a new last parameter, `config`, and saves it as `this.config`." {
+            in fn Store {
+                add { config } after { preHandler }
+                add { this.config = config }
+            }
+        }
+        step "`route` uses `opts.config`, or a new empty object when that value is falsy. It sets `url` to the route path with its prefix and passes the object to `Store`. This overwrites a `url` key of the caller. It also changes the caller's object, so routes that share one object all read the `url` set last." {
+            in fn route {
+                add { const config = opts.config || {} }
+                add { config.url = url }
+                add { config } after { [] }
+            }
+        }
+    }
+}
+
+step "The shorthand methods, such as `fastify.get`, now pass `options.config` on to `route`. Without this, a `config` given to a shorthand method does not reach the store." {
+    file "fastify.js" {
+        in fn _route {
+            add { config: options.config }
+        }
+    }
+}
+
+step "A new test registers three routes whose handler sends `reply.store.config` back as JSON. `/get` uses `fastify.get` and `/route` uses `fastify.route`, each with a copy of `{ value1: 'foo', value2: true }`. `/no-config` passes no `config`. Each request expects status 200 and those values, if given, plus the route's `url`." {
+    add file "test/store-config.test.js"
+}

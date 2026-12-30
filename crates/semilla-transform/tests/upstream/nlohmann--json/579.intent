@@ -1,0 +1,73 @@
+step "Code can now compare the `first` and `second` members of an `iterator_wrapper` element with a value such as `\"A\"`. It can also assign to `second`. The new operators call `key()` for `first` and `value()` for `second`." {
+    file "src/json.hpp" {
+        step "`i.first == x` and `i.first != x` compare the string from `key()` with `x`. Before, `first` had only a conversion to `string_t`, so `i.first == \"A\"` did not compile. `first` gets no assignment operator, so a key stays read-only." {
+            in class iterator_key_property {
+                replace {
+                    operator typename basic_json::string_t() const
+                    $body
+                } => {
+                    operator typename basic_json::string_t() const
+                    $body
+
+                    /// equal operator (calls key())
+                    template<typename KeyType>
+                    bool operator==(const KeyType& key) const
+                    {
+                        return proxy.key() == key;
+                    }
+
+                    /// not equal operator (calls key())
+                    template<typename KeyType>
+                    bool operator!=(const KeyType& key) const
+                    {
+                        return proxy.key() != key;
+                    }
+                }
+            }
+        }
+        step "`i.second == x` and `i.second != x` compare the JSON value from `value()` with `x`. `i.second = x` assigns `x` through the reference from `value()`, so it changes the element in the container. Before, `i.second = json(11)` did not compile, because `second` had no assignment operator for a value. For a const container, `value()` returns a const reference, so the assignment still does not compile." {
+            in class iterator_value_property {
+                replace {
+                    operator typename IteratorType::reference() const
+                    $body
+                } => {
+                    operator typename IteratorType::reference() const
+                    $body
+
+                    /// equal operator (calls value())
+                    template<typename ValueType>
+                    bool operator==(const ValueType& value) const
+                    {
+                        return proxy.value() == value;
+                    }
+
+                    /// not equal operator (calls value())
+                    template<typename ValueType>
+                    bool operator!=(const ValueType& value) const
+                    {
+                        return proxy.value() != value;
+                    }
+
+                    /// assignment operator (calls value())
+                    template<typename ValueType>
+                    iterator_value_property<ProxyType>& operator=(const ValueType& value)
+                    {
+                        proxy.value() = value;
+                        return *this;
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "A new test file covers `iterator_wrapper` through `first` and `second`." {
+    step "The test case repeats the `iterator_wrapper` test with `i.first` for `i.key()` and `i.second` for `i.value()`. It loops over mutable and const objects, arrays, and primitives, by value and by reference. The `auto&` loops over mutable containers also assign to `i.second` and check that the container changed. No check uses `!=` on `first` or `second`." {
+        add file "test/src/unit-iterator_wrapper_first_second.cpp"
+    }
+    step "CMake compiles the new file into the unit test program. The `SOURCES` list in `test/Makefile` does not name the new file, so the `json_unit` program of that Makefile omits this test. `make check` in `test` finds the file by a wildcard and runs it." {
+        file "test/CMakeLists.txt" changed {
+            insert "    \"src/unit-iterator_wrapper_first_second.cpp\"\n" before "    \"src/unit-iterators1.cpp\"\n"
+        }
+    }
+}

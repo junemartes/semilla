@@ -1,0 +1,51 @@
+step "`DataSizeUnit.convert` now returns the clamped value when a result does not fit in a `long`. Before, a bit count outside the `long` range wrapped silently, so 2^31 gibibytes converted to 0 bytes. All `DataSize.toXxx` accessors use this method. Before, `@DataSizeRange` without `max` rejected normal sizes, because its default bound wrapped to a negative number." {
+    step "`convert` detects the overflow of the bit count with `Math.multiplyExact`. It then computes the result again with `BigInteger`, so a conversion to a coarser unit can still be exact. A result outside the `long` range becomes `Long.MIN_VALUE` or `Long.MAX_VALUE`. So `DataSize.compareTo` treats two sizes in different units as equal when both clamp to the same limit in bytes." {
+        file "dropwizard-util/src/main/java/io/dropwizard/util/DataSizeUnit.java" {
+            add { import java.math.BigInteger; }
+            add { private static final BigInteger MIN_LONG … MAX_LONG = …; } before { private final long bits; }
+            in fn convert {
+                replace { return (size * unit.bits) / bits; } => {
+                    try {
+                        return Math.multiplyExact(size, unit.bits) / bits;
+                    } catch (ArithmeticException tooManyBitsForALong) {
+                        // The bit count overflowed, but the converted size may still be representable when
+                        // converting to a coarser unit, so redo the scaling in arbitrary precision.
+                        final BigInteger converted = BigInteger.valueOf(size)
+                                .multiply(BigInteger.valueOf(unit.bits))
+                                .divide(BigInteger.valueOf(bits));
+                        if (converted.compareTo(MAX_LONG) > 0) {
+                            return Long.MAX_VALUE;
+                        }
+                        if (converted.compareTo(MIN_LONG) < 0) {
+                            return Long.MIN_VALUE;
+                        }
+                        return converted.longValue();
+                    }
+                }
+            }
+        }
+    }
+    step "The Javadoc of `convert` now documents the clamping and compares it to `TimeUnit`." {
+        file "dropwizard-util/src/main/java/io/dropwizard/util/DataSizeUnit.java" {
+            doc fn convert
+        }
+    }
+}
+
+step "New tests in `DataSizeUnitTest` check conversions whose bit count does not fit in a `long`." {
+    file "dropwizard-util/src/test/java/io/dropwizard/util/DataSizeUnitTest.java" {
+        add { import org.junit.jupiter.api.Test; }
+        step "This test expects exact results for three conversions. They are 2^31 gibibytes to bytes, and `Long.MAX_VALUE` from bytes to kibibytes and from kibibytes to pebibytes." {
+            add fn convertsSizesWhoseBitCountDoesNotFitInALong
+        }
+        step "This test converts `Long.MAX_VALUE` and `Long.MIN_VALUE` pebibytes to bytes. It expects `Long.MAX_VALUE` and `Long.MIN_VALUE`." {
+            add fn saturatesSizesThatDoNotFitInALong
+        }
+    }
+}
+
+step "A new validator test sets `tooBig` to 2^31 gibibytes and all other fields to valid values. It expects exactly one violated property, `tooBig`, which has a 30 kilobyte maximum. Before the fix, this size converted to 0 bytes and passed that maximum." {
+    file "dropwizard-validation/src/test/java/io/dropwizard/validation/DataSizeValidatorTest.java" {
+        add fn returnsAnErrorForASizeWhoseBitCountDoesNotFitInALong
+    }
+}

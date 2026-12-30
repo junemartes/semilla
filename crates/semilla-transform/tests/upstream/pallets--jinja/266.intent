@@ -1,0 +1,23 @@
+step "`FileSystemLoader` gets a `followlinks` option, so `list_templates` can list templates inside symlinked directories. The default `False` keeps the old listing, which does not enter these directories." {
+    file "jinja2/loaders.py" {
+        step "The constructor takes `followlinks` as a new last argument with default `False`. It stores the value in `self.followlinks`." {
+            in fn __init__ in class FileSystemLoader {
+                add { followlinks=False }
+                add { self.followlinks = followlinks }
+            }
+        }
+        step "`list_templates` passes `self.followlinks` to `os.walk` for each search path. `get_source` does not read the option and still opens templates through symlinks, so only the listing changes." {
+            in fn list_templates in class FileSystemLoader {
+                move { os.walk(searchpath) } => { walk_dir } to let walk_dir before { for dirpath, dirnames, filenames in … : … } {
+                    replace { os.walk(searchpath) } => { os.walk(searchpath, followlinks=self.followlinks) }
+                }
+            }
+        }
+    }
+}
+
+step "The class docstring shows how to pass `followlinks=True` and marks the parameter as added in `2.8+`. It also changes `given order:` to `given order::`, which starts a literal block for the examples." {
+    file "jinja2/loaders.py" {
+        doc class FileSystemLoader
+    }
+}

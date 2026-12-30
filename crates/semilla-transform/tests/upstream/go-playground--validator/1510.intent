@@ -1,0 +1,32 @@
+step "RegisterDefaultTranslations for English now registers messages for alphaspace, alphanumspace, alphaunicode and alphanumunicode. Before, these tags had no English message, so Translate returned the untranslated error text." {
+    step "Each of the four entries gives its tag a fixed message that names the field. The entries do not override a translation that the translator already has for the tag. In that case, the registration stops with an error." {
+        file "translations/en/en.go" {
+            add { { tag: "alphaspace", … }, { tag: "alphanumspace", … }, { tag: "alphaunicode", … }, { tag: "alphanumunicode", … }, }
+        }
+    }
+    step "TestTranslations gets one struct field for each of the four tags. The test does not set these fields, so each empty string fails its validation. It then expects the new English message for each field." {
+        file "translations/en/en_test.go" {
+            add { AlphaSpaceString string `validate:"alphaspace"`; AlphaNumSpaceString string `validate:"alphanumspace"`; AlphaUnicodeString string `validate:"alphaunicode"`; AlphaNumUnicodeString string `validate:"alphanumunicode"` }
+            add { { ns: "Test.AlphaSpaceString", … }, { ns: "Test.AlphaNumSpaceString", … }, { ns: "Test.AlphaUnicodeString", … }, { ns: "Test.AlphaNumUnicodeString", … }, }
+        }
+    }
+}
+
+step "RegisterDefaultTranslations for Korean also registers messages for the same four tags. The pull request text names only the English files." {
+    step "Each of the four Korean entries names the field and does not override an existing translation. The two Unicode messages use the word 문자 (characters or letters), not 알파벳 (alphabet)." {
+        file "translations/ko/ko.go" {
+            add { { tag: "alphaspace", … }, { tag: "alphanumspace", … }, { tag: "alphaunicode", … }, { tag: "alphanumunicode", … }, }
+        }
+    }
+    step "TestTranslations gets one struct field for each of the four tags. It sets the two alphabetic fields to \"abc3\", which fails because of the digit. It sets the two alphanumeric fields to \"abc!\", which fails because of the \"!\"." {
+        file "translations/ko/ko_test.go" {
+            add { AlphaSpaceString string `validate:"alphaspace"`; AlphaNumSpaceString string `validate:"alphanumspace"`; AlphaUnicodeString string `validate:"alphaunicode"`; AlphaNumUnicodeString string `validate:"alphanumunicode"` }
+            add { test.AlphaSpaceString = "abc3" … test.AlphaNumUnicodeString = "abc!" }
+        }
+    }
+    step "The test expects the new Korean message for each of the four fields." {
+        file "translations/ko/ko_test.go" {
+            add { { ns: "Test.AlphaSpaceString", … }, { ns: "Test.AlphaNumSpaceString", … }, { ns: "Test.AlphaUnicodeString", … }, { ns: "Test.AlphaNumUnicodeString", … }, }
+        }
+    }
+}

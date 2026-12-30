@@ -1,0 +1,25 @@
+step "Decoding a timestamp into a `time_point` with an integer rep now checks the range of the seconds and of each sum. Before, the addition could overflow a signed integer, which is undefined behavior. With an unsigned rep, a negative `std::chrono::seconds` value now throws `std::underflow_error`. The nanosecond `duration_cast<Duration>` stays unchecked, so a negative part can still wrap an unsigned rep." {
+    step "New `checked_add` overloads throw `std::overflow_error` or `std::underflow_error` when an integer-rep scaling or sum is out of range. A `static_assert` rejects a `Duration` that cannot hold `d` exactly. The scale factor is cast to the rep unchecked, so a too narrow rep truncates it. Floating-point reps, selected by `treat_as_floating_point`, keep a plain `tp += d`." {
+        file "include/msgpack/v1/adaptor/cpp11/chrono.hpp" {
+            add { template <…> void checked_add(…, std::false_type) … template <…> void checked_add(std::chrono::time_point<Clock, Duration>& tp, std::chrono::duration<Rep, Period> d) }
+        }
+    }
+    step "Each decode addition in the `as` and `convert` adaptors now goes through `checked_add`, for timestamp 32, 64 and 96. When `convert` throws, the target keeps its old value, because `v = tp` runs after all additions." {
+        file "include/msgpack/v1/adaptor/cpp11/chrono.hpp" {
+            rewrite { tp += $d; } => { detail::checked_add(tp, $d); }
+        }
+    }
+}
+
+step "Two new tests expect an exception from both `as` and `convert` for timestamps out of range." {
+    step "`system_clock_out_of_range` decodes timestamp 96 into `system_clock::time_point`. It expects `std::overflow_error` for `INT64_MAX` seconds and `std::underflow_error` for `INT64_MIN` seconds." {
+        file "test/msgpack_cpp11.cpp" {
+            add { BOOST_AUTO_TEST_CASE(system_clock_out_of_range) { … } } after { BOOST_AUTO_TEST_CASE(system_clock_picoseconds) { … } }
+        }
+    }
+    step "`system_clock_picoseconds_out_of_range` decodes timestamp 32 with `UINT32_MAX` seconds into a picosecond `time_point`. It expects `std::overflow_error`." {
+        file "test/msgpack_cpp11.cpp" {
+            add { BOOST_AUTO_TEST_CASE(system_clock_picoseconds_out_of_range) { … } } before { BOOST_AUTO_TEST_CASE(system_clock_impl_min) { … } }
+        }
+    }
+}

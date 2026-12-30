@@ -1,0 +1,338 @@
+step "Model values live only in `__values__`, and assignment to a model attribute is checked. Before, `m.b = 20` changed an instance attribute but not `__values__`. The new option `allow_mutation = False` makes assignment fail." {
+    step "`allow_mutation` defaults to `True`, so assignment to a declared field stays possible by default." {
+        file "pydantic/main.py" { in class BaseConfig { add { allow_mutation = True } } }
+        file "docs/examples/config.py" { add { allow_mutation = True } }
+    }
+    step "`__setattr__` replaces the public method `setattr`, which no longer exists. An unknown name still raises `ValueError` unless `allow_extra` is set. With `allow_mutation = False`, each name that passes this check raises `TypeError`. An accepted value goes into `__values__` without validation." {
+        file "pydantic/main.py" {
+            in fn setattr in class BaseModel {
+                replace { def setattr(self, name, value): $..body } => { def __setattr__(self, name, value): $..body }
+                remove { """
+        alternative to setattr() which checks the field exists and updates __values__.
+
+        This exists instead of overriding __setattr__ as that seems to cause a universal 10% slow down.
+        """ }
+                replace {
+                    if $c:
+                        $..b
+                    setattr(self, name, value)
+                } => {
+                    if $c:
+                        $..b
+                    elif not self.config.allow_mutation:
+                        raise TypeError(f'"{self.__class__.__name__}" is immutable and does not support item assignment')
+                }
+            }
+        }
+    }
+    step "The constructor stores the result of `_process_values` in the slot `__values__`. It calls `object.__setattr__` to bypass the checks of the new `__setattr__`. A subclass without its own `__slots__` still has a `__dict__`, but the model no longer writes the values there. `copy.copy`, `copy.deepcopy`, and `pickle.loads` of a model now raise `RecursionError`." {
+        file "pydantic/main.py" {
+            in class BaseModel { add { __slots__ = '__values__', } }
+            in fn __init__ in class BaseModel {
+                replace { **values } => { **data }
+                replace {
+                    self.__values__ = OrderedDict()
+                    self.__errors__ = OrderedDict()
+                    self._process_values(values)
+                } => {
+                    object.__setattr__(self, '__values__', self._process_values(data))
+                }
+            }
+        }
+    }
+    step "`__getattr__` reads a name from `__values__` when the normal lookup finds nothing. An unknown name raises `AttributeError`. A field with the name of a model method, such as `values`, now returns the method. If `__values__` is not set, as after `Model.__new__(Model)`, a read of a field recurses until `RecursionError`." {
+        file "pydantic/main.py" { in class BaseModel { add fn __getattr__ } }
+    }
+    step "The metaclass no longer keeps field defaults as class attributes, which would hide `__getattr__`. For a field `b` with a default, `Model.b` on the class now raises `AttributeError`. Before, it returned the default." {
+        file "pydantic/main.py" {
+            in fn __new__ in class MetaModel {
+                replace {
+                    namespace.update(
+                        config=config,
+                        __fields__=fields,
+                    )
+                } => {
+                    new_namespace = {
+                        'config': config,
+                        '__fields__': fields,
+                        **{n: v for n, v in namespace.items() if n not in fields}
+                    }
+                }
+                replace { super().__new__(mcs, name, bases, namespace) } => { super().__new__(mcs, name, bases, new_namespace) }
+            }
+        }
+    }
+    step "The existing tests assign with `m.b = 20` and `m.c = 20` instead of `m.setattr(…)`. The unknown name `c` must still raise `ValueError`. That test now declares its own `UltraSimpleModel` with the same fields." {
+        file "tests/test_main.py" {
+            in fn test_set_attr { replace { m.setattr('b', 20) } => { m.b = 20 } }
+            in fn test_set_attr_invalid { replace { m.setattr('c', 20) } => { m.c = 20 } }
+            copy class UltraSimpleModel to UltraSimpleModel in fn test_set_attr_invalid
+        }
+    }
+    step "`test_not_immutability` assigns the field `a` with `allow_mutation = True`. `test_immutability` expects `TypeError` for the same assignment with `allow_mutation = False`. Both expect `ValueError` for the unknown field `b`." {
+        file "tests/test_main.py" {
+            add fn test_not_immutability
+            add fn test_immutability
+        }
+    }
+}
+
+step "A model with invalid data always raises `ValidationError`. The option `raise_exception` and the property `errors` are removed. A `Config` that still sets `raise_exception = False` gets no warning, and its model now raises." {
+    step "`raise_exception` is gone from the default configuration and from the documented options." {
+        file "pydantic/main.py" { in class BaseConfig { remove { raise_exception = True } } }
+        file "docs/examples/config.py" { remove { raise_exception = True } }
+    }
+    step "The property `errors` is removed, because a model with errors no longer exists. The errors are in `errors_raw` of the exception." {
+        file "pydantic/main.py" { remove fn errors in class BaseModel }
+    }
+    step "`_process_values` collects values and errors in local dictionaries. It raises when `errors` is not empty and returns the values otherwise. The rule for extra fields stays the same." {
+        file "pydantic/main.py" {
+            in fn _process_values {
+                step "The input parameter is now `input_data`, because `values` names the result." {
+                    replace { def _process_values(self, values): $..body } => { def _process_values(self, input_data: dict) -> OrderedDict: $..body }
+                    add comment "# noqa: C901" before { for name, field in self.__fields__.items(): … }
+                    replace { values.get(field.alias, MISSING) } => { input_data.get(field.alias, MISSING) }
+                    replace { values.keys() } => { input_data.keys() }
+                }
+                step "The results start empty for each call." {
+                    add { values = OrderedDict() … errors = OrderedDict() } before { for name, field in self.__fields__.items(): … }
+                }
+                step "An allowed extra value goes only into `values`. A forbidden extra field gets its error in `errors`." {
+                    replace { not self.config.ignore_extra or self.config.allow_extra } => { (not self.config.ignore_extra) or self.config.allow_extra }
+                    replace {
+                        value = values[field]
+                        self.__values__[field] = value
+                        setattr(self, field, value)
+                    } => { values[field] = input_data[field] }
+                    replace { self.__errors__[field] = EXTRA_ERROR } => { errors[field] = EXTRA_ERROR }
+                }
+                step "The final check no longer reads the configuration." {
+                    replace {
+                        if self.config.raise_exception and self.__errors__:
+                            raise ValidationError(self.__errors__)
+                    } => {
+                        if errors:
+                            raise ValidationError(errors)
+                    }
+                    add { return values } after { if self.config.raise_exception and self.__errors__: … }
+                }
+            }
+        }
+    }
+    step "The body of `_process_value` moves into the loop over the fields, and the method is removed." {
+        file "pydantic/main.py" {
+            inline fn _process_value into { self._process_value(name, field.alias, field, value) } {
+                step "The rule for a missing value stays the same. A required field gets an error. An optional field gets its default without validation. `validate_all` and `validate_always` still validate the default." {
+                    replace { self.__errors__[alias] = MISSING_ERROR } => { errors[field.alias] = MISSING_ERROR }
+                    replace {
+                        self.__values__[name] = field.default
+                        # could skip this if the attributes equals field.default, would it be quicker?
+                        setattr(self, name, field.default)
+                    } => { values[name] = field.default }
+                    replace { return } => { continue }
+                }
+                step "The validators of a field get the dictionary `values` instead of the model. A value that fails validation is still stored, so later validators can see it." {
+                    replace {
+                        value, errors = field.validate(value, self)
+                        if errors:
+                            self.__errors__[alias] = errors
+                        self.__values__[name] = value
+                        setattr(self, name, value)
+                    } => {
+                        values[name], errors_ = field.validate(value, values)
+                        if errors_:
+                            errors[field.alias] = errors_
+                    }
+                }
+            }
+        }
+    }
+    step "The test of `raise_exception = False` is removed with its model `ConfigModel`." {
+        file "tests/test_main.py" {
+            remove class ConfigModel
+            remove fn test_config_doesnt_raise
+        }
+    }
+    step "`test_nullable_strings_fails` compares `e.errors_raw` of the caught exception with the same JSON as before. It has no check that the exception occurs, so it also passes when nothing is raised." {
+        file "tests/test_main.py" {
+            in fn test_nullable_strings_fails {
+                remove class Config unlike class Config: "the new Config classes set allow_mutation in other tests; this one only set raise_exception"
+                replace {
+                    m = NoneCheckModel($..args)
+                    assert $text == json.dumps(pretty_errors(m.errors), $..opts)
+                } => {
+                    try:
+                        NoneCheckModel($..args)
+                    except ValidationError as e:
+                        assert $text == json.dumps(pretty_errors(e.errors_raw), $..opts)
+                }
+            }
+        }
+    }
+}
+
+step "A validator with more than one parameter receives `values`, `config`, and `field` as keywords instead of `model` and `field`. `values` holds the fields processed so far. A validator that requires `model` now raises `ConfigError` when the model class is created." {
+    step "The validation methods of `Field` pass the dictionary `values` down in place of the model." {
+        file "pydantic/fields.py" { in class Field { rename local model => values } }
+    }
+    step "Each field keeps the configuration of its class in `model_config`. An inherited field keeps the configuration of the parent class. A subclass that sets a new `max_anystr_length` or number limit no longer changes the check of inherited fields." {
+        step "The constructor takes `model_config`, with the default `None`." {
+            file "pydantic/fields.py" {
+                add { 'model_config' }
+                in fn __init__ in class Field {
+                    add { model_config: Any=None }
+                    add { self.model_config = model_config }
+                }
+            }
+        }
+        step "`infer` passes the configuration of the class to the field." {
+            file "pydantic/fields.py" { in fn infer { add { model_config=config } } }
+        }
+        step "Sub-fields and key fields get the same configuration. They are created with `self.__class__`, so a subclass of `Field` creates sub-fields of its own type." {
+            file "pydantic/fields.py" {
+                in fn _populate_sub_fields {
+                    rewrite { Field($..args) } => { self.__class__($..args, model_config=self.model_config) }
+                }
+            }
+        }
+    }
+    step "The signature check binds the three new keywords. The `ConfigError` text shows the new expected signature." {
+        file "pydantic/fields.py" {
+            in fn _get_validator_signature {
+                replace { signature.bind(1, model=2, field=3) } => { signature.bind(1, values=2, config=3, field=4) }
+                text "(value, *, model, field)" => "(value, *, values, config, field)"
+            }
+        }
+    }
+    step "`number_size_validator` reads its limits from `config` instead of `model.config`." {
+        file "pydantic/validators.py" {
+            in fn number_size_validator {
+                replace { def number_size_validator(v, model, **kwargs): $..body } => { def number_size_validator(v, config, **kwargs): $..body }
+                rewrite { model.config } => { config }
+            }
+        }
+    }
+    step "`anystr_length_validator` also reads its limits from `config`. Its error text still prints the maximum at both ends of the range." {
+        file "pydantic/validators.py" {
+            in fn anystr_length_validator {
+                replace { def anystr_length_validator(v, model, **kwargs): $..body } => { def anystr_length_validator(v, config, **kwargs): $..body }
+                rewrite { model.config } => { config }
+            }
+        }
+    }
+    step "`DSN.validate` reads the connection parts from `values` instead of `model.__values__`." {
+        file "pydantic/types.py" {
+            in fn validate in class DSN {
+                replace { model } => { values }
+                remove { d = model.__values__ }
+                replace { d.get(cls.prefix + f) } => { values.get(cls.prefix + f) }
+            }
+        }
+    }
+    step "The names of these parts move to the class attribute `DSN.fields`, which a subclass can override. The names and their order stay the same." {
+        file "pydantic/types.py" {
+            in class DSN {
+                add { fields = … }
+                in fn validate { replace { ('driver', 'user', 'password', 'host', 'port', 'name', 'query') } => { cls.fields } }
+            }
+        }
+    }
+}
+
+step "Validators that are instance methods, such as `validate_a(self, v)`, are no longer supported. They now raise `ConfigError` when the model class is created. Before, they were called with the model as `self`." {
+    step "The signature check no longer looks for a first parameter with the name `self`, and `BOUND_METHOD` is removed. Each validator that takes more than one parameter gets the keyword call." {
+        file "pydantic/fields.py" {
+            in class ValidatorSignature { remove { BOUND_METHOD = 3 } }
+            in fn _get_validator_signature {
+                replace {
+                    if list(signature.parameters)[0] == 'self':
+                        signature.bind(object(), 1)
+                        return ValidatorSignature.BOUND_METHOD
+                    elif $c:
+                        $..a
+                    else:
+                        $..b
+                } => {
+                    if $c:
+                        $..a
+                    else:
+                        $..b
+                }
+            }
+            in fn _validate_singleton {
+                replace {
+                    elif signature is ValidatorSignature.VALUE_KWARGS:
+                        v = validator(v, model=model, field=self)
+                    else:
+                        v = validator(model, v)
+                } => {
+                    else:
+                        # ValidatorSignature.VALUE_KWARGS
+                        v = validator(v, values=values, config=self.model_config, field=self)
+                }
+            }
+        }
+    }
+    step "`test_all_model_validator` becomes a comment with a TODO. No test covers the `validate_a_pre`, `validate_a`, and `validate_a_post` methods of a model now." {
+        file "tests/test_complex.py" {
+            remove fn test_all_model_validator
+            add comment "# TODO re-add when implementing better model validators\n# def test_all_model_validator():\n#     class OverModel(BaseModel):\n#         a: int = ...\n#\n#         def validate_a_pre(self, v):\n#             return f'{v}1'\n#\n#         def validate_a(self, v):\n#             assert isinstance(v, int)\n#             return f'{v}_main'\n#\n#         def validate_a_post(self, v):\n#             assert isinstance(v, str)\n#             return f'{v}_post'\n#\n#     m = OverModel(a=1)\n#     assert m.a == '11_main_post'" before { class SubModel(BaseModel): … }
+        }
+    }
+}
+
+step "`Field.infer` finds the settings of a field itself, from the `config` that the metaclass passes. A string setting still means an alias." {
+    step "The lookup moves from the two loops of the metaclass into `infer`." {
+        file "pydantic/main.py" {
+            in fn __new__ in class MetaModel {
+                move {
+                    field_config = config_fields.get(var_name)
+                    if isinstance(field_config, str):
+                        field_config = {'alias': field_config}
+                } to fn infer in class Field in file "pydantic/fields.py" {
+                    replace { config_fields.get(var_name) } => { config.fields.get(name) }
+                }
+                remove {
+                    field_config = config_fields.get(ann_name)
+                    if isinstance(field_config, str):
+                        field_config = {'alias': field_config}
+                }
+            }
+        }
+    }
+    step "The parameter `field_config` of `infer` becomes `config`. The metaclass passes the full configuration of the class." {
+        file "pydantic/main.py" { in fn __new__ in class MetaModel { rewrite { field_config=field_config } => { config=config } } }
+        file "pydantic/fields.py" { in fn infer { replace { class_validators, field_config } => { class_validators, config } } }
+    }
+    step "The default of `BaseConfig.fields` changes from `None` to `{}`, and the fallback for `None` is removed. A model with a field and `fields = None` in its `Config` now fails with `AttributeError` when the class is created. `docs/examples/config.py` still has this setting." {
+        file "pydantic/main.py" {
+            in class BaseConfig { replace { fields = None } => { fields = {} } }
+            in fn __new__ in class MetaModel { remove { config_fields = config.fields or {} } }
+        }
+    }
+}
+
+step "The benchmark script accepts the argument `pydantic-only`, which runs only the pydantic benchmark. Without it, all three benchmarks run, and pydantic now runs first instead of last. The script still imports the trafaret and Django REST framework benchmarks in both cases." {
+    file "benchmarks/run.py" {
+        add { import sys }
+        move { from test_trafaret import TestTrafaret } to after { from test_pydantic import TestPydantic }
+        replace { tests = [TestTrafaret, TestDRF, TestPydantic] } => {
+            if 'pydantic-only' in sys.argv:
+                tests = [TestPydantic]
+            else:
+                tests = [TestPydantic, TestTrafaret, TestDRF]
+        }
+    }
+}
+
+step "The version becomes the alpha release `0.3.0a1`. The release notes announce v0.3.0 without a date." {
+    file "pydantic/version.py" { replace { '0.2.1' } => { '0.3.0a1' } }
+    step "The notes list the immutable models, the removal of `setattr`, `raise_exception`, and instance method validators, and the Django REST framework benchmarks of #47. They do not mention the new validator keywords." {
+        file "HISTORY.rst" changed {
+            insert "v0.3.0 (TBC)\n............\n* immutable models via ``config.allow_mutation = False``, associated cleanup and performance improvement #44\n* ``setattr`` is removed as ``__setattr__`` is now intelligent #44\n* ``raise_exception`` removed, Models now always raise exceptions #44\n* instance method validators removed TODO\n* django-restful-framework benchmarks added #47\n\n" before "v0.2.1 (2017-06-07)\n"
+        }
+    }
+    step "The spelling word list of the docs accepts `django`." {
+        file "docs/spelling_wordlist.txt" changed { insert "django\n" before "ints\n" }
+    }
+}

@@ -1,0 +1,8 @@
+step "Change the text of both `ConfigError` messages for conflicting bounds in `ConstrainedNumberMeta`. Each message now starts with a lowercase `bounds` and has no final period. The strings are no longer f-strings, because they have no placeholders. The conditions stay: a constrained number class fails at creation with both `gt` and `ge`, or both `lt` and `le`." {
+    file "pydantic/types.py" {
+        in class ConstrainedNumberMeta {
+            replace { f'Bounds gt and ge cannot be specified at the same time.' } => { 'bounds gt and ge cannot be specified at the same time' }
+            replace { f'Bounds lt and le cannot be specified at the same time.' } => { 'bounds lt and le cannot be specified at the same time' }
+        }
+    }
+}

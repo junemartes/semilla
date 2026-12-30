@@ -1,0 +1,12 @@
+step "The demo backends call the C library `memset` instead of `NK_MEMSET`, which only the implementation part of Nuklear declares. This removes that obstacle to compiling a backend without `NK_IMPLEMENTATION`. A user's `NK_MEMSET` override no longer applies to these calls, which used `nk_memset` by default. The `NK_MEMSET` calls in `example/` stay." {
+    step "These five headers include `<string.h>` themselves, so the new `memset` calls have their declaration in the header." {
+        file "demo/glfw_opengl4/nuklear_glfw_gl4.h", "demo/sdl_opengl3/nuklear_sdl_gl3.h", "demo/sdl_opengles2/nuklear_sdl_gles2.h", "demo/x11_opengl2/nuklear_xlib_gl2.h", "demo/x11_opengl3/nuklear_xlib_gl3.h" {
+            rewrite { NK_MEMSET } => { memset }
+        }
+    }
+    step "These ten headers do not include `<string.h>`, so `memset` must be declared by an earlier include. The `sdl2surface_rawfb` demo's `main.c` gets `<string.h>` from the font baking code in `nuklear.h`. The `sdl2surface_rawfb`, `x11`, `x11_xft` and `x11_rawfb/nuklear_rawfb.h` backends still use `NK_ASSERT`. The public part of `nuklear.h` does not define it, so splitting can still break these backends." {
+        file "demo/glfw_opengl2/nuklear_glfw_gl2.h", "demo/glfw_opengl3/nuklear_glfw_gl3.h", "demo/sdl2surface_rawfb/sdl2surface_rawfb.h", "demo/sdl_opengl2/nuklear_sdl_gl2.h", "demo/sfml_opengl2/nuklear_sfml_gl2.h", "demo/sfml_opengl3/nuklear_sfml_gl3.h", "demo/x11/nuklear_xlib.h", "demo/x11_rawfb/nuklear_rawfb.h", "demo/x11_rawfb/nuklear_xlib.h", "demo/x11_xft/nuklear_xlib.h" {
+            rewrite { NK_MEMSET } => { memset }
+        }
+    }
+}

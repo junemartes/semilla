@@ -1,0 +1,11 @@
+step "Callers can now read the server cursor id of a `Cursor` through the new read-only `cursor_id` property, for manual cursor management. It returns `None` before the first query, else the id from the last server reply, where 0 means no open server cursor. `close` and reaching the limit do not reset the id, so it can name an already killed cursor. Its docstring points to `Connection.kill_cursors` for manual killing and marks it as added in 2.1.1+." {
+    file "pymongo/cursor.py" {
+        in class Cursor { add fn cursor_id }
+    }
+}
+
+step "The docstring of `Cursor.close` now says that the call closes and kills the cursor. The behavior of `close` does not change." {
+    file "pymongo/cursor.py" {
+        in class Cursor { doc fn close }
+    }
+}

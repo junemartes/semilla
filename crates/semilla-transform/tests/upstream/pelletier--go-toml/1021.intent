@@ -1,0 +1,330 @@
+step "AST nodes find each other by index in the parser's node slice, not by pointer arithmetic. The order of siblings and children stays the same for the nodes that the parser builds." {
+    step "`next` and `child` hold absolute `int32` indices, and -1 means none. They held offsets from the node itself, and 0 meant none. A node that a method returns also keeps a pointer to the slice that holds it." {
+        file "unstable/ast.go" {
+            in struct Node {
+                step "The fields change their type, and a new field holds the slice." {
+                    replace { next int } => { next int32 }
+                    replace { child int } => { child int32 }
+                    add { nodes *[]Node } after { child int }
+                }
+                step "One comment describes the new values, and the two notes about 0 go away." {
+                    doc field next
+                    comment "0 if last element" => ""
+                    comment "0 if no child" => ""
+                }
+            }
+        }
+    }
+    step "`Next` and `Child` index the slice and copy the slice pointer into the node that they return. So a read of the tree now writes to its nodes. On a zero `Node{}` made outside the parser both methods returned nil. They now panic, because index 0 no longer means none." {
+        file "unstable/ast.go" {
+            in fn Node.Next {
+                replace { n.next == 0 } => { n.next < 0 }
+                replace {
+                    ptr := unsafe.Pointer(n) // #nosec G103
+                    size := unsafe.Sizeof(Node{})
+                    return (*Node)(danger.Stride(ptr, size, n.next))
+                } => {
+                    next := &(*n.nodes)[n.next]
+                    next.nodes = n.nodes
+                    return next
+                }
+            }
+            in fn Node.Child {
+                replace { n.child == 0 } => { n.child < 0 }
+                replace {
+                    ptr := unsafe.Pointer(n) // #nosec G103
+                    size := unsafe.Sizeof(Node{})
+                    return (*Node)(danger.Stride(ptr, size, n.child))
+                } => {
+                    child := &(*n.nodes)[n.child]
+                    child.nodes = n.nodes
+                    return child
+                }
+            }
+        }
+    }
+    step "`Iterator` holds the slice pointer and an index in place of a node pointer. The loop `for it.Next()` visits the same nodes. `IsLast` on an empty iterator now returns true; before, it panicked on a nil node." {
+        file "unstable/ast.go" {
+            in struct Iterator {
+                add { nodes *[]Node }
+                add { idx int32 }
+                remove { node *Node }
+            }
+            step "`Next` returns false when the iterator has no slice or when the index is outside it." {
+                in fn Iterator.Next {
+                    add { if c.nodes == nil { return false } } before { if !c.started { … } else if c.node.Valid() { … } }
+                    replace { if c.node.Valid() { c.node = c.node.Next() } } => { if c.idx >= 0 { c.idx = (*c.nodes)[c.idx].next } }
+                    replace { return c.node.Valid() } => { return c.idx >= 0 && int(c.idx) < len(*c.nodes) }
+                }
+            }
+            step "`IsLast` tests for a negative `next`. `Node` still returns nil after the last element, and it sets the slice pointer of the node that it returns." {
+                in fn Iterator.IsLast { replace { c.node.next == 0 } => { c.nodes == nil || c.idx < 0 || (*c.nodes)[c.idx].next < 0 } }
+                in fn Iterator.Node {
+                    replace { return c.node } => {
+                        if c.nodes == nil || c.idx < 0 {
+                            return nil
+                        }
+                        n := &(*c.nodes)[c.idx]
+                        n.nodes = c.nodes
+                        return n
+                    }
+                }
+            }
+        }
+    }
+    step "`Key` and `Children` make iterators from indices. `Key` on a `KeyValue` with no child now panics with an error value, not a string. The panic for an unsupported kind now starts with `Key() is not supported`, not `key is not supported`." {
+        file "unstable/ast.go" {
+            in fn Node.Key {
+                replace {
+                    value := n.Child()
+                    if !value.Valid() {
+                        panic("KeyValue should have at least two children")
+                    }
+                    return Iterator{node: value.Next()}
+                } => {
+                    child := n.child
+                    if child < 0 {
+                        panic(errors.New("KeyValue should have at least two children"))
+                    }
+                    valueNode := &(*n.nodes)[child]
+                    return Iterator{nodes: n.nodes, idx: valueNode.next}
+                }
+                replace { "key is not supported on a %s" } => { "Key() is not supported on a %s" }
+            }
+            rewrite { Iterator{node: n.Child()} } => { Iterator{nodes: n.nodes, idx: n.child} }
+        }
+        file "unstable/ast.go" { add { "errors" } }
+    }
+    step "The builder writes the new links. Every pushed node starts with both links at -1, and `NodeAt` sets the slice pointer on the node that the parser returns." {
+        file "unstable/builder.go" {
+            in fn NodeAt {
+                replace { return $node } => {
+                    n := $node
+                    n.nodes = &b.tree.nodes
+                    return n
+                }
+            }
+            step "`PushAndChain`, `Chain`, and `AttachChild` store the target index. They stored the distance between the two nodes." {
+                in fn Push { add { n.next = -1 } add { n.child = -1 } }
+                in fn PushAndChain {
+                    add { n.next = -1 }
+                    add { n.child = -1 }
+                    replace { if $c { $link = newIdx - b.lastIdx } } => {
+                        if $c {
+                            $link = int32(newIdx) //nolint:gosec // TOML ASTs are small
+                        }
+                    }
+                }
+                in fn AttachChild {
+                    replace { { $link = int(child) - int(parent) } } => {
+                        {
+                            $link = int32(child) //nolint:gosec // TOML ASTs are small
+                        }
+                    }
+                }
+                in fn Chain {
+                    replace { { $link = int(to) - int(from) } } => {
+                        {
+                            $link = int32(to) //nolint:gosec // TOML ASTs are small
+                        }
+                    }
+                }
+            }
+            step "`root.Iterator` and `builder.Tree` go away. Nothing in the repository calls them." {
+                remove fn root.Iterator
+                remove fn builder.Tree
+            }
+        }
+    }
+    step "`ast.go` no longer imports `unsafe` and `internal/danger`." {
+        file "unstable/ast.go" { remove { "unsafe" } remove { "github.com/pelletier/go-toml/v2/internal/danger" } }
+    }
+}
+step "The parser computes byte ranges from slice lengths, not from slice addresses. The `Raw` ranges that it stores in nodes stay the same." {
+    step "`rangeOfToken` takes a token and the input that follows it. The offset is the document length minus both lengths. This is correct because the parser always holds a tail of the document." {
+        file "unstable/parser.go" { add fn rangeOfToken }
+    }
+    step "Each node with a `Raw` range now passes the token and the rest of the input." {
+        file "unstable/parser.go" {
+            rewrite { p.Range(raw) } => { p.rangeOfToken(raw, b) }
+            rewrite { p.Range(b[:$n]) } => { p.rangeOfToken(b[:$n], b[$n:]) }
+            replace { p.Range(data) } => { p.rangeOfToken(data, rest) }
+        }
+    }
+    step "The exported `Parser.Range` is now correct only for a slice that reaches the end of the input. For any other subslice it returns a wrong offset. For an unrelated slice it no longer panics, although its doc comment still promises that. The repository itself no longer calls it." {
+        file "unstable/parser.go" {
+            add fn subsliceOffset
+            in fn Range {
+                replace { danger.SubsliceOffset(p.data, b) } => { p.subsliceOffset(b) }
+                comment "#nosec G115" => "//nolint:gosec // TOML documents are small"
+            }
+        }
+    }
+    step "`Shape` passes the start and end offsets of the range directly to `positionAt`. This helper replaces `position`, which took a slice and found its offset by address. Line and column are counted as before." {
+        file "unstable/parser.go" {
+            move { func (p *Parser) Shape(r Range) Shape { … } } to before { func (p *Parser) position(b []byte) Position { … } } {
+                remove { raw := p.Raw(r) }
+                replace { p.position(raw) } => { p.positionAt(int(r.Offset)) }
+                replace { p.position(raw[r.Length:]) } => { p.positionAt(int(r.Offset + r.Length)) }
+            }
+            step "`positionAt` receives the offset as its parameter." {
+                rename fn position => positionAt
+                doc fn position
+                in fn position {
+                    replace { b []byte } => { offset int }
+                    remove { offset := danger.SubsliceOffset(p.data, b) }
+                }
+            }
+        }
+    }
+    step "`parser.go` no longer imports `internal/danger`." {
+        file "unstable/parser.go" { remove { "github.com/pelletier/go-toml/v2/internal/danger" } }
+    }
+}
+step "Strict mode finds a missing key in the document through the `Raw` ranges of its key parts. It used the addresses of their `Data` slices." {
+    step "The highlight goes from the first key part to the end of the last one. For a quoted key it now includes the outer quotes. A quoted key with an escape has `Data` outside the document, so the old address check panicked. Strict mode now reports such a key as missing." {
+        file "strict.go" {
+            replace { func keyLocation($..p) []byte { $..b } } => { func (s *strict) keyLocation($..p) []byte { $..b } }
+            in fn keyLocation {
+                replace {
+                    start := k.Node().Data
+                    end := k.Node().Data
+                } => {
+                    // Get the range from the first key to the last key.
+                    firstRaw := k.Node().Raw
+                    lastRaw := firstRaw
+                }
+                replace { end = k.Node().Data } => { lastRaw = k.Node().Raw }
+                replace { return danger.BytesRange(start, end) } => {
+                    // Compute the slice from the document using the ranges.
+                    start := firstRaw.Offset
+                    end := lastRaw.Offset + lastRaw.Length
+
+                    return s.doc[start:end]
+                }
+            }
+        }
+    }
+    step "`strict` keeps the document, because a range needs it. `Decoder.Decode` sets it to the same bytes that the parser reads. `MissingTable` and `MissingField` call `keyLocation` as a method." {
+        file "strict.go" {
+            in struct strict { add { doc []byte } }
+            rewrite { Highlight: keyLocation(node) } => { Highlight: s.keyLocation(node) }
+        }
+        file "unmarshaler.go" { in fn Decode { add { doc: b } } }
+    }
+    step "`keyLocation` needs no address arithmetic now, so the `internal/danger` import goes away." {
+        file "strict.go" { remove { "github.com/pelletier/go-toml/v2/internal/danger" } }
+    }
+}
+step "`wrapDecodeError` finds the highlight with a local `subsliceOffset`, which reads the slice addresses through `reflect`. A non-empty highlight inside the document gets the same position as before." {
+    step "An empty highlight now gives offset 0. The scanner uses one for errors at the end of the input, such as an unterminated string. These errors now report line 1, column 1, and show the first lines as context. Before, the address of the empty slice set the position." {
+        file "errors.go" {
+            add fn subsliceOffset
+            in fn wrapDecodeError { replace { danger.SubsliceOffset(document, de.Highlight) } => { subsliceOffset(document, de.Highlight) } }
+        }
+    }
+    step "The function still panics when a non-empty highlight starts outside the document. It no longer checks where the highlight ends. The doc comment gets a lower-case parameter name and a `nolint` line." {
+        file "errors.go" {
+            text "// Highlight needs" => "// highlight needs"
+            text "highlight can be freely deallocated." => "highlight can be freely deallocated.\n//\n//nolint:funlen"
+        }
+    }
+    step "`errors.go` imports `reflect` in place of `internal/danger`." {
+        file "errors.go" { add { "reflect" } remove { "github.com/pelletier/go-toml/v2/internal/danger" } }
+    }
+}
+step "The cache of struct field paths uses `reflect.Type` as its map key. It used `danger.TypeID`, the raw type pointer, to get a faster map lookup. The cached paths and the field lookup stay the same." {
+    file "unmarshaler.go" {
+        step "`structFieldPath` reads and writes the cache with the type itself." {
+            in fn structFieldPath {
+                rewrite { danger.TypeID } => { reflect.Type }
+                rewrite { danger.MakeTypeID(t) } => { t }
+            }
+        }
+        step "The comment on the cache variable names the new key type, and the `internal/danger` import goes away." {
+            comment "map[danger.TypeID]fieldPathsMap" => "// map[reflect.Type]fieldPathsMap"
+            remove { "github.com/pelletier/go-toml/v2/internal/danger" }
+        }
+    }
+}
+step "`TestEntrySize` gets the size of `entry` from `reflect` instead of `unsafe.Sizeof`. The limit stays at 48 bytes." {
+    file "internal/tracker/seen_test.go" {
+        step "The test computes the size one time and uses it in the check and in the message." {
+            in fn TestEntrySize {
+                add { entrySize := int(reflect.TypeOf(entry{}).Size()) }
+                rewrite { int(unsafe.Sizeof(entry{})) } => { entrySize }
+            }
+        }
+        step "The imports follow: `reflect` comes in and `unsafe` goes out." {
+            add { "reflect" }
+            remove { "unsafe" }
+        }
+    }
+}
+step "The package `internal/danger` is deleted, and the module no longer imports `unsafe`. The message gives maintenance and portability as reasons, and reports decode benchmarks that are 4 to 9 % slower. The tests of the package go too, including the cases that must panic. No new test calls either `subsliceOffset` function directly." {
+    remove file "internal/danger/danger.go"
+    remove file "internal/danger/typeid.go"
+    remove file "internal/danger/danger_test.go"
+}
+step "New tests cover error positions and AST navigation through the public API." {
+    step "Both tests decode numbers with a double underscore. They check the exact row, but only a minimum column of 5. No case has an error at the end of the input." {
+        file "errors_test.go" {
+            step "`TestDecodeError_DuplicateContent` expects row 2 for `b = 3__4`. Its comment says that line 1 has `1__2`, but line 1 is `a = 1`, so the document has no duplicate content." {
+                add fn TestDecodeError_DuplicateContent
+            }
+            step "`TestDecodeError_Position` puts the error on line 1, 2, and 3." {
+                add fn TestDecodeError_Position
+            }
+        }
+    }
+    step "The parser tests check the index links." {
+        file "unstable/parser_test.go" {
+            step "`TestIterator_IsLast` expects three elements in `[1, 2, 3]`, and `IsLast` true for exactly one of them." {
+                add fn TestIterator_IsLast
+            }
+            step "`TestNodeChaining` expects the key parts `a`, `b`, `c` in this order for `a.b.c = 1`." {
+                add fn TestNodeChaining
+            }
+            step "`TestMultipleExpressions` expects the keys of three top-level lines in order, and no parser error." {
+                add fn TestMultipleExpressions
+            }
+        }
+    }
+}
+step "Small edits in `errors.go` change no result." {
+    file "errors.go" {
+        step "`StrictMissingError.Unwrap` fills a slice of the final length by index instead of with `append`." {
+            in fn Unwrap {
+                replace { make([]error, 0, $n) } => { make([]error, $n) }
+                replace { errs = append(errs, $e) } => { errs[i] = $e }
+            }
+        }
+        step "`positionAtEnd` returns its named results with a bare `return`. The doc comment of `Key` has new words." {
+            in fn positionAtEnd { replace { return row, column } => { return } }
+            doc type Key
+        }
+    }
+}
+step "`nolint` comments turn off the length, complexity, and nesting linters at long functions. They do not change behavior." {
+    step "Six parser functions and one `if` in `parseMultilineBasicString` get a comment." {
+        file "unstable/parser.go" {
+            step "These three functions turn off the length and the cyclomatic complexity linters." {
+                add comment "//nolint:cyclop,funlen" before { func (p *Parser) parseVal(b []byte) (reference, []byte, error) { … } }
+                add comment "//nolint:funlen,cyclop" before { func (p *Parser) parseValArray(b []byte) (reference, []byte, error) { … } }
+                add comment "//nolint:funlen,cyclop" before { func (p *Parser) parseBasicString(b []byte) ([]byte, []byte, []byte, error) { … } }
+            }
+            step "`parseIntOrFloatOrDateTime` turns off only the cyclomatic complexity linter." {
+                add comment "//nolint:cyclop" before { func (p *Parser) parseIntOrFloatOrDateTime(b []byte) (reference, []byte, error) { … } }
+            }
+            step "These two functions also turn off the cognitive complexity linter. The escape branch turns off the nesting linter." {
+                add comment "//nolint:funlen,gocognit,cyclop" before { func (p *Parser) parseMultilineBasicString(b []byte) ([]byte, []byte, []byte, error) { … } }
+                add comment "//nolint:funlen,gocognit,cyclop" before { func (p *Parser) scanIntOrFloat(b []byte) (reference, []byte, error) { … } }
+                in fn parseMultilineBasicString { add comment "//nolint:nestif" before { if c == '\\' { … } else { … } } }
+            }
+        }
+    }
+    step "Two table tests turn off the length linter." {
+        file "errors_test.go" { add comment "//nolint:funlen" before { func TestDecodeError(t *testing.T) { … } } }
+        file "unstable/parser_test.go" { add comment "//nolint:funlen" before { func TestParser_AST(t *testing.T) { … } } }
+    }
+}

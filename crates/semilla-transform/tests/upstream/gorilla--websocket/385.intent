@@ -1,0 +1,26 @@
+step "Add a test that fails when the client reads or writes handshake data with no deadline on the connection. The change adds only test code." {
+    file "client_server_test.go" {
+        step "`requireDeadlineNetConn` wraps a `net.Conn` and keeps one flag for the read deadline and one for the write deadline." {
+            add struct requireDeadlineNetConn
+        }
+        step "`SetDeadline` sets both flags for a non-zero time and clears both for the zero time. It passes the time to the wrapped connection." {
+            add fn SetDeadline
+        }
+        step "`SetReadDeadline` and `SetWriteDeadline` each update only their own flag. Both call `SetDeadline` on the wrapped connection, so the real connection gets the time for both directions." {
+            add fn SetReadDeadline
+            add fn SetWriteDeadline
+        }
+        step "`Write` and `Read` stop the test with `t.Fatalf` when the flag for that direction is not set. Otherwise they call the wrapped connection." {
+            add fn Write
+            add fn Read
+        }
+        step "`Close`, `LocalAddr` and `RemoteAddr` only call the wrapped connection." {
+            add fn Close
+            add fn LocalAddr
+            add fn RemoteAddr
+        }
+        step "`TestHandshakeTimeout` dials the test server with a copy of `cstDialer`, which has a 30 second `HandshakeTimeout`. Its `NetDial` wraps the client connection, so the test does not check server deadlines. It fails on a dial error, but it does not check that an expired deadline stops the handshake." {
+            add fn TestHandshakeTimeout
+        }
+    }
+}

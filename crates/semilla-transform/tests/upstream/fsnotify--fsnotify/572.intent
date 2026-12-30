@@ -1,0 +1,242 @@
+step "Add the public function `NewBufferedWatcher(sz uint)` to each backend. It creates a Watcher whose `Events` channel holds up to `sz` events that nobody has read yet. `NewWatcher()` keeps its signature and its buffer size on each platform. The `Errors` channel stays unbuffered." {
+    step "On inotify, kqueue, and FEN, the setup code of `NewWatcher()` moves into `NewBufferedWatcher()`, which passes `sz` to the `Events` channel. `NewWatcher()` now calls it with 0, so its channel stays unbuffered. On FEN, a failure to create the event port still gives an error that starts with `fsnotify.NewWatcher:`, also from the new function." {
+        step "The setup code moves. The new functions create the same kernel objects and start the same goroutine as before." {
+            file "backend_inotify.go" {
+                move { fd, errno := unix.InotifyInit1(…) … return w, nil } => { return NewBufferedWatcher(0) } to fn NewBufferedWatcher
+            }
+            file "backend_kqueue.go" {
+                move { kq, closepipe, err := newKqueue() … return w, nil } => { return NewBufferedWatcher(0) } to fn NewBufferedWatcher
+            }
+            file "backend_fen.go" {
+                move { w := &Watcher{…} … return w, nil } => { return NewBufferedWatcher(0) } to fn NewBufferedWatcher
+            }
+        }
+        step "In the moved code, the `Events` channel gets the capacity `sz`. Before, it had no buffer." {
+            file "backend_inotify.go", "backend_kqueue.go", "backend_fen.go" {
+                rewrite { make(chan Event) } => { make(chan Event, sz) }
+            }
+        }
+    }
+    step "On Windows, the `Events` channel already had a fixed buffer of 50 events. `NewWatcher()` now passes 50 to `NewBufferedWatcher()`, so its default does not change. A caller of `NewBufferedWatcher()` can select a smaller buffer than this default, also 0." {
+        file "backend_windows.go" {
+            move { port, err := windows.CreateIoCompletionPort(…) … return w, nil } => { return NewBufferedWatcher(50) } to fn NewBufferedWatcher {
+                replace { make(chan Event, 50) } => { make(chan Event, sz) }
+            }
+        }
+    }
+    step "On platforms with no backend, `NewBufferedWatcher()` ignores `sz` and calls `NewWatcher()`. It thus returns a nil Watcher and the error `fsnotify not supported on the current platform`." {
+        file "backend_other.go" { add fn NewBufferedWatcher }
+    }
+    step "The script `mkdoc.zsh` holds the doc comment of `NewBufferedWatcher()` and writes it into each backend file. The comment advises a larger kernel buffer where that is possible, instead of a large buffer in the Watcher." {
+        file "mkdoc.zsh" changed {
+            insert "newbuffered=$(<<EOF\n// NewBufferedWatcher creates a new Watcher with a buffered [Events] channel.\n//\n// The main use-case for this is situations with a very large number of events\n// where the kernel buffer size can't be increased (e.g. due to lack of\n// permissions). An unbuffered Watcher will perform better for almost all use\n// cases, and whenever possible you will be better off increasing the kernel\n// buffers instead of adding a large userspace buffer.\nEOF\n)\n\n" before "add=$(<<EOF\n"
+            insert "set-cmt '^func NewBufferedWatcher('         $newbuffered\n" after "set-cmt '^func NewWatcher('                 $new\n"
+        }
+    }
+}
+
+step "The docs now name the Windows buffer that `WithBufferSize()` sets: the buffer of `ReadDirectoryChangesW()`. This buffer is not the `Events` buffer of `NewBufferedWatcher()`. The code of `WithBufferSize()` and its 64K default do not change." {
+    step "The Windows notes of `Watcher` name `ReadDirectoryChangesW()` in each backend file." {
+        file "backend_fen.go", "backend_inotify.go", "backend_kqueue.go", "backend_other.go", "backend_windows.go" {
+            text "The default buffer size is 64K, which is the largest value that is guaranteed\nto work with SMB filesystems. If you have many events in quick succession\nthis may not be enough, and you will have to use [WithBufferSize] to increase\nthe value." => "The default ReadDirectoryChangesW() buffer size is 64K, which is the largest\nvalue that is guaranteed to work with SMB filesystems. If you have many\nevents in quick succession this may not be enough, and you will have to use\n[WithBufferSize] to increase the value."
+        }
+    }
+    step "The template in `mkdoc.zsh` gets the same text, so the next run of the script keeps it." {
+        file "mkdoc.zsh" changed {
+            replace "// The default buffer size is 64K, which is the largest value that is guaranteed\n// to work with SMB filesystems. If you have many events in quick succession\n// this may not be enough, and you will have to use [WithBufferSize] to increase\n// the value.\n" => "// The default ReadDirectoryChangesW() buffer size is 64K, which is the largest\n// value that is guaranteed to work with SMB filesystems. If you have many\n// events in quick succession this may not be enough, and you will have to use\n// [WithBufferSize] to increase the value.\n"
+        }
+    }
+    step "The doc of `WithBufferSize()` links to the Microsoft page of the call. It still says that the option does nothing on other backends." {
+        file "fsnotify.go" {
+            text "sets the buffer size for the Windows backend. This is a no-op\nfor other backends." => "sets the [ReadDirectoryChangesW] buffer size.\n\nThis only has effect on Windows systems, and is a no-op for other backends."
+            text "errors ([ErrEventOverflow])." => "errors ([ErrEventOverflow]).\n\n[ReadDirectoryChangesW]: https://learn.microsoft.com/en-gb/windows/win32/api/winbase/nf-winbase-readdirectorychangesw"
+        }
+    }
+}
+
+step "The tests can run with a buffered Watcher. The environment variable `FSNOTIFY_BUFFER` gives the buffer size for each test that uses the helper `newWatcher()`." {
+    file "helpers_test.go" {
+        step "The new variable `testBuffered` reads `FSNOTIFY_BUFFER` one time, when the test binary starts. It is 0 when the variable is not set. A value that is not an unsigned integer, also an empty one, causes a panic that stops the full test binary." {
+            add { "strconv" } after { "sort" }
+            add var testBuffered
+        }
+        step "`newWatcher()` calls `NewBufferedWatcher(testBuffered)` when the size is more than 0. Otherwise it calls `NewWatcher()` as before, so `FSNOTIFY_BUFFER=0` does not test an unbuffered Watcher on Windows." {
+            in fn newWatcher {
+                replace { w, err := NewWatcher() } => {
+                    var (
+                        w   *Watcher
+                        err error
+                    )
+                    if testBuffered > 0 {
+                        w, err = NewBufferedWatcher(testBuffered)
+                    } else {
+                        w, err = NewWatcher()
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`TestClose` accepts a closed Watcher that still has events in its buffer. It also tests repeated calls of `Close()` on a buffered Watcher." {
+    file "fsnotify_test.go" {
+        in fn TestClose {
+            step "The helper `chanClosed` now reads and drops the events that are left until `Events` is closed. Before, one event that was left failed the test. The test still fails at once when `Events` is open with nothing to read. A new 50 ms timer can fail the test when events continue to arrive." {
+                replace {
+                    select {
+                    default:
+                        t.Fatal("blocking on Events")
+                    case _, ok := <-w.Events:
+                        if ok {
+                            t.Fatal("Events not closed")
+                        }
+                    }
+                } => {
+                    tim := time.NewTimer(50 * time.Millisecond)
+                loop:
+                    for {
+                        select {
+                        default:
+                            t.Fatal("blocking on Events")
+                        case <-tim.C:
+                            t.Fatalf("Events not closed")
+                        case _, ok := <-w.Events:
+                            if !ok {
+                                break loop
+                            }
+                        }
+                    }
+                }
+            }
+            step "`Errors` must still be closed with no error left in it. The failure message now shows the error that the test read." {
+                replace { _, ok := <-w.Errors } => { err, ok := <-w.Errors }
+                replace { t.Fatal("Errors not closed") } => { t.Fatalf("Errors not closed; read:\n\t%s", err) }
+            }
+            step "The subtest `events not read` now waits 50 ms between the removal of the file and `Close()`." {
+                add { eventSeparator() } after { rm(t, tmp, "file") }
+            }
+            step "The subtest `double close` now has two parallel subtests, and is not parallel itself. `default` holds the old loop of 150 Watchers, with three concurrent `Close()` calls for each. `buffered=4096` does the same with `NewBufferedWatcher(4096)`." {
+                wrap { t.Parallel(); for i := 0; i < 150; i++ { … } } => { t.Run("default", func(t *testing.T) { … }) }
+                add { t.Run("buffered=4096", …) } after { t.Parallel(); for i := 0; i < 150; i++ { … } }
+            }
+        }
+    }
+}
+
+step "The two benchmarks now measure four Watchers: the default one, and buffers of 1, 1024, and 4096 events. Their results have new names, such as `BenchmarkWatch/default`. The measured loops do not change." {
+    file "fsnotify_test.go" {
+        in fn BenchmarkWatch {
+            step "In `BenchmarkWatch`, the body becomes the local function `do`, which gets the Watcher as a parameter. It still creates a file in a watched directory for each iteration, and closes the Watcher at the end." {
+                wrap { tmp := b.TempDir(); … wg.Wait() } => { do := func(b *testing.B, w *Watcher) { … } }
+                replace { err = w.Add(tmp) } => { err := w.Add(tmp) }
+            }
+            step "Each subbenchmark of `BenchmarkWatch` creates its own Watcher and calls `do`. The old `NewWatcher()` call goes into `default`." {
+                add {
+                    b.Run("default", func(b *testing.B) {
+                        $..new
+                        do(b, w)
+                    })
+                    …
+                    b.Run("buffered=4096", …)
+                } after { tmp := b.TempDir(); … wg.Wait() } {
+                    move { w, err := NewWatcher(); if err != nil { b.Fatal(err) } } to $new
+                }
+            }
+        }
+        in fn BenchmarkAddRemove {
+            step "In `BenchmarkAddRemove`, the loop of `Add()` and `Remove()` goes into the same type of local function. As before, this benchmark does not close its Watcher, so each subbenchmark run now leaves one open." {
+                wrap { tmp := b.TempDir(); … for n := 0; n < b.N; n++ { … } } => { do := func(b *testing.B, w *Watcher) { … } }
+            }
+            step "The same four subbenchmarks run this loop. `default` takes over the old `NewWatcher()` call, and the other three call `NewBufferedWatcher()` with 1, 1024, and 4096." {
+                add {
+                    b.Run("default", func(b *testing.B) {
+                        $..new
+                        do(b, w)
+                    })
+                    …
+                    b.Run("buffered=4096", …)
+                } after { tmp := b.TempDir(); … for n := 0; n < b.N; n++ { … } } {
+                    move { w, err := NewWatcher(); if err != nil { b.Fatal(err) } } to $new
+                }
+            }
+        }
+    }
+}
+
+step "The CI jobs run the tests two times: one time with `FSNOTIFY_BUFFER=4096`, and one time without it. On GitHub, the Windows job and the Debian 6 job do not pass the variable to the tests. There, the helper `newWatcher()` calls `NewWatcher()` in both runs." {
+    step "On CircleCI, the `linux-arm64` and `ios` jobs run both commands. The `android` job gets the same edit, but it stays commented out." {
+        file ".circleci/config.yml" changed {
+            replace "            go test -parallel 1 -race ./...\n" => "            FSNOTIFY_BUFFER=4096 go test -parallel 1 -race ./...\n                                 go test -parallel 1 -race ./...\n" before "\n  # iOS\n"
+            replace "            go test -parallel 1 -race ./...\n" => "            FSNOTIFY_BUFFER=4096 go test -parallel 1 -race ./...\n                                 go test -parallel 1 -race ./...\n" before "\n  # This is just Linux x86_64"
+            replace "  #           go test -parallel 1 -race ./...\n" => "  #           FSNOTIFY_BUFFER=4096 go test -parallel 1 -race ./...\n  #                                go test -parallel 1 -race ./...\n"
+        }
+    }
+    step "On Cirrus (FreeBSD), the tests run through `sudo`. The option `--preserve-env=FSNOTIFY_BUFFER` lets the variable through to them." {
+        file ".cirrus.yml" changed {
+            replace "    - sudo -u cirrus go test -parallel 1 -race ./...\n" => "    - FSNOTIFY_BUFFER=4096 sudo --preserve-env=FSNOTIFY_BUFFER -u cirrus go test -parallel 1 -race ./...\n    -                      sudo --preserve-env=FSNOTIFY_BUFFER -u cirrus go test -parallel 1 -race ./...\n"
+        }
+    }
+    step "On GitHub, the shared `test` job becomes a `linux` job and a `windows` job. Both keep Go 1.17 and 1.21." {
+        step "The `linux` job runs only on `ubuntu-latest` and sets the variable for its first run." {
+            file ".github/workflows/test.yml" changed {
+                replace "  # Test Windows and Linux with the latest Go version and the oldest we support.\n  test:\n" => "  linux:\n"
+                replace "        os:\n          - ubuntu-latest\n          - windows-latest\n        go:\n          - '1.17'\n          - '1.21'\n" => "        os: ['ubuntu-latest']\n        go: ['1.17', '1.21']\n"
+                replace "      - name: checkout\n        uses: actions/checkout@v3\n\n      - name: setup Go\n        uses: actions/setup-go@v4\n" => "      - uses: 'actions/checkout@v3'\n      - uses: 'actions/setup-go@v4'\n" after "          - '1.17'\n          - '1.21'\n    runs-on: ${{ matrix.os }}\n    steps:\n"
+                insert "      - name: test\n        run: |\n          FSNOTIFY_BUFFER=4096 go test -parallel 1 -race ./...\n                               go test -parallel 1 -race ./...\n" before "\n      - name: test\n        run: |\n          go test -parallel 1 -race ./...\n\n  # Test gccgo\n"
+            }
+        }
+        step "The new `windows` job uses `set \"FSNOTIFY_BUFFER=4096\"` between its two runs. The step names no shell, so GitHub uses PowerShell, where `set` creates a shell variable and not an environment variable. The second run thus repeats the first one, and `newWatcher()` keeps the default buffer of 50 events in both." {
+            file ".github/workflows/test.yml" changed {
+                insert "  windows:\n    strategy:\n      fail-fast: false\n      matrix:\n        os: ['windows-latest']\n        go: ['1.17', '1.21']\n    runs-on: ${{ matrix.os }}\n    steps:\n      - uses: 'actions/checkout@v3'\n      - uses: 'actions/setup-go@v4'\n        with:\n          go-version: ${{ matrix.go }}\n" before "      - name: test\n        run: |\n          go test -parallel 1 -race ./...\n\n  # Test gccgo\n"
+                insert "          set \"FSNOTIFY_BUFFER=4096\"\n          go test -parallel 1 -race ./...\n" before "\n  # Test gccgo\n"
+            }
+        }
+    }
+    step "The other GitHub jobs get new ids and run the tests two times. The versions of Go, of the systems, and of the actions stay the same." {
+        step "`testgcc` becomes `gcc`, and `testMacOS` becomes `macos`. Both set the variable for the first run only." {
+            file ".github/workflows/test.yml" changed {
+                replace "  testgcc:\n    runs-on: ubuntu-22.04\n    name: test (ubuntu-22.04, gccgo 12.1)\n" => "  gcc:\n    runs-on: 'ubuntu-22.04'\n    name:    'test (ubuntu-22.04, gccgo 12.1)'\n"
+                replace "      - name: checkout\n        uses: actions/checkout@v3\n\n" => "      - uses: 'actions/checkout@v3'\n" before "      - name: test\n        run: |\n          sudo apt-get"
+                replace "          go-12 test -parallel 1 ./...\n" => "          FSNOTIFY_BUFFER=4096 go-12 test -parallel 1 ./...\n                               go-12 test -parallel 1 ./...\n"
+                replace "  testMacOS:\n" => "  macos:\n"
+                replace "        os:\n          - macos-11\n          - macos-13\n        go:\n          - '1.21'\n" => "        os: ['macos-11', 'macos-13']\n        go: ['1.21']\n"
+                replace "      - name: checkout\n        uses: actions/checkout@v3\n\n      - name: setup Go\n        uses: actions/setup-go@v4\n" => "      - uses: 'actions/checkout@v3'\n      - uses: 'actions/setup-go@v4'\n" after "          - macos-13\n        go:\n          - '1.21'\n    runs-on: ${{ matrix.os }}\n    steps:\n"
+                delete "\n" before "      - name: test\n        run: |\n          go test -parallel 1 -race ./...\n\n  # OpenBSD; no -race"
+                replace "          go test -parallel 1 -race ./...\n" => "          FSNOTIFY_BUFFER=4096 go test -parallel 1 -race ./...\n                               go test -parallel 1 -race ./...\n" before "\n  # OpenBSD; no -race"
+            }
+        }
+        step "`testOpenBSD`, `testNetBSD`, and `testillumos` become `openbsd`, `netbsd`, and `illumos`. Each job now stops after 30 minutes. The variable is set on the `su` command of the first run." {
+            file ".github/workflows/test.yml" changed {
+                replace "  testOpenBSD:\n    runs-on: macos-12\n    name: test (openbsd, 1.17)\n" => "  openbsd:\n    runs-on: 'macos-12'\n    timeout-minutes: 30\n    name: 'test (openbsd, 1.17)'\n"
+                replace "      - uses: actions/checkout@v3\n      - name: test (openbsd, 1.17)\n        id: test\n        uses: vmactions/openbsd-vm@v0\n" => "      - uses: 'actions/checkout@v3'\n      - name: 'test (openbsd, 1.17)'\n        id:   'openbsd'\n        uses: 'vmactions/openbsd-vm@v0'\n"
+                replace "            su action -c 'go test -parallel 1 ./...'\n" => "            FSNOTIFY_BUFFER=4096 su action -c 'go test -parallel 1 ./...'\n                                 su action -c 'go test -parallel 1 ./...'\n"
+                replace "  testNetBSD:\n" => "  netbsd:\n"
+                insert "    timeout-minutes: 30\n" before "    name: test (netbsd, 1.20)\n    steps:\n"
+                replace "      - uses: actions/checkout@v3\n      - name: test (netbsd, 1.20)\n        id: test\n        uses: vmactions/netbsd-vm@v0\n" => "      - uses: 'actions/checkout@v3'\n      - name: 'test (netbsd, 1.20)'\n        id:   'netbsd'\n        uses: 'vmactions/netbsd-vm@v0'\n"
+                replace "            su action -c 'go120 test -parallel 1 ./...'\n" => "            FSNOTIFY_BUFFER=4096 su action -c 'go120 test -parallel 1 ./...'\n                                 su action -c 'go120 test -parallel 1 ./...'\n"
+                replace "  testillumos:\n" => "  illumos:\n"
+                insert "    timeout-minutes: 30\n" before "    name: test (illumos, 1.19)\n    steps:\n"
+                replace "    - uses: actions/checkout@v3\n    - name: test (illumos, 1.19)\n      id: test\n      uses: papertigers/illumos-vm@r38\n" => "    - uses: 'actions/checkout@v3'\n    - name: 'test (illumos, 1.19)'\n      id:   'illumos'\n      uses: 'papertigers/illumos-vm@r38'\n"
+                replace "          su action -c '/opt/ooce/go-1.19/bin/go test -parallel 1 ./...'\n" => "          FSNOTIFY_BUFFER=4096 su action -c '/opt/ooce/go-1.19/bin/go test -parallel 1 ./...'\n                               su action -c '/opt/ooce/go-1.19/bin/go test -parallel 1 ./...'\n"
+            }
+        }
+        step "`testDebian6` becomes `debian6` and also stops after 30 minutes. It now compiles each test binary two times to the same file, where the variable has no effect. For the test runs, it sets the variable only for `vagrant ssh` on the host. Nothing in the command or the Vagrantfile passes it to the virtual machine." {
+            file ".github/workflows/test.yml" changed {
+                replace "  testDebian6:\n" => "  debian6:\n"
+                insert "    timeout-minutes: 30\n" before "    name: test (debian6, 1.19)\n    strategy:\n"
+                replace "      - name: test (debian6, 1.19)\n        id: test\n" => "      - name: 'test (debian6, 1.19)'\n        id:   'debian6'\n"
+                replace "            go test -c -o ${p//\\//-}.test $p\n" => "            FSNOTIFY_BUFFER=4096 go test -c -o ${p//\\//-}.test $p\n                                 go test -c -o ${p//\\//-}.test $p\n"
+                replace "            vagrant ssh -c \"/vagrant/$t -test.parallel 1\"\n" => "            FSNOTIFY_BUFFER=4096 vagrant ssh -c \"/vagrant/$t -test.parallel 1\"\n                                 vagrant ssh -c \"/vagrant/$t -test.parallel 1\"\n"
+            }
+        }
+    }
+}
+
+step "The changelog announces `NewBufferedWatcher()` for bursts of events where the user cannot control the kernel buffer. The entry of `WithBufferSize()` now names the `ReadDirectoryChangesW()` buffer." {
+    file "CHANGELOG.md" changed {
+        insert "- all: add `NewBufferedWatcher()` to use a buffered channel, which can be useful\n  in cases where you can't control the kernel buffer and receive a large number\n  of events in bursts. ([#550], [#572])\n\n" before "- all: add `AddWith()`"
+        replace "- windows: allow setting the buffer size with `fsnotify.WithBufferSize()`; the\n  default of 64K is the highest value that works on all platforms and is enough\n  for most purposes, but in some cases a highest buffer is needed. ([#521])\n" => "- windows: allow setting the ReadDirectoryChangesW() buffer size with\n  `fsnotify.WithBufferSize()`; the default of 64K is the highest value that\n  works on all platforms and is enough for most purposes, but in some cases a\n  highest buffer is needed. ([#521])\n"
+        delete "\n" before "[#371]: https"
+        insert "[#550]: https://github.com/fsnotify/fsnotify/pull/550\n[#572]: https://github.com/fsnotify/fsnotify/pull/572\n" after "[#537]: https://github.com/fsnotify/fsnotify/pull/537\n"
+    }
+}

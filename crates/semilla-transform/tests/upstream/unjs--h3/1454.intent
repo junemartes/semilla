@@ -1,0 +1,184 @@
+step "`handleCacheHeaders` no longer adds shared-cache directives to a response that the caller marks `private` or `no-store`. Before, `cacheControls: [\"private\"]` gave the contradictory `public, private`, which a CDN can treat as publicly cacheable." {
+    step "The function detects a visibility directive in the caller's `cacheControls`. It joins all entries with a comma first, so it also finds `private` inside one entry such as `max-age=30, private`." {
+        file "src/utils/cache.ts" {
+            step "`RE_PRIVATE` matches a whole `private` or `no-store` directive in any letter case, also with a value such as `private=\"set-cookie\"`. It does not match `x-private` or `no-cache=\"private\"`. The pattern does not parse quotes, so `no-cache=\"a, private, b\"` still counts as private." {
+                add const RE_PRIVATE
+            }
+            step "`RE_PUBLIC` applies the same rule to `public`." {
+                add const RE_PUBLIC
+            }
+            in fn handleCacheHeaders {
+                add { const joined = cacheControls.join(","); } after { const cacheControls = …; }
+                add { const isPrivate = RE_PRIVATE.test(joined); } before { if (opts.maxAge !== undefined) { … } }
+            }
+        }
+    }
+    step "`public` stays the default, but only when the caller gives none of `private`, `no-store`, and `public`. The pull request text says that any explicit `cacheControls` drops `public`. The code keeps it for `[\"must-revalidate\"]`. A caller that passes `public` now gets it once instead of twice." {
+        file "src/utils/cache.ts" {
+            in fn handleCacheHeaders {
+                in let cacheControls { remove { "public" } }
+                add { if (!isPrivate && !RE_PUBLIC.test(joined)) { … } } before { if (opts.maxAge !== undefined) { … } }
+            }
+        }
+    }
+    step "With `maxAge` set, a `private` or `no-store` response gets `max-age` but no `s-maxage`. Other responses still get both." {
+        file "src/utils/cache.ts" {
+            in fn handleCacheHeaders {
+                add { if (!isPrivate) { cacheControls.push($shared); } } after { cacheControls.push(…); } { move { `s-maxage=${+opts.maxAge}` } to $shared }
+            }
+        }
+    }
+    step "Four new tests check the exact `cache-control` value." {
+        file "test/utils.test.ts" {
+            step "`[\"private\"]` with `maxAge: 60` gives `private, max-age=60`. The test title says that explicit `cacheControls` do not force `public`, but the test covers only `private`." {
+                add { it("does not force `public` when explicit cacheControls are provided (#1442, #1453)", …); }
+            }
+            step "`[\"must-revalidate\"]` with no `maxAge` gives `public, must-revalidate`." {
+                add { it("keeps `public` when explicit cacheControls do not set visibility (#1454)", …); }
+            }
+            step "`[\"no-store\"]` with `maxAge: 60` gives `no-store, max-age=60`." {
+                add { it("omits `s-maxage` when `no-store` is set (#1454)", …); }
+            }
+            step "The single entry `max-age=30, private` with `maxAge: 60` gives `max-age=30, private, max-age=60`. The test thus accepts two `max-age` directives in one header." {
+                add { it("detects `private` when bundled into a single cacheControls entry (#1454)", …); }
+            }
+        }
+    }
+}
+
+step "A new internal module compares an `If-None-Match` header with an ETag by the weak comparison of RFC 9110. `handleCacheHeaders` and `serveStatic` both use it." {
+    step "The module exports only `matchETag`." {
+        add file "src/utils/internal/cache.ts"
+    }
+    file "src/utils/internal/cache.ts" {
+        step "`matchETag` returns true when the whole header is `*`, or when one tag of the list equals the ETag without the `W/` prefixes. A `*` inside a longer list is compared as an ordinary tag." {
+            add fn matchETag
+        }
+        step "`opaqueTag` removes a leading uppercase `W/` only. A tag such as `w/123` keeps its prefix, and its comparison stays exact." {
+            add fn opaqueTag
+        }
+        step "`splitETags` splits the list at commas outside double quotes, so the tag `\"a,b\"` stays whole. Each quote toggles the state, so an unpaired quote can hide later commas." {
+            add fn splitETags
+        }
+    }
+}
+
+step "`handleCacheHeaders` now ignores `If-Modified-Since` when the request has a non-empty `If-None-Match`, as RFC 9110 §13.1.3 requires. Before, a match of either header gave a 304. A resource that changed twice within one second could thus wrongly return 304." {
+    file "src/utils/cache.ts" {
+        in fn handleCacheHeaders {
+            step "The function first sets all response headers and evaluates the request headers afterwards. The values of `etag` and `last-modified` do not change." {
+                step "The block that sets `last-modified` now stands after the block that sets `etag`." {
+                    move { if (opts.modifiedTime) { … } } to after { if (opts.etag) { … } }
+                }
+                step "The date variable moves out of its block under the name `lastModified`, so that the later check can read it." {
+                    add { let lastModified: Date | undefined; } before { if (opts.modifiedTime) { … } }
+                    replace { const modifiedTime = $date; } => { lastModified = $date; }
+                }
+                step "The function still drops the milliseconds before it writes the `last-modified` header." {
+                    replace { modifiedTime.setMilliseconds(0) } => { lastModified.setMilliseconds(0) }
+                    replace { modifiedTime.toUTCString() } => { lastModified.toUTCString() }
+                }
+            }
+            step "One decision after the headers replaces the two independent checks." {
+                step "The match flag and the read of `If-None-Match` move below the `cache-control` header. The function now reads `If-None-Match` also when the caller gives no `etag`." {
+                    move { let cacheMatched = false; } to after { event.res.headers.set("cache-control", …); } {
+                        add comment "// RFC 9110 §13.1.3: a recipient MUST ignore `If-Modified-Since` when the\n// request contains an `If-None-Match` header field. `If-None-Match` takes\n// precedence; `If-Modified-Since` is only evaluated when it is absent. A\n// present-but-empty `If-None-Match` is malformed and treated as absent." before { let cacheMatched = false; }
+                    }
+                    move { const ifNonMatch = event.req.headers.get("if-none-match"); } to after { event.res.headers.set("cache-control", …); } {
+                        replace { ifNonMatch } => { ifNoneMatch }
+                    }
+                }
+                step "A non-empty `If-None-Match` alone decides the result. With no `etag` option it never matches, not even for `*`. An absent or empty `If-None-Match` leaves the decision to `If-Modified-Since`, with the same date comparison as before." {
+                    add {
+                        if (ifNoneMatch) {
+                            cacheMatched = !!opts.etag && matchETag(ifNoneMatch, opts.etag);
+                        } else if (lastModified) {
+                            const ifModifiedSince = $header;
+                            cacheMatched = !!ifModifiedSince && $newer;
+                        }
+                    } {
+                        move { event.req.headers.get("if-modified-since") } to $header
+                        move { new Date(ifModifiedSince) >= modifiedTime } to $newer { replace { modifiedTime } => { lastModified } }
+                    }
+                }
+                step "The check inside the `modifiedTime` block goes away. It set the match flag without a look at `If-None-Match`." {
+                    remove { const ifModifiedSince = …; }
+                    remove { if (ifModifiedSince && …) { … } }
+                }
+                step "The tag comparison changes from exact equality to `matchETag`. `*`, a weak form of the tag, and a tag that contains a comma now give a 304." {
+                    remove { if (ifNonMatch && …) { … } }
+                }
+            }
+        }
+        step "`cache.ts` imports `matchETag` from the new internal module." {
+            add { import { matchETag } from "./internal/cache.ts"; }
+        }
+    }
+    step "Four new tests check the 304 decision." {
+        file "test/utils.test.ts" {
+            step "An empty `If-None-Match` with a matching `If-Modified-Since` gives 304." {
+                add { it("treats an empty `if-none-match` as absent so `if-modified-since` still applies (#1454)", …); }
+            }
+            step "`If-None-Match: \"v1\"` against the ETag `\"v2\"` gives 200 with the body `ok`, although `If-Modified-Since` matches." {
+                add { it("ignores if-modified-since when if-none-match is present (RFC 9110 §13.1.3, #1453)", …); }
+            }
+            step "`W/\"v2\"` and `*` each give 304 for the ETag `\"v2\"`." {
+                add { it("matches etag using weak comparison and wildcard (#1453)", …); }
+            }
+            step "`If-None-Match: \"a,b\"` gives 304 for the ETag `\"a,b\"`." {
+                add { it("matches a quoted etag whose value contains a comma (#1454)", …); }
+            }
+        }
+    }
+}
+
+step "`serveStatic` follows the same precedence. Before, a matching `If-Modified-Since` returned 304 even when `If-None-Match` did not match. The pull request title names only `handleCacheHeaders`." {
+    file "src/utils/static.ts" {
+        in fn serveStatic {
+            step "The asset date is now visible after its block, because the check runs later." {
+                add { let mtimeDate: Date | undefined; }
+                replace { const mtimeDate = $date; } => { mtimeDate = $date; }
+            }
+            step "The early 304 for `If-Modified-Since` goes away. It returned before the function set `last-modified` and `etag`. A 304 by date now carries both headers when the asset has the values." {
+                remove { const ifModifiedSinceH = …; }
+                remove { if (ifModifiedSinceH && …) { … } }
+            }
+            step "The function reads `If-None-Match` after it sets the headers, also for an asset with no `etag`." {
+                add { let cacheMatched = false; }
+                add { const ifNoneMatch = $header; } { move { event.req.headers.get("if-none-match") } to $header }
+            }
+            step "A non-empty `If-None-Match` alone decides, and it never matches an asset with no `etag`. Otherwise the function compares `If-Modified-Since` with the asset date as before." {
+                add {
+                    if (ifNoneMatch) {
+                        cacheMatched = !!meta.etag && matchETag(ifNoneMatch, meta.etag);
+                    } else if (mtimeDate) {
+                        const ifModifiedSinceH = $header;
+                        cacheMatched = !!ifModifiedSinceH && $newer;
+                    }
+                } {
+                    move { event.req.headers.get("if-modified-since") } to $header
+                    move { new Date(ifModifiedSinceH) >= mtimeDate } to $newer
+                }
+            }
+            step "`If-None-Match` had to equal the asset ETag exactly. A list of tags, a weak form of the tag, and `*` now also give a 304." {
+                remove { const ifNotMatch = …; }
+                replace { if (ifNotMatch) { $..body } } => { if (cacheMatched) { $..body } }
+            }
+        }
+        step "`static.ts` imports `matchETag`, so static assets and `handleCacheHeaders` match tags by one rule." {
+            add { import { matchETag } from "./internal/cache.ts"; }
+        }
+    }
+    step "A new test sends the non-matching `If-None-Match: w/999` with an `If-Modified-Since` that matches. It expects 200 and the asset content." {
+        file "test/static.test.ts" {
+            add { it("ignores if-modified-since when a non-matching if-none-match is present (RFC 9110 §13.1.3, #1454)", …); }
+        }
+    }
+}
+
+step "The documentation of `handleCacheHeaders` now names `If-None-Match`, the `ETag` header, and the exception to the `public` default. It does not mention the precedence of the request headers or the missing `s-maxage`." {
+    file "src/utils/cache.ts" { doc fn handleCacheHeaders }
+    file "docs/2.utils/1.request.md" changed {
+        replace "(`If-Modified-Since`) and add caching headers (Last-Modified, Cache-Control) Note: `public` cache control will be added by default" => "(`If-None-Match`, `If-Modified-Since`) and add caching headers (Last-Modified, ETag, Cache-Control).\n\nNote: `public` is added by default, but never alongside a caller-supplied `private`/`no-store` directive, so passing `cacheControls: [\"private\"]` no longer produces a contradictory `public, private`."
+    }
+}

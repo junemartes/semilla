@@ -1,0 +1,88 @@
+step "Split the modern ESM build so that the nested entry points import `@reduxjs/toolkit` as an external package. Before, one build made the core and nested bundles with no such external." {
+    file "packages/toolkit/tsup.config.mts" {
+        step "The new nested ESM build copies the old build for the React, Query, and Query React entries only. It adds `@reduxjs/toolkit` to the common externals." {
+            copy { { …, name: 'Redux-Toolkit-ESM', … } } {
+                replace { name: 'Redux-Toolkit-ESM' } => { name: 'Redux-Toolkit-Nested-ESM', external: commonOptions.external.concat('@reduxjs/toolkit') }
+                remove { 'redux-toolkit.modern': 'src/index.ts' }
+            }
+        }
+        step "The old build gets a `Core` name and now builds only `src/index.ts`." {
+            replace { 'Redux-Toolkit-ESM' } => { 'Redux-Toolkit-Core-ESM' }
+            remove { 'react/redux-toolkit-react.modern': 'src/react/index.ts' }
+            remove { 'query/rtk-query.modern': 'src/query/index.ts' }
+            remove { 'query/react/rtk-query-react.modern': 'src/query/react/index.ts' }
+        }
+    }
+}
+
+step "Split the development CJS build in the same way, so that its nested bundles keep `@reduxjs/toolkit` external." {
+    file "packages/toolkit/tsup.config.mts" {
+        step "`Redux-Toolkit-Nested-CJS-Development` builds the three nested `.development.cjs` bundles with `NODE_ENV` set to `development`. It adds `@reduxjs/toolkit` to the externals." {
+            copy { { …, name: 'Redux-Toolkit-CJS-Development', … } } {
+                replace { name: 'Redux-Toolkit-CJS-Development' } => { name: 'Redux-Toolkit-Nested-CJS-Development', external: commonOptions.external.concat('@reduxjs/toolkit') }
+                remove { 'cjs/redux-toolkit.development': 'src/index.ts' }
+            }
+        }
+        step "`Redux-Toolkit-Core-CJS-Development` is the old development build with only `cjs/redux-toolkit.development` left as its entry." {
+            replace { 'Redux-Toolkit-CJS-Development' } => { 'Redux-Toolkit-Core-CJS-Development' }
+            remove { 'react/cjs/redux-toolkit-react.development': 'src/react/index.ts' }
+            remove { 'query/cjs/rtk-query.development': 'src/query/index.ts' }
+            remove { 'query/react/cjs/rtk-query-react.development': 'src/query/react/index.ts' }
+        }
+    }
+}
+
+step "Split the production CJS build in the same way. Each of the two builds writes the `index.js` files only for its own output folders." {
+    file "packages/toolkit/tsup.config.mts" {
+        step "The new nested build externalizes `@reduxjs/toolkit`. After the build, it writes `index.js` for `react`, `query`, and `query/react`." {
+            copy { { …, name: 'Redux-Toolkit-CJS-Production', … } } {
+                replace { name: 'Redux-Toolkit-CJS-Production' } => { name: 'Redux-Toolkit-Nested-CJS-Production', external: commonOptions.external.concat('@reduxjs/toolkit') }
+                remove { 'cjs/redux-toolkit.production.min': 'src/index.ts' }
+                remove { await writeCommonJSEntry(path.join(import.meta.dirname, 'dist', 'cjs'), 'redux-toolkit'); }
+            }
+        }
+        step "The old build gets a `Core` name and keeps only the core entry. It now writes only the core `dist/cjs/index.js`." {
+            replace { 'Redux-Toolkit-CJS-Production' } => { 'Redux-Toolkit-Core-CJS-Production' }
+            remove { 'react/cjs/redux-toolkit-react.production.min': 'src/react/index.ts' }
+            remove { 'query/cjs/rtk-query.production.min': 'src/query/index.ts' }
+            remove { 'query/react/cjs/rtk-query-react.production.min': 'src/query/react/index.ts' }
+            remove { await writeCommonJSEntry(path.join(import.meta.dirname, 'dist', 'react', 'cjs'), 'redux-toolkit-react'); }
+            remove { await writeCommonJSEntry(path.join(import.meta.dirname, 'dist', 'query', 'cjs'), 'rtk-query'); }
+            remove { await writeCommonJSEntry(path.join(import.meta.dirname, 'dist', 'query', 'react', 'cjs'), 'rtk-query-react'); }
+        }
+    }
+}
+
+step "Split the browser build in the same way, so that its nested bundles keep `@reduxjs/toolkit` external." {
+    file "packages/toolkit/tsup.config.mts" {
+        step "`Redux-Toolkit-Nested-Browser` builds the three nested `.browser.mjs` bundles, still minified and with `process` defined as `undefined`. It adds `@reduxjs/toolkit` to the externals." {
+            copy { { …, name: 'Redux-Toolkit-Browser', … } } {
+                replace { name: 'Redux-Toolkit-Browser' } => { name: 'Redux-Toolkit-Nested-Browser', external: commonOptions.external.concat('@reduxjs/toolkit') }
+                remove { 'redux-toolkit.browser': 'src/index.ts' }
+            }
+        }
+        step "`Redux-Toolkit-Core-Browser` is the old browser build with only `redux-toolkit.browser` left as its entry." {
+            replace { 'Redux-Toolkit-Browser' } => { 'Redux-Toolkit-Core-Browser' }
+            remove { 'react/redux-toolkit-react.browser': 'src/react/index.ts' }
+            remove { 'query/rtk-query.browser': 'src/query/index.ts' }
+            remove { 'query/react/rtk-query-react.browser': 'src/query/react/index.ts' }
+        }
+    }
+}
+
+step "Split the legacy ESM build in the same way, so that its nested bundles keep `@reduxjs/toolkit` external." {
+    file "packages/toolkit/tsup.config.mts" {
+        step "The new nested build has the name `Redux-Toolkit-Nexted-Legacy-ESM`, where `Nexted` is a typo for `Nested`. It adds the external and still copies `uncheckedindexed.ts` after the build." {
+            copy { { …, name: 'Redux-Toolkit-Legacy-ESM', … } } {
+                replace { name: 'Redux-Toolkit-Legacy-ESM' } => { name: 'Redux-Toolkit-Nexted-Legacy-ESM', external: commonOptions.external.concat('@reduxjs/toolkit') }
+                remove { 'redux-toolkit.legacy-esm': 'src/index.ts' }
+            }
+        }
+        step "The old build gets a `Core` name and keeps only the core entry. It also still copies `uncheckedindexed.ts`." {
+            replace { 'Redux-Toolkit-Legacy-ESM' } => { 'Redux-Toolkit-Core-Legacy-ESM' }
+            remove { 'react/redux-toolkit-react.legacy-esm': 'src/react/index.ts' }
+            remove { 'query/rtk-query.legacy-esm': 'src/query/index.ts' }
+            remove { 'query/react/rtk-query-react.legacy-esm': 'src/query/react/index.ts' }
+        }
+    }
+}

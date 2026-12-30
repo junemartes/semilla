@@ -1,0 +1,12 @@
+step "Callers can now get the `net.Conn` under a `Conn`. The doc comment gives changes to connection-specific settings as the purpose." {
+    step "The new public method `UnderlyingConn` returns the stored `net.Conn` itself, not a copy or a wrapper. I/O on that value bypasses the WebSocket layer of `Conn`." {
+        file "conn.go" {
+            add fn UnderlyingConn
+        }
+    }
+    step "The new test builds a `Conn` on a `fakeNetConn`. It fails unless `UnderlyingConn` returns a value equal to that `fakeNetConn`." {
+        file "conn_test.go" {
+            add fn TestUnderlyingConn
+        }
+    }
+}

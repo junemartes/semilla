@@ -1,0 +1,15 @@
+step "`parseAssign` now stores an assigned array of inline tables as `[]*TomlTree`, not inside a `tomlValue` leaf. So `ToMap` now converts each of its tables to a map. `ToString` now writes `[[key]]` sections for it, where it panicked before." {
+    step "`Get` paths and queries can now reach keys inside these tables. A later `[name]` header for the array now adds keys to its last table, instead of failing. `GetPosition` for the array now returns a zero position, not the key position, because inline tables record none. Query results for the array also lose the key position." {
+        file "parser.go" {
+            in fn parseAssign {
+                replace { case *TomlTree: toInsert = $a } => { case *TomlTree, []*TomlTree: toInsert = $a }
+            }
+        }
+    }
+}
+
+step "A new test loads a `[params]` table with an array of three inline tables. It checks that `ToMap` returns each element as a map with its `key` and `name`." {
+    file "tomltree_conversions_test.go" {
+        add fn TestTomlTreeConversionToMapWithArrayOfInlineTables
+    }
+}

@@ -1,0 +1,39 @@
+step "`JsonWriter.value(Number)` now checks the number string with a character scan instead of a regular expression. The scan implements the same RFC 8259 number grammar, so the same strings pass. The message reports that the regex check used much CPU time and allocated a `Matcher` for each number." {
+    step "`value(Number)` calls `isValidJsonNumber` in the same condition as before. A string that fails still causes the same `IllegalArgumentException`." {
+        file "gson/src/main/java/com/google/gson/stream/JsonWriter.java" {
+            in fn value {
+                replace { !VALID_JSON_NUMBER_PATTERN.matcher(string).matches() } => { !isValidJsonNumber(string) }
+            }
+        }
+    }
+    step "The new package-private `isValidJsonNumber` accepts an optional `-`, then `0` or digits that start with `1`-`9`. An optional fraction and an optional exponent can follow, each with at least one digit. It returns `false` for all other text, such as an empty string, a leading `+` sign, leading zeros, or spaces." {
+        file "gson/src/main/java/com/google/gson/stream/JsonWriter.java" {
+            add fn isValidJsonNumber
+        }
+    }
+    step "The new helper `isAsciiDigit` accepts only `0` to `9`. Thus other Unicode digits do not pass." {
+        file "gson/src/main/java/com/google/gson/stream/JsonWriter.java" {
+            add fn isAsciiDigit
+        }
+    }
+    step "The regex constant `VALID_JSON_NUMBER_PATTERN` and the `Pattern` import go away, because the writer no longer uses them." {
+        file "gson/src/main/java/com/google/gson/stream/JsonWriter.java" {
+            remove field VALID_JSON_NUMBER_PATTERN
+            remove { import java.util.regex.Pattern; }
+        }
+    }
+}
+
+step "A new test checks that `isValidJsonNumber` gives the same result as the old regular expression. The test keeps its own copy of that expression as the reference." {
+    step "The test joins each prefix, integer part, fraction, exponent and suffix from fixed lists, which gives 34,650 candidates. For each one, the result must equal the regex match, and a failure message shows the candidate. It uses nested loops because separate parameterized test cases would add about 9 seconds, as the code comment says." {
+        file "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java" {
+            add fn testIsValidJsonNumberMatchesRfc8259Regex
+        }
+    }
+    step "The test file imports `Pattern` for the reference expression and `assertWithMessage` for the failure message." {
+        file "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java" {
+            add { import static com.google.common.truth.Truth.assertWithMessage; }
+            add { import java.util.regex.Pattern; } unlike { import java . util . regex }: "each file has its own import; the test needs it for its reference regex"
+        }
+    }
+}

@@ -1,0 +1,18 @@
+step "Twelve observer-count assertions in three lit-query controller test files now require the cache entry to exist. Before, `?? 0` turned a missing entry into 0, so they also passed when the entry was gone." {
+    step "In all three files, each `?.getObserversCount() ?? 0` loses the fallback and still expects 0. A missing cache entry now gives `undefined` and fails the test. These tests cover lifecycle cycles, `gcTime: 0` remounts, client switches, reconnects and reparenting." {
+        file "packages/lit-query/src/__tests__/createInfiniteQueryController.test.ts", "packages/lit-query/src/__tests__/createQueriesController.test.ts", "packages/lit-query/src/__tests__/createQueryController.test.ts" {
+            rewrite { $q?.getObserversCount() ?? 0 } => { $q?.getObserversCount() }
+        }
+    }
+    step "The `gcTime: 0` remount test drops a comment that said the entry may be removed immediately after the last observer leaves. Garbage collection runs on a timer, and the test does not advance its fake timers between `destroy` and this assertion." {
+        file "packages/lit-query/src/__tests__/createQueryController.test.ts" {
+            comment "With gcTime:0, cache entry may be immediately removed" => ""
+        }
+    }
+}
+
+step "The retry metadata test now requires `isPending` to be true after the first failed attempt. Before, `isPending || isError` also accepted a query that was already in the error state while retries remained. The query stays pending while it retries, so the stricter check holds." {
+    file "packages/lit-query/src/__tests__/createQueryController.test.ts" {
+        replace { expect(query().isPending || query().isError) } => { expect(query().isPending) }
+    }
+}

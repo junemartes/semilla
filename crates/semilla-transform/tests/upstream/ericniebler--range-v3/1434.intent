@@ -1,0 +1,368 @@
+step "`views::join(t)` with an lvalue range `t` now stores a reference to `t` in its closure. Before, it copied a container such as `std::string` into the closure. The joined view could refer to that copy after the pipe expression destroyed it, which is undefined behavior (issue 1320). A container `t` whose elements are the separator must now outlive the view." {
+    file "include/range/v3/view/join.hpp" {
+        step "The overload for arrays becomes an overload for each lvalue range that is not itself joinable. Arrays were already held by reference, through a lambda. A separator that is not a range still goes to the `T &&` overload, which stores a copy." {
+            in struct join_bind_fn {
+                replace {
+                    template<typename T, std::size_t N>
+                    constexpr auto operator()(T (&val)[N]) const
+                    {
+                        return make_view_closure(
+                            [&val](
+                                auto && rng) -> invoke_result_t<join_base_fn, decltype(rng), T(&)[N]> {
+                                return join_base_fn{}(static_cast<decltype(rng)>(rng), val);
+                            });
+                    }
+                } => {
+                    template<typename T>
+                    constexpr auto CPP_fun(operator())(T & t)(const //
+                        requires(!joinable_range<T &>) && range<T &>)
+                    {
+                        return make_view_closure(bind_back(join_base_fn{}, detail::reference_wrapper_<T>(t)));
+                    }
+                }
+            }
+        }
+        step "When the closure runs, this overload unwraps the stored reference. It then calls the existing overloads with the lvalue `T &`." {
+            in struct join_base_fn {
+                replace {
+                    template<typename Rng, typename ValRng>
+                    auto operator()(Rng && rng, ValRng && val) const
+                        $..old
+                } => {
+                    template<typename Rng, typename ValRng>
+                    auto operator()(Rng && rng, ValRng && val) const
+                        $..old
+
+                    /// \cond
+                    template<typename Rng, typename T>
+                    auto operator()(Rng && rng, detail::reference_wrapper_<T> r) const
+                        -> invoke_result_t<join_base_fn, Rng, T &>
+                    {
+                        return (*this)(static_cast<Rng &&>(rng), r.get());
+                    }
+                    /// \endcond
+                }
+            }
+        }
+        step "The separate branch for `RANGES_WORKAROUND_MSVC_OLD_LAMBDA` goes away. The new overload uses no lambda, so all compilers share it." {
+            in struct join_bind_fn {
+                remove { #ifdef RANGES_WORKAROUND_MSVC_OLD_LAMBDA … #else }
+                remove { #endif }
+            }
+        }
+    }
+    step "The first new test, for issue 1320, splits a string into chunks of two characters and joins them with an lvalue string `X`. It expects one `X` between neighboring chunks. The lambda `op` returns the view, so the closure is gone before the test reads the view." {
+        file "test/view/join.cpp" {
+            in fn main {
+                add {
+                    // https://github.com/ericniebler/range-v3/issues/1320
+                    {
+                        auto op = …;
+                        std::string input{"foobarbaxbat"};
+                        …
+                    }
+                } before { test_issue_283(); }
+            }
+        }
+    }
+    step "The second new test joins chunks of a `std::vector<std::string>` with the lvalue string `XX`. Here the string is one separator element, not a range of characters. The test expects `foo`, `bar`, `XX`, `bax`, `bat`." {
+        file "test/view/join.cpp" {
+            in fn main {
+                add {
+                    {
+                        auto op = …;
+                        std::vector<std::string> input{"foo","bar","bax","bat"};
+                        …
+                    }
+                } before { test_issue_283(); }
+            }
+        }
+    }
+}
+
+step "`actions::push_back(t)`, `push_front(t)`, and `split(t)` now store a reference when `t` is an lvalue range. Before, only an array was held by reference, and the closure copied each other lvalue range. A closure that the caller stores now sees later changes of `t`, and it dangles when `t` is destroyed first. An rvalue and an lvalue that is not a range are still stored by value." {
+    step "In `push_back`, the overload for lvalue ranges takes the place of both overloads for arrays, the MSVC one and the lambda one." {
+        file "include/range/v3/action/push_back.hpp" {
+            in struct push_back_fn {
+                remove { #ifdef RANGES_WORKAROUND_MSVC_OLD_LAMBDA … #endif } unlike { template<typename T> constexpr auto operator()(T && val) const }: "the `T &&` overload already existed and does not change; the array overloads are really removed"
+                replace {
+                    template<typename T>
+                    constexpr auto operator()(T && val) const
+                    $..old
+                } => {
+                    template<typename T>
+                    constexpr auto operator()(T && val) const
+                    $..old
+
+                    template<typename T>
+                    constexpr auto CPP_fun(operator())(T & t)( //
+                        const requires range<T &>)
+                    {
+                        return make_action_closure(
+                            bind_back(push_back_fn{}, detail::reference_wrapper_<T>(t)));
+                    }
+                }
+            }
+        }
+    }
+    step "In `push_front`, the same overload takes the place of the two overloads for arrays." {
+        file "include/range/v3/action/push_front.hpp" {
+            in struct push_front_fn {
+                remove { #ifdef RANGES_WORKAROUND_MSVC_OLD_LAMBDA … #endif } unlike { template<typename T> constexpr auto operator()(T && val) const }: "the `T &&` overload already existed and does not change; the array overloads are really removed"
+                replace {
+                    template<typename T>
+                    constexpr auto operator()(std::initializer_list<T> val) const
+                    $..old
+                } => {
+                    template<typename T>
+                    constexpr auto operator()(std::initializer_list<T> val) const
+                    $..old
+
+                    template<typename T>
+                    constexpr auto CPP_fun(operator())(T & t)( //
+                        const requires range<T &>)
+                    {
+                        return make_action_closure(
+                            bind_back(push_front_fn{}, detail::reference_wrapper_<T>(t)));
+                    }
+                }
+            }
+        }
+    }
+    step "In `split`, the overload for arrays becomes the overload for all lvalue ranges, and the MSVC branch goes away." {
+        file "include/range/v3/action/split.hpp" {
+            in struct split_fn {
+                remove { #ifdef RANGES_WORKAROUND_MSVC_OLD_LAMBDA … #else } unlike { template<typename T> constexpr auto operator()(T && val) const }: "it is the MSVC copy of the array overload; the compared `T &&` overload already existed"
+                replace {
+                    template<typename T, std::size_t N>
+                    constexpr auto operator()(T (&val)[N]) const
+                    {
+                        return make_action_closure(
+                            [&val](auto && rng)
+                                -> invoke_result_t<split_fn, decltype(rng), T(&)[N]> {
+                                return split_fn{}(static_cast<decltype(rng)>(rng), val);
+                            });
+                    }
+                } => {
+                    template<typename T>
+                    constexpr auto CPP_fun(operator())(T & t)(const //
+                        requires range<T &>)
+                    {
+                        return make_action_closure(
+                            bind_back(split_fn{}, detail::reference_wrapper_<T>(t)));
+                    }
+                }
+                remove { #endif }
+            }
+        }
+    }
+    step "Each of the three function objects gets an overload that unwraps the stored reference. It calls the existing overloads with the lvalue `T &`, so their constraints still apply." {
+        file "include/range/v3/action/push_back.hpp" {
+            in struct push_back_fn {
+                replace {
+                    template<typename Rng, typename T>
+                    auto operator()(Rng && rng, std::initializer_list<T> t) const
+                        $..old
+                } => {
+                    template<typename Rng, typename T>
+                    auto operator()(Rng && rng, std::initializer_list<T> t) const
+                        $..old
+
+                    /// \cond
+                    template<typename Rng, typename T>
+                    auto operator()(Rng && rng, detail::reference_wrapper_<T> r) const
+                        -> invoke_result_t<push_back_fn, Rng, T &>
+                    {
+                        return (*this)(static_cast<Rng &&>(rng), r.get());
+                    }
+                    /// \endcond
+                }
+            }
+        }
+        file "include/range/v3/action/push_front.hpp" {
+            in struct push_front_fn {
+                replace {
+                    template<typename Rng, typename T>
+                    auto operator()(Rng && rng, std::initializer_list<T> t) const
+                        $..old
+                } => {
+                    template<typename Rng, typename T>
+                    auto operator()(Rng && rng, std::initializer_list<T> t) const
+                        $..old
+
+                    /// \cond
+                    template<typename Rng, typename T>
+                    auto operator()(Rng && rng, detail::reference_wrapper_<T> r) const
+                        -> invoke_result_t<push_front_fn, Rng, T &>
+                    {
+                        return (*this)(static_cast<Rng &&>(rng), r.get());
+                    }
+                    /// \endcond
+                }
+            }
+        }
+        file "include/range/v3/action/split.hpp" {
+            in struct split_fn {
+                replace {
+                    template<typename Rng, typename Pattern>
+                    auto operator()(Rng && rng, Pattern && pattern) const
+                        $..old
+                } => {
+                    template<typename Rng, typename Pattern>
+                    auto operator()(Rng && rng, Pattern && pattern) const
+                        $..old
+
+                    /// \cond
+                    template<typename Rng, typename T>
+                    auto operator()(Rng && rng, detail::reference_wrapper_<T> r) const
+                        -> invoke_result_t<split_fn, Rng, T &>
+                    {
+                        return (*this)(static_cast<Rng &&>(rng), r.get());
+                    }
+                    /// \endcond
+                }
+            }
+        }
+    }
+}
+
+step "`actions::shuffle(gen)` and `views::sample(n, urng)` still hold an lvalue generator by reference. They now use `bind_back` with a `reference_wrapper_` in place of a lambda, so the MSVC branches go away." {
+    step "In `shuffle`, `bind_back` replaces the lambda that captured `gen`. The new overload unwraps the reference and calls the existing overload with `T &`." {
+        file "include/range/v3/action/shuffle.hpp" {
+            in struct shuffle_fn {
+                step "The MSVC branch had its own closure type, `lamduh`, and its own copy of the overload." {
+                    remove { #ifdef RANGES_WORKAROUND_MSVC_OLD_LAMBDA … #else } unlike fn CPP_fun: "it is the MSVC copy of the overload; the copy for the other compilers stays and gets the new body"
+                    remove { #endif }
+                }
+                step "The closure stores the wrapped generator, and the added overload unwraps it." {
+                    replace {
+                        [&gen](auto && rng)
+                            -> invoke_result_t<shuffle_fn, decltype(rng), Gen &> {
+                            return shuffle_fn{}(static_cast<decltype(rng)>(rng), gen);
+                        }
+                    } => { bind_back(shuffle_fn{}, detail::reference_wrapper_<Gen>(gen)) }
+                    replace {
+                        template<typename Rng, typename Gen>
+                        auto operator()(Rng && rng, Gen && gen) const $..old
+                    } => {
+                        template<typename Rng, typename Gen>
+                        auto operator()(Rng && rng, Gen && gen) const $..old
+
+                        /// \cond
+                        template<typename Rng, typename T>
+                        auto operator()(Rng && rng, detail::reference_wrapper_<T> r) const
+                            -> invoke_result_t<shuffle_fn, Rng, T &>
+                        {
+                            return (*this)(static_cast<Rng &&>(rng), r.get());
+                        }
+                        /// \endcond
+                    }
+                }
+            }
+        }
+    }
+    step "In `sample`, the closure stores `n` by value and `urng` by reference, as before. The explicit cast of `n` to `range_difference_t` is gone." {
+        file "include/range/v3/view/sample.hpp" {
+            step "The MSVC-only `lamduh`, which stored `n` and a reference to `urng`, goes away together with the second definition of the call operator." {
+                in struct sample_fn {
+                    remove { #ifdef RANGES_WORKAROUND_MSVC_OLD_LAMBDA … #else } unlike fn CPP_fun: "it is the MSVC copy of the overload; the copy for the other compilers stays and gets the new body"
+                    remove { #endif }
+                }
+            }
+            step "`n` now converts implicitly when it is passed to the `sample_size` parameter of the added overload. That overload unwraps the generator and calls the existing one with `URNG &`." {
+                in struct sample_fn {
+                    replace {
+                        return make_view_closure(
+                            [n, &urng](
+                                auto && rng) -> invoke_result_t<sample_base_fn,
+                                                                decltype(rng),
+                                                                range_difference_t<decltype(rng)>,
+                                                                URNG &> {
+                                return sample_base_fn{}(
+                                    static_cast<decltype(rng)>(rng),
+                                    static_cast<range_difference_t<decltype(rng)>>(n),
+                                    urng);
+                            });
+                    } => {
+                        return make_view_closure(bind_back(
+                            sample_base_fn{}, n, detail::reference_wrapper_<URNG>(urng)));
+                    }
+                }
+                in struct sample_base_fn {
+                    replace {
+                        template<typename Rng, typename URNG = detail::default_random_engine>
+                        auto operator()(Rng && rng, range_difference_t<Rng> sample_size,
+                                        URNG & generator = detail::get_random_engine()) const
+                            $..old
+                    } => {
+                        template<typename Rng, typename URNG = detail::default_random_engine>
+                        auto operator()(Rng && rng, range_difference_t<Rng> sample_size,
+                                        URNG & generator = detail::get_random_engine()) const
+                            $..old
+
+                        /// \cond
+                        template<typename Rng, typename URNG>
+                        auto operator()(Rng && rng, range_difference_t<Rng> sample_size,
+                                        detail::reference_wrapper_<URNG> r) const
+                            -> invoke_result_t<sample_base_fn, Rng, range_difference_t<Rng>, URNG &>
+                        {
+                            return (*this)(static_cast<Rng &&>(rng), sample_size, r.get());
+                        }
+                        /// \endcond
+                    } unlike { - > invoke_result_t < sample_base_fn , }: "it is the return type of a new overload that takes the wrapped generator; the removed one belonged to `lamduh`, which took only the range"
+                }
+            }
+        }
+        step "The test now passes the sample size as an `int`, not as a `std::size_t`. Its checks stay the same, so no test covers an unsigned size any more." {
+            file "test/view/sample.cpp" {
+                replace { constexpr std::size_t N = 32; } => { constexpr int N = 32; }
+            }
+        }
+    }
+}
+
+step "The shared headers `action.hpp` and `view.hpp` now include `reference_wrapper.hpp`, which defines `detail::reference_wrapper_`. The changed actions and views get the type through these headers." {
+    file "include/range/v3/action/action.hpp" {
+        replace {
+            #include <range/v3/functional/invoke.hpp>
+            #include <range/v3/functional/pipeable.hpp>
+        } => {
+            #include <range/v3/functional/invoke.hpp>
+            #include <range/v3/functional/reference_wrapper.hpp>
+            #include <range/v3/functional/pipeable.hpp>
+        }
+    }
+    file "include/range/v3/view/view.hpp" {
+        add { #include <range/v3/functional/reference_wrapper.hpp> }
+    }
+}
+
+step "`view/ref.hpp` no longer includes `view/view.hpp`, and it uses no name from that header. Code that got `view_closure` only through `ref.hpp` must now include `view.hpp` itself." {
+    file "include/range/v3/view/ref.hpp" {
+        remove { #include <range/v3/view/view.hpp> }
+    }
+}
+
+step "`RANGES_NO_UNIQUE_ADDRESS` is now empty on GCC 10 and later, also when the compiler supports `[[no_unique_address]]`. The new comment gives GCC bug 93667 as the reason. Members with this macro can then take more space on these compilers, which changes the layout of the types that hold them. Clang keeps the attribute." {
+    file "include/range/v3/detail/config.hpp" {
+        replace {
+            #if defined(__has_cpp_attribute) && __has_cpp_attribute(no_unique_address)
+        } => {
+            // https://gcc.gnu.org/bugzilla/show_bug.cgi?id=93667
+            #if defined(__has_cpp_attribute) && __has_cpp_attribute(no_unique_address) && \
+                !(defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 10)
+        }
+    }
+}
+
+step "A new test records how `bind_back` treats an lvalue argument. `bind_back` itself does not change." {
+    step "The test binds an `int` to a function that takes `int &` and returns its address. It checks that the address is not the one of the original, so `bind_back` stores a copy. It also asserts that only a non-const lvalue of the result is callable, not an rvalue or a const lvalue." {
+        add file "test/functional/bind_back.cpp"
+    }
+    step "The build gets a new directory `test/functional` with the test `test.fun.bind_back`. Its `CMAKE_FOLDER` ends in `algorithm`, not in `functional`, so an IDE groups the test under `algorithm`." {
+        add file "test/functional/CMakeLists.txt"
+        file "test/CMakeLists.txt" changed {
+            insert "add_subdirectory(functional)\n" after "add_subdirectory(iterator)\n"
+        }
+    }
+}

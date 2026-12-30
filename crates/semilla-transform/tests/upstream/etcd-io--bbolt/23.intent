@@ -1,0 +1,14 @@
+step "`Bucket.Delete` now returns nil at once when `seek` does not find the exact key, as its doc comment says. Before, a missing key gave `ErrIncompatibleValue` if `seek` stopped on a next key that was a nested bucket. In other cases, the old code removed nothing. It still loaded the leaf page as a node, which the commit writes again." {
+    file "bucket.go" {
+        in fn Delete {
+            replace { _, _, flags := c.seek(key) } => { k, _, flags := c.seek(key) }
+            add { if !bytes.Equal(key, k) { return nil } } after { _, _, flags := c.seek(key) }
+        }
+    }
+}
+
+step "A new test deletes the missing key `foo` from a bucket that holds only the nested bucket `nested`. It checks that `Delete` returns no error and that `nested` still exists. The old code fails this test, because `seek` stops on `nested`." {
+    file "bucket_test.go" {
+        add fn TestBucket_Delete_NonExisting
+    }
+}

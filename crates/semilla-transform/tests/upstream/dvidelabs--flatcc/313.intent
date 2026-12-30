@@ -1,0 +1,23 @@
+step "The generated `_array_copy_from_pe` and `_array_copy_to_pe` functions now put braces around the `for` loop in the `else` branch. This removes GCC misleading-indentation warnings for the `else` and the `for`. The copy and the returned pointer stay the same. The committed headers in `include/flatcc/reflection/` keep the old code." {
+    file "src/compiler/codegen_c_builder.c" {
+        in fn fb_gen_common_c_builder_header {
+            text "memcpy(p, p2, n * sizeof(T)); else" => "memcpy(p, p2, n * sizeof(T)); else {"
+            text "_copy_from_pe(&p[i], &p2[i]); return p;" => "_copy_from_pe(&p[i], &p2[i]); } return p;"
+            text "_copy_to_pe(&p[i], &p2[i]); return p;" => "_copy_to_pe(&p[i], &p2[i]); } return p;"
+        }
+    }
+}
+step "The generated union vector clone now puts braces around the early return for a zero type vector reference. The next `if` stays on the same line, outside the braces. The behavior does not change." {
+    file "src/compiler/codegen_c_builder.c" {
+        in fn fb_gen_common_c_builder_header {
+            text "if (_uvref.type == 0) return _ret;" => "if (_uvref.type == 0) { return _ret; }"
+        }
+    }
+}
+step "The generated union field accessor `_union` now puts braces around the early return for union type 0. The read of the union value stays outside the braces, so the behavior does not change." {
+    file "src/compiler/codegen_c_reader.c" {
+        in fn gen_union {
+            text "if (u__tmp.type == 0) return u__tmp; u__tmp.value" => "if (u__tmp.type == 0) { return u__tmp; } u__tmp.value"
+        }
+    }
+}

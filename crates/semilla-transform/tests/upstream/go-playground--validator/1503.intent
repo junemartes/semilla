@@ -1,0 +1,67 @@
+step "The `iso4217` and `iso4217_numeric` validators now accept newer ISO 4217 currencies that their lists did not have." {
+    step "`iso4217` now accepts `VED`, `XCG` and `ZWG`, which it rejected before. The message names them Venezuelan Bolívar Digital, Caribbean Guilder and Zimbabwe Gold." {
+        file "currency_codes.go" {
+            add { "VED": {} } after { "VES": {} }
+            add { "XCG": {} } after { "XBD": {} }
+            add { "ZWG": {} } after { "ZMW": {} }
+        }
+    }
+    step "`iso4217_numeric` now accepts 924 and 926, which it rejected before. The `XCG` code 532 needs no new entry because the list already has it." {
+        file "currency_codes.go" {
+            add { 924: {} } after { 901: {} }
+            add { 926: {} } before { 927: {} }
+        }
+    }
+    step "New test cases expect `iso4217` to accept `VED`, `XCG` and `ZWG`." {
+        file "validator_test.go" {
+            in fn TestIsIso4217Validation {
+                add { {"VED", true}, {"XCG", true}, {"ZWG", true} } after { {"SLL", false} }
+            }
+        }
+    }
+    step "New test cases expect `iso4217_numeric` to accept 924, 926 and 532. The 532 case also passes with the old list." {
+        file "validator_test.go" {
+            in fn TestIsIso4217NumericValidation {
+                add { {924, true}, {926, true}, {532, true} } after { {694, false} }
+            }
+        }
+    }
+}
+
+step "The validators now reject currencies that the message lists as withdrawn. A value with a removed entry passed before and now fails validation." {
+    step "`iso4217` now rejects `ANG`, `CUC`, `HRK` and `ZWL`. The message names `XCG`, `CUP`, `EUR` and `ZWG` as their replacements." {
+        file "currency_codes.go" {
+            remove { "ANG": {} }
+            remove { "CUC": {} }
+            remove { "HRK": {} }
+            remove { "ZWL": {} }
+        }
+    }
+    step "`iso4217_numeric` now rejects 191 (`HRK`), 931 (`CUC`) and 932 (`ZWL`). It still accepts 532, the number of `ANG`, because `XCG` uses the same number." {
+        file "currency_codes.go" {
+            remove { 191: {} }
+            remove { 931: {} }
+            remove { 932: {} }
+        }
+    }
+    step "New test cases expect `iso4217` to reject `ANG`, `CUC`, `HRK` and `ZWL`." {
+        file "validator_test.go" {
+            in fn TestIsIso4217Validation {
+                add { {"ANG", false}, {"CUC", false}, {"HRK", false}, {"ZWL", false} }
+            }
+        }
+    }
+    step "New test cases expect `iso4217_numeric` to reject 191, 931 and 932." {
+        file "validator_test.go" {
+            in fn TestIsIso4217NumericValidation {
+                add { {191, false}, {931, false}, {932, false} }
+            }
+        }
+    }
+}
+
+step "The entry for 925 moves to its place in numeric order. `iso4217_numeric` accepts 925 before and after the change." {
+    file "currency_codes.go" {
+        move { 925: {} } to after { 901: {} }
+    }
+}

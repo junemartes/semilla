@@ -1,0 +1,23 @@
+step "The Javadoc of `LanguageDriver` for `createParameterHandler` repeats the word `the`. Remove the second `the` before `JDBC statement`." {
+    file "src/main/java/org/apache/ibatis/scripting/LanguageDriver.java" {
+        text "to the the JDBC" => "to the JDBC"
+    }
+}
+
+step "Correct three misspelled words in test comments. No test code or assertion changes." {
+    step "In `CursorOomTest`, the comment about not caching processed rows now says `preferable`, not `preferrable`." {
+        file "src/test/java/org/apache/ibatis/submitted/cursor_cache_oom/CursorOomTest.java" {
+            text "preferrable" => "preferable"
+        }
+    }
+    step "In `ParentChildTest`, both comments about the injected empty list now say `injected`, not `inyected`." {
+        file "src/test/java/org/apache/ibatis/submitted/parent_childs/ParentChildTest.java" {
+            text "inyected" => "injected"
+        }
+    }
+    step "In `TypeHandlerTest`, the comment about the alternative `DATE` type handler registration now says `following`, not `follwing`." {
+        file "src/test/java/org/apache/ibatis/submitted/typehandler/TypeHandlerTest.java" {
+            text "follwing" => "following"
+        }
+    }
+}

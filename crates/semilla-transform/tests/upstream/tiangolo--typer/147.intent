@@ -1,0 +1,107 @@
+step "The mypy configuration adds `strict = True` to the `[mypy-typer.*]` section. The annotation changes in `typer` support this stricter check." {
+    file "mypy.ini" changed {
+        insert "strict = True\n" after "disallow_untyped_defs = True\n"
+    }
+}
+
+step "Each public name that `typer` imports now uses the `import X as X` form, one name per line. This form marks an explicit re-export, which mypy strict mode can require. The set of imported names stays the same." {
+    step "The exceptions `Abort`, `BadParameter` and `Exit` from `click.exceptions` are re-exported this way." {
+    file "typer/__init__.py" {
+        replace { from click.exceptions import Abort, BadParameter, Exit } => {
+            from click.exceptions import Abort as Abort
+            from click.exceptions import BadParameter as BadParameter
+            from click.exceptions import Exit as Exit
+        }
+    }
+    }
+    step "The terminal helpers from `click.termui`, such as `echo_via_pager`, `prompt` and `style`, are re-exported this way." {
+    file "typer/__init__.py" {
+        replace { from click.termui import (clear, confirm, echo_via_pager, edit, get_terminal_size, getchar, launch, pause, progressbar, prompt, secho, style, unstyle) } => {
+            from click.termui import clear as clear
+            from click.termui import confirm as confirm
+            from click.termui import echo_via_pager as echo_via_pager
+            from click.termui import edit as edit
+            from click.termui import get_terminal_size as get_terminal_size
+            from click.termui import getchar as getchar
+            from click.termui import launch as launch
+            from click.termui import pause as pause
+            from click.termui import progressbar as progressbar
+            from click.termui import prompt as prompt
+            from click.termui import secho as secho
+            from click.termui import style as style
+            from click.termui import unstyle as unstyle
+        }
+    }
+    }
+    step "The output, stream and file helpers from `click.utils`, such as `echo` and `open_file`, are re-exported this way." {
+    file "typer/__init__.py" {
+        replace { from click.utils import (echo, format_filename, get_app_dir, get_binary_stream, get_text_stream, open_file) } => {
+            from click.utils import echo as echo
+            from click.utils import format_filename as format_filename
+            from click.utils import get_app_dir as get_app_dir
+            from click.utils import get_binary_stream as get_binary_stream
+            from click.utils import get_text_stream as get_text_stream
+            from click.utils import open_file as open_file
+        }
+    }
+    }
+    step "Typer's own `colors` module and the names from `main`, `models` and `params` are re-exported the same way." {
+    file "typer/__init__.py" {
+        replace { from . import colors } => { from . import colors as colors }
+        replace { from .main import Typer, run } => {
+            from .main import Typer as Typer
+            from .main import run as run
+        }
+        replace { from .models import (CallbackParam, Context, FileBinaryRead, FileBinaryWrite, FileText, FileTextWrite) } => {
+            from .models import CallbackParam as CallbackParam
+            from .models import Context as Context
+            from .models import FileBinaryRead as FileBinaryRead
+            from .models import FileBinaryWrite as FileBinaryWrite
+            from .models import FileText as FileText
+            from .models import FileTextWrite as FileTextWrite
+        }
+        replace { from .params import Argument, Option } => {
+            from .params import Argument as Argument
+            from .params import Option as Option
+        }
+    }
+    }
+}
+
+step "Bare `Callable` annotations get explicit type arguments, `Callable[..., Any]`. They still accept any arguments and any return value." {
+    step "Optional callbacks, result callbacks, autocompletion functions, convertors and return values now use `Optional[Callable[..., Any]]`." {
+        file "typer/core.py", "typer/main.py", "typer/models.py", "typer/params.py" {
+            rewrite { Optional[Callable] } => { Optional[Callable[..., Any]] }
+        }
+    }
+    step "The enum and iterable convertor factories now declare that they return `Callable[..., Any]`." {
+        file "typer/main.py" {
+            in fn generate_enum_convertor { replace { -> Callable: } => { -> Callable[..., Any]: } }
+            in fn generate_iter_convertor { replace { -> Callable: } => { -> Callable[..., Any]: } }
+        }
+    }
+    step "The functions that `run` and `get_params_from_function` take are now typed as `Callable[..., Any]`. `typer/utils.py` imports `Any` for this." {
+        file "typer/main.py" {
+            in fn run { replace { function: Callable } => { function: Callable[..., Any] } }
+        }
+        file "typer/utils.py" {
+            in use typing { add { Any } before { Callable } }
+            in fn get_params_from_function { replace { func: Callable } => { func: Callable[..., Any] } }
+        }
+    }
+}
+
+step "The `mode` parameters and `context_param_name` have a `None` default, so their type changes from `str` to `Optional[str]`. The default values stay the same." {
+    file "typer/models.py", "typer/params.py" {
+        rewrite { mode: str } => { mode: Optional[str] }
+    }
+    file "typer/main.py" {
+        in fn get_callback { replace { context_param_name: str } => { context_param_name: Optional[str] } }
+    }
+}
+
+step "The `# type: ignore` comment on the `NoneType` check in `get_click_param` is removed. The check itself stays the same." {
+    file "typer/main.py" {
+        in fn get_click_param { in stmt { if type_ is NoneType } { comment "# type: ignore" => "" } }
+    }
+}

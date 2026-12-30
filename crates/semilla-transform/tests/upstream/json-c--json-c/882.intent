@@ -1,0 +1,131 @@
+step "json_object_get_int, json_object_get_int64 and json_object_get_uint64 now set errno to 0 on entry, also for a NULL object. A caller can no longer keep an earlier errno value across these calls." {
+    file "json_object.c" {
+        in fn json_object_get_int { add { errno = 0; } }
+        in fn json_object_get_int64 { add { errno = 0; } }
+        in fn json_object_get_uint64 { add { errno = 0; } }
+    }
+}
+
+step "A double NaN now sets errno to EINVAL and returns INT32_MIN, INT64_MIN or 0, by result type. Before, the getters cast NaN to an integer, which C does not define." {
+    file "json_object.c" {
+        in fn json_object_get_int {
+            add { if (isnan(cdouble)) { errno = EINVAL; return INT32_MIN; } }
+        }
+        in fn json_object_get_int64 {
+            add { if (isnan(JC_DOUBLE_C(jso)->c_double)) { errno = EINVAL; return INT64_MIN; } }
+        }
+        in fn json_object_get_uint64 {
+            add { if (isnan(JC_DOUBLE_C(jso)->c_double)) { errno = EINVAL; return 0; } }
+        }
+    }
+}
+
+step "The three getters now set errno to ERANGE when they limit a number to the range of the result type. The upper and lower tests are now strict, so a value equal to INT32_MIN or INT32_MAX does not set ERANGE." {
+    file "json_object.c" {
+        step "json_object_get_int sets ERANGE for an integer or a double below INT32_MIN or above INT32_MAX. It returns that limit, as before. This also applies to a number string." {
+            in fn json_object_get_int {
+                replace { if (cint64 <= INT32_MIN) return INT32_MIN; } => { if (cint64 < INT32_MIN) { errno = ERANGE; return INT32_MIN; } }
+                replace { if (cint64 >= INT32_MAX) return INT32_MAX; } => { if (cint64 > INT32_MAX) { errno = ERANGE; return INT32_MAX; } }
+                replace { if (cdouble <= INT32_MIN) return INT32_MIN; } => { if (cdouble < INT32_MIN) { errno = ERANGE; return INT32_MIN; } }
+                replace { if (cdouble >= INT32_MAX) return INT32_MAX; } => { if (cdouble > INT32_MAX) { errno = ERANGE; return INT32_MAX; } }
+            }
+        }
+        step "json_object_get_int64 sets ERANGE for a stored uint64 above INT64_MAX and for a double outside the int64 range. Bug: a double equal to 2^63 now passes the upper test. The code then casts it to int64_t, which C does not define. Before, it returned INT64_MAX." {
+            in fn json_object_get_int64 {
+                replace { if (jsoint->cint.c_uint64 >= INT64_MAX) return INT64_MAX; } => { if (jsoint->cint.c_uint64 > INT64_MAX) { errno = ERANGE; return INT64_MAX; } }
+                replace { if ($keep1 >= (double)INT64_MAX) return INT64_MAX; } => { if ($keep1 > (double)INT64_MAX) { errno = ERANGE; return INT64_MAX; } }
+                replace { if (JC_DOUBLE_C(jso)->c_double <= INT64_MIN) return INT64_MIN; } => { if (JC_DOUBLE_C(jso)->c_double < (double)INT64_MIN) { errno = ERANGE; return INT64_MIN; } }
+            }
+        }
+        step "json_object_get_uint64 sets ERANGE for a negative stored integer, a negative double and a double above the uint64 range. Bug: a double equal to 2^64 now passes the upper test. The code then casts it to uint64_t, which C does not define. Before, it returned UINT64_MAX." {
+            in fn json_object_get_uint64 {
+                replace { if (jsoint->cint.c_int64 < 0) return 0; } => { if (jsoint->cint.c_int64 < 0) { errno = ERANGE; return 0; } }
+                replace { if ($keep1 >= (double)UINT64_MAX) return UINT64_MAX; } => { if ($keep1 > (double)UINT64_MAX) { errno = ERANGE; return UINT64_MAX; } }
+                replace { if (JC_DOUBLE_C(jso)->c_double < 0) return 0; } => { if (JC_DOUBLE_C(jso)->c_double < 0) { errno = ERANGE; return 0; } }
+            }
+        }
+    }
+}
+
+step "The header comments of the three getters now describe the NaN results, EINVAL and ERANGE. The int64 and uint64 comments still say that the call does not clear errno, which is now false." {
+    file "json_object.h" {
+        step "The int comment names INT32_MIN and EINVAL for NaN, and ERANGE for a value outside the int range." {
+            text "double objects will return their integer conversion. Strings will be\nparsed as an integer. If no conversion exists then 0 is returned\nand errno is set to EINVAL. null is equivalent to 0 (no error values set)" => "double objects will return their integer conversion except for NaN values\nwhich return INT32_MIN and the errno is set to EINVAL.\nStrings will be parsed as an integer. If no conversion exists then 0 is\nreturned and errno is set to EINVAL. null is equivalent to 0 (no error values\nset).\nSets errno to ERANGE if the value exceeds the range of int."
+        }
+        step "The int64 and uint64 comments add the NaN results and ERANGE. They also say that a failed conversion sets EINVAL. The code does not do this for arrays and objects, or for a negative string in json_object_get_uint64." {
+            text "double objects will return their int64 conversion. Strings will be\nparsed as an int64. If no conversion exists then 0 is returned." => "double objects will return their int64 conversion except for NaN values\nwhich return INT64_MIN and the errno is set to EINVAL.\nStrings will be parsed as an int64. If no conversion exists then 0 is\nreturned and errno is set to EINVAL. null is equivalent to 0 (no error values\nset).\nSets errno to ERANGE if the value exceeds the range of int64."
+            text "double objects will return their uint64 conversion. Strings will be\nparsed as an uint64. If no conversion exists then 0 is returned." => "double objects will return their uint64 conversion except for NaN values\nwhich return 0 and the errno is set to EINVAL.\nStrings will be parsed as an uint64. If no conversion exists then 0 is\nreturned and errno is set to EINVAL. null is equivalent to 0 (no error values\nset).\nSets errno to ERANGE if the value exceeds the range of uint64."
+        }
+    }
+}
+
+step "One trailing space goes from the comment about the json_bool getter." {
+    file "json_object.h" {
+        text "non zero length. \n" => "non zero length.\n"
+    }
+}
+
+step "test_int_get now checks the errno values of the getters for limits, infinities and NaN." {
+    file "tests/test_int_get.c" {
+        step "New names give the int32 limit strings and the double constructor. math.h gives INFINITY and NAN." {
+            add { #include <math.h> }
+            add macro I32_MAX_S
+            add macro I32_MIN_S
+            add macro N_DBL
+        }
+        in fn main {
+            step "Integers and strings at the int64 limits must now give ERANGE from json_object_get_int. Before, the test expected errno 0." {
+                replace { CHECK_GET_INT(N_I64(INT64_MAX), INT32_MAX && errno == 0); } => { CHECK_GET_INT(N_I64(INT64_MAX), INT32_MAX && errno == ERANGE); }
+                replace { CHECK_GET_INT(N_I64(INT64_MIN), INT32_MIN && errno == 0); } => { CHECK_GET_INT(N_I64(INT64_MIN), INT32_MIN && errno == ERANGE); }
+                replace { CHECK_GET_INT(N_STR(I64_MAX_S), INT32_MAX && errno == 0); } => { CHECK_GET_INT(N_STR(I64_MAX_S), INT32_MAX && errno == ERANGE); }
+                replace { CHECK_GET_INT(N_STR(I64_MIN_S), INT32_MIN && errno == 0); } => { CHECK_GET_INT(N_STR(I64_MIN_S), INT32_MIN && errno == ERANGE); }
+            }
+            step "Strings at the int32 limits must give the limit with errno 0." {
+                add { CHECK_GET_INT(N_STR(I32_MAX_S), INT32_MAX && errno == 0); } after { CHECK_GET_INT(N_I64(INT64_MIN), INT32_MIN && errno == 0); }
+                add { CHECK_GET_INT(N_STR(I32_MIN_S), INT32_MIN && errno == 0); } before { CHECK_GET_INT(N_STR(I64_MAX_S), INT32_MAX && errno == 0); }
+            }
+            step "json_object_get_int must give its limits with ERANGE for both infinities, and INT32_MIN with EINVAL for NaN." {
+                add { CHECK_GET_INT(N_DBL(INFINITY), INT32_MAX && errno == ERANGE); } after { CHECK_GET_INT(N_STR(I64_MIN_S), INT32_MIN && errno == 0); }
+                add { CHECK_GET_INT(N_DBL(-INFINITY), INT32_MIN && errno == ERANGE); } after { CHECK_GET_INT(N_STR(I64_MIN_S), INT32_MIN && errno == 0); }
+                add { CHECK_GET_INT(N_DBL(NAN), INT32_MIN && errno == EINVAL); } after { CHECK_GET_INT(N_STR(I64_MIN_S), INT32_MIN && errno == 0); }
+            }
+            step "json_object_get_int64 must give its limits with ERANGE for both infinities, and INT64_MIN with EINVAL for NaN." {
+                add { CHECK_GET_INT64(N_DBL(INFINITY), INT64_MAX && errno == ERANGE); }
+                add { CHECK_GET_INT64(N_DBL(-INFINITY), INT64_MIN && errno == ERANGE); }
+                add { CHECK_GET_INT64(N_DBL(NAN), INT64_MIN && errno == EINVAL); }
+            }
+            step "json_object_get_uint64 must give UINT64_MAX or 0 with ERANGE for the infinities, and 0 with EINVAL for NaN." {
+                add { CHECK_GET_UINT64(N_DBL(INFINITY), UINT64_MAX && errno == ERANGE); }
+                add { CHECK_GET_UINT64(N_DBL(-INFINITY), 0 && errno == ERANGE); }
+                add { CHECK_GET_UINT64(N_DBL(NAN), 0 && errno == EINVAL); }
+            }
+        }
+    }
+}
+
+step "test_cast adds a NaN member to its input and checks what each getter returns for it." {
+    step "The input JSON gets the member \"nan\" with the value NaN. The expected output prints this input again." {
+        file "tests/test_cast.c" {
+            text "123 },\\n\\\n" => "123 },\\n\\\n\t\t\\\"nan\\\": NaN,\\n\\\n"
+        }
+        file "tests/test_cast.expected" changed {
+            insert "\t\t\"nan\": NaN,\n" after "\"nonempty_object\": { \"a\": 123 },\n"
+        }
+    }
+    step "The getters must give INT32_MIN, INT64_MIN and 0 for NaN. The boolean getter must give 1, and the double getter nan." {
+        file "tests/test_cast.c" {
+            in fn main { add { getit(new_obj, "nan"); } }
+        }
+        file "tests/test_cast.expected" changed {
+            insert "new_obj.nan json_object_get_type()=double\nnew_obj.nan json_object_get_int()=-2147483648\nnew_obj.nan json_object_get_int64()=-9223372036854775808\nnew_obj.nan json_object_get_uint64()=0\nnew_obj.nan json_object_get_boolean()=1\nnew_obj.nan json_object_get_double()=nan\n" after "new_obj.nonempty_object json_object_get_double()=0.000000\n"
+        }
+    }
+    step "The type check must report NaN as a double and as no other type." {
+        file "tests/test_cast.c" {
+            in fn main { add { checktype(new_obj, "nan"); } }
+        }
+        file "tests/test_cast.expected" changed {
+            insert "new_obj.nan               : 0,0,1,0,0,0,0\n" at end
+        }
+    }
+}

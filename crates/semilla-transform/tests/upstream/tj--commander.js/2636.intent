@@ -1,0 +1,30 @@
+step "The inspector port is now incremented for a bracketed IPv6 host such as `[::1]`. Before, both value patterns refused a colon in the host. The argument stayed unchanged, so the child got the same port as the parent. The fix covers `--inspect`, `--inspect-brk`, `--inspect-wait` and `--inspect-port`." {
+    file "lib/command.js" {
+        in fn incrementNodeInspectorPort {
+            step "A value with no port can now be a bracketed host. `--inspect=[::1]` becomes `--inspect=[::1]:9230`, with the default port 9229 plus one." {
+                replace { /^(--inspect(-brk|-port|-wait)?)=([^:]+)$/ } => { /^(--inspect(-brk|-port|-wait)?)=(\[[^\]]+\]|[^:]+)$/ }
+            }
+            step "A `host:port` value can now have a bracketed host. `--inspect=[::1]:100` becomes `--inspect=[::1]:101`. The pattern does not check that the text in the brackets is an IPv6 address. A host with colons and no brackets still stays unchanged." {
+                replace { /^(--inspect(-brk|-port|-wait)?)=([^:]+):(\d+)$/ } => { /^(--inspect(-brk|-port|-wait)?)=(\[[^\]]+\]|[^:]+):(\d+)$/ }
+            }
+            step "Comments now name the accepted host forms and explain each match branch. The comment \"No colon to separate them\" means no colon between host and port. A bracketed host can contain colons." {
+                text "--inspect-port=[host:]port" => "--inspect-port=[host:]port\n//\n// Host can be an IP literal encapsulated within square brackets (e.g. [::1]),\n// an IPv4 address in dotted-decimal form (e.g. 192.168.0.1), or a registered name.\n// https://www.rfc-editor.org/rfc/rfc3986.html#section-3.2.2"
+                add comment "// Matches a host or a port, but not both. No colon to separate them." before { debugOption = match[1]; if (…) { … } else { … } }
+                add comment "// Plain digits so a port number." before { debugPort = match[3]; }
+                text "e.g. --inspect=localhost" => "Assume a host.\n// e.g. --inspect=localhost, --inspect=[::1], --inspect=192.168.0.1"
+                text "e.g. --inspect=localhost:1234" => "Matched host:port pattern.\n// e.g. --inspect=localhost:1234, --inspect=[::1]:1234, --inspect=192.168.0.1:1234"
+            }
+        }
+    }
+}
+
+step "Two new tests run an executable subcommand with a bracketed IPv6 value in `process.execArgv`. They check the arguments that the mocked `spawn` receives. Both use `--inspect` only." {
+    file "tests/incrementNodeInspectorPort.test.cjs" {
+        step "`--inspect=[::1]` must reach the child as `--inspect=[::1]:9230`." {
+            add { test('when --inspect=[::1] then bump port', …); }
+        }
+        step "`--inspect=[::1]:100` must reach the child as `--inspect=[::1]:101`." {
+            add { test('when --inspect=[::1]:100 then bump port', …); }
+        }
+    }
+}

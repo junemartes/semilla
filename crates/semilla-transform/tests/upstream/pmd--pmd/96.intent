@@ -1,0 +1,23 @@
+step "The Code Climate renderer now passes the whole issue body through `cleaned`, not only the rule description inside it. Each run of real whitespace becomes one space, also the indentation inside code examples and the two spaces after a closing code fence. The literal `\\n` and `\\t` sequences in the body stay. `cleaned` also trims the ends of the body." {
+    file "pmd-core/src/main/java/net/sourceforge/pmd/renderers/CodeClimateRenderer.java" {
+        in fn getBody {
+            replace { return result; } => { return cleaned(result); }
+        }
+    }
+}
+
+step "`cleaned` now replaces each double quote with a single quote. Before, it replaced each single quote with a backtick, so single quotes now stay. This applies to the issue description, the rule description, and now the whole body. The body goes into the JSON text without escaping, so a double quote from an example or a property can no longer end the string early. Backslashes from those sources still get no escaping here." {
+    file "pmd-core/src/main/java/net/sourceforge/pmd/renderers/CodeClimateRenderer.java" {
+        in fn cleaned {
+            replace { result.replaceAll("'", "`") } => { result.replaceAll("\"", "'") }
+        }
+    }
+}
+
+step "Correct the spelling of the local variable `porpertyName` to `propertyName` in `getBody`. The behavior stays the same." {
+    file "pmd-core/src/main/java/net/sourceforge/pmd/renderers/CodeClimateRenderer.java" {
+        in fn getBody {
+            rename local porpertyName => propertyName
+        }
+    }
+}

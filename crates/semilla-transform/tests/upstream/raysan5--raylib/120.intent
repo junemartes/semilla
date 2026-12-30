@@ -1,0 +1,275 @@
+step "Load a standard lighting shader at start and give it to the standard material. Before, `LoadStandardShader` had no shader source and no code called it." {
+    step "The GLSL 330 pair lights each fragment with the ambient color plus up to 8 enabled point, directional, or spot lights. The shader samples only the diffuse map." {
+        step "The fragment shader selects one function for each light by `type`. A directional light applies `intensity` two times. A spot light ignores `colDiffuse`. The specular part of a point light reads `direction`, which rlgl does not send for this type." {
+            add file "examples/resources/shaders/standard.fs"
+        }
+        step "The vertex shader passes the position and the normal in model space. The fragment shader applies `modelMatrix` to them." {
+            add file "examples/resources/shaders/standard.vs"
+        }
+    }
+    step "`rlglInit` loads the shader in each OpenGL 3.3 and ES2 program, and `rlglClose` deletes it. The files are GLSL 330 only, so an ES2 program gets the fallback below." {
+        file "src/rlgl.c" {
+            step "The loader reads two files under `resources/shaders/`, relative to the working directory. If a file is missing, `LoadShader` logs a warning and returns the default shader. `LoadStandardShader` then logs success. The same fallback occurs if the program does not link." {
+                in fn LoadStandardShader {
+                    replace {
+                        Shader shader;
+                    } => {
+                        // Load standard shader (TODO: rewrite as char pointers)
+                        Shader shader = LoadShader("resources/shaders/standard.vs", "resources/shaders/standard.fs");
+                    }
+                    step "The unset source strings and their compile call go away." {
+                        remove { char *vShaderStr; }
+                        remove { char *fShaderStr; }
+                        remove { shader.id = LoadShaderProgram(vShaderStr, fShaderStr); }
+                    }
+                    step "The old TODO and NOTE comments go away." {
+                        comment "TODO: Implement standard uber-shader" => ""
+                        comment "NOTE: Shader could be quite extensive" => ""
+                        comment "TODO: Review locations fetching" => ""
+                    }
+                }
+                text "colDiffuse, colAmbient, colSpecular" => "colAmbient, colDiffuse, colSpecular"
+            }
+            step "A static `standardShader` holds the program from `rlglInit` until `rlglClose`." {
+                add { static Shader standardShader; }
+                in fn rlglInit { add { standardShader = LoadStandardShader(); } }
+                in fn rlglClose { add { UnloadStandardShader(); } }
+            }
+            step "`UnloadStandardShader` deletes the program. After the fallback to the default shader, it deletes the default program a second time." {
+                add { static void UnloadStandardShader(void); }
+                add fn UnloadStandardShader
+            }
+        }
+    }
+    step "The new public function `GetStandardShader` returns this shader. With OpenGL 1.1 it returns a shader with all fields 0. Its two comments wrongly say \"Get default shader\"." {
+        file "src/rlgl.c" { add fn GetStandardShader }
+        file "src/raylib.h" { add { Shader GetStandardShader(void); } }
+    }
+    step "`LoadStandardMaterial` now sets the standard shader and has a prototype in `raylib.h`. Before, it returned the default material unchanged." {
+        file "src/models.c" {
+            in fn LoadStandardMaterial {
+                add { material.shader = GetStandardShader(); }
+                comment "material.shader = GetStandardShader" => ""
+            }
+            text "uses standard models shader" => "uses material attributes and lighting shader"
+        }
+        file "src/raylib.h" { add { Material LoadStandardMaterial(void); } }
+    }
+}
+
+step "`rlglDrawMesh` sends the material and light data when the material has the standard shader. Before, it sent the diffuse color and the maps, and the other uploads were comments." {
+    file "src/rlgl.c" {
+        in fn rlglDrawMesh {
+            step "The block sends the model matrix, the view direction, the lights, the ambient and specular colors, and the glossiness. It looks up each location again at each draw. If the standard shader fell back to the default shader, the block also runs for default materials. Then each draw with lights logs warnings for missing uniform locations." {
+                add { if (material.shader.id == standardShader.id) { … } } after { glUniform4fv(material.shader.tintColorLoc, 1, vColorDiffuse); }
+            }
+            step "The commented uploads and their TODO notes go away." {
+                step "These notes were before the texture setup." {
+                    comment "TODO: Check if using standard shader" => ""
+                    comment "TODO: Upload to shader material.colAmbient" => ""
+                    comment "TODO: Upload to shader material.colSpecular" => ""
+                }
+                step "These notes were in and after the specular texture setup." {
+                    comment "TODO: Upload to shader glossiness" => ""
+                    comment "Setup shader uniforms for lights" => ""
+                }
+            }
+        }
+    }
+}
+
+step "`SetShaderLights` now selects the fields to send by the type of the light. Before, it sent the same four fields for each light, and no code called it." {
+    file "src/rlgl.c" {
+        in fn SetShaderLights {
+            step "The function no longer binds and unbinds the program. `rlglDrawMesh` binds the program before the call and still needs it after the call." {
+                remove { glUseProgram(shader.id); }
+                remove { glUseProgram(0); }
+            }
+            step "The light count is still sent first. Its location now initializes `locPoint`." {
+                remove { int locPoint; }
+                replace { locPoint = $v; } => { int locPoint = $v; } where $v == { glGetUniformLocation(shader.id, "lightsCount") }
+                move { char locName[32] = …; } to after { glUniform1i(locPoint, lightsCount); }
+            }
+            step "Each light now also sends `enabled` and `type`." {
+                add { memcpy(&locName[10], "enabled\0", strlen("enabled\0") + 1); … glUniform1i(locPoint, lights[i]->type); } after { locName[7] = '0' + i; }
+            }
+            step "The copy of `diffuse` now includes the end of the string. Before, the name kept the last letters of `direction` and became `diffuseon`." {
+                replace { strlen("diffuse\0") } => { strlen("diffuse\0") + 2 }
+            }
+            step "A switch on the type sends the other fields. The copy of `attenuation` leaves its last letters in the name buffer. So the next light looks up `intensityon`, and its `intensity` is not sent." {
+                add {
+                    switch (lights[i]->type)
+                    {
+                        case LIGHT_POINT:
+                        {
+                            $..pos;
+                            memcpy(&locName[10], "attenuation\0", strlen("attenuation\0"));
+                            locPoint = GetShaderLocation(shader, locName);
+                            glUniform1f(locPoint, lights[i]->attenuation);
+                        } break;
+                        case LIGHT_DIRECTIONAL:
+                        {
+                            $..dir;
+                        } break;
+                        …
+                    }
+                } {
+                    step "A point light sends its position and its attenuation." {
+                        move { memcpy(&locName[10], "position\0", …); … glUniform3f(locPoint, lights[i]->position.x, …); } to $pos {
+                            replace { strlen("position\0") } => { strlen("position\0") + 1 }
+                            replace { glGetUniformLocation(shader.id, locName) } => { GetShaderLocation(shader, locName) }
+                        }
+                    }
+                    step "A directional light sends the unit vector from `position` to `target`. A spot light sends this vector, its position, and `coneAngle`." {
+                        move { memcpy(&locName[10], "direction\0", …); … glUniform3f(locPoint, lights[i]->direction.x, …); } to $dir {
+                            replace { strlen("direction\0") } => { strlen("direction\0") + 2 }
+                            replace { glGetUniformLocation(shader.id, locName) } => { GetShaderLocation(shader, locName) }
+                            step "The code computes the vector, because the light has no `direction` field now." {
+                                add { Vector3 direction = …; VectorNormalize(&direction); } before { glUniform3f(…); }
+                                replace { glUniform3f(locPoint, lights[i]->direction.x, lights[i]->direction.y, lights[i]->direction.z); } => { glUniform3f(locPoint, direction.x, direction.y, direction.z); }
+                            }
+                        }
+                    }
+                }
+            }
+            step "The comment with the expected GLSL data goes away." {
+                comment "Standard Shader must include the following data" => ""
+            }
+        }
+        step "The TODO about the `memcpy` calls above the function goes away." {
+            comment "TODO: Review memcpy() and parameters pass" => "// Sets shader uniform values for lights array\n// NOTE: It would be far easier with shader UBOs but are not supported on OpenGL ES 2.0f"
+        }
+    }
+}
+
+step "A light now has a `target` point instead of a `direction` vector, and it has no `specular` color. User code that uses `direction` or `specular` of a `Light` no longer compiles." {
+    step "The public `LightData` and its copy for standalone rlgl change in the same way." {
+        file "src/raylib.h", "src/rlgl.h" {
+            in struct LightData {
+                step "The fields change." {
+                    rewrite { Vector3 direction; } => { Vector3 target; }
+                    text "(cone direction)" => "(cone direction target)"
+                    rewrite { Color specular; } => { }
+                }
+                step "The comments now define attenuation as a world distance and the cone angle as a maximum." {
+                    comment "Lost of light intensity" => "// Lost of light intensity with distance (world distance)"
+                    comment "Use Vector3 diffuse" => "// Use Vector3 diffuse"
+                    comment "SpotLight" => "// Spot light max angle"
+                }
+                step "The notes about possible specular and ambient fields go away." {
+                    comment "Specular intensity ?" => ""
+                    comment "Color ambient;" => ""
+                }
+            }
+            comment "TODO: Review contained data" => "// Light type"
+        }
+    }
+    step "`CreateLight` sets `target` to the origin. It still leaves `attenuation` and `coneAngle` without a value, and the standard shader now reads them." {
+        file "src/rlgl.c" {
+            in fn CreateLight {
+                replace { light->direction = $v; } => { light->target = $v; }
+                remove { light->specular = WHITE; }
+            }
+            comment "TODO: Review creation parameters" => "// Create a new light, initialize it and add to pool"
+        }
+    }
+}
+
+step "The new public function `DrawLights` draws a wire shape for each created light. The shape has the diffuse color of the light, or black if the light is disabled. `DrawLights` uses `BLACK` and shape functions that standalone rlgl does not declare." {
+    step "A point light is a sphere. A directional light is a sphere, a line, and a cube at the target. A spot light has a cone in place of the sphere." {
+        file "src/rlgl.c" { add fn DrawLights }
+        file "src/raylib.h" { add { void DrawLights(void); } }
+    }
+    step "The new public function `Draw3DLine` draws one line between two points in world space. `DrawLights` uses it." {
+        file "src/models.c" { add fn Draw3DLine before { void DrawCube(…) { … } } }
+        file "src/raylib.h" { add { void Draw3DLine(Vector3 startPos, Vector3 endPos, Color color); } }
+    }
+}
+
+step "The diffuse color uniform is now `colDiffuse` instead of `fragTintColor`. Custom shaders that declare `fragTintColor` no longer get a value. The unchanged `grayscale.fs` example shaders multiply by this uniform, so they now multiply by zero." {
+    file "src/rlgl.c" {
+        step "`tintColorLoc` now holds the location of `colDiffuse` for each loaded shader." {
+            in fn LoadDefaultShaderLocations { replace { "fragTintColor" } => { "colDiffuse" } }
+        }
+        step "The default fragment shader uses the new name for OpenGL 3.3 and ES2. Its result stays the same." {
+            in fn LoadDefaultShader {
+                replace { "uniform vec4 fragTintColor;        \n" } => { "uniform vec4 colDiffuse;           \n" }
+                replace { "    finalColor = texelColor*fragTintColor*fragColor;     \n" } => { "    finalColor = texelColor*colDiffuse*fragColor;        \n" }
+                replace { "    gl_FragColor = texelColor*fragTintColor*fragColor;   \n" } => { "    gl_FragColor = texelColor*colDiffuse*fragColor;      \n" }
+            }
+        }
+    }
+    step "The comment of the public field `tintColorLoc` now names the diffuse color. The field keeps its name." {
+        file "src/raylib.h" { text "Color uniform location point" => "Diffuse color uniform location point" }
+    }
+}
+
+step "`DrawModelEx` no longer copies `tint` into the diffuse color of the material. So `DrawModel`, `DrawModelEx`, and the two wire variants now ignore their `tint` argument. A model shows `material.colDiffuse`." {
+    file "src/models.c" {
+        in fn DrawModelEx {
+            remove { model.material.colDiffuse = tint; }
+            add comment "// model.material.colDiffuse = tint;" before { rlglDrawMesh(…); }
+        }
+    }
+}
+
+step "`LoadMTL` stores the `Ns` value of an MTL file as the glossiness without a change. Before, it divided the value by 1000." {
+    step "The division and its comment go away. The standard shader adds 3 to the glossiness and uses the sum as the specular exponent." {
+        file "src/models.c" {
+            in fn LoadMTL {
+                replace { (float)shininess/1000 } => { (float)shininess }
+                comment "Normalize shininess value" => ""
+            }
+        }
+    }
+    step "The comments of `Material` now give the range 0 to 1000. No code enforces it." {
+        file "src/raylib.h" { comment "Glossiness level" => "// Glossiness level (Ranges from 0 to 1000)" }
+        step "The standalone copy in `rlgl.h` gets comments for its fields. No field of `Material` changes, although the message names removed material variables." {
+            file "src/rlgl.h" {
+                in struct Material {
+                    step "These comments describe the shader and the colors." {
+                        add comment "// Standard shader (supports 3 map types: diffuse, normal, specular)" after { Shader shader; }
+                        add comment "// Diffuse color" after { Color colDiffuse; }
+                        add comment "// Ambient color" after { Color colAmbient; }
+                        add comment "// Specular color" after { Color colSpecular; }
+                    }
+                    step "These comments describe the two numbers." {
+                        add comment "// Glossiness level (Ranges from 0 to 1000)" after { float glossiness; }
+                        add comment "// Normal map depth" after { float normalDepth; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The standard lighting example replaces the Blinn-Phong example and its shaders." {
+    step "The new example draws the dwarf model with one spot, one directional, and one point light. It has no keyboard control of the light or the glossiness. At exit, `DestroyLight(pointLight)` frees the last light two times, because of the existing code of `DestroyLight`." {
+        add file "examples/shaders_standard_lighting.c" unlike { Vector3 position = { 0.0f , … } }: "a new example for the material and light functions; it shares only the common window, camera, and draw loop calls with the old one"
+    }
+    step "The old example and its own copies of the Phong shaders go away. The copy of `phong.fs` in `shaders/glsl330` stays." {
+        remove file "examples/shaders_basic_lighting.c"
+        remove file "examples/resources/shaders/glsl330/phong.fs"
+        remove file "examples/resources/shaders/glsl330/phong.vs"
+    }
+}
+
+step "Correct two errors in the audio module." {
+    file "src/audio.c" {
+        step "The search for a free mix channel now compares the index with the last slot. Before, `=` assigned the index, so the search failed when the first slot was in use." {
+            step "`InitRawAudioContext` now returns -1 only when all slots are in use." {
+                in fn InitRawAudioContext { replace { mixIndex = MAX_MIX_CHANNELS - 1 } => { mixIndex == MAX_MIX_CHANNELS - 1 } }
+            }
+            step "`PlayMusicStream` now returns 2 only when all slots are in use." {
+                in fn PlayMusicStream { replace { mixIndex = MAX_MIX_CHANNELS - 1 } => { mixIndex == MAX_MIX_CHANNELS - 1 } }
+            }
+        }
+        step "`GetMusicTimePlayed` now returns 0 for an index that is too high or has no mix channel. Before, it returned an uninitialized value." {
+            in fn GetMusicTimePlayed { replace { float secondsPlayed; } => { float secondsPlayed = 0.0f; } }
+        }
+    }
+}
+
+step "Correct a spelling error in a comment of `UnloadDefaultShader`." {
+    file "src/rlgl.c" { in fn UnloadDefaultShader { text "sahder" => "shader" } }
+}

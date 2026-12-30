@@ -1,0 +1,49 @@
+step "`Config.known_patterns` now reuses compiled matchers across `Config` objects in one process. Before, each new `Config` built new `(regex, section)` entries for all its known modules. Each `Config` still expands its own patterns and gets its own list." {
+    step "The new `_compile_known_patterns` turns one section's expanded patterns into an immutable tuple of `(regex, section)` entries. Its LRU cache holds 128 results, keyed by the ordered pattern tuple and the section. The `*` and `?` translation and the `^…$` anchors stay the same." {
+        file "isort/settings.py" {
+            add { from functools import lru_cache }
+            add {
+                @lru_cache(maxsize=128)
+                def _compile_known_patterns(patterns: tuple[str, ...], placement: str) -> tuple[tuple[Pattern[str], str], ...]:
+                    return tuple((re.compile($regexp), placement) for pattern in patterns)
+            } {
+                move { "^" + known_pattern.replace("*", ".*").replace("?", ".?") + "$" } to $regexp {
+                    rename local known_pattern => pattern
+                }
+            }
+        }
+    }
+    step "`known_patterns` now passes each section's expanded patterns as a tuple, so they can be a cache key. It copies the cached entries into the `Config`'s list. A change to that list does not change the cache or a different `Config`." {
+        file "isort/settings.py" {
+            in fn known_patterns {
+                replace { known_patterns = [$..items] } => { expanded_patterns = tuple($..items) }
+                replace {
+                    for known_pattern in known_patterns:
+                        regexp = "^" + known_pattern.replace("*", ".*").replace("?", ".?") + "$"
+                        self._known_patterns.append((re.compile(regexp), placement))
+                } => { compiled_patterns.extend(_compile_known_patterns(expanded_patterns, placement)) }
+            }
+        }
+    }
+}
+step "`known_patterns` now stores the list on the `Config` only after all sections succeed. Before, an error during the build, such as a missing known directory, left a partial list that the next access returned. Now the next access builds the list again." {
+    file "isort/settings.py" {
+        in fn known_patterns {
+            replace { self._known_patterns = [] } => { compiled_patterns: list[tuple[Pattern[str], str]] = [] }
+            replace { for $p in $s: $..body
+                return self._known_patterns } => { for $p in $s: $..body
+                self._known_patterns = compiled_patterns
+                return compiled_patterns }
+        }
+    }
+}
+step "Two new tests in `TestConfig` check the reuse of entries and the refresh of directory patterns." {
+    file "tests/unit/test_settings.py" {
+        step "This test checks that two equal configs have different lists but the same first entry object. After `clear()` on one list, the other config still places `my_package_extra` in `FIRSTPARTY`. A config with the same pattern as third party places it in `THIRDPARTY`." {
+            in class TestConfig { add fn test_known_patterns_reuse_compiled_entries }
+        }
+        step "This test first checks that a `Config` with a known `vendor/` directory places the absent `added_package` in `THIRDPARTY`. It then adds that package to the directory. A new `Config` places it in `FIRSTPARTY`, so the cache does not keep old directory content." {
+            in class TestConfig { add fn test_known_patterns_refresh_directory_entries_for_new_config }
+        }
+    }
+}

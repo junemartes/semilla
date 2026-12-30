@@ -1,0 +1,168 @@
+step "A language definition can now be partial: `loadLang` fills each missing property from English. Before, `moment.lang(key, values)` threw a TypeError when `values` had no `months` or `monthsShort`." {
+    file "moment.js" {
+        step "The new helper `loadLang` takes over the caching code of `moment.lang` and returns the definition. It writes the inherited values into the `values` object of the caller. In Node, it requires `./lang/<key>` when the caller gives no values. Without a module system, a call with no values throws a TypeError." {
+            move {
+                for (i = 0; i < 12; i++) { … }
+                values.monthsParse = values.monthsParse || parse;
+                languages[key] = values;
+            } => { loadLang(key, values); } to fn loadLang after { function dateFromArray(input, asUTC) { … } } {
+                add { var i, parse = []; }
+                add { if (!values && hasModule) { … } }
+                add {
+                    for (i = 0; i < langConfigProperties.length; i++) {
+                        // If a language definition does not provide a value, inherit
+                        // from English
+                        values[langConfigProperties[i]] = values[langConfigProperties[i]] || $english;
+                    }
+                } { file "moment.js" { move { languages.en[langConfigProperties[i]] } to $english } }
+                add { return values; } after { languages[key] = values; }
+            }
+        }
+        step "`moment.lang` calls `loadLang` when it gets values or when the key is not in the cache. In a browser, an unknown key with no values now throws a TypeError. Before, such a call did nothing and kept the current language." {
+            replace { (values) } => { (values || !languages[key]) }
+            replace { var i, req, parse = []; } => { var i; }
+            replace {
+                if (languages[key]) { $..b } else {
+                    if (hasModule) {
+                        req = require('./lang/' + key);
+                        moment.lang(key, req);
+                    }
+                }
+            } => { if (languages[key]) { $..b } }
+        }
+        step "`moment.lang` still copies the active definition to `moment.months` and the other properties. The copy needs no English fallback, because `loadLang` already filled the definition. A new comment calls these properties deprecated." {
+            replace { $own || languages.en[langConfigProperties[i]] } => { $own }
+            add comment "// deprecated, to get the language definition variables, use the\n// moment.fn.lang method or the getLangDefinition function." before { for (i = 0; i < langConfigProperties.length; i++) { … } }
+        }
+        step "The list of inherited properties no longer contains `monthsParse`. `loadLang` builds these expressions from the final month names of each language, unless the definition supplies them. As a result, `moment.lang` no longer sets `moment.monthsParse`." {
+            replace { 'months|monthsShort|monthsParse|weekdays|weekdaysShort|weekdaysMin|longDateFormat|calendar|relativeTime|ordinal|meridiem' } => { 'months|monthsShort|weekdays|weekdaysShort|weekdaysMin|longDateFormat|calendar|relativeTime|ordinal|meridiem' }
+            comment "parameters to check for on the lang config" => "// Parameters to check for on the lang config.  This list of properties\n// will be inherited from English if not provided in a language\n// definition.  monthsParse is also a lang config property, but it\n// cannot be inherited and as such cannot be enumerated here."
+        }
+        step "The comments at `moment.lang` and at the English definition describe loading and inheritance." {
+            comment "language switching and caching" => "// This function will load languages and then set the global language.  If\n// no arguments are passed in, it will simply return the current global\n// language key."
+            comment "set default language" => "// Set default language, other languages will inherit from English."
+        }
+    }
+}
+
+step "The formatter now always calls `meridiem` as a function. The third argument is inverted: it is now true for the lowercase token `a` and false for `A`. A custom `meridiem` that reads this argument as `isUpper` now returns the wrong case." {
+    file "moment.js" {
+        replace { 'm?m(t.hours(),t.minutes(),!1):t.hours()>11?"pm":"am"' } => { 'm(t.hours(),t.minutes(),!0)' }
+        replace { 'm?m(t.hours(),t.minutes(),!0):t.hours()>11?"PM":"AM"' } => { 'm(t.hours(),t.minutes(),!1)' }
+        step "English supplies a function in place of `false`. It returns `pm` or `PM` for hours above 11, and `am` or `AM` for the others. A language with no `meridiem` inherits this function, so its output stays the same." {
+            replace { meridiem : false } => {
+                meridiem : function (hours, minutes, isLower) {
+                    if (hours > 11) {
+                        return isLower ? 'pm' : 'PM';
+                    } else {
+                        return isLower ? 'am' : 'AM';
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Each moment and each duration can have its own language, set with the new method `lang(key)`. An instance with no language of its own follows the global language, also when the global language changes later." {
+    file "moment.js" {
+        step "`getLangDefinition` returns the definition for a key string, for the `_lang` of an instance, or for the global language. In Node, it loads a language that is not in the cache, although its comment asks for a language that is already loaded. It does not change the global language. The public name is `moment.langData`." {
+            add fn getLangDefinition after { function dateFromArray(input, asUTC) { … } }
+            add { moment.langData = getLangDefinition; }
+        }
+        step "`lang(key)` stores the key in `_lang` and returns the instance. It does not check the key, so an unknown language fails only at the first use. `lang()` returns the definition object, not the key that `moment.lang()` returns. Durations share the method of moments." {
+            add { lang : function (lang) { … } }
+            add { lang : moment.fn.lang } after { humanize : function (withSuffix) { … } }
+        }
+        step "The two constructors set `_lang` to `false`, which selects the global language." {
+            in fn Moment { add { this._lang = false; } }
+            in fn Duration { add { this._lang = false; } }
+        }
+        step "A copy keeps the language of its source. This applies to `moment(m)`, and so to `clone`, `startOf`, and `endOf`." {
+            replace { var date, matched, isUTC; } => { var date, matched, isUTC, ret; }
+            replace { return $made; } => {
+                ret = $made;
+                if (moment.isMoment(input)) {
+                    ret.lang(input._lang);
+                }
+                return ret;
+            } where $made == { new Moment(date, isUTC) }
+        }
+        step "`moment.duration(d)` also keeps the language of the duration `d`." {
+            replace { var isDuration = $a, isNumber = $b, duration = $c; } => { var isDuration = $a, isNumber = $b, duration = $c, ret; }
+            replace { return $made; } => {
+                ret = $made;
+                if (isDuration) {
+                    ret._lang = input._lang;
+                }
+                return ret;
+            } where $made == { new Duration(duration) }
+        }
+    }
+}
+
+step "Formatting, parsing, and relative time read the language definition, not the properties of `moment`. Code that assigns `moment.months` or a similar property directly no longer changes the output." {
+    file "moment.js" {
+        step "`format` takes month names, weekday names, `ordinal`, and `meridiem` from the language of the moment." {
+            in fn formatMoment {
+                add { var lang = getLangDefinition(m); }
+                rewrite { moment[key] } => { lang[key] }
+                replace { moment.ordinal } => { lang.ordinal }
+                replace { moment.meridiem } => { lang.meridiem }
+            }
+            text "moment.ordinal function" => "language.ordinal function"
+            text "moment.meridiem value" => "language.meridiem value"
+        }
+        step "The long formats `LT` and `L` to `LLLL` always expand with the global language. A moment with its own language gets its own names in the global layout." {
+            in fn replaceLongDateFormatTokens { replace { moment.longDateFormat } => { getLangDefinition().longDateFormat } }
+        }
+        step "The parser matches month names with the global language, as before." {
+            in fn addTimeToArrayFromToken { replace { moment.monthsParse } => { getLangDefinition().monthsParse } }
+        }
+        step "`calendar` takes its strings from the language of the moment. An `LT` or `L` in these strings still expands with the global language." {
+            replace { calendar = moment.calendar } => { calendar = this.lang().calendar }
+        }
+        step "`humanize` takes the unit texts and the `past` and `future` texts from the language of the duration. `relativeTime` passes the definition to `substituteTimeAgo` as a new last argument." {
+            replace { rel = moment.relativeTime } => { rel = this.lang().relativeTime }
+            replace { relativeTime(difference, !withSuffix) } => { relativeTime(difference, !withSuffix, this.lang()) }
+            in fn relativeTime {
+                add { lang } after { withoutSuffix }
+                add { args[4] = lang; }
+            }
+            in fn substituteTimeAgo {
+                replace { (string, $..rest) } => { (string, $..rest, lang) }
+                replace { moment.relativeTime } => { lang.relativeTime }
+            }
+        }
+        step "`from` and `fromNow` give the language of the moment to the duration that they humanize. The language of the `time` argument has no effect." {
+            replace { $duration.humanize(!withoutSuffix) } => { $duration.lang(this._lang).humanize(!withoutSuffix) }
+        }
+    }
+}
+
+step "The tests cover inheritance, `moment.langData`, and the language of an instance." {
+    file "test/moment/lang.js" {
+        step "The test `getter` is now named `library getter`. Its assertions stay the same." {
+            replace { "getter" } => { "library getter" }
+        }
+        step "A definition with only `months` formats `MMMM` with its own names and `MMM` with the English names." {
+            add { "library ensure inheritance" : function(test) { … } } after { "getter" : function(test) { … } }
+        }
+        step "`moment.langData` returns English with no argument, Chinese for the key `zh-cn`, and Spanish for a moment with the language `es`." {
+            add { "library langData" : function(test) { … } } after { "getter" : function(test) { … } }
+        }
+        step "A moment with the language `es` formats June as `Junio`, and other moments stay English. The language stays after `add`, `day(0)`, and `eod`." {
+            add { "instance lang method" : function(test) { … } } after { "getter" : function(test) { … } }
+            add { "instance lang persists with manipulation" : function(test) { … } } after { "getter" : function(test) { … } }
+        }
+        step "The cloning test checks only `clone()`. It also makes `c = moment(a)`, but the assertion with the text `using moment()` checks `b` again." {
+            add { "instance lang persists with cloning" : function(test) { … } } after { "getter" : function(test) { … } }
+        }
+        step "A duration with the language `es` returns `unos segundos` from `humanize`, and so does its copy. Other durations stay English." {
+            add { "duration lang method" : function(test) { … } } after { "getter" : function(test) { … } }
+            add { "duration lang persists with cloning" : function(test) { … } } after { "getter" : function(test) { … } }
+        }
+        step "`a.from(b)` uses the language of `a`: a Spanish `a` gives `hace un día`, and an English `b.from(a)` gives `in a day`." {
+            add { "instance lang used with from" : function(test) { … } } after { "getter" : function(test) { … } }
+        }
+    }
+}

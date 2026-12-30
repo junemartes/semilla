@@ -1,0 +1,631 @@
+step "Add public `toUtf16` and `fromUtf16`, which convert strings between UTF-8 and UTF-16 on every platform. Invalid input makes them return 0. They never write a replacement character." {
+    step "Declare both functions in `bx/string.h`. The result counts the terminator, and `_max` 0 returns the required size without a write." {
+        file "include/bx/string.h" {
+            add { int32_t toUtf16(uint16_t* _out, int32_t _max, const StringView& _str); } before { bool fromString(bool* _out, const StringView& _str); }
+            add { int32_t fromUtf16(char* _out, int32_t _max, const uint16_t* _str); } before { bool fromString(bool* _out, const StringView& _str); }
+        }
+    }
+    step "`decodeUtf8` reads one code point and returns `UINT32_MAX` for malformed input. It rejects a bad lead byte, a truncated or overlong sequence, an encoded surrogate, and a value above U+10FFFF." {
+        file "src/string.cpp" changed {
+            insert "	static uint32_t decodeUtf8(const uint8_t*& _ptr, const uint8_t* _end)
+	{
+		const uint8_t ch = *_ptr++;
+
+		if (ch < 0x80)
+		{
+			return ch;
+		}
+
+		uint32_t codePoint;
+		int32_t  num;
+
+		if (0xc0 == (ch & 0xe0) )
+		{
+			codePoint = ch & 0x1f;
+			num       = 1;
+		}
+		else if (0xe0 == (ch & 0xf0) )
+		{
+			codePoint = ch & 0x0f;
+			num       = 2;
+		}
+		else if (0xf0 == (ch & 0xf8) )
+		{
+			codePoint = ch & 0x07;
+			num       = 3;
+		}
+		else
+		{
+			return UINT32_MAX;
+		}
+
+		if (_end - _ptr < num)
+		{
+			return UINT32_MAX;
+		}
+
+		for (int32_t ii = 0; ii < num; ++ii)
+		{
+			const uint8_t cc = *_ptr++;
+
+			if (0x80 != (cc & 0xc0) )
+			{
+				return UINT32_MAX;
+			}
+
+			codePoint = (codePoint << 6) | (cc & 0x3f);
+		}
+
+		static const uint32_t kMinCodePoint[] = { 0x80, 0x800, 0x10000 };
+
+		if (codePoint <  kMinCodePoint[num-1]
+		||  codePoint >  0x10ffff
+		|| (codePoint >= 0xd800 && codePoint <= 0xdfff) )
+		{
+			return UINT32_MAX;
+		}
+
+		return codePoint;
+	}
+
+" before "} // namespace bx"
+        }
+    }
+    step "`toUtf16` writes a surrogate pair for a code point above U+FFFF. It returns 0 when the text and its terminator do not fit in `_max` units. The output can then hold a partial string with no terminator." {
+        file "src/string.cpp" changed {
+            insert "	int32_t toUtf16(uint16_t* _out, int32_t _max, const StringView& _str)
+	{
+		const uint8_t* ptr = (const uint8_t*)_str.getPtr();
+		const uint8_t* end = ptr + _str.getLength();
+
+		int32_t len = 0;
+
+		while (ptr < end)
+		{
+			const uint32_t codePoint = decodeUtf8(ptr, end);
+
+			if (UINT32_MAX == codePoint)
+			{
+				return 0;
+			}
+
+			const int32_t num = codePoint < 0x10000 ? 1 : 2;
+
+			if (0 != _max)
+			{
+				if (len + num >= _max)
+				{
+					return 0;
+				}
+
+				if (1 == num)
+				{
+					_out[len] = uint16_t(codePoint);
+				}
+				else
+				{
+					const uint32_t vv = codePoint - 0x10000;
+					_out[len+0] = uint16_t(0xd800 | (vv >>   10) );
+					_out[len+1] = uint16_t(0xdc00 | (vv & 0x3ff) );
+				}
+			}
+
+			len += num;
+		}
+
+		if (0 != _max)
+		{
+			_out[len] = 0;
+		}
+
+		return len+1;
+	}
+
+" before "} // namespace bx"
+        }
+    }
+    step "`fromUtf16` writes one to four bytes for each code point. It returns 0 for an unpaired surrogate. It also returns 0 when the text and its terminator do not fit in `_max` bytes." {
+        file "src/string.cpp" changed {
+            insert "	int32_t fromUtf16(char* _out, int32_t _max, const uint16_t* _str)
+	{
+		int32_t len = 0;
+
+		for (const uint16_t* ptr = _str; 0 != *ptr;)
+		{
+			uint32_t codePoint = *ptr++;
+
+			if (codePoint >= 0xd800
+			&&  codePoint <= 0xdbff)
+			{
+				const uint32_t lo = *ptr;
+
+				if (lo < 0xdc00
+				||  lo > 0xdfff)
+				{
+					return 0;
+				}
+
+				++ptr;
+				codePoint = 0x10000 + ( (codePoint - 0xd800) << 10) + (lo - 0xdc00);
+			}
+			else if (codePoint >= 0xdc00
+			     &&  codePoint <= 0xdfff)
+			{
+				return 0;
+			}
+
+			const int32_t num =
+				  codePoint <    0x80 ? 1
+				: codePoint <   0x800 ? 2
+				: codePoint < 0x10000 ? 3
+				:                       4
+				;
+
+			if (0 != _max)
+			{
+				if (len + num >= _max)
+				{
+					return 0;
+				}
+
+				char* out = &_out[len];
+
+				switch (num)
+				{
+				case 1:
+					out[0] = char(codePoint);
+					break;
+
+				case 2:
+					out[0] = char(0xc0 | (codePoint >> 6) );
+					out[1] = char(0x80 | (codePoint & 0x3f) );
+					break;
+
+				case 3:
+					out[0] = char(0xe0 |   (codePoint >> 12) );
+					out[1] = char(0x80 | ( (codePoint >>  6) & 0x3f) );
+					out[2] = char(0x80 |   (codePoint        & 0x3f) );
+					break;
+
+				default:
+					out[0] = char(0xf0 |   (codePoint >> 18) );
+					out[1] = char(0x80 | ( (codePoint >> 12) & 0x3f) );
+					out[2] = char(0x80 | ( (codePoint >>  6) & 0x3f) );
+					out[3] = char(0x80 |   (codePoint        & 0x3f) );
+					break;
+				}
+			}
+
+			len += num;
+		}
+
+		if (0 != _max)
+		{
+			_out[len] = '\\0';
+		}
+
+		return len+1;
+	}
+
+" before "} // namespace bx"
+        }
+    }
+    step "The new test converts a string with one-, two-, three-, and four-byte characters in both directions. It checks the size query, a buffer one unit too short, and an empty string. It expects 0 for four malformed UTF-8 inputs and for a lone high or low surrogate." {
+        file "tests/string_test.cpp" { add { TEST_CASE("UTF-16 conversion", "[string][utf8]") { … } } }
+    }
+}
+
+step "On Windows, open files through the wide C runtime call, so a UTF-8 path no longer depends on the process code page. Other platforms still call `fopen` with the same bytes." {
+    step "`openFile` converts the path and the mode and calls `_wfopen`. It returns NULL when a conversion fails." {
+        file "src/file.cpp" { add fn openFile before { class FileReaderImpl : public FileReaderI { public: FileReaderImpl(FILE* _file) … } } }
+    }
+    step "The C runtime `FileReader` and `FileWriter` open through `openFile`. A path that is not valid UTF-8 now gives their existing `kErrorReaderWriterOpen` error on Windows." {
+        file "src/file.cpp" { rewrite { fopen(_filePath.getCPtr(), $mode) } => { openFile(_filePath, $mode) } }
+    }
+}
+
+step "On Windows, `DirectoryReader` lists a directory through the wide `dirent` functions and returns each name as UTF-8. Other platforms still use `opendir`, `readdir`, and `closedir`." {
+    step "`DirHandle` and `DirEntry` name the wide types on Windows and the plain `dirent` types elsewhere." {
+        file "src/file.cpp" {
+            add {
+                #	if BX_PLATFORM_WINDOWS
+                typedef _WDIR DirHandle;
+                typedef _wdirent DirEntry;
+                #	else
+                typedef DIR DirHandle;
+                typedef dirent DirEntry;
+                #	endif
+            } before { class DirectoryReaderImpl : public ReaderOpenI, public CloserI, public ReaderI { public: DirectoryReaderImpl() : m_dir(NULL) … } }
+        }
+    }
+    step "`openDir` calls `_wopendir` on Windows and takes over the `opendir` call of the reader elsewhere. It returns NULL when the path is not valid UTF-8, so the open fails with the existing error." {
+        file "src/file.cpp" {
+            add { static DirHandle* openDir(const FilePath& _filePath) {
+                #if BX_PLATFORM_WINDOWS
+                …
+                #else
+                return $call;
+                #endif
+            } } before { class DirectoryReaderImpl : public ReaderOpenI, public CloserI, public ReaderI { public: DirectoryReaderImpl() : m_dir(NULL) … } } {
+                move { opendir(_filePath.getCPtr()) } to $call
+            }
+        }
+    }
+    step "`readDir` and `closeDir` call `_wreaddir` and `_wclosedir` on Windows, and `readdir` and `closedir` elsewhere." {
+        file "src/file.cpp" {
+            add fn readDir before { class DirectoryReaderImpl : public ReaderOpenI, public CloserI, public ReaderI { public: DirectoryReaderImpl() : m_dir(NULL) … } }
+            add fn closeDir before { class DirectoryReaderImpl : public ReaderOpenI, public CloserI, public ReaderI { public: DirectoryReaderImpl() : m_dir(NULL) … } }
+        }
+    }
+    step "The reader keeps a `DirHandle` and calls the wrappers." {
+        file "src/file.cpp" {
+            replace { m_dir = $call; } => { m_dir = openDir(_filePath); } where $call == { opendir(_filePath.getCPtr()) }
+            replace { closedir(m_dir) } => { closeDir(m_dir) }
+            replace { DIR* m_dir; } => { DirHandle* m_dir; }
+        }
+    }
+    step "`fetch` now sets the size and the name once, after it selects the type. It still skips an entry that is neither a directory nor a regular file. On Windows it also skips a name that is not valid UTF-16 or does not fit in `kMaxFilePath` bytes, and it reports no error." {
+        file "src/file.cpp" {
+            in fn fetch {
+                replace { DIR* _dir } => { DirHandle* _dir }
+                replace { const dirent* item = readdir($dir); } => { const DirEntry* item = readDir($dir); }
+                replace {
+                    if ($isDir) {
+                        $setDir
+                        _out.size = UINT64_MAX;
+                        _out.filePath.set(item->d_name);
+                        return true;
+                    }
+                    if ($isFile) {
+                        $setFile
+                        _out.size = UINT64_MAX;
+                        _out.filePath.set(item->d_name);
+                        return true;
+                    }
+                } => {
+                    if ($isDir) {
+                        $setDir
+                    }
+                    else if ($isFile) {
+                        $setFile
+                    }
+                    else {
+                        continue;
+                    }
+                    _out.size = UINT64_MAX;
+                    #if BX_PLATFORM_WINDOWS
+                    char name[kMaxFilePath];
+                    if (0 == fromUtf16(name, BX_COUNTOF(name), (const uint16_t*)item->d_name)) {
+                        continue;
+                    }
+                    _out.filePath.set(name);
+                    #else
+                    _out.filePath.set(item->d_name);
+                    #endif // BX_PLATFORM_WINDOWS
+                    return true;
+                }
+            }
+        }
+    }
+}
+
+step "On Windows, `stat`, `make`, and `remove` pass a UTF-16 path to the wide C runtime calls. The platform now selects this code, not the compiler or the C runtime, so MinGW uses it too. WinRT and Xbox One builds with the MSVC runtime leave the Windows branch and take the POSIX branch. Those builds then fail to compile, because MSVC has no `unistd.h` and no two-argument `mkdir`." {
+    step "`stat` selects its Windows code by platform. A Windows build with a compiler other than MSVC used the plain `::stat` before." {
+        file "src/file.cpp" {
+            in fn stat {
+                replace { BX_COMPILER_MSVC } => { BX_PLATFORM_WINDOWS }
+                text "BX_COMPILER_MSVC" => "BX_PLATFORM_WINDOWS"
+            }
+        }
+    }
+    step "`stat` calls `_wstat64`. It returns false when the path is not valid UTF-8." {
+        file "src/file.cpp" {
+            in fn stat {
+                add { wchar_t filePath[kMaxFilePath]; if (0 == toUtf16((uint16_t*)filePath, BX_COUNTOF(filePath), _filePath)) { return false; } } before { struct ::_stat64 st; }
+                replace { ::_stat64(_filePath.getCPtr(), &st) } => { ::_wstat64(filePath, &st) }
+            }
+        }
+    }
+    step "`make` calls `_wmkdir`. A failed conversion gives the result -1, which sets the existing `kErrorAccess` error." {
+        file "src/file.cpp" {
+            in fn make {
+                replace {
+                    #if BX_CRT_MSVC
+                    int32_t result = ::_mkdir(_filePath.getCPtr());
+                    #elif BX_CRT_MINGW
+                    int32_t result = ::mkdir(_filePath.getCPtr());
+                    #elif BX_CRT_NONE
+                    $..none
+                    #else
+                    $..posix
+                    #endif
+                } => {
+                    #if BX_PLATFORM_WINDOWS
+                    wchar_t filePath[kMaxFilePath];
+                    int32_t result = 0 != toUtf16((uint16_t*)filePath, BX_COUNTOF(filePath), _filePath) ? ::_wmkdir(filePath) : -1;
+                    #elif BX_CRT_NONE
+                    $..none
+                    #else
+                    $..posix
+                    #endif
+                }
+            }
+        }
+    }
+    step "`remove` calls `_wrmdir` for a directory and `_wremove` for any other path. A missing path or a failed conversion leaves the result -1, which sets the existing `kErrorAccess` error." {
+        file "src/file.cpp" {
+            in fn remove {
+                replace { BX_CRT_MSVC || BX_CRT_MINGW } => { BX_PLATFORM_WINDOWS }
+                replace {
+                    if ($found) {
+                        if (FileType::Dir == fi.type) {
+                            #	if BX_CRT_MINGW
+                            result = ::rmdir(_filePath.getCPtr());
+                            #	else
+                            result = ::_rmdir(_filePath.getCPtr());
+                            #	endif // BX_CRT_MINGW
+                        }
+                        else {
+                            result = ::remove(_filePath.getCPtr());
+                        }
+                    }
+                } => {
+                    wchar_t filePath[kMaxFilePath];
+                    if ($found && 0 != toUtf16((uint16_t*)filePath, BX_COUNTOF(filePath), _filePath)) {
+                        result = FileType::Dir == fi.type ? ::_wrmdir(filePath) : ::_wremove(filePath);
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "On Windows, `move` and `moveToTrash` convert paths with `toUtf16` in place of the private helper `widen`. `widen` called `MultiByteToWideChar` without the flag that rejects invalid characters. A path that is not valid UTF-8 now gives the existing conversion error." {
+    file "src/file.cpp" {
+        remove {
+            #if BX_PLATFORM_WINDOWS
+            static int32_t widen(wchar_t* _out, int32_t _max, const FilePath& _filePath) { … }
+            #endif
+        }
+        rewrite { widen($out, $max, $path) } => { toUtf16((uint16_t*)$out, $max, $path) }
+    }
+}
+
+step "On Windows, the current, executable, and temporary directories of `FilePath` come from wide system calls and are returned as UTF-8. The ANSI calls returned bytes in the process code page." {
+    step "Include `direct.h` on every Windows build, also with MinGW. A WinRT or Xbox One build with the MSVC runtime now includes `unistd.h` here." {
+        file "src/filepath.cpp" {
+            replace { #if BX_CRT_MSVC } => { #if BX_PLATFORM_WINDOWS }
+            text "_getcwd" => "_wgetcwd"
+            text "BX_CRT_MSVC" => "BX_PLATFORM_WINDOWS"
+        }
+    }
+    step "Declare the wide system functions in place of the ANSI ones." {
+        file "src/filepath.cpp" {
+            replace { GetModuleFileNameA($module, char* _outFilePath, $size) } => { GetModuleFileNameW($module, wchar_t* _outFilePath, $size) }
+            replace { GetTempPathA($max, char* _outFilePath) } => { GetTempPathW($max, wchar_t* _outFilePath) }
+        }
+    }
+    step "`pwd` calls `_wgetcwd`, also with MinGW. It returns NULL when the call fails or the UTF-8 result does not fit in the buffer." {
+        file "src/filepath.cpp" {
+            in fn pwd {
+                replace { BX_CRT_MSVC } => { BX_PLATFORM_WINDOWS }
+                replace { return ::_getcwd(_buffer, (int32_t)_size); } => {
+                    wchar_t tmp[kMaxFilePath];
+
+                    if (NULL == ::_wgetcwd(tmp, BX_COUNTOF(tmp) )
+                    ||  0 == fromUtf16(_buffer, int32_t(_size), (const uint16_t*)tmp) )
+                    {
+                        return NULL;
+                    }
+
+                    return _buffer;
+                }
+            }
+        }
+    }
+    step "`getExecutablePath` reads into a buffer of `kMaxFilePath` units and converts it. When `GetModuleFileNameW` fails or its result does not fit, it returns false and leaves the size unchanged. When the UTF-8 text does not fit in the output, it returns false with the length without the terminator. For a path that is not valid UTF-16, that length wraps to `UINT32_MAX`." {
+        file "src/filepath.cpp" {
+            in fn getExecutablePath {
+                replace {
+                    uint32_t len = ::GetModuleFileNameA(NULL, _out, *_inOutSize);
+                    bool result = len != 0 && len < *_inOutSize;
+                } => {
+                    wchar_t tmp[kMaxFilePath];
+                    const uint32_t len = ::GetModuleFileNameW(NULL, tmp, BX_COUNTOF(tmp) );
+
+                    if (0 == len
+                    ||  BX_COUNTOF(tmp) <= len)
+                    {
+                        return false;
+                    }
+                }
+                replace {
+                    *_inOutSize = len;
+                    return result;
+                } => {
+                    const int32_t num = fromUtf16(_out, int32_t(*_inOutSize), (const uint16_t*)tmp);
+                    *_inOutSize = 0 != num ? num-1 : fromUtf16(NULL, 0, (const uint16_t*)tmp)-1;
+                    return 0 != num;
+                }
+            }
+        }
+    }
+    step "`getTempPath` makes the same change with `GetTempPathW`. Its return values and sizes follow the same rules as in `getExecutablePath`." {
+        file "src/filepath.cpp" {
+            in fn getTempPath {
+                replace {
+                    uint32_t len = ::GetTempPathA(*_inOutSize, _out);
+                    bool result = len != 0 && len < *_inOutSize;
+                } => {
+                    wchar_t tmp[kMaxFilePath];
+                    const uint32_t len = ::GetTempPathW(BX_COUNTOF(tmp), tmp);
+
+                    if (0 == len
+                    ||  BX_COUNTOF(tmp) <= len)
+                    {
+                        return false;
+                    }
+                }
+                replace {
+                    *_inOutSize = len;
+                    return result;
+                } => {
+                    const int32_t num = fromUtf16(_out, int32_t(*_inOutSize), (const uint16_t*)tmp);
+                    *_inOutSize = 0 != num ? num-1 : fromUtf16(NULL, 0, (const uint16_t*)tmp)-1;
+                    return 0 != num;
+                }
+            }
+        }
+    }
+    step "The class documentation states that paths are UTF-8 on every platform and that Windows converts them to UTF-16." {
+        file "include/bx/filepath.h" { doc class FilePath }
+    }
+}
+
+step "On Windows, `chdir`, `dlopen`, `getEnv`, and `setEnv` take and return UTF-8 through the wide system calls. `exec` still calls `CreateProcessA`, so its arguments stay in the process code page." {
+    step "`chdir` calls `_wchdir`, also with MinGW. It returns -1 when the path is not valid UTF-8 or does not fit in `kMaxFilePath` units." {
+        file "src/os.cpp" {
+            in fn chdir {
+                replace { BX_CRT_MSVC } => { BX_PLATFORM_WINDOWS }
+                replace { return ::_chdir(_path); } => {
+                    wchar_t path[kMaxFilePath];
+                    if (0 == toUtf16((uint16_t*)path, BX_COUNTOF(path), _path)) {
+                        return -1;
+                    }
+                    return ::_wchdir(path);
+                }
+            }
+        }
+        file "include/bx/os.h" { text "Target directory path." => "Target directory path, UTF-8." }
+    }
+    step "Every Windows build now includes `direct.h`, also MinGW, which included `unistd.h` before. Other builds with the MSVC runtime now include neither header." {
+        file "src/os.cpp" {
+            replace { #if BX_CRT_MSVC } => { #if BX_PLATFORM_WINDOWS }
+            replace {
+                #	include <direct.h>
+                #else
+                #	include <unistd.h>
+            } => {
+                #	include <direct.h> // _wchdir
+                #elif !BX_CRT_MSVC
+                #	include <unistd.h>
+            }
+            text "BX_CRT_MSVC" => "BX_PLATFORM_WINDOWS"
+        }
+    }
+    step "`dlopen` calls `LoadLibraryExW` with the same search flag. It returns NULL without the `dlopen failed` warning when the path is not valid UTF-8." {
+        file "src/os.cpp" {
+            in fn dlopen {
+                add { wchar_t filePath[kMaxFilePath]; if (0 == toUtf16((uint16_t*)filePath, BX_COUNTOF(filePath), _filePath)) { return NULL; } } before { HMODULE handle = …; }
+                replace { ::LoadLibraryExA(_filePath.getCPtr(), NULL, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS) } => { ::LoadLibraryExW(filePath, NULL, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS) }
+            }
+        }
+    }
+    step "`getEnv` reads the value as UTF-16 and converts it into `_out`. A name that is not valid UTF-8 returns false with size 0. When `_out` is NULL or has fewer elements than the UTF-16 value needs, the size is the count of UTF-16 units. That count is too small for a non-ASCII value, so a retry with it fails and then gives the size in bytes." {
+        file "src/os.cpp" {
+            in fn getEnv {
+                replace {
+                    DWORD len = ::GetEnvironmentVariableA(name, _out, *_inOutSize);
+                    bool result = len != 0 && len < *_inOutSize;
+                } => {
+                    wchar_t* wname = (wchar_t*)BX_STACK_ALLOC(nameMax*sizeof(wchar_t));
+                    if (0 == toUtf16((uint16_t*)wname, nameMax, name)) {
+                        *_inOutSize = 0;
+                        return false;
+                    }
+                    const uint32_t max = NULL != _out ? *_inOutSize : 0;
+                    wchar_t* value = (wchar_t*)BX_STACK_ALLOC(max*sizeof(wchar_t));
+                    DWORD len = ::GetEnvironmentVariableW(wname, value, max);
+                    bool result = len != 0 && len < max;
+                    if (result) {
+                        const int32_t num = fromUtf16(_out, int32_t(max), (const uint16_t*)value);
+                        result = 0 != num;
+                        len = 0 != num ? num-1 : fromUtf16(NULL, 0, (const uint16_t*)value);
+                    }
+                }
+            }
+        }
+        file "include/bx/os.h" { text "Read an environment variable." => "Read an environment variable. Name and value are UTF-8." }
+    }
+    step "`setEnv` converts the name and the value and calls `SetEnvironmentVariableW`. An empty value still passes NULL, which removes the variable. When either text is not valid UTF-8, it returns without a change and reports nothing." {
+        file "src/os.cpp" {
+            in fn setEnv {
+                replace { ::SetEnvironmentVariableA(name, value); } => {
+                    wchar_t* wname = (wchar_t*)BX_STACK_ALLOC(nameMax*sizeof(wchar_t));
+                    wchar_t* wvalue = NULL;
+                    if (0 == toUtf16((uint16_t*)wname, nameMax, name)) {
+                        return;
+                    }
+                    if (NULL != value) {
+                        const int32_t valueMax = _value.getLength()+1;
+                        wvalue = (wchar_t*)BX_STACK_ALLOC(valueMax*sizeof(wchar_t));
+                        if (0 == toUtf16((uint16_t*)wvalue, valueMax, value)) {
+                            return;
+                        }
+                    }
+                    ::SetEnvironmentVariableW(wname, wvalue);
+                }
+            }
+        }
+        file "include/bx/os.h" { text "Set an environment variable." => "Set an environment variable. Name and value are UTF-8." }
+    }
+}
+
+step "On Windows, `ProcessReader` and `ProcessWriter` start the command through `_wpopen`, so its path and arguments are read as UTF-8. Other platforms still call `popen`." {
+    step "`openProcess` converts the command and the mode. It returns NULL when a conversion fails. The macro that mapped `popen` to `_popen` for the MSVC runtime goes away." {
+        file "src/process.cpp" {
+            add fn openProcess
+            remove macro popen
+        }
+    }
+    step "Both classes open through `openProcess`. A command that is not valid UTF-8 gives their existing `kErrorReaderWriterOpen` error." {
+        file "src/process.cpp" { rewrite { popen(tmp, $mode) } => { openProcess(tmp, $mode) } }
+    }
+}
+
+step "Add the public class `CommandLineArgs`, which gives a program its arguments as UTF-8. On Windows, `main` receives them in the ANSI code page, which loses characters that the page cannot represent." {
+    step "Declare the class. It takes an allocator and the `main` arguments, and returns the result from `getArgc` and `getArgv`." {
+        file "include/bx/commandline.h" {
+            add { struct AllocatorI; }
+            add class CommandLineArgs
+        }
+    }
+    step "On Windows, the constructor ignores `_argc` and `_argv` and tokenizes the result of `GetCommandLineW`. When that text is not valid UTF-16, it keeps the passed arguments. Other platforms always keep them." {
+        file "src/commandline.cpp" {
+            add { #include <bx/allocator.h> }
+            add {
+                #if BX_PLATFORM_WINDOWS
+                extern "C" __declspec(dllimport) wchar_t* __stdcall GetCommandLineW();
+                #endif
+            }
+            add fn CommandLineArgs::CommandLineArgs
+        }
+    }
+    step "On Windows, one allocation holds the argument pointers and their text. The destructor frees it, so there the result of `getArgv` is valid only while the object exists." {
+        file "src/commandline.cpp" {
+            add fn CommandLineArgs::~CommandLineArgs
+            add fn CommandLineArgs::getArgc
+            add fn CommandLineArgs::getArgv
+        }
+    }
+    step "The new test passes two arguments. On Windows it expects `bx.test`, the name of the test executable, in argument 0. On other platforms it expects the same count and the same pointer." {
+        file "tests/tokenizecmd_test.cpp" {
+            add { #include <bx/allocator.h> }
+            add { TEST_CASE("commandLine args", "") { … } }
+        }
+    }
+}
+
+step "`bin2c` reads its options through `CommandLineArgs`, so on Windows it accepts file names outside the code page. Its allocator moves to the start of `main`, because the arguments need it." {
+    file "tools/bin2c/bin2c.cpp" {
+        in fn main {
+            move { bx::DefaultAllocator allocator; } to before { bx::CommandLine cmdLine(…); }
+            add { bx::CommandLineArgs args(&allocator, _argc, _argv); }
+            replace { cmdLine(_argc, _argv, s_options, BX_COUNTOF(s_options)) } => { cmdLine(args.getArgc(), args.getArgv(), s_options, BX_COUNTOF(s_options)) }
+        }
+    }
+}
+
+step "Add a test that uses directory and file names in Latin, Chinese, and Cyrillic script under the temporary directory. It makes, writes, reads, lists, moves, and removes them, and it changes into the directory. On Windows it also checks with `GetFileAttributesW` that the name on disk is the Unicode name. The test is skipped on Emscripten." {
+    add file "tests/file_test.cpp"
+}

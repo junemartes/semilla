@@ -1,0 +1,62 @@
+step "With `zippedArchive: true`, the File transport now writes the active log file as plain text and compresses it when it rotates. Before, the log lines went to disk as plain text, also in the files with the name `.gz`. Without `zippedArchive`, file names and rotation stay the same." {
+    file "lib/winston/transports/file.js" {
+        step "The active file is never a gzip file now." {
+            step "`_createStream` always returns the file stream. The removed gzip stream got no log lines, because the `open` handler pipes the source directly to `dest`. The doc comment of `_createStream` still says that it returns a zlib stream." {
+                in fn _createStream {
+                    remove { if (this.zippedArchive) { … } }
+                }
+            }
+            step "`_getFile` no longer adds `.gz` when `zippedArchive` is set and `tailable` is not. Thus `this.filename` and the path in the `open` event now name the plain file. After a restart, `stat` looks for `app.log` and not for `app.log.gz`, so it does not skip the numbers of existing archives." {
+                in fn _getFile {
+                    replace {
+                        const target = $name;
+                        return this.zippedArchive && !this.tailable
+                          ? `${target}.gz`
+                          : target;
+                    } => { return $name; }
+                }
+            }
+        }
+        step "`_incFile` now runs its work as a series of tasks, and the compression comes first. The next file opens only after the series ends." {
+            step "With `zippedArchive`, the first task compresses the full file to the same name plus `.gz`. The name contains `_created` only when `tailable` is off and `_created` is above 0. The task ignores `rotationFormat`: from the second file on, a custom suffix does not match this name, and that file stays uncompressed." {
+                in fn _incFile {
+                    add { const tasks = []; } after { const basename = …; }
+                    add { if (this.zippedArchive) { … } } before { if (!this.tailable) { … } else { … } }
+                }
+            }
+            step "The last task increments `_created` and calls the `maxFiles` checks under the same conditions as before. An error from the compression task skips them. With `tailable` and no `maxFiles`, `_checkMaxFilesTailable` still never calls back, so no new file opens after the compression." {
+                in fn _incFile {
+                    wrap { if (!this.tailable) { … } else { … } } => {
+                        tasks.push(
+                          function (cb) {
+                            …
+                          }.bind(this)
+                        );
+                    }
+                    rewrite { this.$check(ext, basename, callback) } => { this.$check(ext, basename, cb) }
+                    add { asyncSeries(tasks, callback); } after { if (!this.tailable) { … } else { … } }
+                }
+            }
+        }
+        step "The new `_compressFile` writes a gzip copy of `src` to `dest`, then deletes `src`. If `src` is not accessible, it calls back with no error and does nothing. It overwrites an existing `dest`, so a restarted process can replace archives of an earlier run. Its streams have no `error` handler, so a failed read or write is an unhandled `error` event." {
+            add fn _compressFile
+        }
+        step "With `tailable` and `zippedArchive`, the last rename now takes `app.log.gz`, the output of the compression, to `app1.log.gz`. Before, it renamed the plain `app.log` to `app1.log.gz` without compression." {
+            in fn _checkMaxFilesTailable {
+                replace { `${basename}${ext}` } => { `${basename}${ext}${isZipped}` }
+            }
+        }
+    }
+}
+
+step "Add the missing semicolon in the `fileclosed` callback of `log`. The behavior stays the same." {
+    file "lib/winston/transports/file.js" {
+        in fn log {
+            replace { () => {this.emit('fileclosed')} } => { () => {this.emit('fileclosed');} }
+        }
+    }
+}
+
+step "Add five tests for `zippedArchive`: no archive of the active file, several archives, `maxFiles: 3`, `tailable`, and `lazy`. Three of them unzip the archives and check 4096 characters and the fill character. The first test calls `done` before it logs, and each `assume(fs.existsSync(…))` without a matcher checks nothing. The `beforeEach` hook throws, because it calls the result of `require('rimraf')` and rimraf 5 in `package.json` has only named exports." {
+    add file "test/unit/winston/transports/02-file-archive.test.js"
+}

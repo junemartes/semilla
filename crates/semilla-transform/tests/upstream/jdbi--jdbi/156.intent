@@ -1,0 +1,59 @@
+step "A caller can now pass withHandle a callback that returns nothing, such as a Java 8 lambda. Before, a lambda could not target the abstract class VoidHandleCallback. The change adds no Java 8 dependency and no tests." {
+    step "HandleConsumer is a new public interface. Its method receives an open Handle, returns nothing, and can throw any Exception." {
+        add file "src/main/java/org/skife/jdbi/v2/tweak/HandleConsumer.java"
+    }
+    step "IDBI gets a withHandle overload for HandleConsumer, so other implementations of IDBI must add it. Its Javadoc wrongly describes a return value. An implicitly typed lambda such as h -> h.insert(sql) fits both overloads. Java 8 can then reject the call as ambiguous, also in existing callers." {
+        file "src/main/java/org/skife/jdbi/v2/IDBI.java" {
+            add { import org.skife.jdbi.v2.tweak.HandleConsumer; }
+            add { void withHandle(HandleConsumer callback) throws CallbackFailedException; }
+        }
+    }
+    step "IDBI also imports java.util.concurrent.Callable, which nothing in the file uses." {
+        file "src/main/java/org/skife/jdbi/v2/IDBI.java" {
+            add { import java.util.concurrent.Callable; }
+        }
+    }
+    step "DBI runs the consumer through the existing VoidHandleCallback path. An exception from the consumer therefore still arrives as CallbackFailedException." {
+        file "src/main/java/org/skife/jdbi/v2/DBI.java" {
+            add { import org.skife.jdbi.v2.tweak.HandleConsumer; }
+            add { import org.skife.jdbi.v2.tweak.VoidHandleCallback; }
+            add { public void withHandle(final HandleConsumer callback) … } after { public <ReturnType> ReturnType withHandle(HandleCallback<ReturnType> callback) … }
+        }
+    }
+}
+
+step "Handle and IDBI can now run a lambda as a transaction callback that returns nothing." {
+    step "TransactionConsumer is a new public interface. Its method receives the Handle and the TransactionStatus, returns nothing, and can throw any Exception." {
+        add file "src/main/java/org/skife/jdbi/v2/TransactionConsumer.java"
+    }
+    step "Handle gets two inTransaction overloads for TransactionConsumer, with and without an isolation level. Other implementations of Handle must add them. Their Javadoc wrongly says that a result is returned. A lambda such as (h, s) -> h.insert(sql) can be ambiguous between the old and new overloads." {
+        file "src/main/java/org/skife/jdbi/v2/Handle.java" {
+            add { void inTransaction(TransactionConsumer callback) throws TransactionFailedException; } after { <ReturnType> ReturnType inTransaction(TransactionCallback<ReturnType> callback) throws TransactionFailedException; }
+            add { void inTransaction(TransactionIsolationLevel level, TransactionConsumer callback) throws TransactionFailedException; }
+        }
+    }
+    step "BasicHandle wraps the consumer in a VoidTransactionCallback. Commit, rollback, and exceptions therefore behave as for other transaction callbacks. The level form uses the existing level overload." {
+        file "src/main/java/org/skife/jdbi/v2/BasicHandle.java" {
+            add { public void inTransaction(final TransactionConsumer callback) … } after { public <ReturnType> ReturnType inTransaction(TransactionCallback<ReturnType> callback) … }
+            add { public void inTransaction(TransactionIsolationLevel level, final TransactionConsumer callback) … } after { public <ReturnType> ReturnType inTransaction(TransactionIsolationLevel level, TransactionCallback<ReturnType> callback) … }
+        }
+    }
+    step "IDBI gets the same two overloads, so other implementations of IDBI must add them. Their Javadoc wrongly describes a return value. A lambda such as (h, s) -> h.insert(sql) can also be ambiguous on IDBI." {
+        file "src/main/java/org/skife/jdbi/v2/IDBI.java" {
+            add { void inTransaction(TransactionConsumer callback) throws CallbackFailedException; } after { <ReturnType> ReturnType inTransaction(TransactionCallback<ReturnType> callback) throws CallbackFailedException; }
+            add { void inTransaction(TransactionIsolationLevel isolation, TransactionConsumer callback) throws CallbackFailedException; } after { <ReturnType> ReturnType inTransaction(TransactionIsolationLevel isolation, TransactionCallback<ReturnType> callback) throws CallbackFailedException; }
+        }
+    }
+    step "DBI opens a handle with withHandle and calls the matching Handle overload. A failure of the callback or the transaction reaches the caller as CallbackFailedException." {
+        file "src/main/java/org/skife/jdbi/v2/DBI.java" {
+            add { public void inTransaction(final TransactionConsumer callback) … } after { public <ReturnType> ReturnType inTransaction(final TransactionCallback<ReturnType> callback) … } unlike fn inTransaction: "a new overload for TransactionConsumer; the TransactionCallback overload stays"
+            add { public void inTransaction(final TransactionIsolationLevel isolation, final TransactionConsumer callback) … } after { public <ReturnType> ReturnType inTransaction(final TransactionIsolationLevel isolation, final TransactionCallback<ReturnType> callback) … } unlike fn inTransaction: "a new overload for TransactionConsumer; the TransactionCallback overload stays"
+        }
+    }
+}
+
+step "Correct the spelling of \"explicitly\" in the class comment of CMTTransactionHandler." {
+    file "src/main/java/org/skife/jdbi/v2/tweak/transactions/CMTTransactionHandler.java" {
+        text "explicitely" => "explicitly"
+    }
+}

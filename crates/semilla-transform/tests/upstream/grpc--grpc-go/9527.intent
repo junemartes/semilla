@@ -1,0 +1,46 @@
+step "`parseConfig` now rejects a `keyHeaderName` that `metadata.ValidateKey` refuses, such as `!invalid` or `Invalid-Header`. Before, it accepted each non-empty value. The error starts with `autosharding: invalid keyHeaderName` and gives the value and the cause. A value that starts with `:` still passes, because `ValidateKey` does not check pseudo-headers." {
+    file "balancer/autosharding/config.go" {
+        add { "google.golang.org/grpc/internal/metadata" }
+        in fn parseConfig {
+            add { if err := metadata.ValidateKey(lbConfig.KeyHeaderName); err != nil { … } }
+        }
+    }
+}
+
+step "`TestParseConfig_Failure` now checks the text of each error, not only that an error occurs." {
+    step "Each case has a new `wantErr` field. The test fails when the error is nil or does not contain `wantErr`." {
+        file "balancer/autosharding/config_test.go" {
+            add { "strings" }
+            in fn TestParseConfig_Failure {
+                add { wantErr string }
+                replace { err == nil } => { err == nil || !strings.Contains(err.Error(), test.wantErr) }
+                replace { t.Fatalf("ParseConfig() succeeded, want error") } => { t.Fatalf("ParseConfig() = %v, want error containing %q", err, test.wantErr) }
+            }
+        }
+    }
+    step "The invalid JSON case and the invalid duration case expect the unmarshal error." {
+        file "balancer/autosharding/config_test.go" {
+            in fn TestParseConfig_Failure {
+                replace { name: "invalid-json", input: $i } => { name: "invalid-json", input: $i, wantErr: "autosharding: unable to unmarshal LBConfig" }
+                replace { name: "invalid-duration", input: $i } => { name: "invalid-duration", input: $i, wantErr: "autosharding: unable to unmarshal LBConfig" }
+            }
+        }
+    }
+    step "Each case for a missing field expects the error that names the field. The empty config expects the `channelFactoryKey` error, the first required field check." {
+        file "balancer/autosharding/config_test.go" {
+            in fn TestParseConfig_Failure {
+                replace { name: "missing-channel-factory-key", input: $i } => { name: "missing-channel-factory-key", input: $i, wantErr: "autosharding: channelFactoryKey field is required" }
+                replace { name: "missing-autosharding-target", input: $i } => { name: "missing-autosharding-target", input: $i, wantErr: "autosharding: autoshardingTarget field is required" }
+                replace { name: "missing-key-header-name", input: $i } => { name: "missing-key-header-name", input: $i, wantErr: "autosharding: keyHeaderName field is required" }
+                replace { name: "empty-config", input: $i } => { name: "empty-config", input: $i, wantErr: "autosharding: channelFactoryKey field is required" }
+            }
+        }
+    }
+    step "Two new cases expect the invalid name error, for a `!` character and for uppercase letters." {
+        file "balancer/autosharding/config_test.go" {
+            in fn TestParseConfig_Failure {
+                add { { name: "invalid-key-header-name-special-char", … }, { name: "invalid-key-header-name-uppercase", … } } before { { name: "empty-config", … } }
+            }
+        }
+    }
+}

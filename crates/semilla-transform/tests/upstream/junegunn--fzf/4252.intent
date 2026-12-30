@@ -1,0 +1,15 @@
+step "Fix an index-out-of-range panic in FuzzyMatchV1 with normalization on and `forward` false. The first pass normalized each character, but the second pass, which narrows the match, did not. An accented letter such as `í` could then stop the narrowing. `calculateScore` normalized that wider range, matched the whole pattern before its end, and read past the pattern." {
+    file "src/algo/algo.go" {
+        in fn FuzzyMatchV1 {
+            // The second pass now normalizes each character after the case folding, as the first pass does.
+            // With `forward` true there was no panic, but the match can now be shorter than before.
+            add { if normalize { char = normalizeRune(char) } } before { pidx_ := indexAt(pidx, lenPattern, forward) }
+        }
+    }
+}
+
+step "Add a test for the panic: FuzzyMatchV1, case-insensitive, with normalization on and `forward` false. It searches `minim` in 30000 `x` characters followed by ` Minímal example`. It expects the match to cover only `Miním`, with start 30001, end 30006, and score 140." {
+    file "src/algo/algo_test.go" {
+        add fn TestLongStringWithNormalize
+    }
+}

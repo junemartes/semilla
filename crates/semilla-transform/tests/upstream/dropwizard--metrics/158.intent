@@ -1,0 +1,65 @@
+step "A subclass of GraphiteReporter can now set the reporter name. The six-argument constructor with a VirtualMachineMetrics still uses the name \"graphite-reporter\"." {
+    file "metrics-graphite/src/main/java/com/yammer/metrics/reporting/GraphiteReporter.java" {
+        step "The constructor that does the setup gets a new last parameter, name. It passes name to AbstractPollingReporter, which uses it to get or create the polling thread pool. This seven-argument constructor is public." {
+            add { String name } after { VirtualMachineMetrics vm }
+            replace { super(metricsRegistry, "graphite-reporter"); } => { super(metricsRegistry, name); }
+        }
+        step "A new constructor keeps the old six-argument signature. It calls the seven-argument constructor with \"graphite-reporter\"." {
+            add { public GraphiteReporter(…, VirtualMachineMetrics vm) throws IOException { this(…); } } before { public GraphiteReporter(…, VirtualMachineMetrics vm) throws IOException { … } } unlike fn GraphiteReporter: "a new overload that only delegates; the five-argument constructor stays as it is"
+        }
+    }
+}
+
+step "A subclass of GraphiteReporter can now use and override more of the reporting logic. The written metric output does not change." {
+    file "metrics-graphite/src/main/java/com/yammer/metrics/reporting/GraphiteReporter.java" {
+        step "The fields prefix, predicate, locale, clock, socketProvider, vm and writer change from private to protected. The final fields stay final." {
+            in class GraphiteReporter {
+                replace { private final String prefix; } => { protected final String prefix; }
+                replace { private final MetricPredicate predicate; } => { protected final MetricPredicate predicate; }
+                replace { private final Locale locale = Locale.US; } => { protected final Locale locale = Locale.US; }
+                replace { private final Clock clock; } => { protected final Clock clock; }
+                replace { private final SocketProvider socketProvider; } => { protected final SocketProvider socketProvider; }
+                replace { private final VirtualMachineMetrics vm; } => { protected final VirtualMachineMetrics vm; }
+                replace { private Writer writer; } => { protected Writer writer; }
+            }
+        }
+        step "The two methods that write the regular metrics and the JVM metrics change from private to protected. A subclass can override them to change what run() reports." {
+            in fn printRegularMetrics { replace { private } => { protected } }
+            in fn printVmMetrics { replace { private } => { protected } }
+        }
+        step "The four methods that format and write one line to Graphite change from private to protected." {
+            in fn sendInt { replace { private } => { protected } }
+            in fn sendFloat { replace { private } => { protected } }
+            in fn sendObjToGraphite { replace { private } => { protected } }
+            in fn sendToGraphite { replace { private } => { protected } }
+        }
+        step "The methods that build names, replace spaces, and send the summary and percentile values change from private to protected." {
+            in fn sanitizeName { replace { private } => { protected } }
+            in fn sanitizeString { replace { private } => { protected } }
+            in fn sendSummarizable { replace { private } => { protected } }
+            in fn sendSampling { replace { private } => { protected } }
+        }
+    }
+}
+
+step "The nested class DefaultSocketProvider changes from private to public. Code outside GraphiteReporter can now create it with a host and a port." {
+    file "metrics-graphite/src/main/java/com/yammer/metrics/reporting/GraphiteReporter.java" {
+        in class DefaultSocketProvider { replace { private static } => { public static } }
+    }
+}
+
+step "Subclasses of AbstractPollingReporterTest can now use more of the test setup. The diff changes no assertion and no expected output." {
+    file "metrics-core/src/test/java/com/yammer/metrics/reporting/tests/AbstractPollingReporterTest.java" {
+        step "The fields reporter, out and registry change from private to protected." {
+            replace { private AbstractPollingReporter reporter; } => { protected AbstractPollingReporter reporter; }
+            replace { private ByteArrayOutputStream out; } => { protected ByteArrayOutputStream out; }
+            replace { private TestMetricsRegistry registry; } => { protected TestMetricsRegistry registry; }
+        }
+        step "The nested class TestMetricsRegistry changes from private to protected, so a subclass can name the type of registry." {
+            in class TestMetricsRegistry { replace { private static } => { protected static } }
+        }
+        step "The method assertReporterOutput is no longer final, so a subclass can override it. It stays protected." {
+            in fn assertReporterOutput { replace { protected final } => { protected } }
+        }
+    }
+}

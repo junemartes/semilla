@@ -1,0 +1,78 @@
+step "Each peek type now declares how many bytes it needs. Its `peek` takes a `const` input, relies on the caller for the size check, and is always `noexcept`." {
+    step "`peek_char`, `peek_uint8` and `peek_mask_uint8` need exactly 1 byte. They lose the offset parameter and always read the current byte. The new second parameter is ignored and defaults to 1." {
+        file "include/tao/pegtl/internal/peek_char.hpp", "include/tao/pegtl/internal/peek_uint8.hpp", "include/tao/pegtl/internal/peek_mask_uint8.hpp" {
+            add { static constexpr std::size_t min_input_size = 1; }
+            add { static constexpr std::size_t max_input_size = 1; }
+        }
+        file "include/tao/pegtl/internal/peek_char.hpp" { replace { static pair_t peek( Input& in, const std::size_t o = 0 ) noexcept( noexcept( in.Input::peek_char( 0 ) ) ) $b:block } => { static pair_t peek( const Input& in, const std::size_t /*unused*/ = 1 ) noexcept $b } }
+        file "include/tao/pegtl/internal/peek_uint8.hpp" { replace { static pair_t peek( Input& in, const std::size_t o = 0 ) noexcept( noexcept( in.Input::peek_uint8( 0 ) ) ) $b:block } => { static pair_t peek( const Input& in, const std::size_t /*unused*/ = 1 ) noexcept $b } }
+        file "include/tao/pegtl/internal/peek_mask_uint8.hpp" { replace { static pair_t peek( Input& in, const std::size_t o = 0 ) noexcept( noexcept( in.peek_uint8( 0 ) ) ) $b:block } => { static pair_t peek( const Input& in, const std::size_t /*unused*/ = 1 ) noexcept $b } }
+        file "include/tao/pegtl/internal/peek_char.hpp" { replace { in.peek_char( o ) } => { in.peek_char() } }
+        file "include/tao/pegtl/internal/peek_uint8.hpp", "include/tao/pegtl/internal/peek_mask_uint8.hpp" { rewrite { in.peek_uint8( o ) } => { in.peek_uint8() } }
+    }
+    step "`peek_uint` and `peek_mask_uint` need exactly `sizeof( data_t )` bytes. They no longer return an empty pair for short input, so they read without a check." {
+        file "include/tao/pegtl/internal/peek_uint.hpp", "include/tao/pegtl/internal/peek_mask_uint.hpp" {
+            add { static constexpr std::size_t min_input_size = sizeof( data_t ); }
+            add { static constexpr std::size_t max_input_size = sizeof( data_t ); }
+            rewrite { static pair_t peek( Input& in ) noexcept( noexcept( in.size( sizeof( data_t ) ) ) ) $b:block } => { static pair_t peek( const Input& in, const std::size_t /*unused*/ ) noexcept $b }
+            rewrite { const std::size_t s = in.size( sizeof( data_t ) ); } => { }
+        }
+        file "include/tao/pegtl/internal/peek_uint.hpp" {
+            replace { if( s >= sizeof( data_t ) ) { const data_t data = R::read( in.current() ); return { data, sizeof( data_t ) }; } return { 0, 0 }; } => { const data_t data = R::read( in.current() ); return { data, sizeof( data_t ) }; }
+        }
+        file "include/tao/pegtl/internal/peek_mask_uint.hpp" {
+            replace { if( s >= sizeof( data_t ) ) { const data_t data = R::read( in.current() ) & M; return { data, sizeof( data_t ) }; } return { 0, 0 }; } => { const data_t data = R::read( in.current() ) & M; return { data, sizeof( data_t ) }; }
+        }
+    }
+    step "The UTF-32 peek needs exactly 4 bytes and no longer checks the size itself. It still returns an empty pair for surrogates and for values above 0x10FFFF." {
+        file "include/tao/pegtl/internal/peek_utf32.hpp" {
+            add { static constexpr std::size_t min_input_size = 4; }
+            add { static constexpr std::size_t max_input_size = 4; }
+            replace { static pair_t peek( Input& in ) noexcept( noexcept( in.size( 4 ) ) ) $b:block } => { static pair_t peek( const Input& in, const std::size_t /*unused*/ ) noexcept $b }
+            remove { const std::size_t s = in.size( 4 ); }
+            replace { if( s >= 4 ) { $a:stmt $c:stmt } } => { $a $c }
+        }
+    }
+    step "The UTF-16 peek needs 2 to 4 bytes. The caller passes the available count `s`, which replaces the internal `size( 4 )` call. The caller now rejects input shorter than 2 bytes." {
+        file "include/tao/pegtl/internal/peek_utf16.hpp" {
+            add { static constexpr std::size_t min_input_size = 2; }
+            add { static constexpr std::size_t max_input_size = 4; }
+            replace { static pair_t peek( Input& in ) noexcept( noexcept( in.size( 4 ) ) ) $b:block } => { static pair_t peek( const Input& in, const std::size_t s ) noexcept $b }
+            remove { const std::size_t s = in.size( 4 ); }
+            remove { if( s < 2 ) { … } }
+        }
+    }
+    step "The UTF-8 peek needs 1 to 4 bytes. It compares the passed count `s` with 2, 3 or 4 and no longer asks the input for more. A multi-byte sequence longer than `s` gives an empty pair." {
+        file "include/tao/pegtl/internal/peek_utf8.hpp" {
+            add { static constexpr std::size_t min_input_size = 1; }
+            add { static constexpr std::size_t max_input_size = 4; }
+            replace { static pair_t peek( Input& in ) noexcept( noexcept( in.size( 4 ) ) ) $b:block } => { static pair_t peek( const Input& in, const std::size_t s ) noexcept $b }
+            rewrite { in.size( $n ) >= $n } => { s >= $n }
+        }
+    }
+}
+
+step "The generic `any`, `one`, `range` and `ranges` rules ask `size()` once for `Peek::max_input_size` bytes, and skip `peek` below `Peek::min_input_size`. With `buffer_input`, UTF-8 now asks for 4 bytes even for ASCII. With less than 4 bytes of capacity left, that request reads nothing, so a valid character can fail. A reader that returns fewer bytes than asked can also make a multi-byte value fail." {
+    step "In the generic `any`, the size test replaces the `empty()` test, also in the `noexcept` condition. The `any< peek_char >` specialization still uses `empty()`." {
+        file "include/tao/pegtl/internal/any.hpp" { replace { static bool match( Input& in ) noexcept( noexcept( in.empty() ) ) { if( !in.empty() ) { if( const auto t = Peek::peek( in ) ) $b:block } return false; } } => { static bool match( Input& in ) noexcept( noexcept( in.size( Peek::max_input_size ) ) ) { if( const std::size_t s = in.size( Peek::max_input_size ); s >= Peek::min_input_size ) { if( const auto t = Peek::peek( in, s ) ) $b } return false; } } }
+    }
+    step "In `one`, `range` and `ranges`, the size test replaces the `empty()` test before `peek`." {
+        file "include/tao/pegtl/internal/one.hpp", "include/tao/pegtl/internal/range.hpp", "include/tao/pegtl/internal/ranges.hpp" {
+            rewrite { if( !in.empty() ) { if( const auto t = Peek::peek( in ) ) $b:block } } => { if( const std::size_t s = in.size( Peek::max_input_size ); s >= Peek::min_input_size ) { if( const auto t = Peek::peek( in, s ) ) $b } }
+        }
+    }
+    step "The `noexcept` condition of both `one` rules now tests `size()` instead of `empty()`." {
+        file "include/tao/pegtl/internal/one.hpp" { rewrite { noexcept( in.empty() ) } => { noexcept( in.size( Peek::max_input_size ) ) } }    }
+    step "`range::match` and `ranges::match` had no `noexcept` specifier. They are now `noexcept` when `size()` of the input is." {
+        file "include/tao/pegtl/internal/range.hpp", "include/tao/pegtl/internal/ranges.hpp" {
+            rewrite { static bool match( Input& in ) $b:block } => { static bool match( Input& in ) noexcept( noexcept( in.size( Peek::max_input_size ) ) ) $b }
+        }
+    }
+}
+
+step "The ICU `binary_property` and `property_value` rules get the same size check. Before, they called `peek` with no check, so the UTF-8 peek read past the end of empty input. Now they return false there." {
+    file "include/tao/pegtl/contrib/icu/internal.hpp" {
+        rewrite { noexcept( Peek::peek( in ) ) } => { noexcept( in.size( Peek::max_input_size ) ) }
+        rewrite { if( const auto r = Peek::peek( in ) ) $b:block } => { if( const std::size_t s = in.size( Peek::max_input_size ); s >= Peek::min_input_size ) { if( const auto r = Peek::peek( in, s ) ) $b } }
+    }
+}

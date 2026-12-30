@@ -1,0 +1,20 @@
+step "`$fetch.create` accepts an optional second argument with global options for the new instance. Without it, the argument is `{}` and the new instance gets the same options as before." {
+    step "The `$Fetch` type declares the optional `globalOptions` parameter of type `CreateFetchOptions`. TypeScript callers can thus pass `fetch`, `Headers`, `AbortController` or `defaults`." {
+        file "src/types.ts" {
+            in interface $Fetch {
+                add { globalOptions?: CreateFetchOptions }
+            }
+        }
+    }
+    step "A given `fetch`, `Headers` or `AbortController` replaces the parent's option in the new instance. For example, a custom `Headers` class replaces the parent's class when the instance builds request headers. A `fetch`, `Headers` or `AbortController` given as `undefined` selects the `globalThis` one, not the parent's." {
+        file "src/fetch.ts" {
+            add { customGlobalOptions = {} } after { defaultOptions = {} }
+            replace { createFetch({ ...globalOptions, defaults: $merged }) } => { createFetch({ ...globalOptions, ...customGlobalOptions, defaults: $merged }) }
+        }
+    }
+    step "The new instance merges `defaults` from three sources. The first argument of `create` overrides `customGlobalOptions.defaults`, which overrides the parent's `defaults`. The merge is shallow, so a later `headers` object replaces an earlier one whole." {
+        file "src/fetch.ts" {
+            replace { { ...globalOptions.defaults, ...defaultOptions } } => { { ...globalOptions.defaults, ...customGlobalOptions.defaults, ...defaultOptions } }
+        }
+    }
+}

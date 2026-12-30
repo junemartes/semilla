@@ -1,0 +1,23 @@
+step "The four legacy KV and object store listers no longer write into the options of the caller's JetStreamContext. Each lister now sets its subject filter on its own copy of the options. Before, concurrent listings on one context also wrote the same filter field. After an object store listing, an ordered consumer reset on the context no longer uses the listing `ctx`." {
+    step "The new helper `listContext` copies the context options and sets the subject filter on the copy. It returns a new `js` with the same connection and that copy. The caller's context keeps its options." {
+        file "jsm.go" {
+            add fn listContext
+        }
+    }
+    step "`KeyValueStoreNames` and `KeyValueStores` build their listers on such a copy, with the same KV subject filter as before. The copy keeps the context's own `ctx`, so their requests still use it." {
+        file "kv.go" {
+            rewrite { l := &$lister{js: js}; l.js.opts.streamListSubject = $subject } => { l := &$lister{js: js.listContext($subject)} }
+        }
+    }
+    step "`ObjectStoreNames` and `ObjectStores` also set the listing `ctx` on the copy only. Before, that `ctx` stayed on the JetStreamContext after the listing. Once that `ctx` was canceled, later KV listings on the context returned nothing and reported no error. The default 5s `ctx` is canceled when its listing ends." {
+        file "object.go" {
+            rewrite { l := &streamLister{js: js}; l.js.opts.streamListSubject = $subject } => { l := &streamLister{js: js.listContext($subject)} }
+        }
+    }
+}
+
+step "The new test `TestListObjectStoresKeepsJetStreamContext` creates one object store and one KV store. It calls both object store listers with a caller `ctx` and then cancels that `ctx`. It then lists again on the same JetStreamContext. It expects the KV name `KVS`, one KV status for `KVS`, and one object store name." {
+    file "test/object_test.go" {
+        add fn TestListObjectStoresKeepsJetStreamContext
+    }
+}

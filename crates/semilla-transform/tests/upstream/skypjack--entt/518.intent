@@ -1,0 +1,178 @@
+step "Collect the shared members of the container traits in templates in `entt::detail`. Each template takes the container type as `Container`. The function bodies keep their logic." {
+    file "src/entt/meta/container.hpp" {
+        step "Add the namespace `detail` for the trait templates. `trait_composition` inherits publicly from each `Trait<Container>` in its list. A specialization thus selects its members by the templates that it names." {
+            add namespace detail before { template<typename Type, typename... Args> struct meta_sequence_container_traits<std::vector<Type, Args...>> { … }; }
+        }
+        step "`basic_container` holds the members that all six containers share. They come from the `std::vector` specialization." {
+            step "The aliases `iterator`, `size_type`, and `value_type` now read the types of `Container`." {
+                move { using iterator = typename std::vector<Type, Args...>::iterator; } to struct basic_container in namespace detail {
+                    replace { typename std::vector<Type, Args...>::iterator } => { typename Container::iterator }
+                    text "the sequence container" => "the container"
+                }
+                move { using size_type = typename std::vector<Type, Args...>::size_type; } to struct basic_container in namespace detail {
+                    replace { typename std::vector<Type, Args...>::size_type } => { typename Container::size_type }
+                }
+                move { using value_type = typename std::vector<Type, Args...>::value_type; } to struct basic_container in namespace detail {
+                    replace { typename std::vector<Type, Args...>::value_type } => { typename Container::value_type }
+                    text "the sequence container" => "the container"
+                }
+            }
+            step "`size`, `begin`, and `end` forward to the container, as before. `size` keeps `ENTT_NOEXCEPT` and its `const` parameter." {
+                move { [[nodiscard]] static size_type size(const std::vector<Type, Args...> &vec) ENTT_NOEXCEPT { … } } to struct basic_container in namespace detail {
+                    replace { std::vector<Type, Args...> } => { Container }
+                    rename vec => cont
+                    doc fn size
+                }
+                move { [[nodiscard]] static iterator begin(std::vector<Type, Args...> &vec) { … } } to struct basic_container in namespace detail {
+                    replace { std::vector<Type, Args...> } => { Container }
+                    rename vec => cont
+                    doc fn begin
+                }
+                move { [[nodiscard]] static iterator end(std::vector<Type, Args...> &vec) { … } } to struct basic_container in namespace detail {
+                    replace { std::vector<Type, Args...> } => { Container }
+                    rename vec => cont
+                    doc fn end
+                }
+            }
+        }
+        step "Three templates hold the other members of `std::vector`." {
+            step "`basic_dynamic_container` holds `clear`, which empties the container and always returns true. The maps and the sets use it too." {
+                move { [[nodiscard]] static bool clear(std::vector<Type, Args...> &vec) { … } } to struct basic_dynamic_container in namespace detail {
+                    replace { std::vector<Type, Args...> } => { Container }
+                    rename vec => cont
+                    doc fn clear
+                }
+            }
+            step "`basic_sequence_container` holds `get`, which `std::array` uses too. It still does no bounds check. Its return type is now written `Container::value_type &` instead of `Type &`, which is the same type." {
+                move { [[nodiscard]] static Type & get(std::vector<Type, Args...> &vec, size_type pos) { … } } to struct basic_sequence_container in namespace detail {
+                    replace { Type & get } => { typename Container::value_type & get }
+                    replace { std::vector<Type, Args...> } => { Container }
+                    replace { size_type pos } => { typename Container::size_type pos }
+                    rename vec => cont
+                    doc fn get
+                }
+            }
+            step "`dynamic_sequence_container` holds `resize`, `insert`, and `erase`, which only `std::vector` uses. Each one still reports success in all cases. The signatures name the types through `Container`, because this template has no aliases of its own." {
+                move { [[nodiscard]] static bool resize(std::vector<Type, Args...> &vec, size_type sz) { … } } to struct dynamic_sequence_container in namespace detail {
+                    replace { std::vector<Type, Args...> } => { Container }
+                    replace { size_type sz } => { typename Container::size_type sz }
+                    rename vec => cont
+                    doc fn resize
+                }
+                move { [[nodiscard]] static std::pair<iterator, bool> insert(std::vector<Type, Args...> &vec, iterator it, const Type &value) { … } } to struct dynamic_sequence_container in namespace detail {
+                    replace { std::pair<iterator, bool> } => { std::pair<typename Container::iterator, bool> }
+                    replace { std::vector<Type, Args...> } => { Container }
+                    replace { iterator it } => { typename Container::iterator it }
+                    replace { const Type &value } => { const typename Container::value_type &value }
+                    rename vec => cont
+                    doc fn insert
+                }
+                move { [[nodiscard]] static std::pair<iterator, bool> erase(std::vector<Type, Args...> &vec, iterator it) { … } } to struct dynamic_sequence_container in namespace detail {
+                    replace { std::pair<iterator, bool> } => { std::pair<typename Container::iterator, bool> }
+                    replace { std::vector<Type, Args...> } => { Container }
+                    replace { iterator it } => { typename Container::iterator it }
+                    rename vec => cont
+                    doc fn erase
+                }
+            }
+        }
+        step "`fixed_sequence_container` holds the four operations that a `std::array` cannot do. They still change nothing and report failure." {
+            step "`resize` and `clear` return false." {
+                move { [[nodiscard]] static bool resize(const std::array<Type, N> &, size_type) { … } } to struct fixed_sequence_container in namespace detail {
+                    replace { std::array<Type, N> } => { Container }
+                    replace { size_type } => { typename Container::size_type }
+                }
+                move { [[nodiscard]] static bool clear(const std::array<Type, N> &) { … } } to struct fixed_sequence_container in namespace detail {
+                    replace { std::array<Type, N> } => { Container }
+                }
+            }
+            step "`insert` and `erase` return an invalid iterator and false." {
+                move { [[nodiscard]] static std::pair<iterator, bool> insert(const std::array<Type, N> &, iterator, const Type &) { … } } to struct fixed_sequence_container in namespace detail {
+                    rewrite { iterator } => { typename Container::iterator }
+                    replace { std::array<Type, N> } => { Container }
+                    replace { const Type & } => { const typename Container::value_type & }
+                }
+                move { [[nodiscard]] static std::pair<iterator, bool> erase(const std::array<Type, N> &, iterator) { … } } to struct fixed_sequence_container in namespace detail {
+                    rewrite { iterator } => { typename Container::iterator }
+                    replace { std::array<Type, N> } => { Container }
+                }
+            }
+        }
+        step "Four functions and one alias of the associative containers go to templates of their own." {
+            step "`basic_associative_container` holds `key_type` and `find`. They come from the `std::map` specialization and serve the maps and the sets." {
+                move { using key_type = typename std::map<Key, Value, Args...>::key_type; } to struct basic_associative_container in namespace detail {
+                    replace { typename std::map<Key, Value, Args...>::key_type } => { typename Container::key_type }
+                }
+                move { [[nodiscard]] static iterator find(std::map<Key, Value, Args...> &map, const key_type &key) { … } } to struct basic_associative_container in namespace detail {
+                    replace { iterator find } => { typename Container::iterator find }
+                    replace { std::map<Key, Value, Args...> } => { Container }
+                    rename map => cont
+                    doc fn find
+                }
+            }
+            step "`basic_dynamic_associative_container` holds `erase` by key. It keeps a defect: it compares the number of removed elements with the old size. The result is true for a missing key in a container that is not empty. The result is false when the call removes the only element." {
+                move { [[nodiscard]] static bool erase(std::set<Key, Args...> &set, const key_type &key) { … } } to struct basic_dynamic_associative_container in namespace detail {
+                    replace { std::set<Key, Args...> } => { Container }
+                    replace { const key_type } => { const typename Container::key_type }
+                    rename set => cont
+                    doc fn erase
+                }
+            }
+            step "Two templates hold `insert`, because its parameters differ. The key-only form takes a key, and the key-value form takes a key and a mapped value. Both return false when the key is already present. The new doc of the key-value form still names the parameter `map`, but the code names it `cont`." {
+                move { [[nodiscard]] static bool insert(std::set<Key, Args...> &set, const key_type &key) { … } } to struct dynamic_associative_key_only_container in namespace detail {
+                    replace { std::set<Key, Args...> } => { Container }
+                    replace { const key_type } => { const typename Container::key_type }
+                    rename set => cont
+                    doc fn insert
+                }
+                move { [[nodiscard]] static bool insert(std::map<Key, Value, Args...> &map, const key_type &key, const mapped_type &value) { … } } to struct dynamic_associative_key_value_container in namespace detail {
+                    replace { std::map<Key, Value, Args...> } => { Container }
+                    replace { const key_type } => { const typename Container::key_type }
+                    replace { const mapped_type } => { const typename Container::mapped_type }
+                    rename map => cont
+                    doc fn insert
+                }
+            }
+        }
+    }
+}
+
+step "Build the six public specializations from the `detail` templates. Each one keeps its name and its public members. It now inherits these members, except `mapped_type` of the maps. The copies that repeat a shared member go away." {
+    file "src/entt/meta/container.hpp" {
+        step "The sequence containers get their members from `trait_composition`." {
+            step "`std::vector` has no member of its own any more. It uses the dynamic templates, so `resize`, `clear`, `insert`, and `erase` change the vector." {
+                replace { struct meta_sequence_container_traits<std::vector<Type, Args...>> { $..body } } => { struct meta_sequence_container_traits<std::vector<Type, Args...>> : detail::trait_composition<std::vector<Type, Args...>, detail::basic_container, detail::basic_dynamic_container, detail::basic_sequence_container, detail::dynamic_sequence_container> { $..body } }
+            }
+            step "`std::array` uses `fixed_sequence_container`, so the operations that change the size still fail. Its own aliases, `size`, `begin`, `end`, and `get` go away." {
+                replace { struct meta_sequence_container_traits<std::array<Type, N>> { $..body } } => { struct meta_sequence_container_traits<std::array<Type, N>> : detail::trait_composition<std::array<Type, N>, detail::basic_container, detail::basic_sequence_container, detail::fixed_sequence_container> { $..body } }
+                remove { using iterator = typename std::array<Type, N>::iterator; … [[nodiscard]] static size_type size(const std::array<Type, N> &arr) ENTT_NOEXCEPT { … } } unlike fn size: "a repeated copy; the shared function comes from std::vector"
+                remove { [[nodiscard]] static iterator begin(std::array<Type, N> &arr) { … } … [[nodiscard]] static iterator end(std::array<Type, N> &arr) { … } } unlike fn begin: "a repeated copy; the shared function comes from std::vector" unlike fn end: "a repeated copy; the shared function comes from std::vector"
+                remove { [[nodiscard]] static Type & get(std::array<Type, N> &arr, size_type pos) { … } } unlike fn get: "a repeated copy; the shared function comes from std::vector"
+            }
+        }
+        step "The maps use the key-value form of `insert`. Each one still declares `mapped_type` itself. `is_key_only_meta_associative_container` looks for this alias, so the maps still count as key-value containers." {
+            step "`std::map` inherits its other members." {
+                replace { struct meta_associative_container_traits<std::map<Key, Value, Args...>> { $..body } } => { struct meta_associative_container_traits<std::map<Key, Value, Args...>> : detail::trait_composition<std::map<Key, Value, Args...>, detail::basic_container, detail::basic_associative_container, detail::basic_dynamic_container, detail::basic_dynamic_associative_container, detail::dynamic_associative_key_value_container> { $..body } }
+                remove { using iterator = typename std::map<Key, Value, Args...>::iterator; … using size_type = typename std::map<Key, Value, Args...>::size_type; }
+                remove { using value_type = typename std::map<Key, Value, Args...>::value_type; … [[nodiscard]] static iterator end(std::map<Key, Value, Args...> &map) { … } }
+                remove { [[nodiscard]] static bool erase(std::map<Key, Value, Args...> &map, const key_type &key) { … } } unlike fn erase: "a repeated copy; the shared function comes from std::set"
+            }
+            step "`std::unordered_map` names the same templates as `std::map`." {
+                replace { struct meta_associative_container_traits<std::unordered_map<Key, Value, Args...>> { $..body } } => { struct meta_associative_container_traits<std::unordered_map<Key, Value, Args...>> : detail::trait_composition<std::unordered_map<Key, Value, Args...>, detail::basic_container, detail::basic_associative_container, detail::basic_dynamic_container, detail::basic_dynamic_associative_container, detail::dynamic_associative_key_value_container> { $..body } }
+                remove { using iterator = typename std::unordered_map<Key, Value, Args...>::iterator; … using key_type = typename std::unordered_map<Key, Value, Args...>::key_type; }
+                remove { using value_type = typename std::unordered_map<Key, Value, Args...>::value_type; … [[nodiscard]] static iterator find(std::unordered_map<Key, Value, Args...> &map, const key_type &key) { … } } unlike fn insert: "a repeated copy; the shared function comes from std::map" unlike fn erase: "a repeated copy; the shared function comes from std::set" unlike fn find: "a repeated copy; the shared function comes from std::map"
+            }
+        }
+        step "The sets use the key-only form of `insert`. They have no `mapped_type`, so they still count as key-only containers." {
+            step "`std::set` has no member of its own any more." {
+                replace { struct meta_associative_container_traits<std::set<Key, Args...>> { $..body } } => { struct meta_associative_container_traits<std::set<Key, Args...>> : detail::trait_composition<std::set<Key, Args...>, detail::basic_container, detail::basic_associative_container, detail::basic_dynamic_container, detail::basic_dynamic_associative_container, detail::dynamic_associative_key_only_container> { $..body } }
+                remove { using iterator = typename std::set<Key, Args...>::iterator; … [[nodiscard]] static iterator end(std::set<Key, Args...> &set) { … } }
+                remove { [[nodiscard]] static iterator find(std::set<Key, Args...> &set, const key_type &key) { … } } unlike fn find: "a repeated copy; the shared function comes from std::map"
+            }
+            step "`std::unordered_set` names the same templates as `std::set`." {
+                replace { struct meta_associative_container_traits<std::unordered_set<Key, Args...>> { $..body } } => { struct meta_associative_container_traits<std::unordered_set<Key, Args...>> : detail::trait_composition<std::unordered_set<Key, Args...>, detail::basic_container, detail::basic_associative_container, detail::basic_dynamic_container, detail::basic_dynamic_associative_container, detail::dynamic_associative_key_only_container> { $..body } }
+                remove { using iterator = typename std::unordered_set<Key, Args...>::iterator; … [[nodiscard]] static iterator find(std::unordered_set<Key, Args...> &set, const key_type &key) { … } } unlike fn insert: "a repeated copy; the shared function comes from std::set" unlike fn erase: "a repeated copy; the shared function comes from std::set" unlike fn find: "a repeated copy; the shared function comes from std::map"
+            }
+        }
+    }
+}

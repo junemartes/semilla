@@ -1,0 +1,98 @@
+step "The INI loader tests keep their temporary file after close and delete it themselves. The change is part of making the tests pass on Windows." {
+    file "test/test_config.py" {
+        step "setUpClass now passes delete=False, so closing the file no longer removes it. The test still loads the file by its name while the file is open." {
+            in fn setUpClass { replace { delete=True } => { delete=False } }
+        }
+        step "tearDownClass now removes the file with os.unlink after it closes it. The new os import serves this call." {
+            add { import os } before { import tempfile }
+            in fn tearDownClass { add { os.unlink(self.config_file.name) } }
+        }
+    }
+}
+
+step "The resource manager tests now use Windows paths and Windows expected results when sys.platform is 'win32'. Other platforms keep the old inputs and expected values." {
+    file "test/test_resources.py" {
+        step "The new module values TEST_PATHS and EXPECTED hold three input paths and the one normalized search path. On Windows they are under C:\\foo, else under /foo." {
+            add { import sys } after { import os.path }
+            add {
+                if sys.platform == 'win32':
+                    TEST_PATHS = …
+                    EXPECTED = …
+                else:
+                    …
+            } before { class TestResourceManager(unittest.TestCase): … }
+        }
+        step "test_path_normalize and test_path_unique read TEST_PATHS and EXPECTED instead of their own POSIX literals." {
+            in fn test_path_normalize {
+                remove { tests = (…) }
+                replace { for test in tests: $..body } => { for test in TEST_PATHS: $..body }
+            }
+            in fn test_path_unique {
+                remove { tests = (…) }
+                replace { for test in tests } => { for test in TEST_PATHS }
+            }
+            rewrite { ['/foo/bar/'] } => { EXPECTED }
+        }
+        step "test_path_absolutize now builds its relative inputs and the expected absolute path with backslashes on Windows." {
+            in fn test_path_absolutize {
+                wrap {
+                    tests = ('./foo/bar/', …)
+                    abspath = os.path.abspath('./foo/bar/') + os.sep
+                } => {
+                    if sys.platform == 'win32':
+                        tests = ('.\\foo\\bar\\', '.\\foo\\bar\\baz', '.\\foo\\baz\\..\\bar\\blub')
+                        abspath = os.path.abspath('.\\foo\\bar\\') + os.sep
+                    else:
+                        …
+                }
+            }
+        }
+        step "test_root_path now takes its base paths from TEST_PATHS. Both loops compare with a local expected value, which is C:\\foo\\bar\\baz\\ on Windows and /foo/bar/baz/ elsewhere." {
+            in fn test_root_path {
+                remove { tests = (…) }
+                add {
+                    if sys.platform == 'win32':
+                        expected = ['C:\\foo\\bar\\baz\\']
+                    else:
+                        expected = ['/foo/bar/baz/']
+                } before {
+                    for test in tests:
+                        rm = ResourceManager()
+                        rm.add_path('./baz/', test)
+                        …
+                }
+                rewrite { tests } => { TEST_PATHS }
+                rewrite { ['/foo/bar/baz/'] } => { expected }
+            }
+        }
+        step "test_path_order now expects the three paths on drive C: on Windows. The added paths name no drive, so this expects the current drive to be C:." {
+            in fn test_path_order {
+                wrap { self.assertEqual(rm.path, ['/first/', '/middle/', '/last/']) } => {
+                    if sys.platform == 'win32':
+                        self.assertEqual(rm.path, ['C:\\first\\', 'C:\\middle\\', 'C:\\last\\'])
+                    else:
+                        …
+                }
+            }
+        }
+        step "The bottle import moves below the standard library imports, and test_path_create imports shutil and tempfile on two lines." {
+            move { from bottle import ResourceManager } to after { import unittest }
+            in fn test_path_create { replace { import tempfile, shutil } => {
+                import shutil
+                import tempfile
+            } }
+        }
+    }
+}
+
+step "Two static file tests change for Windows." {
+    file "test/test_sendfile.py" {
+        step "test_file_not_readable now returns at once on Windows, before it calls os.geteuid. The test runner reports it as passed, not as skipped." {
+            add { import sys } before { import unittest }
+            in fn test_file_not_readable { add { if sys.platform == 'win32': return } before { if os.geteuid() == 0: … } }
+        }
+        step "test_mime_gzip now closes the mkstemp descriptor before static_file opens the file. The finally block still closes the same number again. That close can hit the file that static_file opened, or fail with a bad descriptor error." {
+            in fn test_mime_gzip { add { os.close(fp) } before { f = static_file(fn, root='/') } }
+        }
+    }
+}

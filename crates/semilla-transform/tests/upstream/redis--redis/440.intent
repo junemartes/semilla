@@ -1,0 +1,35 @@
+step "Comments in `dictExpand`, `_dictKeyIndex` and `setTypeConvert` now write \"hash table\" instead of \"hashtable\". Only comment text changes, so the compiled behavior stays the same." {
+    file "src/dict.c", "src/t_set.c" {
+        text "the hashtable" => "the hash table"
+        text "new hashtable" => "new hash table"
+        text "to a hashtable" => "to a hash table"
+    }
+}
+step "The comment above `_dictReset` now says \"a hash table\" and \"should only be called\". The old comment said \"an hashtable\" and left out \"be\"." {
+    file "src/dict.c" {
+        text "an hashtable" => "a hash table"
+        text "only called" => "only be called"
+    }
+}
+step "The comment in `rdbLoadObject` about a converted set now says \"to a regular hash table encoded set\". The old text had no article." {
+    file "src/rdb.c" {
+        text "to regular hashtable" => "to a regular hash table"
+    }
+}
+step "The comment about `dictAddRaw` now says \"exposed to the user API\" instead of \"expoed to user API\"." {
+    file "src/dict.c" {
+        text "expoed to user API" => "exposed to the user API"
+    }
+}
+step "The format description at the top of `zipmap.c` gets language fixes. The described zipmap format stays the same." {
+    file "src/zipmap.c" {
+        step "The sentence about the end marker now says \"A value of 255\" instead of \"A value fo 255\"." {
+            text "value fo 255" => "value of 255"
+        }
+        step "The `<free>` paragraph is rewrapped and reworded. It fixes the quote after \"bar\" and \"will be se\", and it replaces \"I'll have\" with \"it will have\". The example starts a new sentence, which removes a bracket that was never closed. The first new line ends with a trailing space." {
+            text "bytes\nafter the string, resulting from" => "bytes after the string, resulting \nfrom"
+            text "to a\nkey (for instance if \"foo\" is set to \"bar', and later \"foo\" will be se to\n\"hi\", I'll have a free byte" => "to a key. For instance if \"foo\"\nis set to \"bar\", and later \"foo\" will be set to \"hi\", it will have a\nfree byte"
+            text "later,\nor even in order to add" => "later, or even in\norder to add"
+        }
+    }
+}

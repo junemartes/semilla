@@ -1,6 +1,6 @@
 # Upstream pull requests
 
-This corpus contains 1,022 merged pull requests from 113 open-source repositories. Each row links to the original PR, pins the two Git commits, and names the intent that explains the complete diff. Of these PRs, 810 change at least one Rust file. The other 212 include Python implementations and tests, packaging, build settings, fixtures, and documentation. Semilla's own pull requests are registered in the [dogfood set](../dogfood/README.md).
+This corpus contains 3,143 merged pull requests from 410 open-source repositories. Each row links to the original PR, pins the two Git commits, and names the intent that explains the complete diff. [list.tsv](list.tsv) has 1,022 PRs of Rust projects and their tools. Of these, 810 change at least one Rust file. The other 212 include Python implementations and tests, packaging, build settings, fixtures, and documentation. The other 2,121 PRs change code in one of [seven other languages](#pull-requests-in-seven-other-languages), with one table for each language. Semilla's own pull requests are registered in the [dogfood set](../dogfood/README.md).
 
 ## Run the corpus
 
@@ -13,7 +13,7 @@ python3 scripts/upstream-cases.py --check-list --bin target/release/spike-transf
 python3 scripts/upstream-cases.py --jobs 4
 ```
 
-For one PR, pass its manifest ID. Use `--offline` to require both commits in the local cache. Add `--verify-source` to compare each pinned diff against GitHub's original PR patch using an authenticated GitHub CLI. A replay passes only when the result is EQUAL, there are zero open warnings, and all seven review properties pass. The report includes a digest of the rendered reviews.
+For one language, pass its table, for example `--list list-go.tsv`. For one PR, pass its manifest ID. Use `--offline` to require both commits in the local cache. Add `--verify-source` to compare each pinned diff against GitHub's original PR patch using an authenticated GitHub CLI. A replay passes only when the result is EQUAL, there are zero open warnings, and all seven review properties pass. The report includes a digest of the rendered reviews.
 
 ```sh
 python3 scripts/upstream-cases.py --only console-rs--console-182 --verify-source
@@ -35,11 +35,43 @@ target/release/spike-transform review --folded "$case_cache/tree-v2/$old" "$case
 
 1. Read the upstream description and original diff. Identify the behavior, supporting edits, tests, and any changes omitted by the description.
 2. Select two commits whose diff matches the full upstream PR. A rebase merge can leave the last commit with a first-parent diff that covers only part of the PR. Check the stable patch ID and the exact added and removed lines before admitting a pair.
-3. Write the numbered intent under `OWNER--PROJECT/` and register it in [list.tsv](list.tsv). Include a separate step for independently meaningful behavior. Prefer a named move, wrap, or shared rewrite when it preserves a relationship visible in the two trees.
+3. Write the numbered intent under `OWNER--PROJECT/` and register it in the table of its language, or in [list.tsv](list.tsv) for a Rust project. Include a separate step for independently meaningful behavior. Prefer a named move, wrap, or shared rewrite when it preserves a relationship visible in the two trees.
 4. Give each statement an explanatory step. Specify both sides of a literal edit, anchor insertions and repeated text in the old file, and name TOML keys when appropriate. Use a single shared substitution when all selected paths need it. Keep independent changes in separate steps and record renames separately. CI parses the intents and rejects whole-file content copies.
 5. Replay with `--only ID --verify-source`, read the rendered review against both revisions, and revise it. Record the author's rationale only when the diff supports it.
 
 All rows use the open split for tuning. Selection favors bounded changes that could be verified against both revisions. Scores on this corpus measure coverage of those cases. A separate sample would be needed to estimate performance on unseen PRs. A pass establishes replay and mapping coverage. Judging whether an explanation preserves the right relationships still takes editorial review.
+
+## Pull requests in seven other languages
+
+Each language has about 300 PRs. They go from a change of one line to diffs of 1,000 lines. In the table, a size is the number of added and deleted lines.
+
+| Language | PRs | Projects | Under 10 | 10–49 | 50–99 | 100–249 | 250–499 | 500–1,000 | Median | Largest |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [TypeScript](list-typescript.tsv) | 304 | 45 | 30 | 80 | 63 | 67 | 35 | 29 | 74 | 989 |
+| [JavaScript](list-javascript.tsv) | 304 | 42 | 29 | 92 | 56 | 61 | 35 | 31 | 66.5 | 997 |
+| [Python](list-python.tsv) | 298 | 43 | 26 | 79 | 62 | 61 | 37 | 33 | 76.5 | 963 |
+| [Go](list-go.tsv) | 304 | 43 | 31 | 79 | 67 | 57 | 36 | 34 | 70.5 | 996 |
+| [Java](list-java.tsv) | 304 | 41 | 27 | 87 | 59 | 72 | 30 | 29 | 75 | 995 |
+| [C](list-c.tsv) | 303 | 39 | 31 | 85 | 60 | 74 | 31 | 22 | 71 | 1,000 |
+| [C++](list-cpp.tsv) | 304 | 46 | 34 | 83 | 62 | 67 | 32 | 26 | 69 | 968 |
+
+Of these PRs, 1,660 change more than one file. The largest contributor of a language supplies 11 PRs. [language-sizes.tsv](language-sizes.tsv) records the sizes of each PR.
+
+**Selection.** The PRs come from projects with a permissive license. At least 60 % of the changed lines are code of the language, and at most 20 files change. PRs of bots, version bumps, reverts, and changes to generated or vendored code are left out. Within these rules the choice was random, with a fixed share for each size and at most 12 PRs for each project.
+
+**Writing.** Claude models wrote the intents. A writer read the PR, its diff, and both trees, and revised the intent until the strict replay and all seven review properties passed. A second reader then compared the sentences of each intent with both revisions. It corrected 772 of 2,121 intents: a claim that the code does not support, or an effect that the intent did not name. After that, a stricter reader checked 1,313 claims in a random sample of 40 intents. It found 14 that were wrong or incomplete, in 11 of the intents, and corrected them. So expect that about 1 % of the claims in the other intents are not exact. No person has read every intent.
+
+**What the numbers do not show.** The writers tried 2,180 PRs. 48 of them have no intent that passes, and 11 have an intent that quotes the email address of a person. These PRs are not in the tables. Many defects of the tool that the writers found were fixed before the last replay, so the tables do not show how the tool does on unseen PRs.
+
+These cases show effects that the PR text does not name.
+
+- **TypeScript.** The text of a change to TypeScript promises no functional change. But the Slovak distances in weeks used the word for months, and now they use the word for weeks. [Intent](date-fns--date-fns/2859.intent) · [PR](https://github.com/date-fns/date-fns/pull/2859)
+- **JavaScript.** A support test in jQuery can run again when the page was not visible. Each new run adds a second `<col>` to the same table. [Intent](jquery--jquery/5634.intent) · [PR](https://github.com/jquery/jquery/pull/5634)
+- **Python.** A new Bandit check reads syntax nodes that exist only in Python 2. On Python 3, it raises an error for many calls, and Bandit logs the error and reports no issue. [Intent](PyCQA--bandit/295.intent) · [PR](https://github.com/PyCQA/bandit/pull/295)
+- **Go.** `Open` in Badger creates a missing directory. So `badger backup` with a mistyped `--dir` can write an empty backup and not fail. [Intent](dgraph-io--badger/313.intent) · [PR](https://github.com/dgraph-io/badger/pull/313)
+- **Java.** A Vert.x class loader gives a `jar:` URI to `SimpleJavaFileObject`, which rejects a URI with no path. So a class in a JAR makes the compilation fail. [Intent](eclipse-vertx--vert.x/275.intent) · [PR](https://github.com/eclipse-vertx/vert.x/pull/275)
+- **C.** Brotli adds a second version of its dictionary search. Only one of the hash functions uses it, and only when the build sets `BROTLI_MAX_SIMD_QUALITY`. [Intent](google--brotli/1548.intent) · [PR](https://github.com/google/brotli/pull/1548)
+- **C++.** The comment of a new SQLiteCpp function gives `[0, getColumnCount())` as the valid number of columns. The code accepts 1 to `getColumnCount()`. [Intent](SRombauts--SQLiteCpp/114.intent) · [PR](https://github.com/SRombauts/SQLiteCpp/pull/114)
 
 ## Cases to read when changing the language
 

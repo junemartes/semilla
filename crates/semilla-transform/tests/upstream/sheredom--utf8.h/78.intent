@@ -1,0 +1,368 @@
+step "A new GitHub Actions workflow replaces Travis for Linux, and it adds macOS and Windows builds. AppVeyor stays and tests two more Visual Studio versions." {
+    step "The workflow runs on each push to `master` and each pull request against `master`. It builds `test/` in four build types with clang-10 and gcc-10 on Ubuntu, and with the default compiler on Windows and macOS. Each job then runs `utf8_test`." {
+        add file ".github/workflows/cmake.yml"
+    }
+    step "Travis no longer builds the project. Its `ppc64le` builds have no replacement in the new workflow." {
+        remove file ".travis.yml"
+    }
+    step "AppVeyor now also builds with Visual Studio 2008 and Visual Studio 2019. Both run for Win32 only, because the new `exclude` list drops their x64 jobs. A comment says that GitHub Actions tests the 64-bit build of 2019." {
+        file "appveyor.yml" changed {
+            insert "    - VSVERSION: Visual Studio 9 2008\n" before "    - VSVERSION: Visual Studio 10 2010\n"
+            insert "    - VSVERSION: Visual Studio 16 2019\n      APPVEYOR_BUILD_WORKER_IMAGE: Visual Studio 2019\n" after "      APPVEYOR_BUILD_WORKER_IMAGE: Visual Studio 2017\n"
+            insert "matrix:\n  exclude:\n    - platform: x64\n      VSVERSION: Visual Studio 9 2008\n    # VS 2019 / 64-bit is tested in GitHub Actions instead.\n    - platform: x64\n      VSVERSION: Visual Studio 16 2019\n\n" before "configuration:\n"
+        }
+    }
+    step "For Visual Studio 2019, CMake now gets the platform through `-A`. The older versions keep the ` Win64` suffix in the generator name for x64, and the plain name for Win32." {
+        file "appveyor.yml" changed {
+            insert "NOT \"%VSVERSION%\"==\"Visual Studio 16 2019\" if " before "\"%PLATFORM%\"==\"x64\""
+            insert "NOT \"%VSVERSION%\"==\"Visual Studio 16 2019\" if " before "\"%PLATFORM%\"==\"Win32\""
+            insert "  - if \"%VSVERSION%\"==\"Visual Studio 16 2019\" cmake -G \"%VSVERSION%\" -A \"%PLATFORM%\" ../test\n" before "  - msbuild "
+        }
+    }
+    step "AppVeyor skips the build of a branch that has an open pull request. A comment records that `RelWithDebInfo` and `MinSizeRel` stay out to limit the number of jobs." {
+        file "appveyor.yml" changed {
+            insert "skip_branch_with_pr: true\n" after "skip_tags: true\n"
+            insert "  # Removed to reduce configuration explosion.\n  # - RelWithDebInfo\n  # - MinSizeRel\n" after "  - Debug\n"
+        }
+    }
+}
+
+step "The README shows a GitHub Actions badge above the AppVeyor badge. A sponsor badge takes the place of the Travis badge." {
+    file "README.md" changed {
+        insert "[![Actions Status](https://github.com/sheredom/utf8.h/workflows/CMake/badge.svg)](https://github.com/sheredom/utf8.h/actions)\n" before "[![Build status](https://ci.appveyor.com"
+        replace "\n[![Build status](https://api.travis-ci.org/repositories/sheredom/utf8.h.svg)](https://travis-ci.org/sheredom/utf8.h)" => "[![Sponsor](https://img.shields.io/badge/💜-sponsor-blueviolet)](https://github.com/sponsors/sheredom)"
+    }
+}
+
+step "The README to-do list loses three entries: the struck-out NULL check question, the Doxygen pages, and the change to the CC0 license." {
+    file "README.md" changed {
+        delete "- ~~Add NULL pointer support. Should I NULL check the arguments to the API?~~\n- Add Doxygen (or similar) to mimic the Unix man pages for string.h.\n"
+        delete "- Investigate changing to [Creative Commons Zero License](http://creativecommons.org/publicdomain/zero/1.0/legalcode.txt) (as suggested by [@mcclure111](https://twitter.com/mcclure111))\n"
+    }
+}
+
+step "Git now ignores `.DS_Store` files." {
+    file ".gitignore" changed {
+        insert "*.DS_Store\n" at start
+    }
+}
+
+step "The repository no longer has a clang-format configuration. The old file selected the LLVM style and kept short `case` labels on one line." {
+    remove file ".clang-format"
+}
+
+step "`utf8.h` turns off two more MSVC warnings while it includes `stddef.h` and `stdlib.h`. In `utf8lwrcodepoint` and `utf8uprcodepoint`, the `switch` loses the extra `;` after its `}`. Each `case` is now on three lines, and all its values stay the same." {
+    file "utf8.h" {
+        step "Warning 4255 reports a function with `()` as its parameter list. Warning 4668 reports an undefined macro in an `#if`, such as `__cplusplus` in C code. The existing `warning(pop)` after the two includes ends the effect, so the rest of `utf8.h` is not covered." {
+            add { #pragma warning(disable : 4255) } before { #pragma warning(disable : 4820) }
+            add { #pragma warning(disable : 4668) } before { #pragma warning(disable : 4820) }
+            comment "disable 'bytes padding added after construct' warning" => "/* disable warning: bytes padding added after construct */"
+        }
+        step "The prototype of `utf8codepointcalcsize` is now on two lines. Its types do not change." {
+            replace { utf8_nonnull utf8_weak size_t utf8codepointcalcsize(const void *utf8_restrict str); } => {
+                utf8_nonnull utf8_weak size_t
+                utf8codepointcalcsize(const void *utf8_restrict str);
+            }
+        }
+    }
+}
+
+step "A comment above the `utf8spn` tests is now on two lines. The tests in `test/main.c` keep their inputs and expected values." {
+    file "test/main.c" {
+        text "\\xce\\xba \\xce\\xb1 " => "\\xce\\xba\n\\xce\\xb1"
+    }
+}
+
+step "The bundled test framework `test/utest.h` changes its platform code, its value printing, and its check macros. It also gets checks for string prefixes." {
+    file "test/utest.h" {
+        step "With MSVC, the header no longer includes `windef.h` and `winbase.h`. It now has its own declarations of the two timer functions and of their integer type." {
+            step "The macros `_X86_` and `_AMD64_`, which the header set before these includes, go too." {
+                remove {
+                    #if defined(_M_IX86)
+                    #define _X86_
+                    #endif
+                    #if defined(_M_AMD64)
+                    #define _AMD64_
+                    #endif
+                }
+            }
+            step "`utest_ns` now uses `utest_large_integer` for the counter and the frequency. It still reads only `QuadPart`, so the time that it returns stays the same." {
+                in fn utest_ns { rewrite { LARGE_INTEGER } => { utest_large_integer } }
+            }
+            step "The union `utest_large_integer` and two prototypes take the place of the includes. The prototypes have no `extern \"C\"`, so in a C++ file they declare functions with C++ linkage." {
+                replace {
+                    #pragma warning(push, 1)
+                    #include <windef.h>
+                    #include <winbase.h>
+                    #pragma warning(pop)
+                    #elif defined(__linux__)
+                } => {
+                    typedef union {
+                      struct {
+                        unsigned long LowPart;
+                        long HighPart;
+                      } DUMMYSTRUCTNAME;
+                      struct {
+                        unsigned long LowPart;
+                        long HighPart;
+                      } u;
+                      utest_int64_t QuadPart;
+                    } utest_large_integer;
+
+                    __declspec(dllimport) int __stdcall QueryPerformanceCounter(utest_large_integer *);
+                    __declspec(dllimport) int __stdcall QueryPerformanceFrequency(utest_large_integer *);
+                    #elif defined(__linux__)
+                }
+            }
+        }
+        step "With MSVC, a test registration now tells the linker to keep its initializer pointer, through `/include:`. The prefix of the symbol name is `_` on 32-bit Windows and empty on 64-bit Windows. In C++, `extern \"C\"` gives the pointer the plain name that `/include:` needs." {
+            step "`UTEST_C_FUNC` is `extern \"C\"` in C++ and empty in C. `UTEST_SYMBOL_PREFIX` holds the prefix." {
+                replace { #pragma section(".CRT$XCU", read) } => {
+                    #if defined(__cplusplus)
+                    #define UTEST_C_FUNC extern "C"
+                    #else
+                    #define UTEST_C_FUNC
+                    #endif
+                    #if defined(_WIN64)
+                    #define UTEST_SYMBOL_PREFIX
+                    #else
+                    #define UTEST_SYMBOL_PREFIX "_"
+                    #endif
+                    #pragma section(".CRT$XCU", read)
+                }
+            }
+            step "The MSVC form of `UTEST_INITIALIZER` uses both macros. The form for other compilers does not change." {
+                replace { __declspec(allocate(".CRT$XCU")) void(__cdecl * f##_)(void) = f; } => {
+                    __pragma(comment(linker, "/include:" UTEST_SYMBOL_PREFIX #f "_"));
+                    UTEST_C_FUNC __declspec(allocate(".CRT$XCU")) void(__cdecl * f##_)(void) =
+                        f;
+                }
+            }
+        }
+        step "On Linux, the source of the test time now depends on the C library and the language mode." {
+            step "With a C library other than glibc, the header now includes `time.h` and selects `clock_gettime`. Before, `utest_ns` took the `syscall` branch there, but the header did not include `sys/syscall.h` or `time.h`." {
+                replace {
+                    #endif
+                    #elif defined(__APPLE__)
+                } => {
+                    #else // Other libc implementations
+                    #include <time.h>
+                    #define UTEST_USE_CLOCKGETTIME
+                    #endif
+                    #elif defined(__APPLE__)
+                }
+            }
+            step "In strict ANSI mode, such as `-std=c99`, `utest_ns` now returns the result of `clock()` in nanoseconds. This is processor time, so a test that sleeps shows almost no time." {
+                in fn utest_ns {
+                    replace {
+                        #elif defined(__linux)
+                    } => {
+                        #elif defined(__linux) && defined(__STRICT_ANSI__)
+                        return UTEST_CAST(utest_int64_t, clock()) * 1000000000 / CLOCKS_PER_SEC;
+                        #elif defined(__linux)
+                    }
+                }
+            }
+            step "In C11 and later without strict mode, `utest_ns` now calls `timespec_get`. The other modes without strict mode keep `clock_gettime` or the system call." {
+                in fn utest_ns {
+                    wrap { const clockid_t cid = CLOCK_REALTIME; … #endif } => {
+                        #if defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
+                        timespec_get(&ts, TIME_UTC);
+                        #else
+                        …
+                        #endif
+                    }
+                }
+            }
+        }
+        step "`errno` is now 0 at the start of each test. Before, a test saw the value that earlier code left." {
+            replace { #include <string.h> } => {
+                #include <string.h>
+                #include <errno.h>
+            }
+            in fn utest_main {
+                replace { ns = utest_ns(); } => {
+                    ns = utest_ns();
+                    errno = 0;
+                }
+            }
+        }
+        step "`UTEST` now sets the `index` of its test to 0. Before, the runner read an uninitialized value from the `realloc` memory. `UTEST_F` still does not set it." {
+            in macro UTEST {
+                replace { utest_state.tests[index].name = name; } => {
+                    utest_state.tests[index].name = name;
+                    utest_state.tests[index].index = 0;
+                }
+            }
+        }
+        step "The C11 `_Generic` printer now prints `signed char` and `short` with `%d`, and their unsigned forms with `%u`. Before, a 64-bit build printed `undef` for these types." {
+            in macro utest_type_printer { add { signed char: "%d", unsigned char: "%u", short: "%d", unsigned short: "%u", } before { int: "%d" } }
+        }
+        step "In C with GCC, a check now stores its operands with the type of `x + 0`, not with `__auto_type`. A `char` or `short` operand thus becomes an `int`. These checks therefore print it through the `int` case, not through the new small-integer cases." {
+            replace { #define UTEST_AUTO(x) __auto_type } => { #define UTEST_AUTO(x) __typeof__(x + 0) }
+        }
+        step "Each `EXPECT_` and `ASSERT_` macro is now one `do { … } while (0)` statement. A check without a `;` after it no longer compiles. A check with its `;` is now one statement, so it can stand between an `if` without braces and its `else`." {
+            step "With MSVC, the new `UTEST_SURPRESS_WARNING_BEGIN` and `UTEST_SURPRESS_WARNING_END` turn off warning 4127 around each check. That warning reports a constant condition, such as `while (0)`. With other compilers both macros are empty." {
+                replace {
+                    #if defined(__cplusplus) && (__cplusplus >= 201103L)
+                    #define UTEST_AUTO(x) auto
+                } => {
+                    #ifdef _MSC_VER
+                    #define UTEST_SURPRESS_WARNING_BEGIN \
+                      __pragma(warning(push)) __pragma(warning(disable : 4127))
+                    #define UTEST_SURPRESS_WARNING_END __pragma(warning(pop))
+                    #else
+                    #define UTEST_SURPRESS_WARNING_BEGIN
+                    #define UTEST_SURPRESS_WARNING_END
+                    #endif
+                    #if defined(__cplusplus) && (__cplusplus >= 201103L)
+                    #define UTEST_AUTO(x) auto
+                }
+            }
+            step "The three compiler forms of `UTEST_EXPECT` and of `UTEST_ASSERT` were plain blocks. Their bodies do not change." {
+                rewrite { #define UTEST_EXPECT(x, y, cond) { $..b } } => {
+                    #define UTEST_EXPECT(x, y, cond) \
+                      UTEST_SURPRESS_WARNING_BEGIN do { \
+                        $..b \
+                      } \
+                      while (0) \
+                      UTEST_SURPRESS_WARNING_END
+                }
+                rewrite { #define UTEST_ASSERT(x, y, cond) { $..b } } => {
+                    #define UTEST_ASSERT(x, y, cond) \
+                      UTEST_SURPRESS_WARNING_BEGIN do { \
+                        $..b \
+                      } \
+                      while (0) \
+                      UTEST_SURPRESS_WARNING_END
+                }
+            }
+            step "Each `TRUE` and `FALSE` macro was a bare `if`. The conditions and the messages do not change." {
+                rewrite { if (!(x)) { $..b } } => {
+                    UTEST_SURPRESS_WARNING_BEGIN do {
+                      if (!(x)) {
+                        $..b
+                      }
+                    }
+                    while (0)
+                    UTEST_SURPRESS_WARNING_END
+                }
+                rewrite { if (x) { $..b } } => {
+                    UTEST_SURPRESS_WARNING_BEGIN do {
+                      if (x) {
+                        $..b
+                      }
+                    }
+                    while (0)
+                    UTEST_SURPRESS_WARNING_END
+                }
+            }
+            step "The `STREQ` and `STRNE` macros get the same wrapper around their `if`. The `strcmp` conditions and the messages do not change." {
+                rewrite { if (0 != strcmp(x, y)) { $..b } } => {
+                    UTEST_SURPRESS_WARNING_BEGIN do {
+                      if (0 != strcmp(x, y)) {
+                        $..b
+                      }
+                    }
+                    while (0)
+                    UTEST_SURPRESS_WARNING_END
+                }
+                rewrite { if (0 == strcmp(x, y)) { $..b } } => {
+                    UTEST_SURPRESS_WARNING_BEGIN do {
+                      if (0 == strcmp(x, y)) {
+                        $..b
+                      }
+                    }
+                    while (0)
+                    UTEST_SURPRESS_WARNING_END
+                }
+            }
+            step "`ASSERT_STREQ` and `ASSERT_STRNE` no longer run the matching `EXPECT_` macro first. A failure now prints its message one time, not two times." {
+                in macro ASSERT_STREQ { remove { EXPECT_STREQ(x, y); } }
+                in macro ASSERT_STRNE { remove { EXPECT_STRNE(x, y); } }
+            }
+        }
+        step "Four new macros compare at most `n` characters of two strings. A failure prints at most `n` characters of each string." {
+            step "`UTEST_STRNCMP` calls `strncmp`. With clang, it also turns off the warning `-Wdisabled-macro-expansion` around the call." {
+                replace {
+                    #define UTEST_AUTO(x) typeof(x + 0)
+                    #endif
+                } => {
+                    #define UTEST_AUTO(x) typeof(x + 0)
+                    #endif
+                    #if defined(__clang__)
+                    #define UTEST_STRNCMP(x, y, size) \
+                      _Pragma("clang diagnostic push") \
+                          _Pragma("clang diagnostic ignored \"-Wdisabled-macro-expansion\"") \
+                              strncmp(x, y, size) _Pragma("clang diagnostic pop")
+                    #else
+                    #define UTEST_STRNCMP(x, y, size) strncmp(x, y, size)
+                    #endif
+                }
+            }
+            step "`EXPECT_STRNEQ` fails when the prefixes differ, and `EXPECT_STRNNE` fails when they are equal. The test continues after a failure." {
+                wrap { #define EXPECT_STRNE(x, y) if (0 == strcmp(x, y)) { … } } => {
+                    …
+
+                    #define EXPECT_STRNEQ(x, y, n) \
+                      UTEST_SURPRESS_WARNING_BEGIN do { \
+                        if (0 != UTEST_STRNCMP(x, y, n)) { \
+                          UTEST_PRINTF("%s:%u: Failure\n", __FILE__, __LINE__); \
+                          UTEST_PRINTF("  Expected : \"%.*s\"\n", UTEST_CAST(int, n), x); \
+                          UTEST_PRINTF("    Actual : \"%.*s\"\n", UTEST_CAST(int, n), y); \
+                          *utest_result = 1; \
+                        } \
+                      } \
+                      while (0) \
+                      UTEST_SURPRESS_WARNING_END
+
+                    #define EXPECT_STRNNE(x, y, n) \
+                      UTEST_SURPRESS_WARNING_BEGIN do { \
+                        if (0 == UTEST_STRNCMP(x, y, n)) { \
+                          UTEST_PRINTF("%s:%u: Failure\n", __FILE__, __LINE__); \
+                          UTEST_PRINTF("  Expected : \"%.*s\"\n", UTEST_CAST(int, n), x); \
+                          UTEST_PRINTF("    Actual : \"%.*s\"\n", UTEST_CAST(int, n), y); \
+                          *utest_result = 1; \
+                        } \
+                      } \
+                      while (0) \
+                      UTEST_SURPRESS_WARNING_END
+                }
+            }
+            step "`ASSERT_STRNEQ` and `ASSERT_STRNNE` do the same checks, but a failure returns from the test." {
+                wrap { #define ASSERT_STRNE(x, y) EXPECT_STRNE(x, y); if (0 == strcmp(x, y)) { … } } => {
+                    …
+
+                    #define ASSERT_STRNEQ(x, y, n) \
+                      UTEST_SURPRESS_WARNING_BEGIN do { \
+                        if (0 != UTEST_STRNCMP(x, y, n)) { \
+                          UTEST_PRINTF("%s:%u: Failure\n", __FILE__, __LINE__); \
+                          UTEST_PRINTF("  Expected : \"%.*s\"\n", UTEST_CAST(int, n), x); \
+                          UTEST_PRINTF("    Actual : \"%.*s\"\n", UTEST_CAST(int, n), y); \
+                          *utest_result = 1; \
+                          return; \
+                        } \
+                      } \
+                      while (0) \
+                      UTEST_SURPRESS_WARNING_END
+
+                    #define ASSERT_STRNNE(x, y, n) \
+                      UTEST_SURPRESS_WARNING_BEGIN do { \
+                        if (0 == UTEST_STRNCMP(x, y, n)) { \
+                          UTEST_PRINTF("%s:%u: Failure\n", __FILE__, __LINE__); \
+                          UTEST_PRINTF("  Expected : \"%.*s\"\n", UTEST_CAST(int, n), x); \
+                          UTEST_PRINTF("    Actual : \"%.*s\"\n", UTEST_CAST(int, n), y); \
+                          *utest_result = 1; \
+                          return; \
+                        } \
+                      } \
+                      while (0) \
+                      UTEST_SURPRESS_WARNING_END
+                }
+            }
+        }
+        step "One comment in `utest_main` now starts with a lowercase letter." {
+            text "When printing the test list" => "when printing the test list"
+        }
+    }
+}

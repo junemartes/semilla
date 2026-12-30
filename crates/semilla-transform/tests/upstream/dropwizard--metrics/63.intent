@@ -1,0 +1,55 @@
+step "A caller of `MetricsServlet` can now pass the metrics registry and the health check registry to a constructor. Without them, the servlet still uses the two default registries." {
+    file "metrics-servlet/src/main/java/com/yammer/metrics/reporting/MetricsServlet.java" {
+        step "The constructor that did the field assignments now also takes both registries first and stores them. It is the new eight-argument public constructor." {
+            replace { public MetricsServlet(JsonFactory factory, $..p, boolean showJvmMetrics) { this.factory = factory; $..b } } => { public MetricsServlet(MetricsRegistry metricsRegistry, HealthCheckRegistry healthCheckRegistry, JsonFactory factory, $..p, boolean showJvmMetrics) {
+                this.metricsRegistry = metricsRegistry;
+                this.healthCheckRegistry = healthCheckRegistry;
+                this.factory = factory;
+                $..b } }
+        }
+        step "The six-argument signature stays, but now only passes `Metrics.defaultRegistry()` and `HealthChecks.defaultRegistry()` on. It therefore reads them at construction, not in `init`." {
+            add { public MetricsServlet(JsonFactory factory, String healthcheckUri, String metricsUri, String pingUri, String threadsUri, boolean showJvmMetrics) { this(Metrics.defaultRegistry(), …); } } before { public MetricsServlet(JsonFactory factory, …, boolean showJvmMetrics) { … } }
+                unlike fn MetricsServlet: "keeps the old six-argument signature and only delegates; the compared four-URI constructor stays"
+        }
+        step "A second new public constructor takes both registries without a `JsonFactory`. It builds one with an `ObjectMapper`." {
+            add { public MetricsServlet(MetricsRegistry metricsRegistry, HealthCheckRegistry healthCheckRegistry, String healthcheckUri, String metricsUri, String pingUri, String threadsUri, boolean showJvmMetrics) { … } } before { public MetricsServlet(JsonFactory factory, …, boolean showJvmMetrics) { … } }
+                unlike fn MetricsServlet: "a new overload that only delegates; the compared four-URI constructor stays"
+        }
+        step "`init` now offers the constructor's registries as the fallback, where it offered the default registries before. A registry that is already a servlet context attribute still wins over the constructor argument." {
+            in fn init {
+                replace { Metrics.defaultRegistry() } => { this.metricsRegistry }
+                replace { HealthChecks.defaultRegistry() } => { this.healthCheckRegistry }
+            }
+        }
+    }
+}
+
+step "A new public constructor takes a `JsonFactory` and the four URIs, and shows JVM metrics. The `JsonFactory`-only and four-URI constructors now go through it, with the same result as before." {
+    file "metrics-servlet/src/main/java/com/yammer/metrics/reporting/MetricsServlet.java" {
+        add { public MetricsServlet(JsonFactory factory, String healthcheckUri, String metricsUri, String pingUri, String threadsUri) { … } } before { public MetricsServlet(JsonFactory factory, …, boolean showJvmMetrics) { … } }
+            unlike fn MetricsServlet: "a new overload with a JsonFactory parameter; the compared four-URI constructor stays"
+        replace { this(factory, HEALTHCHECK_URI, METRICS_URI, PING_URI, THREADS_URI, true); } => { this(factory, HEALTHCHECK_URI, METRICS_URI, PING_URI, THREADS_URI); }
+        replace { this(new JsonFactory(new ObjectMapper()), healthcheckUri, metricsUri, pingUri, threadsUri, true); } => { this(new JsonFactory(new ObjectMapper()), healthcheckUri, metricsUri, pingUri, threadsUri); }
+    }
+}
+
+step "The four default URI constants of `MetricsServlet` change from private to public, so that the new Guice module can use them." {
+    file "metrics-servlet/src/main/java/com/yammer/metrics/reporting/MetricsServlet.java" {
+        rewrite { private static final String $n = $v; } => { public static final String $n = $v; } where $n in { HEALTHCHECK_URI, METRICS_URI, PING_URI, THREADS_URI }
+    }
+}
+
+step "A new `MetricsServletModule` serves `MetricsServlet` through Guice on the health check, metrics, ping and threads URIs. It adds the health checks that the application binds with a `Multibinder<HealthCheck>`." {
+    step "The module takes an optional `JsonFactory` and optional URIs, with the servlet's URI constants as defaults. It binds the servlet as an eager singleton and binds a `JsonFactory` only when it is not null. The servlet still picks the page from `getPathInfo()`, while the module registers each full URI as a servlet path. So a request to exactly such a URI has no path info, and the servlet shows the menu page." {
+        add file "metrics-servlet/src/main/java/com/yammer/metrics/reporting/guice/MetricsServletModule.java"
+    }
+    step "`MetricsServletProvider` registers each bound health check, then builds the servlet with JVM metrics on. The module binds neither registry, so without an application binding Guice creates new ones, not the default registries. The module also does not create the `HealthCheck` set binder itself." {
+        add file "metrics-servlet/src/main/java/com/yammer/metrics/reporting/guice/MetricsServletProvider.java"
+    }
+}
+
+step "The `metrics-servlet` build now depends on Guice 3.0 to compile the module. All three dependencies are optional, so users of the plain servlet do not get them transitively." {
+    file "metrics-servlet/pom.xml" changed {
+        insert "        <dependency>\n            <groupId>com.google.inject</groupId>\n            <artifactId>guice</artifactId>\n            <version>3.0</version>\n            <optional>true</optional>\n        </dependency>\n        <dependency>\n            <groupId>com.google.inject.extensions</groupId>\n            <artifactId>guice-servlet</artifactId>\n            <version>3.0</version>\n            <optional>true</optional>\n        </dependency>\n        <dependency>\n            <groupId>com.google.inject.extensions</groupId>\n            <artifactId>guice-multibindings</artifactId>\n            <version>3.0</version>\n            <optional>true</optional>\n        </dependency>\n" before "        <dependency>\n            <groupId>org.eclipse.jetty</groupId>"
+    }
+}

@@ -1,0 +1,40 @@
+step "`nghttp2_nv_array_copy` now returns `NGHTTP2_ERR_INVALID_ARGUMENT` when the required buffer size does not fit in `size_t`. Before, the size sum had no check and could wrap to a smaller value. The function returns this error before it allocates memory or writes `*nva_ptr`." {
+    file "lib/nghttp2_frame.c" {
+        in fn nghttp2_nv_array_copy {
+            step "The function first rejects an `nvlen` for which the `nghttp2_nv` array alone exceeds `SIZE_MAX`. `buflen` now starts with the array size, not with 0. Before, the function added the array size after the loop over the names and values. The declarations of `data` and `buflen` no longer set an initial value." {
+                add { if (sizeof(nghttp2_nv) > SIZE_MAX / nvlen) { … } }
+                move { buflen += sizeof(nghttp2_nv) * nvlen; } to before { for (i = 0; i < nvlen; ++i) { if ((nva[i].flags & NGHTTP2_NV_FLAG_NO_COPY_NAME) == 0) { … } … } } {
+                    replace { buflen += $size; } => { buflen = $size; }
+                }
+                replace { uint8_t *data = NULL; } => { uint8_t *data; }
+                replace { size_t buflen = 0; } => { size_t buflen; }
+            }
+            step "Before the function adds a copied name, it checks that `namelen + 1` still fits. A name with the `NGHTTP2_NV_FLAG_NO_COPY_NAME` flag adds nothing and gets no check." {
+                add { if (nva[i].namelen == SIZE_MAX || buflen > SIZE_MAX - nva[i].namelen - 1) { … } }
+            }
+            step "A copied value gets the same check for `valuelen + 1`. A value with the `NGHTTP2_NV_FLAG_NO_COPY_VALUE` flag adds nothing and gets no check." {
+                add { if (nva[i].valuelen == SIZE_MAX || buflen > SIZE_MAX - nva[i].valuelen - 1) { … } }
+            }
+        }
+    }
+}
+
+step "The comment of the internal function `nghttp2_nv_array_copy` now lists `NGHTTP2_ERR_INVALID_ARGUMENT` for a too large `nva`." {
+    file "lib/nghttp2_frame.h" {
+        comment "Copies name/value pairs from |nva|" => "/*\n * Copies name/value pairs from |nva|, which contains |nvlen| pairs,\n * to |*nva_ptr|, which is dynamically allocated so that all items can\n * be stored.  The resultant name and value in nghttp2_nv are\n * guaranteed to be NULL-terminated even if the input is not\n * null-terminated.\n *\n * The |*nva_ptr| must be freed using nghttp2_nv_array_del().\n *\n * This function returns 0 if it succeeds or one of the following\n * negative error codes:\n *\n * NGHTTP2_ERR_NOMEM\n *     Out of memory.\n * NGHTTP2_ERR_INVALID_ARGUMENT\n *     The required memory for |nva| of length |nvlen| is too large.\n */"
+    }
+}
+
+step "The public API comments now say that a too large `nva` gives `NGHTTP2_ERR_INVALID_ARGUMENT`. The submit functions already return each negative result of the copy, so their code does not change. The deprecated `nghttp2_submit_request` and `nghttp2_submit_response` can return this error too, but their comments do not mention it." {
+    file "lib/includes/nghttp2/nghttp2.h" {
+        step "`nghttp2_submit_request2` gets a new entry for this error." {
+            doc fn nghttp2_submit_request2
+        }
+        step "`nghttp2_submit_response2`, `nghttp2_submit_trailer`, `nghttp2_submit_headers`, and `nghttp2_submit_push_promise` add this cause to their existing entry." {
+            doc fn nghttp2_submit_response2
+            doc fn nghttp2_submit_trailer
+            doc fn nghttp2_submit_headers
+            doc fn nghttp2_submit_push_promise
+        }
+    }
+}

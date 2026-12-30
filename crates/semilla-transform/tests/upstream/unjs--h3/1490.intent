@@ -1,0 +1,34 @@
+step "A HEAD request now gets an empty body when prepared headers merge in place into a mutable `Response`. Before, `prepareResponse` returned that `Response` with its body. The HEAD check now runs after the merge. `prepareResponse` does not read or cancel the body that this path now drops." {
+    file "src/response.ts" {
+        in fn prepareResponse {
+            step "The merge now runs only when `preparedHeaders` exists and the call is not `nested`, so the other cases skip it as before. A successful in-place merge no longer returns at once and continues to the HEAD check. Immutable headers still return a new `Response` from the `catch` block. For a HEAD request outside Node, `onDispose` callbacks no longer wait for the body after an in-place merge." {
+                in stmt { try } {
+                    remove { return val; }
+                }
+                add comment "// Merge prepared headers unless there is nothing to merge or a custom error\n// render is returned from `onError`." before { try { … } catch { … } }
+                wrap { try { … } catch { … } } => {
+                    if (preparedHeaders && !nested) {
+                        …
+                    }
+                }
+            }
+            step "One final `return` replaces the early branch that did the HEAD check only when no merge ran. For a HEAD request with a non-null body, it returns a new `Response` with no body. That response keeps the status, status text and headers of `val`, including merged headers. Otherwise it returns `val` itself." {
+                add {
+                    return $isHeadWithBody
+                        ? ($stripped)
+                        : val;
+                } after { try { … } catch { … } } {
+                    move { event.req.method === "HEAD" && val.body !== null } to $isHeadWithBody
+                    move { new FastResponse(null, …) as Response } to $stripped
+                }
+                remove { if (!preparedHeaders || nested) { … } }
+            }
+        }
+    }
+}
+
+step "A new test covers a HEAD request whose handler sets `x-from-event` and returns a `Response` with body `hello` and header `x-from-response`. It expects both headers on the result and an empty body text." {
+    file "test/app.test.ts" {
+        add { it("strips the body for a HEAD request while merging prepared headers into a mutable Response", …); }
+    }
+}

@@ -1,0 +1,17 @@
+step "In a standard browser, the XHR adapter now reads the XSRF cookie only when `config.xsrfCookieName` is truthy. A falsy name such as `null` now turns off the cookie read, so the adapter adds no XSRF header. Before, a same-origin or `withCredentials` request with `null` still searched `document.cookie`, for a cookie named `null`. The `withCredentials` or same-origin condition still applies." {
+    file "lib/adapters/xhr.js" {
+        replace { var xsrfValue = $a || $b ? $c : $d; } => { var xsrfValue = ($a || $b) && config.xsrfCookieName ? $c : $d; }
+    }
+}
+
+step "Two new XSRF specs send a request with `xsrfCookieName: null`." {
+    file "test/specs/xsrf.spec.js" {
+        step "The first spec sets a cookie under the default name. It expects that the request has no default XSRF header. The old code also meets this expectation, unless a cookie named `null` exists." {
+            add { it('should not set xsrf header if xsrfCookieName is null', …); }
+        }
+        step "The second spec spies on `cookies.read` and expects no call. Karma bundles each spec file separately, so this spy does not see calls from axios. Thus the old code also meets this expectation. The spec file now imports the cookie helper for this spy." {
+            add { var cookies = require('../../lib/helpers/cookies'); }
+            add { it('should not read cookies at all if xsrfCookieName is null', …); }
+        }
+    }
+}

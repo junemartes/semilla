@@ -1,0 +1,27 @@
+step "Rename the `variant` member `type_id` to `type_index`, because it holds a reverse index of the stored type. The stored values and the behavior stay the same." {
+    file "variant.hpp" {
+        rename type_id => type_index
+    }
+}
+step "Rename the public method `get_type_id()` to `get_type_index()`. The old name has no alias, so outside code that calls it no longer compiles. The dispatchers and comparison operators now call the new name." {
+    file "variant.hpp" {
+        rename fn get_type_id => get_type_index
+    }
+}
+step "Test the index through `get_type_index()`." {
+    file "test/unit.cpp" {
+        step "All nine sections of the built-in types test now also require index 0. The custom types test requires it too. Each of these tests uses a `variant` with one type." {
+            rewrite { REQUIRE(v.is<$t>()); } => { REQUIRE(v.is<$t>()); REQUIRE(v.get_type_index() == 0); }
+        }
+        step "A new test case builds a `variant` of six types, once with each type. It requires index 5 for the first type, `bool`, down to 0 for the last, `float`." {
+            add { TEST_CASE( "variant should correctly index types", "[variant]" ) … }
+        }
+    }
+}
+step "Update the test comments. The new test case gets the heading `Test internal api`. The type traits test loses its note that detail code is not meant for public use." {
+    file "test/unit.cpp" {
+        comment "Test detail code" => "// Test internal api"
+        text "users should not" => "Users should not"
+        text "Note index for types in reverse order" => "Index is in reverse order"
+    }
+}

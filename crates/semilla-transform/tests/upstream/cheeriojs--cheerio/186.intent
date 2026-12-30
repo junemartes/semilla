@@ -1,0 +1,40 @@
+step "The `.parents` tests now check that the nearest ancestor comes first, not only the result length. The pull request title announces `unshift` instead of `push`, but no library code changes. `.parents` still uses `push`, which already gives this order." {
+    file "test/api.traversing.js" {
+        step "Without a selector, `.orange` must give `fruits`, then `food`. `#food` must give only `food`. That result is `#food` itself, because it has no parent element. The test title now says `in logical order`." {
+            replace {
+                it('() : should get all of the parents', function(){
+                  expect($keep1).to.have.length(2);
+                  expect($keep2).to.have.length(1);
+                })
+            } => {
+                it('() : should get all of the parents in logical order', function(){
+                  var result = $keep1;
+                  expect(result).to.have.length(2);
+                  expect(result[0].attribs.id).to.be('fruits');
+                  expect(result[1].attribs.id).to.be('food');
+                  result = $keep2
+                  expect(result).to.have.length(1);
+                  expect(result[0].attribs.id).to.be('food');
+                })
+            }
+        }
+        step "With `#fruits`, `.orange` must give only `fruits`. With `ul`, it must give `fruits`, then `food`. The test title now says `in logical order`." {
+            replace {
+                it('(selector) : should get all of the parents that match the selector', function() {
+                  expect($keep1).to.have.length(1);
+                  expect($keep2).to.have.length(2);
+                })
+            } => {
+                it('(selector) : should get all of the parents that match the selector in logical order', function() {
+                  var result = $keep1;
+                  expect(result).to.have.length(1);
+                  expect(result[0].attribs.id).to.be('fruits');
+                  result = $keep2;
+                  expect(result).to.have.length(2);
+                  expect(result[0].attribs.id).to.be('fruits');
+                  expect(result[1].attribs.id).to.be('food');
+                })
+            }
+        }
+    }
+}

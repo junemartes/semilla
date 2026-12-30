@@ -1,0 +1,40 @@
+step "`HTTPParser` moves from `HTTPSocket.cpp` to `HTTPSocket.h`, so that `UpgradeInfo` in `Group.h` can hold one. Its parsing logic stays the same." {
+    file "src/HTTPSocket.cpp" {
+        move { struct HTTPParser … ; } to file "src/HTTPSocket.h" {
+            step "The new field `headerBegin` keeps the pointer given to the constructor, so that a later read can start there again." {
+                add { char *headerBegin; } before { char *cursor; }
+                replace { : cursor(cursor) } => { : cursor(cursor), headerBegin(cursor) }
+            }
+        }
+    }
+}
+
+step "The connection callback can now read the HTTP request headers through `UpgradeInfo`." {
+    file "src/Group.h" {
+        step "`UpgradeInfo` gets a new last member, `httpParser`, so each place that builds it must supply a parser." {
+            add { #include "HTTPSocket.h" }
+            in struct UpgradeInfo { add { HTTPParser httpParser; } }
+        }
+        step "`getRequestHeaders()` parses the headers on each call and returns a map with lowercased names. A repeated header keeps only its last value. For an empty header value, the unchanged parser skips the line break and reads later text as the value. It then restores `cursor`." {
+            add { #include <map> }
+            in struct UpgradeInfo { add fn getRequestHeaders }
+        }
+    }
+}
+
+step "An accepted server connection from `onData` passes a parser over the request buffer. The code deletes that buffer after the callback, so `getRequestHeaders()` is valid only during the callback." {
+    file "src/HTTPSocket.cpp" {
+        in fn onData {
+            replace { {path.first, subprotocol.first,
+                                                                                                              path.second, subprotocol.second} } => { {path.first, subprotocol.first,
+                                                                                                              path.second, subprotocol.second,
+                                                                                                              HTTPParser((char *) httpData->httpBuffer.data())} }
+        }
+    }
+}
+
+step "The client connection path and `Hub::upgrade` pass `HTTPParser(nullptr)`. The constructor reads `*cursor` without a null check. Thus these two paths dereference a null pointer before the connection callback runs, which is a crash bug. Before this change, these paths reached the callback with null and zero fields." {
+    file "src/HTTPSocket.cpp", "src/Hub.cpp" {
+        rewrite { {nullptr, $..a} } => { {nullptr, $..a, HTTPParser(nullptr)} }
+    }
+}

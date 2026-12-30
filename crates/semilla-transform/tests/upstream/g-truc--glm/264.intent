@@ -1,0 +1,72 @@
+step "Add the constant two_pi to GTC_constants, which the new angle wrap and the new fastCos use." {
+    file "glm/gtc/constants.hpp" {
+        add fn two_pi
+    }
+    file "glm/gtc/constants.inl" {
+        add fn two_pi
+    }
+}
+
+step "Add the public constants three_over_two_pi (3pi/2), one_over_two_pi (1/(2pi)) and four_over_pi (4/pi). No code in this change calls them." {
+    step "Declare and document the three constants." {
+        file "glm/gtc/constants.hpp" {
+            add fn three_over_two_pi
+            add fn one_over_two_pi
+            add fn four_over_pi
+        }
+    }
+    step "Define each constant as a literal that is converted to genType." {
+        file "glm/gtc/constants.inl" {
+            add fn three_over_two_pi
+            add fn one_over_two_pi
+            add fn four_over_pi
+        }
+    }
+}
+
+step "Add two helpers for the new fastCos. wrapAngle brings an angle into one period. cos_52s approximates the cosine of the reduced angle." {
+    step "Declare wrapAngle as part of GTX_fast_trigonometry. Its comment says [0 2pi[, but float rounding can give exactly two_pi for a tiny negative input." {
+        file "glm/gtx/fast_trigonometry.hpp" {
+            add fn wrapAngle before { template <typename T> GLM_FUNC_DECL T fastSin(const T& angle); }
+        }
+    }
+    step "Include GTC_constants in the header, because the new code uses two_pi, pi and half_pi." {
+        file "glm/gtx/fast_trigonometry.hpp" {
+            add { #include "../gtc/constants.hpp" }
+        }
+    }
+    step "Define wrapAngle as abs(mod(angle, two_pi)), so a negative angle wraps to a positive one. cos_52s is an even polynomial in x with four terms. The header does not declare cos_52s, but it is visible in namespace glm. Both functions get vector overloads." {
+        file "glm/gtx/fast_trigonometry.inl" {
+            add { template <typename T> GLM_FUNC_QUALIFIER T wrapAngle … VECTORIZE_VEC(cos_52s) } before { template <typename T> GLM_FUNC_QUALIFIER T fastCos … }
+        }
+    }
+}
+
+step "Make fastCos more accurate and valid outside one period. It wraps the angle, then uses the symmetry of the quadrant to call cos_52s with the correct sign. It replaces one Taylor polynomial up to x^6 on the raw input. fastCos(0) now returns about 0.999993 instead of 1." {
+    file "glm/gtx/fast_trigonometry.inl" {
+        in fn fastCos {
+            replace { return T(1) - (x * x * T(0.5)) + (x * x * x * x * T(0.041666666666)) - (x * x * x * x * x * x * T(0.00138888888888)); } => {
+                T const angle(wrapAngle<T>(x));
+                if(angle<half_pi<T>()) return cos_52s(angle);
+                if(angle<pi<T>()) return -cos_52s(pi<T>() - angle);
+                if(angle<(T(3) * half_pi<T>())) return -cos_52s(angle - pi<T>());
+                return cos_52s(two_pi<T>() - angle);
+            }
+        }
+    }
+}
+
+step "Compute fastSin(x) as fastCos(pi/2 - x) instead of a Taylor polynomial up to x^7. It gets the range reduction of fastCos. fastSin(0) is no longer exactly 0, but a value near 0.000007. The function and its vector overloads move below fastCos, which it calls." {
+    file "glm/gtx/fast_trigonometry.inl" {
+        move { template <typename T> GLM_FUNC_QUALIFIER T fastSin … VECTORIZE_VEC(fastSin) } to after { VECTORIZE_VEC(fastCos) } {
+            replace { return x - ((x * x * x) / T(6)) + ((x * x * x * x * x) / T(120)) - ((x * x * x * x * x * x * x) / T(5040)); } => { return fastCos<T>(half_pi<T>() - x); }
+        }
+    }
+}
+
+step "Remove the documented input range of -2pi to 2pi from fastSin and fastCos, because both now wrap the angle first." {
+    file "glm/gtx/fast_trigonometry.hpp" {
+        text "common sin function but less accurate.\n//! Defined between -2pi and 2pi." => "common sin function but less accurate."
+        text "common cos function but less accurate.\n//! Defined between -2pi and 2pi." => "common cos function but less accurate."
+    }
+}

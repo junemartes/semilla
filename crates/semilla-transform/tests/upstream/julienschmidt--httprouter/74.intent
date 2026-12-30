@@ -1,0 +1,18 @@
+step "The wildcard conflict panic in `addRoute` now names two path parts. The text after `has` is the unmatched rest of the new path. The text after `got` is the path of the existing wildcard node, so the two labels read as swapped. The author needed clearer messages to port routes from another router format." {
+    file "tree.go" {
+        add { "fmt" } after { "unicode" }
+        in fn addRoute {
+            replace { panic("conflict with wildcard route") }
+                => { panic(fmt.Sprintf("conflict with wildcard route. has %q got %q", path, n.path)) }
+        }
+    }
+}
+
+step "The duplicate handle panic in `addRoute` now adds a quoted path to the old message. This path is only the part that remains at the current tree node. It can be shorter than the registered route." {
+    file "tree.go" {
+        in fn addRoute {
+            replace { panic("a Handle is already registered for this path") }
+                => { panic(fmt.Sprintf("a Handle is already registered for this path (%q)", path)) }
+        }
+    }
+}

@@ -1,0 +1,39 @@
+step "`$fetchRaw` now uppercases `method` only when it is truthy, so it no longer adds `method: undefined` to the options. The pull request reports that Chrome 63 got a 400 response without a default method. An explicit `method: undefined` key stays. An explicit `null` now stays `null` instead of becoming `undefined`, so a later `isPayloadMethod` call can throw." {
+    file "src/fetch.ts" {
+        wrap { context.options.method = …; } => {
+            if (context.options.method) {
+                …
+            }
+        }
+        replace { context.options.method?.toUpperCase() } => { context.options.method.toUpperCase() }
+    }
+}
+
+step "For a string request, `$fetchRaw` now deletes `query` and `params` from the options after it builds the URL. `onRequest` hooks of the first attempt still see them, but later hooks and `error.options` do not. `Request` and `URL` inputs keep both keys. A retry now merges `defaults.query` over the URL again, so a default can replace a per-request value of the same key." {
+    file "src/fetch.ts" {
+        step "After `withQuery` adds the query to the URL, delete `options.query`. The next check also covers this case, so this line is redundant." {
+            add { delete context.options.query; } after { context.request = withQuery(context.request, context.options.query); }
+        }
+        step "Delete a `query` key that is still there, for example with the value `undefined`." {
+            add { if ("query" in context.options) { … } } after { if (context.options.query) { … } }
+        }
+        step "Delete the `params` key, which `resolveFetchOptions` always sets." {
+            add { if ("params" in context.options) { … } } after { if (context.options.query) { … } }
+        }
+    }
+}
+
+step "A new test checks that a call with empty options passes only a `Headers` object in the options of the global `fetch`. Its strict comparison fails when a `method`, `query`, or `params` key is present with `undefined`. The test sends a real request to `jsonplaceholder.typicode.com`, so it needs network access." {
+    file "test/index.test.ts" {
+        step "Import `beforeEach` from `vitest`." {
+            in use "vitest" { add { beforeEach } after { describe } }
+        }
+        step "Spy on `globalThis.fetch` and clear the recorded calls before each test." {
+            add { const fetch = vi.spyOn(globalThis, "fetch"); }
+            add { beforeEach(…); }
+        }
+        step "The test expects one `fetch` call whose second argument strictly equals `{ headers: expect.any(Headers) }`." {
+            add { it("default fetch options", …); }
+        }
+    }
+}

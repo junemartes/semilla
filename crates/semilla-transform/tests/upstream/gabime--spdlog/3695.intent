@@ -1,0 +1,50 @@
+step "Add the opt-in header `spdlog/conditional_log.h` with macros that log every N-th call or at most once per interval. `spdlog.h` does not include it, so existing users see no change. The pull request text also names `SPDLOG_LOGGER_CONDITIONAL`, but the change does not define this macro." {
+    step "`throttle_state` lets one thread win each interval with a compare-and-exchange on the next allowed time. An interval that is zero, negative, not finite, or above about 292 years sets no wait, so calls log each time. Even then, a call that loses the exchange to a different thread is dropped. An interval just below the limit passes the range check, but `now + interval_ns` can still overflow." {
+        step "`every_n_state` counts calls for `SPDLOG_LOGGER_EVERY_N`, which logs the first enabled call at a call site and then each N-th one. An N of 0 logs each call. A negative N becomes a huge `unsigned long`, so in practice only the first call logs. The comment on `every_n_state` promises each call for this N." {
+            file "include/spdlog/conditional_log.h" {
+                // `every_n_state` holds the call counter. `throttle_state` holds the next allowed time of its `clock`, the steady clock.
+                add {
+                    SPDLOG_NAMESPACE_BEGIN
+                    …
+                    #define SPDLOG_LOGGER_EVERY_N(logger, level, n, ...) …
+                }
+            }
+        }
+    }
+    step "`SPDLOG_LOGGER_THROTTLE` logs the first enabled call at a call site, then drops calls until the interval passes on the steady clock. The interval is a `std::chrono::duration`, not the `double` seconds of the pull request text. As in `EVERY_N`, a call that a level filters changes no state and does not reach the backtrace buffer." {
+        file "include/spdlog/conditional_log.h" {
+            add {
+                #define SPDLOG_LOGGER_THROTTLE(logger, level, interval, ...) do { … } while (0)
+                #if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_TRACE
+            }
+        }
+    }
+    step "Each level from trace to critical gets `EVERY_N` and `THROTTLE` macros, for a given logger and for the default logger. When `SPDLOG_ACTIVE_LEVEL` is above the level, these macros expand to `(void)0`." {
+        add file "include/spdlog/conditional_log.h"
+    }
+}
+
+step "Test the macros in two new files of the unit test programs." {
+    step "Compile both test files into the unit test programs." {
+        file "tests/CMakeLists.txt" changed {
+            insert "    test_conditional_log.cpp\n    test_conditional_log_off.cpp\n" after "    test_timezone.cpp\n"
+        }
+    }
+    step "Each test file that includes `includes.h` now also gets the new macros, with the active level debug." {
+        file "tests/includes.h" {
+            add { #include "spdlog/conditional_log.h" }
+        }
+    }
+    step "With the active level debug, 100 calls with N = 10 must write 10 lines. Eight threads that share one call site with a 10-second interval must write one line. Intervals of zero and of 300 years must log each call. The first test uses a plain `if` around `SPDLOG_LOGGER_INFO`, so it covers no new macro." {
+        add file "tests/test_conditional_log.cpp"
+    }
+    step "With the active level off, six macro calls must leave the argument counter at 0 and the log file empty. Two of them use the base macros, which stay in the code behind a level check that is false." {
+        add file "tests/test_conditional_log_off.cpp"
+    }
+}
+
+step "Remove four spaces of indent before the `list` call that adds `test_systemd_namespace.cpp`. CMake ignores the indent, so the build still compiles this file for systemd 256 or later." {
+    file "tests/CMakeLists.txt" changed {
+        delete "    " before "    list(APPEND SPDLOG_UTESTS_SOURCES test_systemd_namespace.cpp)"
+    }
+}

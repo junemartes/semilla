@@ -1,0 +1,485 @@
+step "Return a score from `group_betweenness_centrality` when the normalization has fewer than two nodes to count. `Nscale` is the number of nodes outside the group, or all nodes with `endpoints=True`. For `Nscale` 0 or 1 the old divisor was 0, so `normalized=True` raised `ZeroDivisionError`. The divisor is now 1 in these cases." {
+    file "networkx/algorithms/centrality/group.py" {
+        in fn group_betweenness_centrality {
+            wrap { Nscale * (Nscale - 1) } => { … if Nscale > 1 else 1 }
+        }
+    }
+}
+
+step "Build the path betweenness matrix `PB` with rows and columns for `set_v` only. Before, it had rows and columns for all nodes of `G`, and each row outside `set_v` was `None`. The new loops visit only the nodes of `set_v` that the source `s` reaches. The formula and the values for pairs inside `set_v` stay the same." {
+    file "networkx/algorithms/centrality/group.py" {
+        in fn _group_preprocessing {
+            replace { PB = dict.fromkeys(G) } => { PB = dict.fromkeys(set_v) }
+            replace {
+                for group_node1 in set_v:
+                    PB[group_node1] = dict.fromkeys(G, 0.0)
+                    for group_node2 in set_v:
+                        if group_node2 not in D[group_node1]:
+                            continue
+                        for node in G:
+                            # if node is connected to the two group nodes than continue
+                            if group_node2 in D[node] and group_node1 in D[node]:
+                                if (
+                                    D[node][group_node2]
+                                    == D[node][group_node1] + D[group_node1][group_node2]
+                                ):
+                                    PB[group_node1][group_node2] += (
+                                        delta[node][group_node2]
+                                        * sigma[node][group_node1]
+                                        * sigma[group_node1][group_node2]
+                                        / sigma[node][group_node2]
+                                    )
+            } => {
+                for x in set_v:
+                    PB[x] = dict.fromkeys(set_v, 0.0)
+                for s in G:
+                    Ds = D[s]
+                    delta_s = delta[s]
+                    sig_s = sigma[s]
+                    s_descendants = set_v & Ds.keys()
+                    for x in s_descendants:
+                        Dx = D[x]
+                        Dsx = Ds[x]
+                        sig_x = sigma[x]
+                        sig_sx = sig_s[x]
+                        for y in s_descendants & Dx.keys():
+                            if Ds[y] == Dsx + Dx[y]:
+                                PB[x][y] += delta_s[y] * sig_sx * sig_x[y] / sig_s[y]
+            }
+        }
+    }
+}
+
+step "Search for the prominent group with a loop over a stack of states. Before, `_dfbnb` called itself and kept each state in the graph `DF_tree`. The search no longer uses numpy, pandas, or recursion. It is still a depth-first branch and bound, and it still does not always find the best group." {
+    step "`_prominent` pops one state and pushes a state with the best candidate `v` in the group. Without `greedy`, it also pushes a state that excludes `v`, and it visits the state with the higher bound first. The stop conditions are the same as before. A state is still dropped when all its remaining candidates are necessary to fill the group." {
+        file "networkx/algorithms/centrality/group.py" {
+            add fn _prominent
+        }
+    }
+    step "Remove the recursive search and its helper, which `_prominent` replaces. `_prominent` updates `PB` and `sigma` with the formulas of `group_betweenness_centrality`, not those of `_heuristic`. An excluded candidate now stays excluded in all child states, but `_heuristic` could add it again." {
+        step "`_dfbnb` called itself for each child state, so the depth of the recursion increased with the number of candidates." {
+            file "networkx/algorithms/centrality/group.py" {
+                remove fn _dfbnb
+            }
+        }
+        step "`_heuristic` could raise `KeyError` when a directed graph has a path between `v` and another node in one direction only. `_prominent` tests that each path exists before it reads the distance. `_heuristic` read `PB` and `sigma` of the parent state for all pairs. `_prominent` updates them in place, so later pairs read updated values." {
+            file "networkx/algorithms/centrality/group.py" {
+                remove fn _heuristic
+            }
+        }
+    }
+    step "`prominent_group` prepares the first state as a dict and calls `_prominent`." {
+        step "Remove the imports of numpy and pandas. The function now works in an installation without these packages." {
+            file "networkx/algorithms/centrality/group.py" {
+                in fn prominent_group {
+                    remove { import numpy as np }
+                    remove { import pandas as pd }
+                }
+            }
+        }
+        step "Use the dict `PB` directly, not a `DataFrame`. The nodes in `C` need no removal step, because `PB` now has no entries for them. Before, with `C`, the code could assign a `PB` value to the wrong candidate." {
+            file "networkx/algorithms/centrality/group.py" {
+                in fn prominent_group {
+                    remove { betweenness = pd.DataFrame.from_dict(PB) }
+                    remove {
+                        if C is not None:
+                            for node in C:
+                                …
+                    }
+                }
+            }
+        }
+        step "Remove the graph `DF_tree`, which kept all states until the end of the search." {
+            file "networkx/algorithms/centrality/group.py" {
+                in fn prominent_group {
+                    remove { DF_tree = nx.Graph() }
+                    remove { DF_tree.__networkx_cache__ = None }
+                    remove { DF_tree.add_node(…) }
+                }
+            }
+        }
+        step "Remove the start values of the best result. `_prominent` now sets the same values, 0 and an empty list." {
+            file "networkx/algorithms/centrality/group.py" {
+                in fn prominent_group {
+                    remove { max_GBC = 0 }
+                    remove { max_group = [] }
+                }
+            }
+        }
+        step "Sort the candidates by `PB[n][n]` in ascending order, so the best candidate is the last one. Before, the sort also compared the nodes on a tie, which raised `TypeError` for nodes that have no order. A tie now goes to the candidate that is later in `nodes`, not to the larger node." {
+            file "networkx/algorithms/centrality/group.py" {
+                in fn prominent_group {
+                    replace {
+                        CL = [node for _, node in sorted(zip(np.diag(betweenness), nodes), reverse=True)]
+                    } => {
+                        # top remaining nodes sorted by partial betweenness (PB)
+                        tops = sorted(nodes, key=lambda n: PB[n][n])
+                    }
+                }
+            }
+        }
+        step "Start the bound `heu` as the sum over the best `k` candidates. Before, `k` larger than the number of candidates raised `IndexError` here. The slice accepts such a `k`, and the search then finds no group." {
+            file "networkx/algorithms/centrality/group.py" {
+                in fn prominent_group {
+                    replace {
+                        DF_tree.nodes[1]["heu"] = 0
+                        for i in range(k):
+                            DF_tree.nodes[1]["heu"] += DF_tree.nodes[1]["cont"][DF_tree.nodes[1]["CL"][i]]
+                    } => {
+                        heu = sum(PB[node][node] for node in tops[-k:])
+                    }
+                }
+            }
+        }
+        step "Put the first state in the dict `info` and pass it to `_prominent`. The state starts with an empty group and the score 0." {
+            file "networkx/algorithms/centrality/group.py" {
+                in fn prominent_group {
+                    add { info = {…} } after { for i in range(k): … }
+                    move comment "the algorithm" to before { max_GBC, DF_tree, max_group = _dfbnb(…) }
+                    replace {
+                        max_GBC, DF_tree, max_group = _dfbnb(
+                            G, k, DF_tree, max_GBC, 1, D, max_group, nodes, greedy
+                        )
+                    } => {
+                        max_GBC, max_group = _prominent(k, info, D, nodes, greedy)
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Correct the score that `prominent_group` returns, with the same rules as `group_betweenness_centrality`." {
+    step "Test the connectivity one time, before the search. The test now runs also with `endpoints=True`." {
+        file "networkx/algorithms/centrality/group.py" {
+            in fn prominent_group {
+                add { is_directed = G.is_directed() }
+                add { connected = nx.is_strongly_connected(G) if is_directed else nx.is_connected(G) }
+            }
+        }
+    }
+    step "Without `endpoints`, subtract the paths that start or end in the group. For a directed graph that is not strongly connected, count each ordered pair with a group node at either end. Before, the count used only paths out of the group and counted 2 for each path to a node outside it. The amount for connected graphs and for undirected graphs stays the same." {
+        file "networkx/algorithms/centrality/group.py" {
+            in fn prominent_group {
+                replace { v = len(G) } => {
+                    # endpoints
+                    N = len(G)
+                }
+                replace {
+                    if not endpoints:
+                        scale = 0
+                        # if the graph is connected then subtract the endpoints from
+                        # the count for all the nodes in the graph. else count how many
+                        # nodes are connected to the group's nodes and subtract that.
+                        if nx.is_directed(G):
+                            if nx.is_strongly_connected(G):
+                                scale = k * (2 * v - k - 1)
+                        elif nx.is_connected(G):
+                            scale = k * (2 * v - k - 1)
+                        if scale == 0:
+                            for group_node1 in max_group:
+                                for node in D[group_node1]:
+                                    if node != group_node1:
+                                        if node in max_group:
+                                            scale += 1
+                                        else:
+                                            scale += 2
+                        max_GBC -= scale
+                } => {
+                    if endpoints:
+                        Nscale = N
+                    else:
+                        N_in = k
+                        N_out = Nscale = N - N_in
+                        # if the graph is connected then subtract the endpoints from
+                        # the count for all the nodes in the graph. else count how many
+                        # nodes are connected to the group's nodes and subtract that.
+                        if connected:
+                            extra = N_in * (N - 1 + N_out)
+                        elif is_directed:
+                            # count paths for group to or from anything
+                            reachables = ((u, v) for u in G for v in D[u] if v != u)
+                            extra = sum(1 for u, v in reachables if (u in max_group or v in max_group))
+                        else:
+                            # count paths for group to anything
+                            # (use 2 if v not in group to shorten reachables)
+                            reachables = ((u, v) for u in max_group for v in D[u] if v != u)
+                            extra = sum((1 if v in max_group else 2) for u, v in reachables)
+                        max_GBC -= extra
+                }
+            }
+        }
+    }
+    step "With `normalized=True` and `endpoints=True`, divide by `N * (N - 1)` for all `N` nodes. Before, the divisor used only the nodes outside the group, so the score could be more than 1. With `Nscale` 0 or 1 the divisor is now 1. Before, 0 or 1 nodes outside the group caused `ZeroDivisionError`." {
+        file "networkx/algorithms/centrality/group.py" {
+            in fn prominent_group {
+                comment "normalized" => "# normalize"
+                replace {
+                    scale = 1 / ((v - k) * (v - k - 1))
+                    max_GBC *= scale
+                } => {
+                    max_GBC /= Nscale * (Nscale - 1) if Nscale > 1 else 1
+                }
+                replace { not G.is_directed() } => { not is_directed }
+            }
+        }
+    }
+    step "Return the score as a Python number with no `.item()` call. When the search finds no group, the old call failed with `AttributeError` on a Python number. The function now returns an empty list, for example when `k` equals the number of candidates. The score is then not valid: for a connected graph without `endpoints` it is negative, because the subtraction still uses `k`." {
+        file "networkx/algorithms/centrality/group.py" {
+            in fn prominent_group {
+                replace { max_GBC.item() } => { max_GBC }
+            }
+        }
+    }
+}
+
+step "Correct the documentation of the two public functions. No code changes here." {
+    step "In `group_betweenness_centrality`, write \"node\" for \"vertex\" and align the indent of the parameters `G` and `C`." {
+        file "networkx/algorithms/centrality/group.py" {
+            doc fn group_betweenness_centrality
+        }
+    }
+    step "Put the comment about unreachable `y` nodes inside the loop, directly above the test that it explains." {
+        file "networkx/algorithms/centrality/group.py" {
+            in fn group_betweenness_centrality {
+                move comment "ensure y is in Dx" to before { if y not in Dx: … } {
+                    text "Dx otherwise all 3 Orders will not occur" => "Dx, otherwise none of 3 Orders occur so skip"
+                }
+            }
+        }
+    }
+    step "In `prominent_group`, explain which node pairs `endpoints` counts and describe the result as one 2-tuple. The text of `normalized` still names only the divisor for nodes outside the group. That text is not correct for `endpoints=True`." {
+        file "networkx/algorithms/centrality/group.py" {
+            doc fn prominent_group
+        }
+    }
+}
+
+step "Test the scores of both functions against known values and against each other. The message names a graph atlas test, but this change does not contain one. `TestProminentGroup` keeps its `importorskip` calls, so the tests still need numpy and pandas although the function does not." {
+    step "Add two helpers for the `prominent_group` tests." {
+        step "`check_prominent` tests the group size and compares the score with the expected score. It also calculates both groups again with `group_betweenness_centrality`. It does not compare the groups, because more than one group can have the best score." {
+            file "networkx/algorithms/centrality/tests/test_group.py" {
+                add fn check_prominent
+            }
+        }
+        step "`brute_force_prominent` calculates the score of each group of `k` nodes and returns the best one." {
+            file "networkx/algorithms/centrality/tests/test_group.py" {
+                add { from functools import partial }
+                add fn brute_force_prominent
+            }
+        }
+    }
+    step "Test the small divisor: on a path of 4 nodes with a group of 3, the normalized result equals the raw result." {
+        file "networkx/algorithms/centrality/tests/test_group.py" {
+            add fn test_small_graph_and_group in class TestGroupBetweennessCentrality
+            add fn test_small_graph_and_group in class TestProminentGroup
+        }
+    }
+    step "Test directed graphs in `prominent_group`." {
+        step "On a directed path of 6 nodes with `k=3`, the function must return the score 2 and raise no `KeyError`." {
+            file "networkx/algorithms/centrality/tests/test_group.py" {
+                add fn test_prominent_group_check_for_keyerror
+            }
+        }
+        step "Run the single node test for `Graph` and for `DiGraph`. Both must give the score 4 and the same group as a search over all nodes." {
+            step "Take the graph type from the new parameter `create_using`." {
+                file "networkx/algorithms/centrality/tests/test_group.py" {
+                    in fn test_prominent_group_single_node {
+                        add { @pytest.mark.parametrize("create_using", [nx.Graph, nx.DiGraph]) }
+                        add { create_using }
+                        replace { nx.path_graph(5) } => { nx.path_graph(5, create_using=create_using) }
+                    }
+                }
+            }
+            step "Compare the result with `group_betweenness_centrality` for the returned group and for each single node. The docstring goes away." {
+                file "networkx/algorithms/centrality/tests/test_group.py" {
+                    in fn test_prominent_group_single_node {
+                        replace {
+                            b_answer, g_answer = 4.0, [2]
+                            assert b == b_answer and g == g_answer
+                        } => {
+                            assert b == 4
+                            assert nx.group_betweenness_centrality(G, g, normalized=False) == b
+                            GBC = partial(nx.group_betweenness_centrality, G, normalized=False)
+                            assert GBC(g) == b
+                            max_gbc, max_group = max((GBC([n]), [n]) for n in G)
+                            assert g == max_group
+                            assert b == max_gbc
+                            check_prominent(4, [2], b, g, G, k, normalized=False)
+                        }
+                    }
+                    doc fn test_prominent_group_single_node
+                }
+            }
+        }
+        step "On a directed cycle of 7 nodes, the greedy search must give the scores 16, 38, 0.8, and 0.904762. These are the four combinations of `normalized` and `endpoints`." {
+            file "networkx/algorithms/centrality/tests/test_group.py" {
+                add fn test_prominent_group_directed_greedy_algorithm
+            }
+        }
+    }
+    step "Correct the expected scores for `normalized=True` with `endpoints=True`." {
+        step "The test on a cycle of 7 nodes now has 16 cases: both graph types, `k` 2 and 3, and each `normalized` and `endpoints` value. The old expected score 1.7 becomes 0.8095238. Each score must also equal the brute force maximum." {
+            step "Add the table of cases with the expected score and an expected group." {
+                file "networkx/algorithms/centrality/tests/test_group.py" {
+                    rename fn test_prominent_group_normalized_endpoints => test_prom_group_normalized_endpoints
+                    in fn test_prominent_group_normalized_endpoints {
+                        add { @pytest.mark.parametrize(…) }
+                        add { cls, k, norm, ep, b_exp, g_exp }
+                    }
+                }
+            }
+            step "Take the graph type, `k`, and the two options from the case." {
+                file "networkx/algorithms/centrality/tests/test_group.py" {
+                    in fn test_prominent_group_normalized_endpoints {
+                        replace { nx.cycle_graph(7) } => { nx.cycle_graph(7, create_using=cls) }
+                        remove { k = 2 }
+                        replace { normalized=True, endpoints=True } => { normalized=norm, endpoints=ep }
+                    }
+                }
+            }
+            step "Compare the score with the case and with the brute force maximum. The docstring goes away." {
+                file "networkx/algorithms/centrality/tests/test_group.py" {
+                    in fn test_prominent_group_normalized_endpoints {
+                        replace {
+                            b_answer, g_answer = 1.7, [2, 5]
+                            assert b == pytest.approx(b_answer) and g == pytest.approx(g_answer)
+                        } => {
+                            check_prominent(b_exp, g_exp, b, g, G, k, normalized=norm, endpoints=ep)
+                            true_gbc, true_grp = brute_force_prominent(G, k, norm=norm, ep=ep)
+                            assert b == pytest.approx(true_gbc)
+                        }
+                    }
+                    doc fn test_prominent_group_normalized_endpoints
+                }
+            }
+        }
+        step "The greedy test also expects 0.8095238 in place of 1.7. It adds the other three combinations of `normalized` and `endpoints`, with the scores 6, 17, and 0.6." {
+            file "networkx/algorithms/centrality/tests/test_group.py" {
+                in fn test_prominent_group_greedy_algorithm {
+                    add {
+                        b, g = nx.prominent_group(G, k, normalized=False, endpoints=False, greedy=True)
+                        check_prominent(6, [6, 3], b, g, G, k, normalized=False)
+                        b, g = nx.prominent_group(G, k, normalized=False, endpoints=True, greedy=True)
+                        check_prominent(17, [6, 3], b, g, G, k, normalized=False, endpoints=True)
+                        b, g = nx.prominent_group(G, k, normalized=True, endpoints=False, greedy=True)
+                        check_prominent(0.6, [6, 3], b, g, G, k, normalized=True)
+                    } after { k = 2 }
+                    replace {
+                        b_answer, g_answer = 1.7, [6, 3]
+                        assert b == pytest.approx(b_answer) and g == pytest.approx(g_answer)
+                    } => {
+                        check_prominent(0.8095238, [6, 3], b, g, G, k, normalized=True, endpoints=True)
+                    }
+                }
+                doc fn test_prominent_group_greedy_algorithm
+            }
+        }
+    }
+    step "Extend the tests for excluded nodes, for connectivity, and for weights." {
+        step "Exclude node 1 as a second case, with the expected score 4. The test name now says \"excluded nodes\"." {
+            file "networkx/algorithms/centrality/tests/test_group.py" {
+                rename fn test_prominent_group_with_c => test_prominent_group_with_excluded_nodes
+                in fn test_prominent_group_with_c {
+                    replace {
+                        b_answer, g_answer = 3.0, [1]
+                        assert b == b_answer and g == g_answer
+                    } => {
+                        check_prominent(3, [1], b, g, G, k, normalized=False)
+                        b, g = nx.prominent_group(G, k, normalized=False, C=[1])
+                        check_prominent(4, [2], b, g, G, k, normalized=False)
+                    }
+                }
+                doc fn test_prominent_group_with_c
+            }
+        }
+        step "Rename the `NodeNotFound` test to say that the missing node is an excluded node. Its check stays the same." {
+            file "networkx/algorithms/centrality/tests/test_group.py" {
+                rename fn test_prominent_group_node_not_in_graph => test_prominent_group_excluded_node_not_in_graph
+                doc fn test_prominent_group_node_not_in_graph
+            }
+        }
+        step "Add a test on a connected cycle with `k=3` and the scores 5 and 0.833333. The test has a `DiGraph` case, but it never uses `create_using`. Both cases test the same undirected graph." {
+            file "networkx/algorithms/centrality/tests/test_group.py" {
+                add fn test_prominent_group_connected_graph
+            }
+        }
+        step "Check also the normalized score 0.4 on the disconnected graph. The new parameters `create_using`, `gbc`, and `ngbc` have no effect. Both cases test the same undirected graph." {
+            step "Add the parameters that the test body does not use." {
+                file "networkx/algorithms/centrality/tests/test_group.py" {
+                    in fn test_prominent_group_disconnected_graph {
+                        add { @pytest.mark.parametrize(…) }
+                        add { create_using, gbc, ngbc }
+                    }
+                }
+            }
+            step "Check the raw score 4 and the normalized score 0.4. The explicit default `weight=None` and the docstring go away." {
+                file "networkx/algorithms/centrality/tests/test_group.py" {
+                    in fn test_prominent_group_disconnected_graph {
+                        remove { weight=None }
+                        replace {
+                            b_answer, g_answer = 4.0, [3]
+                            assert b == b_answer and g == g_answer
+                        } => {
+                            check_prominent(4, [3], b, g, G, k, normalized=False)
+                            b, g = nx.prominent_group(G, k, normalized=True)
+                            check_prominent(0.4, [3], b, g, G, k, normalized=True)
+                        }
+                    }
+                    doc fn test_prominent_group_disconnected_graph
+                }
+            }
+        }
+        step "Give the directed weighted test a name with `prominent_group` and add the normalized score 0.8333333." {
+            step "Draw the graph in comments beside the edges." {
+                file "networkx/algorithms/centrality/tests/test_group.py" {
+                    in fn test_group_betweenness_directed_weighted in class TestProminentGroup {
+                        add comment "# 0->2->4" after { G.add_edge(1, 0, weight=1) }
+                        add comment "# ^  |  |" after { G.add_edge(0, 2, weight=2) }
+                        add comment "# |  v  v" after { G.add_edge(1, 2, weight=3) }
+                        add comment "# 1<-3-/" after { G.add_edge(3, 1, weight=4) }
+                    }
+                }
+            }
+            step "Check the raw score 5 as before, and then the normalized score. The docstring goes away." {
+                file "networkx/algorithms/centrality/tests/test_group.py" {
+                    in class TestProminentGroup {
+                        rename fn test_group_betweenness_directed_weighted => test_prominent_group_directed_weighted
+                        in fn test_group_betweenness_directed_weighted {
+                            replace {
+                                b_answer, g_answer = 5.0, [1, 2]
+                                assert b == b_answer and g == g_answer
+                            } => {
+                                check_prominent(5, [1, 2], b, g, G, k, weight="weight", normalized=False)
+                                b, g = nx.prominent_group(G, k, weight="weight", normalized=True)
+                                check_prominent(0.8333333, [1, 2], b, g, G, k, weight="weight", normalized=True)
+                            }
+                        }
+                        doc fn test_group_betweenness_directed_weighted
+                    }
+                }
+            }
+        }
+        step "Add the undirected form of the weighted test, with the scores 2 and 0.6666666." {
+            file "networkx/algorithms/centrality/tests/test_group.py" {
+                in class TestProminentGroup {
+                    copy fn test_group_betweenness_directed_weighted to test_prominent_group_weighted {
+                        replace { nx.DiGraph() } => { nx.Graph() }
+                        add comment "# 0-2-4" after { G.add_edge(1, 0, weight=1) }
+                        add comment "# | |/" after { G.add_edge(0, 2, weight=2) }
+                        add comment "# 1-3" after { G.add_edge(1, 2, weight=3) }
+                        replace {
+                            b_answer, g_answer = 5.0, [1, 2]
+                            assert b == b_answer and g == g_answer
+                        } => {
+                            check_prominent(2, [1, 2], b, g, G, k, weight="weight", normalized=False)
+                            b, g = nx.prominent_group(G, k, weight="weight", normalized=True)
+                            check_prominent(0.6666666, [1, 2], b, g, G, k, weight="weight", normalized=True)
+                        }
+                        doc fn test_prominent_group_weighted
+                    }
+                }
+            }
+        }
+    }
+}

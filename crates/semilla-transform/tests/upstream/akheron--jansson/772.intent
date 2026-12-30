@@ -1,0 +1,23 @@
+step "The encoder now fails when dump_string fails on an object key, with or without JSON_SORT_KEYS. Before, it ignored that result and continued, so a dump could succeed with a damaged key such as {\": 1. The sorted path also frees its key array on this failure." {
+    file "src/dump.c" {
+        // Causes include a failed buffer growth, a failed callback or write, and a key that is not valid UTF-8.
+        // json_dumpb now returns 0 for an invalid UTF-8 key, although the pull request text calls it unaffected.
+        rewrite { dump_string($..args); if ($sep || $rest) $body } => { if (dump_string($..args) || $sep || $rest) $body }
+    }
+}
+
+step "New tests check that json_dumps returns NULL when an object key cannot be written. Each case runs without flags and with JSON_SORT_KEYS." {
+    file "test/suites/api/test_dump.c" {
+        step "The out-of-memory test dumps a 4095-character key while the allocator refuses blocks over 1024 bytes. The smaller writes after the key could still succeed." {
+            // Restoring with json_set_alloc_funcs(malloc, free) leaves the custom realloc function unset for the rest of the test program.
+            add fn small_malloc
+            add fn key_out_of_memory
+            add fn dump_key_out_of_memory
+            in fn run_tests { add { dump_key_out_of_memory(); } }
+        }
+        step "The UTF-8 test adds a key with the byte 0xff through json_object_set_new_nocheck. It expects NULL from both dumps." {
+            add fn dump_key_invalid_utf8
+            in fn run_tests { add { dump_key_invalid_utf8(); } }
+        }
+    }
+}

@@ -1,0 +1,5 @@
+step "Add a doc comment to the exported type `Draft<T>`, so an editor such as VS Code can show its purpose. The comment says that it converts a readonly type into a mutable type, if possible. The type definition stays the same. `Draft<T>` still keeps primitives, functions, promises, dates, regular expressions and weak collections as they are." {
+    file "src/types/types-external.ts" {
+        doc type Draft
+    }
+}

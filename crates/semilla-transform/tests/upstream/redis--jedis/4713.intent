@@ -1,0 +1,32 @@
+step "`testWithPool` now verifies the written keys through a pipeline, not with one round trip per key. With the old loop, a long fault-injection action made the test exceed the 300 s global timeout." {
+    file "src/test/java/redis/clients/jedis/scenario/ClusterTopologyRefreshIT.java" {
+        step "The existing key loop now runs inside a pipeline that closes after verification. A comment gives the timeout reason." {
+            add { import java.util.LinkedHashMap; }
+            add { import java.util.Map; }
+            in fn testWithPool {
+                wrap { for (…) { … } } => {
+                    // pipelined verification: one exists() round-trip per key does not fit the global test
+                    // timeout (n grows with the fault-injection action's duration)
+                    try (AbstractPipeline pipe = client.pipelined()) {
+                        Map<Long, Response<Boolean>> pending = new LinkedHashMap<>();
+                        …
+                        pipe.sync();
+                        pending.forEach((key, response) -> assertTrue(response.get(), "missing key " + key));
+                    }
+                }
+            }
+        }
+        step "The loop queues each `exists()` and checks the replies after each 500 keys. A final `sync()` checks the rest. A missing key now fails with `missing key N`, where the old assert had no message. Unlike `client.exists()`, the pipeline does not retry after a redirect or a connection error, so `get()` throws." {
+            in fn testWithPool {
+                replace { assertTrue(client.exists($keep1)); } => {
+                    pending.put(i, pipe.exists($keep1));
+                    if (pending.size() == 500) {
+                        pipe.sync();
+                        pending.forEach((key, response) -> assertTrue(response.get(), "missing key " + key));
+                        pending.clear();
+                    }
+                }
+            }
+        }
+    }
+}

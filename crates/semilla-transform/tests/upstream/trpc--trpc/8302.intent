@@ -1,0 +1,14 @@
+step "A successful `mutateAsync` call from `experimental_createActionHook` now resolves with the action output, as its type declares, instead of `undefined`. This also applies to a call that a newer call supersedes, or that finishes after unmount. The hook still sets the `success` state only for the latest call, after `onSuccess` finishes. Failed calls behave as before." {
+    file "packages/next/src/app-dir/create-action-hook.tsx" {
+        in stmt { return client } {
+            replace { if (idx !== count.current) { return; } setState($next); }
+                => { if (idx === count.current) { setState($next); } return data; }
+                where $next == { { status: 'success', data, } }
+        }
+    }
+}
+step "A new test in `without transformer` calls `mutateAsync` with `{ text: 'world' }` on a button click. It checks that the returned promise resolves to `'hello world'`." {
+    file "packages/next/src/app-dir/client.test.tsx" {
+        add { test('mutateAsync resolves with the output', …); }
+    }
+}

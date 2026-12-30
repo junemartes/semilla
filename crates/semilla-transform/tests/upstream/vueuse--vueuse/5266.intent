@@ -1,0 +1,40 @@
+step "Add the `useCssSupports` composable, a reactive wrapper of `CSS.supports`. It returns `isSupported`, a computed ref." {
+    step "`UseCssSupportsOptions` takes a custom `window` and an `ssrValue`. `UseCssSupportsReturn` holds the `isSupported` computed ref." {
+        file "packages/core/useCssSupports/index.ts" {
+            add interface UseCssSupportsOptions
+            add interface UseCssSupportsReturn
+        }
+    }
+    step "The overloads accept a property and value, or one condition text, each with optional options. The last argument becomes the options when `typeof toValue(last)` is `'object'`. The function reads the options only once, at the call." {
+        add file "packages/core/useCssSupports/index.ts"
+    }
+    step "Two remaining arguments select the property and value form, and any other count uses only the first. So an explicit `undefined` after a condition text gives `false`, although the types accept it as `options`. A property, a value and `undefined` options pass only the property to `CSS.supports`." {
+        step "On the server, `isSupported` is `ssrValue`, which defaults to `false`. On the client, it calls `CSS.supports` even before mount, so hydration can see a different value. It recomputes on mount and when a reactive argument changes." {
+            file "packages/core/useCssSupports/index.ts" {
+                add fn useCssSupports
+            }
+        }
+    }
+}
+
+step "Export `useCssSupports` from the core package, and add it to the expected export list of core." {
+    file "packages/core/index.ts" {
+        add { export * from './useCssSupports' } after { export * from './useCountdown' }
+    }
+    file "test/exports/core.yaml" changed {
+        insert "  useCssSupports: function\n" before "  useCssVar: function\n"
+    }
+}
+
+step "Add browser tests for `useCssSupports`." {
+    step "They check updates when the condition, property or value ref changes. An empty options object keeps the condition text form. An explicit `undefined` or a ref of `undefined` as second argument gives `false`." {
+        step "They expect `true` for `transform-origin: 5%`, `display: flex`, a custom property and `selector(:has(a))`. They expect `false` for `text-decoration-style: blink`, an `or` query of `transform-style: preserve` and `doesNotExist`." {
+            add file "packages/core/useCssSupports/index.browser.test.ts"
+        }
+    }
+}
+
+step "Add the documentation page in the `Browser` category and a demo. The demo has inputs for a condition text and for a property and value, and shows each result." {
+    add file "packages/core/useCssSupports/index.md"
+    add file "packages/core/useCssSupports/demo.vue"
+}

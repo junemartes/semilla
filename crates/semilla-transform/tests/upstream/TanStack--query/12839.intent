@@ -1,0 +1,63 @@
+step "`mutationOptions` gets two public overloads in place of its one signature, which returned `MutationObserverOptions` with or without a `mutationKey`. A keyless result could then be used as mutation filters. `matchMutation` skips the key check without a key, so such filters did not narrow by key." {
+    step "The first overload requires `mutationKey` and returns `WithRequired<CreateMutationOptions, 'mutationKey'>`. Its new JSDoc replaces the old `addTodo` example with a component that reads pending mutations through `useMutationState`." {
+        file "packages/lit-query/src/mutationOptions.ts" {
+            add { export function mutationOptions<…>(options: WithRequired<…>,): WithRequired<…> } unlike fn mutationOptions: "a new overload signature; the old function stays as the implementation"
+            doc fn mutationOptions
+        }
+    }
+    step "The second overload takes options without `mutationKey` and returns `Omit<CreateMutationOptions, 'mutationKey'>`. TypeScript rejects that result as filters, and `createMutationController` still accepts it. Its JSDoc example runs a keyless mutation from a component." {
+        file "packages/lit-query/src/mutationOptions.ts" {
+            add { export function mutationOptions<…>(options: Omit<…>,): Omit<…> } before { export function mutationOptions<…>(…): $t { … } } unlike fn mutationOptions: "a new overload signature; the old function stays as the implementation"
+        }
+    }
+    step "The implementation signature now takes and returns `CreateMutationOptions`, an alias of `MutationObserverOptions`. The function still returns the same object. An object literal whose `mutationKey` can be `undefined` now matches no overload. A non-literal typed `CreateMutationOptions` can still match the keyless overload, whose return type drops `mutationKey`." {
+        file "packages/lit-query/src/mutationOptions.ts" {
+            in fn mutationOptions {
+                rewrite { MutationObserverOptions<$..a> } => { CreateMutationOptions<$..a> }
+            }
+        }
+    }
+    step "The imports follow the new types: `WithRequired` and `CreateMutationOptions` replace `MutationObserverOptions`." {
+        file "packages/lit-query/src/mutationOptions.ts" {
+            in use "@tanstack/query-core" {
+                remove { MutationObserverOptions }
+                add { WithRequired } after { DefaultError }
+            }
+            add { import type { CreateMutationOptions } from './createMutationController.js' }
+        }
+    }
+}
+
+step "The type tests check both return types and that keyless options are rejected as filters." {
+    step "A new test omits the type arguments and checks each overload. With a key, the result is `WithRequired` of the options with `number` data and `string` variables. Without a key, it is the `Omit` form." {
+        file "packages/lit-query/src/__tests__/mutationOptions.test-d.ts" {
+            add { it('should infer all types when not explicitly provided', …) }
+        }
+    }
+    step "The `useIsMutating` test now also expects a type error when keyless options are passed as its filters." {
+        file "packages/lit-query/src/__tests__/mutationOptions.test-d.ts" {
+            add { useIsMutating(new Host(), …) }
+        }
+    }
+    step "The `queryClient.isMutating` test now also expects a type error for keyless options." {
+        file "packages/lit-query/src/__tests__/mutationOptions.test-d.ts" {
+            add { queryClient.isMutating(mutationOptions({ mutationFn: () => Promise.resolve(5), }),) }
+        }
+    }
+    step "A new test passes keyed options as `useMutationState` filters and expects no error. It expects a type error for keyless options there." {
+        file "packages/lit-query/src/__tests__/mutationOptions.test-d.ts" {
+            add { it('should require mutationKey when used as useMutationState filters', …) } after { it('should infer types when used with queryClient.isMutating', …) }
+        }
+    }
+    step "The test file imports the hook and the two types that the new tests use." {
+        file "packages/lit-query/src/__tests__/mutationOptions.test-d.ts" {
+            add { import { useMutationState } from '../useMutationState.js' }
+            in use "@tanstack/query-core" { add { WithRequired } after { MutationFunctionContext } }
+            add { import type { CreateMutationOptions } from '../createMutationController.js' }
+        }
+    }
+}
+
+step "A changeset announces a patch release of `@tanstack/lit-query` for the new overloads." {
+    add file ".changeset/lit-mutation-options-key-overloads.md"
+}

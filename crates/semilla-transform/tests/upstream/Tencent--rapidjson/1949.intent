@@ -1,0 +1,13 @@
+step "Let `reader.h` compile where `>>` cannot close two template argument lists, as before C++11. The pull request reports a failure with Apple clang 12.0.5. The change adds a space in `ParseNumber` and keeps the parsing behavior." {
+    file "include/rapidjson/reader.h" {
+        replace { UTF8<NumberCharacter>> } => { UTF8<NumberCharacter> > }
+    }
+}
+
+step "Write `> >` in the `NumbersAsStringsWChar_t` reader test for the same compile problem. The test keeps its inputs, parse flags, and expectations." {
+    file "test/unittest/readertest.cpp" {
+        rewrite { GenericStringStream<UTF16<>> } => { GenericStringStream<UTF16<> > }
+        rewrite { GenericInsituStringStream<UTF16<>> } => { GenericInsituStringStream<UTF16<> > }
+        rewrite { GenericReader<UTF16<>, UTF16<>> } => { GenericReader<UTF16<>, UTF16<> > }
+    }
+}

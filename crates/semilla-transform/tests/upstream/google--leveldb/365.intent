@@ -1,0 +1,16 @@
+step "Seven functions of the C API that take no arguments are now declared with `(void)`, not `()`. A C caller can now include `c.h` under `-Wstrict-prototypes` without this warning for them. Before C23, `()` left the parameters unspecified in C. A C compiler now also rejects a call that passes arguments to them." {
+    file "include/leveldb/c.h" {
+        step "The five functions that return a pointer take `(void)`: they create a write batch, options, read options, write options and the default env." {
+            rewrite { LEVELDB_EXPORT $t* $f(); } => { LEVELDB_EXPORT $t* $f(void); }
+        }
+        step "The major and minor version number functions take `(void)`." {
+            rewrite { LEVELDB_EXPORT int $f(); } => { LEVELDB_EXPORT int $f(void); }
+        }
+    }
+}
+
+step "The CMake build now adds `-Wstrict-prototypes` to the flags for all C sources, such as the test `db/c_test.c`. When Clang thread safety analysis is available, the `leveldb` target passes `-Werror` to `c_test`. There such a warning stops the build. CMake adds the flag without a check that the C compiler accepts it, also on Windows." {
+    file "CMakeLists.txt" changed {
+        insert "set(CMAKE_C_FLAGS \"${CMAKE_C_FLAGS} -Wstrict-prototypes\")\n\n" before "# Test whether -Wthread-safety is available."
+    }
+}

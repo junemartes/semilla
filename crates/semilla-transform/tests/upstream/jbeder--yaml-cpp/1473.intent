@@ -1,0 +1,130 @@
+step "`node_iterator_base` gets prefix and postfix `operator--`. Before this change, its iterators could only move forward." {
+    file "include/yaml-cpp/node/detail/node_iterator.h" {
+        step "Prefix `--` steps back one element in a sequence. In a map, it also skips entries whose key or value is undefined. It does nothing for a `NoneType` iterator." {
+            in class node_iterator_base {
+                replace { node_iterator_base<V> operator++(int) { $..a } } => {
+  node_iterator_base<V>& operator--() {
+    switch (m_type) {
+      case iterator_type::NoneType:
+        break;
+      case iterator_type::Sequence:
+        --m_seqIt;
+        break;
+      case iterator_type::Map:
+        --m_mapIt;
+        m_mapIt = decrement_until_defined(m_mapIt);
+        break;
+    }
+    return *this;
+  }
+
+  node_iterator_base<V> operator++(int) {
+    $..a
+  } }
+            }
+        }
+        step "Postfix `--` decrements the iterator and returns a copy of its previous position." {
+            in class node_iterator_base {
+                replace { value_type operator*() const { $..b } } => {
+  node_iterator_base<V> operator--(int) {
+    node_iterator_base<V> iterator_pre(*this);
+    --(*this);
+    return iterator_pre;
+  }
+
+  value_type operator*() const {
+    $..b
+  } }
+            }
+        }
+        step "The new public helper `decrement_until_defined` moves back until the key and the value are defined. It has no lower bound check. So `--` with no defined entry before the position reads outside the map." {
+            in class node_iterator_base {
+                replace { bool is_defined(MapIter it) const { $..c } } => {
+  MapIter decrement_until_defined(MapIter it) {
+    while (!is_defined(it))
+      --it;
+    return it;
+  }
+
+  bool is_defined(MapIter it) const {
+    $..c
+  } }
+            }
+        }
+    }
+}
+
+step "`iterator_base`, the template behind `YAML::iterator` and `YAML::const_iterator`, gets prefix and postfix `operator--`." {
+    file "include/yaml-cpp/node/detail/iterator.h" {
+        step "Prefix `--` decrements the wrapped `node_iterator` and returns this iterator. Postfix `--` returns a copy of the position from before the decrement." {
+            in class iterator_base {
+                replace { template <typename W> bool operator==($a) const { $..b } } => {
+  iterator_base<V>& operator--() {
+    --m_iterator;
+    return *this;
+  }
+
+  iterator_base<V> operator--(int) {
+    iterator_base<V> iterator_pre(*this);
+    --(*this);
+    return iterator_pre;
+  }
+
+  template <typename W>
+  bool operator==($a) const {
+    $..b
+  } }
+            }
+        }
+    }
+}
+
+step "Both iterator templates now declare `std::bidirectional_iterator_tag` instead of `std::forward_iterator_tag`, so standard algorithms can move them backward. `reference` stays an lvalue reference, but `operator*` returns a value. So `std::reverse_iterator` over these iterators cannot return a valid reference." {
+    file "include/yaml-cpp/node/detail/iterator.h", "include/yaml-cpp/node/detail/node_iterator.h" {
+        rewrite { std::forward_iterator_tag } => { std::bidirectional_iterator_tag }
+    }
+}
+
+step "Two new tests walk from `end()` back to `begin()` with `--it`." {
+    file "test/node/node_test.cpp" {
+        step "The map test has one defined entry followed by an undefined one. It expects one backward step, so `--` must skip the undefined entry." {
+            replace { TEST(NodeTest, DestroyedMapIterator) { $..a } } => {
+TEST(NodeTest, MapIteratorWithUndefinedValuesBackward) {
+  Node node;
+  node["key"] = "value";
+  node["undefined"];
+
+  std::size_t count = 0;
+  for (const_iterator it = node.end(); it != node.begin(); --it)
+    count++;
+  EXPECT_EQ(1, count);
+}
+
+TEST(NodeTest, DestroyedMapIterator) {
+  $..a
+} }
+        }
+        step "The sequence test expects three steps over three elements. At each position, it checks that `prev(it)` is not null." {
+            replace { TEST(NodeTest, ConstInteratorOnSequence) { $..b } } => {
+TEST(NodeTest, InteratorOnSequenceBackward) {
+  Node node;
+  node[0] = "a";
+  node[1] = "b";
+  node[2] = "c";
+  EXPECT_TRUE(node.IsSequence());
+
+  std::size_t count = 0;
+  for (iterator it = node.end(); it != node.begin(); --it)
+  {
+    EXPECT_FALSE(prev(it)->IsNull());
+    count++;
+  }
+  EXPECT_EQ(3, count);
+}
+
+TEST(NodeTest, ConstInteratorOnSequence) {
+  $..b
+} }
+        }
+    }
+}

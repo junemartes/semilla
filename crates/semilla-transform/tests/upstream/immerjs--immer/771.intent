@@ -1,0 +1,44 @@
+step "Keep an own `immerable` property when the patch plugin deep clones a value. The clone copied keys with `for…in`, which skips symbol keys. So an instance marked by its own field lost the mark, and a later `produce` did not draft it." {
+    step "`deepClonePatchValue` now copies `obj[immerable]` by reference when `obj` has it as an own property. This applies to the object branch, not to arrays, maps, or sets. Other symbol keys are still not copied." {
+        file "src/plugins/patches.ts" {
+            in fn deepClonePatchValue {
+                add { if (has(obj, immerable)) cloned[immerable] = obj[immerable] }
+            }
+        }
+    }
+    step "The plugin imports `immerable` from the public entry `../immer`, not from `../internal`. That entry also re-exports `enablePatches` from this file, so the two modules now import each other." {
+        file "src/plugins/patches.ts" {
+            add { import {immerable} from "../immer" }
+        }
+    }
+}
+
+step "`Immer.applyPatches` now declares a type parameter `T` as its return type, so a caller can assign the result to a specific type. `T` is not tied to the type of `base`, so the compiler does not check that they match. The runtime behavior stays the same." {
+    file "src/core/immerClass.ts" {
+        in fn applyPatches {
+            replace { applyPatches($..params) { $..body } } => { applyPatches<T extends Objectish>($..params): T { $..body } }
+            replace { return applyPatchesImpl(base, patches) } => { return applyPatchesImpl(base, patches) as any }
+            replace { return this.produce($..args) } => { return this.produce($..args) as any }
+        }
+    }
+}
+
+step "A new test for issue 768 checks that a class instance stays draftable after a patch puts it into the state." {
+    step "Test `bla` in suite `#768` replaces `stock` with a `Stock` of price 200, where `Stock` sets `[immerable]` as an instance field and takes `price` in its `constructor`. It then calls `pushPrice(300)` in `produce`. It expects prices 100, 200, and 300 and the mark in all three states. The test body contains a `debugger` statement." {
+        file "__tests__/empty.ts" {
+            add { describe("#768", …) }
+        }
+    }
+    step "The test file now imports `immerable`, `applyPatches`, and the `Patch` type for this test." {
+        file "__tests__/empty.ts" {
+            in use "../src/immer" { add { immerable, applyPatches } after { enableAllPlugins } }
+            in use "../src/internal" { add { Patch } after { DRAFT_STATE } }
+        }
+    }
+}
+
+step "The TypeScript config of the test folder now sets the compiler `target` to `ES5`." {
+    file "__tests__/tsconfig.json" changed {
+        insert ",\n    \"target\": \"ES5\"" after "\"noUnusedLocals\": false"
+    }
+}

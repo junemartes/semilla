@@ -1,0 +1,70 @@
+step "Declare the std::optional and char overloads of parse_value above the std::vector overload and add_value, which call them. A positional char and each std::vector<char> element now take exactly one character, else incorrect_argument_type is thrown. Before, the integer parser read them as numbers, although a char option value already took one character." {
+    file "include/cxxopts.hpp" {
+        step "A std::optional option of a number, bool or std::string type now compiles, as do std::optional elements of a std::vector. However, KeyValue::as<std::optional<std::vector<int>>>() no longer compiles, because the vector overload is now below the optional one. std::optional<char> still reads an integer, because its overload is above the char one. The function bodies stay the same." {
+            replace {
+template <typename T>
+void
+parse_value(const std::string& text, std::vector<T>& value)
+{
+  $..vector
+}
+
+$..add_value
+
+#ifdef CXXOPTS_HAS_OPTIONAL
+template <typename T>
+void
+parse_value(const std::string& text, std::optional<T>& value)
+{
+  $..optional
+}
+#endif
+
+inline
+void parse_value(const std::string& text, char& c)
+{
+  $..character
+}
+} => {
+#ifdef CXXOPTS_HAS_OPTIONAL
+template <typename T>
+void
+parse_value(const std::string& text, std::optional<T>& value)
+{
+  $..optional
+}
+#endif
+
+inline
+void parse_value(const std::string& text, char& c)
+{
+  $..character
+}
+
+template <typename T>
+void
+parse_value(const std::string& text, std::vector<T>& value)
+{
+  $..vector
+}
+
+$..add_value
+}
+        }
+    }
+}
+
+step "Extend the std::optional test to cover a std::optional<bool> option. The test builds only when CXXOPTS_HAS_OPTIONAL is defined." {
+    file "test/options.cpp" {
+        step "Declare the option optional_bool with the default \"false\", bound to opt_bool." {
+            add { std::optional<bool> opt_bool; } after { std::optional<std::string> optional; }
+            wrap { options.add_options()("optional", "an optional option", …) } => { …("optional_bool", "an boolean optional", cxxopts::value<std::optional<bool>>(opt_bool)->default_value("false")) }
+        }
+        step "Pass --optional_bool true on the command line, so the given value must replace the default." {
+            replace { Argv av({"optional", "--optional", "foo"}); } => { Argv av({"optional", "--optional", "foo", "--optional_bool", "true"}); }
+        }
+        step "Check that opt_bool has a value and that the value is true." {
+            add { CHECK(opt_bool.has_value()); CHECK(*opt_bool); } after { CHECK(*optional == "foo"); }
+        }
+    }
+}

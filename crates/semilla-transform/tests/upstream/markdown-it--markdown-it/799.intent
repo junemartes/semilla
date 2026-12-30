@@ -1,0 +1,10 @@
+step "The content of an indented code block now always ends with a newline. Before, a block that ended the input without a newline got none. Thus the same block rendered differently with and without a final newline in the source. The pull request wants an indented block to render the same as a code fence with that content." {
+    file "lib/rules_block/code.js" {
+        replace { token.content = state.getLines($a, $b, $c, true); } => { token.content = state.getLines($a, $b, $c, false) + '\n'; }
+    }
+}
+step "An existing test now also renders an indented `codeblock` line with and without a final newline. It expects `<pre><code>codeblock\n</code></pre>\n` for both inputs." {
+    file "test/misc.js" {
+        add { assert.strictEqual(md.render('    codeblock'), '<pre><code>codeblock\n</code></pre>\n'); assert.strictEqual(md.render('    codeblock\n'), '<pre><code>codeblock\n</code></pre>\n'); }
+    }
+}

@@ -1,0 +1,33 @@
+step "`publish`, `send`, `subscribe`, `unsubscribe`, `cork` and `close` of `ElysiaWS` change from methods to getters that return arrow functions. A handler can now destructure them from `ws` and call them alone. Before, such a detached call had no `this` and failed. Parameters, validation and the returned `ElysiaWS` stay the same, but each property read now makes a new function." {
+    file "src/ws/index.ts" {
+        in class ElysiaWS {
+            rewrite { $name($..params) { $..body } } => { get $name() { return ($..params) => { $..body } } } where $name in { publish, send, subscribe, unsubscribe, cork, close }
+        }
+    }
+}
+
+step "`terminate` and `isSubscribed` also become getters, so a handler can destructure them too. Each one returns the function of the raw Bun socket, bound to `this.raw`." {
+    file "src/ws/index.ts" {
+        in class ElysiaWS {
+            step "`ws.terminate()` now passes on the return value of the raw `terminate`. Before, the method called it and returned nothing." {
+                replace { terminate() { this.raw.terminate() } } => { get terminate() { return this.raw.terminate.bind(this.raw) } }
+            }
+            step "`ws.isSubscribed(room)` still returns the answer of the raw socket. The change removes a comment about an earlier unbound getter, which failed because `this` was not a `ServerWebSocket`." {
+                replace {
+                    isSubscribed(room: string) {
+                        // get isSubscribed() { return this.raw.isSubscribed } -> Expected 'this' to be instanceof ServerWebSocket
+                        return this.raw.isSubscribed(room)
+                    }
+                } => {
+                    get isSubscribed() {
+                        return this.raw.isSubscribed.bind(this.raw)
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "A new test destructures all eight functions in the `open` handler and calls each one alone. It expects the client to get the message `Hello!true`, which shows that the detached `subscribe`, `isSubscribed` and `send` work. It makes no assertion on the results of `publish`, `unsubscribe`, `cork`, `close` or `terminate`." {
+    add file "test/ws/destructuring.test.ts"
+}

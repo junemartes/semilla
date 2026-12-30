@@ -1,0 +1,46 @@
+step "An error from `media_downloaded()` no longer goes to `media_failed()`. `_process_request()` now records the original exception as the failed result. Before, `media_failed()` could replace it or turn it into a success, and `FilesPipeline` also logged `File (unknown-error)`." {
+    step "The `media_downloaded()` call moves from the `try` block to a new `else` block. `_modify_media_request()` moves before the `try`, so its exceptions also skip `media_failed()`. Download errors still go to `media_failed()`." {
+        file "scrapy/pipelines/media.py" {
+            in fn _check_media_to_download {
+                replace {
+                    try:
+                        self._modify_media_request($request)
+                        response = $download
+                        return $downloaded
+                    except Exception:
+                        $..handler
+                } => {
+                    self._modify_media_request($request)
+                    try:
+                        response = $download
+                    except Exception:
+                        $..handler
+                    else:
+                        return $downloaded
+                }
+            }
+        }
+    }
+}
+step "The crawl tests now check how file and image pipelines handle errors from `media_downloaded()` for 404 and 302 responses." {
+    step "The shared download-failure assertion now also requires that the logs do not contain `File (unknown-error)`." {
+        file "tests/test_pipeline_crawl.py" {
+            in fn _assert_files_download_failure {
+                add { assert "File (unknown-error)" not in logs }
+            }
+        }
+    }
+    step "A new test subclasses the pipeline and raises each `FileException` again as an exception that keeps the response. It checks that `item_completed()` gets three such failures with status 404." {
+        file "tests/test_pipeline_crawl.py" {
+            add fn test_download_media_failed_response
+            add { from scrapy.pipelines.media import FileException }
+            add { from scrapy.http import Response }
+        }
+    }
+}
+step "A new unit test makes `media_downloaded()` raise `ValueError`. It checks that the request result is a failure with that `ValueError`, and that `media_failed()` is not called." {
+    file "tests/test_pipeline_media.py" {
+        add class MediaDownloadedErrorPipeline
+        add class TestMediaDownloadedError
+    }
+}

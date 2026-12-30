@@ -1,0 +1,19 @@
+step "The default `axios` object and created instances get the missing `options(url, config)` shortcut through `Axios.prototype`. It calls `request` with `method: 'options'` and the given `url`, which replace those values in `config`. `dispatchRequest` still does not delete `headers.options`, so a user-set `headers.options` object stays in the request headers. The TypeScript types in `index.d.ts` do not declare the new method." {
+    file "lib/core/Axios.js" {
+        replace { ['delete', 'get', 'head'] } => { ['delete', 'get', 'head', 'options'] }
+    }
+}
+
+step "The README adds `options(url[, config])` to the request method aliases and to the instance methods." {
+    file "README.md" changed {
+        insert "##### axios.options(url[, config])\n" after "##### axios.head(url[, config])\n"
+        insert "##### axios#options(url[, config])\n" after "##### axios#head(url[, config])\n"
+    }
+}
+
+step "The API specs now expect `options` to be a function on `axios` and on an instance. They do not send an OPTIONS request." {
+    file "test/specs/api.spec.js" {
+        add { expect(typeof axios.options).toEqual('function'); }
+        add { expect(typeof instance.options).toEqual('function'); }
+    }
+}

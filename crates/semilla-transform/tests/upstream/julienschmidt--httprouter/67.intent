@@ -1,0 +1,26 @@
+step "`Router` gets an `OPTIONS(path, handle)` shortcut that calls `r.Handle(\"OPTIONS\", path, handle)`. Before, a caller had to pass the method name, for example to `Handle`. The message gives the reason: OPTIONS is common, for example as the AngularJS preflight request for cross-site calls." {
+    file "router.go" {
+        add fn OPTIONS
+    }
+}
+step "`TestRouterAPI` now registers an OPTIONS handler on `/GET` and sends an OPTIONS request to it. The new assertion does not prove that this handler runs." {
+    file "router_test.go" {
+        step "The new handler sets the new flag `options`." {
+            in fn TestRouterAPI {
+                replace { var get, head, $..rest bool } => { var get, head, options, $..rest bool }
+                add { router.OPTIONS("/GET", …) }
+            }
+        }
+        step "The check after the request reads `head`, not `options`. The earlier HEAD request already sets `head`, so `routing OPTIONS failed` is not reported when OPTIONS routing fails. No code reads `options`, so Go 1.18 and later report it as unused and do not compile the test." {
+            in fn TestRouterAPI {
+                add {
+                    r, _ = http.NewRequest("OPTIONS", "/GET", nil)
+                    router.ServeHTTP(w, r)
+                    if !head {
+                        t.Error("routing OPTIONS failed")
+                    }
+                }
+            }
+        }
+    }
+}

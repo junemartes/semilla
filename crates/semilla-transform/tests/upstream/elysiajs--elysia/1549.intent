@@ -1,0 +1,157 @@
+step "In AOT mode, validation errors now return through `mapResponse`, so cookies set before the error reach the client. The code writes `application/json` over any user `content-type`, which won before. The web-standard `mapResponse`, also used by Cloudflare Workers, then replaces it with `text/plain`. Only the Bun adapter keeps the JSON type." {
+    file "src/adapter/web-standard/index.ts" {
+        replace {
+            validationError: `return new Response(` + `error.message,` + `{` + `headers:Object.assign(` + `{'content-type':'application/json'},` + `set.headers` + `),` + `status:set.status` + `}` + `)`
+        } => {
+            validationError: `set.headers['content-type']='application/json';` + `return mapResponse(error.message,set)`
+        }
+    }
+}
+
+step "In AOT mode, the generated branch for other `Error` instances also returns through `mapResponse`, so their responses carry the cookies. It now stores `error.status ?? set.status ?? 500` in `set.status` first. With the web-standard `mapResponse`, a string message replaces any user `content-type` with `text/plain`." {
+    file "src/adapter/web-standard/index.ts" {
+        replace {
+            unknownError: `return new Response(` + `error.message,` + `{headers:set.headers,status:error.status??set.status??500}` + `)`
+        } => {
+            unknownError: `set.status=error.status??set.status??500;` + `return mapResponse(error.message,set)`
+        }
+    }
+}
+
+step "In dynamic mode, the fallback error response now goes through `mapResponse`, so it includes cookies from `set.cookie`. The status stays `error.status ?? 500` and is now stored in `context.set.status`. With the web-standard `mapResponse`, a string body now replaces any user `content-type` with `text/plain`. Cookies that need a signature now go out unsigned, because dynamic mode signs only on the success path." {
+    file "src/dynamic-handle.ts" {
+        in const createDynamicErrorHandler {
+            replace {
+                return new Response($body, { headers: context.set.headers as any, status: error.status ?? 500 })
+            } => {
+                context.set.status = error.status ?? 500
+                return mapResponse($body, context.set)
+            }
+        }
+    }
+}
+
+step "New tests check error responses for cookies and headers set before the error. None of them passes `aot: false`, so the changed dynamic mode fallback has no new test." {
+    file "test/core/handle-error.test.ts" {
+        step "A thrown `Error` must give status 500 and a `set-cookie` header with the session cookie." {
+            add { it('send set-cookie header when error is thrown', …) }
+        }
+        step "A response that fails the `t.Number()` schema must give status 422 and keep the session cookie. The test does not check `content-type`." {
+            add { it('send set-cookie header when response validation error occurs', …) }
+        }
+        step "With an `onError` hook that returns the message, the response must keep status 500, that body, and the cookie." {
+            add { it('send set-cookie header when error is thrown with onError hook', …) }
+        }
+        step "A thrown `NotFoundError` must give status 404 and keep the cookie." {
+            add { it('send set-cookie header when NotFoundError is thrown', …) }
+        }
+        step "A thrown `InternalServerError` must give status 500 and keep the cookie." {
+            add { it('send set-cookie header when InternalServerError is thrown', …) }
+        }
+        step "With `aot: true` set explicitly, a thrown `Error` must give status 500 and keep the cookie." {
+            add { it('send set-cookie header in AOT mode when error is thrown', …) }
+        }
+        step "When two cookies are set before the error, `set-cookie` must contain both." {
+            add { it('preserve multiple cookies when error is thrown', …) }
+        }
+        step "An `x-custom` header in `set.headers` must stay on the error response, together with the cookie." {
+            add { it('send set-cookie header when error has custom headers', …) }
+        }
+    }
+}
+
+step "The imports of the dynamic handler are sorted again, with no change in behavior. `ElysiaErrors` and `TypeCheck` are now imported as types only." {
+    file "src/dynamic-handle.ts" {
+        step "Whole imports from other modules move to their sorted places." {
+            move { import type { AnyElysia, CookieOptions } from './index' } to before { import { parseQuery } from './parse-query' }
+            move { import { parseCookie } from './cookies' } to after { import type { Context } from './context' }
+            move { import type { ElysiaTypeCheck } from './schema' } to after { import { parseQuery } from './parse-query' }
+        }
+        step "The `TypeCheck` import moves down and becomes `import type`." {
+            move { import { TypeCheck } from './type-system' } to before { import type { Handler, LifeCycleStore, SchemaValidator } from './types' } {
+                replace { import { TypeCheck } from './type-system' } => { import type { TypeCheck } from './type-system' }
+            }
+        }
+        step "In the `./error` import, `ElysiaErrors` gets the `type` mark and `status` moves after `NotFoundError`." {
+            in use "./error" {
+                replace { ElysiaErrors } => { type ElysiaErrors }
+                move { status } to after { NotFoundError }
+            }
+        }
+        step "The `./utils` import moves to the end and lists `StatusMap` before `signCookie`." {
+            move { import { redirect, signCookie, StatusMap } from './utils' } to after { import type { Handler, LifeCycleStore, SchemaValidator } from './types' } {
+                move { signCookie } to after { StatusMap }
+            }
+        }
+    }
+}
+
+step "Most `@ts-ignore` comments in the dynamic handler become `@ts-expect-error`, so the type check fails if such a line has no error. The two above the `Decode` calls for headers and params stay `@ts-ignore`." {
+    file "src/dynamic-handle.ts" {
+        step "This covers the comment above `app.setHeaders`." {
+            replace {
+                // @ts-ignore
+                const defaultHeader = app.setHeaders
+            } => {
+                // @ts-expect-error
+                const defaultHeader = app.setHeaders
+            }
+        }
+        step "This covers both places that assign the parsed query string to `context.query`." {
+            rewrite {
+                // @ts-ignore
+                context.query = qi === -1 ? {} : parseQuery(url.substring(qi + 1))
+            } => {
+                // @ts-expect-error
+                context.query = qi === -1 ? {} : parseQuery(url.substring(qi + 1))
+            }
+        }
+        step "This covers each comment in the `cookieMeta` object." {
+            in let cookieMeta { text "@ts-ignore" => "@ts-expect-error" }
+        }
+        step "The comment above the `ElysiaCustomStatusResponse` check also corrects the typo `jusut` to `just`." {
+            comment "jusut in case" => "// @ts-expect-error just in case"
+        }
+        step "This covers the comment above the split of a query value at commas." {
+            replace {
+                // @ts-ignore
+                context.query[property] = context.query[property].split(',')
+            } => {
+                // @ts-expect-error
+                context.query[property] = context.query[property].split(',')
+            }
+        }
+        step "This covers the comment above the early return of a mapped result." {
+            replace {
+                // @ts-ignore
+                if (result !== undefined) return (context.response = result)
+            } => {
+                // @ts-expect-error
+                if (result !== undefined) return (context.response = result)
+            }
+        }
+    }
+}
+
+step "The `toResponse` check in the dynamic error handler is reformatted. Its `@ts-expect-error` comment moves inside the condition, above the `typeof` test. The condition stays the same." {
+    file "src/dynamic-handle.ts" {
+        replace {
+            // @ts-expect-error
+            if (typeof error?.toResponse === 'function' && !(error instanceof ValidationError) && !(error instanceof TransformDecodeError)) $body
+        } => {
+            if (
+                // @ts-expect-error
+                typeof error?.toResponse === 'function' &&
+                !(error instanceof ValidationError) &&
+                !(error instanceof TransformDecodeError)
+            ) $body
+        }
+    }
+}
+
+step "Some `case` and `default` bodies of the body parser get their own block. The statements in them stay the same." {
+    file "src/dynamic-handle.ts" {
+        rewrite { case 'multipart/form-data': body = {}; $..b break; } => { case 'multipart/form-data': { body = {}; $..b break; } }
+        rewrite { default: const parser = app['~parser'][hook]; $..b break; } => { default: { const parser = app['~parser'][hook]; $..b break; } }
+    }
+}

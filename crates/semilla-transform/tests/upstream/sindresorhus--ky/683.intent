@@ -1,0 +1,28 @@
+step "A shared `AbortSignal` no longer gets one `abort` listener from each `Ky` request. Before, Ky never removed that listener, and the message reports that request contexts stayed in memory. Now `AbortSignal.any()` combines the signal from the options or the input `Request` with the internal signal." {
+    file "source/core/Ky.ts" {
+        in fn constructor in class Ky {
+            step "Ky removes the listener that forwarded the caller's abort to the internal controller. A caller abort no longer aborts `this.abortController` itself." {
+                remove { originalSignal?.addEventListener(…); }
+            }
+            step "Ky removes the explicit check for an already aborted signal. `AbortSignal.any()` then returns an aborted signal with the same reason." {
+                remove { if (originalSignal?.aborted) { … } }
+            }
+            step "With a signal from the options or an input `Request`, `options.signal` now combines it with the internal signal. Otherwise `options.signal` stays the internal signal. Ky does not check for `AbortSignal.any`, so without it each options signal or `Request` input makes Ky throw. `package.json` still allows Node 18, but Node releases before 18.17 lack this method." {
+                replace { this._options.signal = $internal; } => { this._options.signal = originalSignal ? AbortSignal.any([originalSignal, $internal]) : $internal; }
+            }
+            step "Ky now creates the internal controller after it reads the caller's signal. This order change has no effect on behavior." {
+                move { this.abortController = new globalThis.AbortController(); } to after { const originalSignal = …; }
+            }
+        }
+    }
+}
+
+step "A new test checks that Ky does not keep the input `URL` in memory after a request ends. It checks this without a signal and with a shared signal that is not aborted." {
+    add file "test/memory-leak.ts"
+}
+
+step "The new dev dependency `jest-leak-detector` `^29.7.0` gives the test its leak check." {
+    file "package.json" changed {
+        insert "\t\t\"jest-leak-detector\": \"^29.7.0\",\n" before "\t\t\"pify\""
+    }
+}

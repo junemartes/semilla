@@ -1,0 +1,63 @@
+step "The FNV1A-64 accumulator changes from one BigInt to four 16-bit number limbs, to make hashing faster. The offset, the prime and the modulo 2^64 result stay the same." {
+    file "src/system/hashing/hash.ts" {
+        step "The state is now `A0` to `A3`, where `A0` is the least significant limb. They start with the four parts of the offset 0xCBF29CE484222325." {
+            replace { let Accumulator = BigInt('14695981039346656037') } => {
+                //
+                // The 64-bit accumulator is held as four 16-bit limbs (A0 is the least
+                // significant) so the FNV1A64 operation can be computed with number
+                // arithmetic, avoiding a BigInt multiply and modulo for every byte.
+                //
+                // Offset: 14695981039346656037 (0xCBF29CE484222325)
+                //
+                let [A0, A1, A2, A3] = [0x2325, 0x8422, 0x9CE4, 0xCBF2]
+            }
+        }
+        step "The BigInt constants for the prime and for 2^64 are not needed now. The table that converted each byte to a BigInt goes too." {
+            remove { const [Prime, Size] = …; }
+            remove const Bytes
+        }
+        step "Each byte is XORed into the low limb and multiplied by the prime 2^40 + 0x1B3 as `* 0x1B3` plus two shifts by 8. Carries move upward, and the carry out of the top limb is dropped, which gives modulo 2^64. All intermediate values stay below 2^31, so the number arithmetic is exact." {
+            replace fn FNV1A64_OP
+        }
+        step "`Hash` now resets the limbs, hashes the value and joins the limbs, high limb first. `Hex` pads each limb to 4 digits, so the result is still 16 hex digits." {
+            add fn Hex
+            in fn Hash {
+                replace { return HashCode(value).toString(16).padStart(16, '0') } => {
+                    [A0, A1, A2, A3] = [0x2325, 0x8422, 0x9CE4, 0xCBF2]
+                    FromValue(value)
+                    return `${Hex(A3)}${Hex(A2)}${Hex(A1)}${Hex(A0)}`
+                }
+            }
+        }
+        step "The call direction is now reversed: `HashCode` parses the hex string from `Hash` into a `bigint`. Before, `Hash` formatted the `bigint` from `HashCode`." {
+            in fn HashCode {
+                replace {
+                    Accumulator = BigInt('14695981039346656037')
+                    FromValue(value)
+                    return Accumulator
+                } => {
+                    return BigInt(`0x${Hash(value)}`)
+                }
+            }
+        }
+    }
+}
+step "`FromString` now hashes leading ASCII characters directly from their char codes, which equal their UTF-8 bytes. At the first code above 0x7F, `TextEncoder` encodes the rest of the string, so a string gives the same bytes as before. An overridden `RegExp` `toString` that returns a non-string can now behave differently, because `encode` no longer converts the whole value first." {
+    file "src/system/hashing/hash.ts" {
+        in fn FromString {
+            replace { for (const byte of encoder.encode(value)) { FNV1A64_OP(byte) } } => {
+                // ASCII characters are their own UTF-8 bytes, encode from the first non-ASCII character
+                for (let i = 0; i < value.length; i++) {
+                    const code = value.charCodeAt(i)
+                    if (code > 0x7F) {
+                        for (const byte of encoder.encode(value.slice(i))) {
+                            FNV1A64_OP(byte)
+                        }
+                        return
+                    }
+                    FNV1A64_OP(code)
+                }
+            }
+        }
+    }
+}

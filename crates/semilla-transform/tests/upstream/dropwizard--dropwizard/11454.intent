@@ -1,0 +1,26 @@
+step "Move the formatting of the `WWW-Authenticate` challenge value into the new package-private class `ChallengeHeaders`. The header value stays the same: the scheme, then `realm=` with the realm in double quotes." {
+    step "Add `ChallengeHeaders` with a private constructor and the static method `value(prefix, realm)`. The class and the method are package-private, so the public API does not change. The formatting call of `DefaultUnauthorizedHandler` moves into `value`, which writes the format string as a literal." {
+        add file "dropwizard-auth/src/main/java/io/dropwizard/auth/ChallengeHeaders.java"
+        file "dropwizard-auth/src/main/java/io/dropwizard/auth/ChallengeHeaders.java" {
+            add { final class ChallengeHeaders { … static String value(…) { return $a; } } } {
+                file "dropwizard-auth/src/main/java/io/dropwizard/auth/DefaultUnauthorizedHandler.java" {
+                    move { String.format(CHALLENGE_FORMAT, prefix, realm) } to $a {
+                        replace { CHALLENGE_FORMAT } => { "%s realm=\"%s\"" }
+                    }
+                }
+            }
+        }
+    }
+    step "`DefaultUnauthorizedHandler` now gets the header value from `ChallengeHeaders.value`. Its private format constant goes away." {
+        file "dropwizard-auth/src/main/java/io/dropwizard/auth/DefaultUnauthorizedHandler.java" {
+            add { ChallengeHeaders.value(prefix, realm) } after { HttpHeaders.WWW_AUTHENTICATE }
+            remove field CHALLENGE_FORMAT
+        }
+    }
+    step "`JSONUnauthorizedHandler` calls the same method instead of formatting the value itself. Its private copy of the format string goes away." {
+        file "dropwizard-auth/src/main/java/io/dropwizard/auth/JSONUnauthorizedHandler.java" {
+            replace { String.format(CHALLENGE_FORMAT, prefix, realm) } => { ChallengeHeaders.value(prefix, realm) }
+            remove field CHALLENGE_FORMAT
+        }
+    }
+}

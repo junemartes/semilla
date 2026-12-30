@@ -1,0 +1,20 @@
+step "Declare `llhttp_set_lenient_optional_cr_before_lf` in the public header. `api.c` already defined it, but `api.h` did not declare it. Its new comment says that with the flag, a LF without CR can end a line. The WASM build now exports this function." {
+    file "src/native/api.h" {
+        add { LLHTTP_EXPORT void llhttp_set_lenient_optional_cr_before_lf(llhttp_t* parser, int enabled); } after { LLHTTP_EXPORT void llhttp_set_lenient_optional_lf_after_cr(llhttp_t* parser, int enabled); }
+    }
+}
+step "Declare `llhttp_set_lenient_spaces_after_chunk_size` in the public header. `api.c` already defined it, but `api.h` did not declare it. Its new comment says that the flag disables the error for spaces after a chunk size. The existing parser also accepts tabs there with this flag. The WASM build now exports this function." {
+    file "src/native/api.h" {
+        add { LLHTTP_EXPORT void llhttp_set_lenient_spaces_after_chunk_size(llhttp_t* parser, int enabled); } after { LLHTTP_EXPORT void llhttp_set_lenient_optional_crlf_after_chunk(llhttp_t* parser, int enabled); }
+    }
+}
+step "Remove a trailing space from a warning line in an `api.h` comment. The words of the warning stay the same." {
+    file "src/native/api.h" {
+        text "exposed to \n" => "exposed to\n"
+    }
+}
+step "Add the request smuggling warning to the README section of `llhttp_set_lenient_optional_lf_after_cr`. The `api.h` comment of this function already had this warning." {
+    file "README.md" changed {
+        insert "**Enabling this flag can pose a security issue since you will be exposed to request smuggling attacks. USE WITH CAUTION!**\n\n" before "### `void llhttp_set_lenient_optional_cr_before_lf"
+    }
+}

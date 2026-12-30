@@ -1,0 +1,7 @@
+step "Correct the spelling of \"accomdate\" to \"accommodate\" in two schema compiler errors of `process_table`. The errors apply to a union field or union vector field with an explicit id of 1 or less. The condition that rejects the field does not change." {
+    file "src/compiler/semantics.c" {
+        in fn process_table {
+            text "accomdate" => "accommodate"
+        }
+    }
+}

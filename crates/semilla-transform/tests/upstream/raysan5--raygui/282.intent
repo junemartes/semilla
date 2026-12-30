@@ -1,0 +1,204 @@
+step "Add global state that records a drag and the control that owns it. The bounds of that control serve as its identifier. A control whose bounds change during a drag no longer matches and stops following the mouse." {
+    file "src/raygui.h" {
+        add { static bool guiSliderDragging = false; } after { static bool guiLocked = false; }
+        add { static Rectangle guiActiveSlider = { 0 }; } before { static float guiAlpha = 1.0f; }
+        step "The new `RECTANGLE_IS_EQUAL` macro compares the position and size of two rectangles exactly. A build can define its own macro before this point." {
+            replace {
+    #if !defined(RAYGUI_NO_ICONS) && !defined(RAYGUI_CUSTOM_ICONS)
+            } => {
+    #ifndef RECTANGLE_IS_EQUAL
+        #define RECTANGLE_IS_EQUAL(src,dst) ((src.x == dst.x) && (src.y == dst.y) && (src.width == dst.width) && (src.height == dst.height))
+    #endif
+
+    #if !defined(RAYGUI_NO_ICONS) && !defined(RAYGUI_CUSTOM_ICONS)
+            }
+        }
+    }
+}
+
+step "A slider now follows the mouse outside its bounds while the left button stays down. Before, it updated only with the mouse over it. `GuiSlider` and `GuiSliderBar` get this through `GuiSliderPro`." {
+    file "src/raygui.h" {
+        in fn GuiSliderPro {
+            step "The button down over the slider starts a drag and stores `bounds` as the owner." {
+                replace { state = STATE_PRESSED; } => {
+                state = STATE_PRESSED;
+                guiSliderDragging = true;
+                guiActiveSlider = bounds; // Store bounds as an identifier when dragging starts
+                }
+            }
+            step "During a drag, only a slider with equal bounds takes its value from the mouse x position. It does not set `STATE_PRESSED` on these frames. A release clears the drag state." {
+                wrap { if (CheckCollisionPointRec(mousePoint, bounds)) { … } } => {
+                    if (guiSliderDragging) // Keep dragging outside of bounds
+                    {
+                        if (IsMouseButtonDown(MOUSE_LEFT_BUTTON))
+                        {
+                            if (RECTANGLE_IS_EQUAL(bounds, guiActiveSlider))
+                            {
+                                // Get equivalent value and slider position from mousePoint.x
+                                value = ((maxValue - minValue)*(mousePoint.x - (float)(bounds.x + sliderWidth/2)))/(float)(bounds.width - sliderWidth) + minValue;
+                            }
+                        }
+                        else
+                        {
+                            guiSliderDragging = false;
+                            guiActiveSlider = RAYGUI_CLITERAL(Rectangle){ 0, 0, 0, 0 };
+                        }
+                    }
+                    else …
+                }
+            }
+        }
+    }
+}
+
+step "The alpha and hue color bars now keep a drag outside their bounds, in the same way as the sliders. `GuiColorPicker` gets this for its hue bar." {
+    file "src/raygui.h" {
+        in fn GuiColorBarAlpha {
+            step "The button down over the alpha bar or its selector starts a drag owned by `bounds`." {
+                replace { state = STATE_PRESSED; } => {
+                state = STATE_PRESSED;
+                guiSliderDragging = true;
+                guiActiveSlider = bounds; // Store bounds as an identifier when dragging starts
+                }
+            }
+            step "During the drag, the alpha bar with equal bounds sets alpha from the mouse x position, limited to 0 through 1. A release clears the drag state." {
+                replace {
+        if (CheckCollisionPointRec(mousePoint, bounds) ||
+            CheckCollisionPointRec(mousePoint, selector))
+        {
+            $..b
+        }
+                } => {
+        if (guiSliderDragging) // Keep dragging outside of bounds
+        {
+            if (IsMouseButtonDown(MOUSE_LEFT_BUTTON))
+            {
+                if (RECTANGLE_IS_EQUAL(bounds, guiActiveSlider))
+                {
+                    alpha = (mousePoint.x - bounds.x)/bounds.width;
+                    if (alpha <= 0.0f) alpha = 0.0f;
+                    if (alpha >= 1.0f) alpha = 1.0f;
+                }
+            }
+            else
+            {
+                guiSliderDragging = false;
+                guiActiveSlider = RAYGUI_CLITERAL(Rectangle){ 0, 0, 0, 0 };
+            }
+        }
+        else if (CheckCollisionPointRec(mousePoint, bounds) || CheckCollisionPointRec(mousePoint, selector))
+        {
+            $..b
+        }
+                }
+            }
+        }
+        in fn GuiColorBarHue {
+            step "The button down over the hue bar or its selector starts a drag owned by `bounds`." {
+                replace { state = STATE_PRESSED; } => {
+                state = STATE_PRESSED;
+                guiSliderDragging = true;
+                guiActiveSlider = bounds; // Store bounds as an identifier when dragging starts
+                }
+            }
+            step "During the drag, the hue bar with equal bounds sets hue from the mouse y position, limited to 0 through 359. A release clears the drag state." {
+                replace {
+        if (CheckCollisionPointRec(mousePoint, bounds) ||
+            CheckCollisionPointRec(mousePoint, selector))
+        {
+            $..b
+        }
+                } => {
+        if (guiSliderDragging) // Keep dragging outside of bounds
+        {
+            if (IsMouseButtonDown(MOUSE_LEFT_BUTTON))
+            {
+                if (RECTANGLE_IS_EQUAL(bounds, guiActiveSlider))
+                {
+                    hue = (mousePoint.y - bounds.y)*360/bounds.height;
+                    if (hue <= 0.0f) hue = 0.0f;
+                    if (hue >= 359.0f) hue = 359.0f;
+                }
+            }
+            else
+            {
+                guiSliderDragging = false;
+                guiActiveSlider = RAYGUI_CLITERAL(Rectangle){ 0, 0, 0, 0 };
+            }
+        }
+        else if (CheckCollisionPointRec(mousePoint, bounds) || CheckCollisionPointRec(mousePoint, selector))
+        {
+            $..b
+        }
+                }
+            }
+        }
+    }
+}
+
+step "The scroll bar also keeps a drag outside its bounds. However, it starts the drag on hover, without a button press." {
+    file "src/raygui.h" {
+        in fn GuiScrollBar {
+            step "Hover alone sets the drag state. With the button up, the next slider, color bar or scroll bar that updates clears it. A lone hovered scroll bar thus loses focus and ignores the mouse wheel on alternate frames." {
+                replace { state = STATE_FOCUSED; } => {
+                state = STATE_FOCUSED;
+                guiSliderDragging = true;
+                guiActiveSlider = bounds; // Store bounds as an identifier when dragging starts
+                }
+            }
+            step "While the drag state is set and the button is down, only the scroll bar with equal bounds moves by the mouse delta. So a press after a hover frame can skip the arrow click and the jump to the pointer." {
+                wrap { if (CheckCollisionPointRec(mousePoint, bounds)) { … } } => {
+                    if (guiSliderDragging) // Keep dragging outside of bounds
+                    {
+                        if (IsMouseButtonDown(MOUSE_LEFT_BUTTON))
+                        {
+                            if (RECTANGLE_IS_EQUAL(bounds, guiActiveSlider))
+                            {
+                                if (isVertical) value += (GetMouseDelta().y/(scrollbar.height - slider.height)*valueRange);
+                                else value += (GetMouseDelta().x/(scrollbar.width - slider.width)*valueRange);
+                            }
+                        }
+                        else
+                        {
+                            guiSliderDragging = false;
+                            guiActiveSlider = RAYGUI_CLITERAL(Rectangle){ 0, 0, 0, 0 };
+                        }
+                    }
+                    else …
+                }
+            }
+        }
+    }
+}
+
+step "While the drag state is set, other controls ignore the mouse, so a drag does not activate them. `GuiScrollPanel` does not get this check. Only an enabled, unlocked slider, color bar or scroll bar clears the state. If none runs after the release, other controls stay blocked." {
+    file "src/raygui.h" {
+        step "`GuiButton`, `GuiLabelButton` and `GuiToggle` skip their update, so they cannot be pressed during a drag." {
+            in fn GuiButton { replace { (state != STATE_DISABLED) && !guiLocked } => { (state != STATE_DISABLED) && !guiLocked && !guiSliderDragging } }
+            in fn GuiLabelButton { replace { (state != STATE_DISABLED) && !guiLocked } => { (state != STATE_DISABLED) && !guiLocked && !guiSliderDragging } }
+            in fn GuiToggle { replace { (state != STATE_DISABLED) && !guiLocked } => { (state != STATE_DISABLED) && !guiLocked && !guiSliderDragging } }
+        }
+        step "`GuiCheckBox`, `GuiTextBox` and `GuiSpinner` skip their update. A text box in edit mode also takes no keyboard input then." {
+            in fn GuiCheckBox { replace { (state != STATE_DISABLED) && !guiLocked } => { (state != STATE_DISABLED) && !guiLocked && !guiSliderDragging } }
+            in fn GuiTextBox { replace { (state != STATE_DISABLED) && !guiLocked } => { (state != STATE_DISABLED) && !guiLocked && !guiSliderDragging } }
+            in fn GuiSpinner { replace { (state != STATE_DISABLED) && !guiLocked } => { (state != STATE_DISABLED) && !guiLocked && !guiSliderDragging } }
+        }
+        step "The value box, the list view and the color panel skip their update. The color panel still has no drag of its own outside its bounds." {
+            in fn GuiValueBox { replace { (state != STATE_DISABLED) && !guiLocked } => { (state != STATE_DISABLED) && !guiLocked && !guiSliderDragging } }
+            in fn GuiListViewEx { replace { (state != STATE_DISABLED) && !guiLocked } => { (state != STATE_DISABLED) && !guiLocked && !guiSliderDragging } }
+            in fn GuiColorPanel { replace { (state != STATE_DISABLED) && !guiLocked } => { (state != STATE_DISABLED) && !guiLocked && !guiSliderDragging } }
+        }
+        step "The grid and the dummy rectangle skip their mouse handling during a drag." {
+            in fn GuiGrid { replace { (state != STATE_DISABLED) && !guiLocked } => { (state != STATE_DISABLED) && !guiLocked && !guiSliderDragging } }
+            in fn GuiDummyRec { replace { (state != STATE_DISABLED) && !guiLocked } => { (state != STATE_DISABLED) && !guiLocked && !guiSliderDragging } }
+        }
+        step "The combo box and the dropdown box skip their update too, also a dropdown box in edit mode." {
+            rewrite { $cond && (itemCount > 1) } => { $cond && (itemCount > 1) && !guiSliderDragging }
+        }
+        step "Tooltips do not show during a drag." {
+            in fn GuiTooltip {
+                replace { !guiLocked && guiTooltip && (guiTooltipPtr != NULL) } => { !guiLocked && guiTooltip && (guiTooltipPtr != NULL) && !guiSliderDragging }
+            }
+        }
+    }
+}

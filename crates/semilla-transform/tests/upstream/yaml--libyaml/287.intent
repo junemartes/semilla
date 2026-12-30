@@ -1,0 +1,116 @@
+step "Add the public function `yaml_set_max_nest_level(int max)` to change the nesting limit, which is 1000 by default. The limit is one global variable for all parsers in the process. The message gives the reason for a global: existing bindings do not break." {
+    step "Declare the function in the public header. Its comment says that `max` is the maximum number of allowed nested events." {
+        file "include/yaml.h" {
+            replace {
+                YAML_DECLARE(int)
+                yaml_parser_load(yaml_parser_t *parser, yaml_document_t *document);
+            } => {
+                YAML_DECLARE(int)
+                yaml_parser_load(yaml_parser_t *parser, yaml_document_t *document);
+
+                /**
+                 * Set the maximum depth of nesting.
+                 *
+                 * Default: 1000
+                 *
+                 * Each nesting level increases the stack and the number of previous
+                 * starting events that the parser has to check.
+                 *
+                 * @param[in]       max         The maximum number of allowed nested events
+                 */
+
+                YAML_DECLARE(void)
+                yaml_set_max_nest_level(int max);
+            }
+        }
+    }
+    step "Define the global `MAX_NESTING_LEVEL` and the setter. The setter stores `max` with no range check and no synchronization. A value of 0 or less makes the parser reject every collection that it checks." {
+        file "src/parser.c" {
+            replace { YAML_DECLARE(int) yaml_parser_parse(yaml_parser_t *parser, yaml_event_t *event); } => {
+                int MAX_NESTING_LEVEL = 1000;
+
+                YAML_DECLARE(int)
+                yaml_parser_parse(yaml_parser_t *parser, yaml_event_t *event);
+            }
+            add { YAML_DECLARE(void) yaml_set_max_nest_level(int max) { … } }
+        }
+    }
+}
+
+step "Add a helper that reports a `YAML_PARSER_ERROR` for too deep nesting and returns 0. The context is \"while parsing\" at the start of the node. The problem text names `yaml_set_max_nest_level` and has one `)` too many." {
+    file "src/parser.c" {
+        add { static int yaml_maximum_level_reached(yaml_parser_t *parser, yaml_mark_t context_mark, yaml_mark_t problem_mark); }
+        add fn yaml_maximum_level_reached
+    }
+}
+
+step "`yaml_parser_parse_node` now fails at a collection start unless indent count plus `flow_level` is below the limit. Before, the parser had no such limit. Both counts follow the scanner, which can be ahead of the current token. So by the `scanner.c` code, a short one-line `[[[1]]]` can pass any positive limit." {
+    step "Check all four collection starts: flow sequence, flow mapping, block sequence, and block mapping. With exact counts, a limit of N accepts N-1 counted levels, so the default accepts 999. Indentless sequences and single-pair mappings inside `[ ]` add to no count and get no check. The message says that each level adds to the stack and to the parser's checks." {
+        file "src/parser.c" {
+            in fn yaml_parser_parse_node {
+                rewrite { end_mark = token->end_mark; parser->state = $s; } => {
+                    if (!STACK_LIMIT(parser, parser->indents, MAX_NESTING_LEVEL - parser->flow_level)) {
+                        yaml_maximum_level_reached(parser, start_mark, token->start_mark);
+                        goto error;
+                    }
+                    end_mark = token->end_mark;
+                    parser->state = $s;
+                } where $s in { YAML_PARSE_FLOW_SEQUENCE_FIRST_ENTRY_STATE, YAML_PARSE_FLOW_MAPPING_FIRST_KEY_STATE, YAML_PARSE_BLOCK_SEQUENCE_FIRST_ENTRY_STATE, YAML_PARSE_BLOCK_MAPPING_FIRST_KEY_STATE }
+            }
+        }
+    }
+}
+
+step "`run-parser-test-suite` accepts `--max-level N` and passes N to `yaml_set_max_nest_level`. It does not validate N, so text that is not a number gives 0. A missing N makes `strtol` read a null pointer." {
+    file "tests/run-parser-test-suite.c" {
+        in fn main {
+            add { int max_level; }
+            add { char *output; }
+            replace { if (strncmp(argv[i], "--flow", 6) == 0) $a else $b } => {
+                if (strncmp(argv[i], "--max-level", 11) == 0) {
+                    i++;
+                    max_level = strtol(argv[i], &output, 10);
+                    yaml_set_max_nest_level(max_level);
+                }
+                else if (strncmp(argv[i], "--flow", 6) == 0) $a else $b
+            }
+        }
+    }
+}
+
+step "`run-parser` gets the options `--max-level N` and `--show-error`." {
+    step "A first pass over the arguments reads both options. It sets `start` to the argument after the last option, so files before that option are not parsed. A missing N makes `strtol` read a null pointer." {
+        file "tests/run-parser.c" {
+            in fn main {
+                add { int start = 0; }
+                add { int i = 0; }
+                add { char *output; }
+                add { int max_level; }
+                add { int show_error = 0; }
+                add { for (i = 1; i < argc; i++) { … } }
+            }
+        }
+    }
+    step "The file loop now begins at `start`, not at 1. With no option, `start` is 0, so the program also parses `argv[0]`, its own binary. This is a bug." {
+        file "tests/run-parser.c" {
+            in fn main { replace { number = 1 } => { number = start } }
+        }
+    }
+    step "With `--show-error`, a parse failure prints the problem, line, and column to stderr. Line and column start at 1. Without the option, the output shows only `FAILURE`, as before." {
+        file "tests/run-parser.c" {
+            in fn main {
+                add { if (show_error) { … } }
+            }
+        }
+    }
+    step "The file name goes into the new variable `filename`, which `printf` and `fopen` use. This part does not change behavior." {
+        file "tests/run-parser.c" {
+            in fn main {
+                add { char *filename; }
+                add { filename = argv[number]; }
+                rewrite { printf("[%d] Parsing '%s': ", number, argv[number]) } => { printf("[%d] Parsing '%s': ", number, filename) }
+                replace { fopen(argv[number], "rb") } => { fopen(filename, "rb") }
+            }
+        }
+    }
+}

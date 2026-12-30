@@ -1,0 +1,63 @@
+step "The built-in component and function names become exported constants. The new code filter and the transform then read the same lists. The transform matches the same built-in names as before." {
+    file "packages/unplugin/transform.ts" {
+        step "`DEFAULT_COMPONENT_NAMES` holds `FormattedMessage`. `transform` now spreads this list into `componentNames`." {
+            add const DEFAULT_COMPONENT_NAMES
+            in fn transform {
+                replace { 'FormattedMessage' } => { ...DEFAULT_COMPONENT_NAMES }
+            }
+        }
+        step "`DEFAULT_FUNCTION_NAMES` holds the five function names that were literals in `transform`. `transform` now spreads this list into `functionNames`." {
+            add const DEFAULT_FUNCTION_NAMES
+            in fn transform {
+                replace { 'formatMessage', '$t', '$formatMessage', 'defineMessage', 'defineMessages', } => { ...DEFAULT_FUNCTION_NAMES, }
+            }
+        }
+    }
+}
+
+step "The default filter now also tests the source text. A supported bundler can then skip a file that contains no FormatJS name. Before, each module that matched the default `id` patterns reached the handler." {
+    step "The old default filter keeps its `include` and `exclude` patterns. It now holds only the `id` part and has the name `DEFAULT_ID_FILTER`." {
+        file "packages/unplugin/index.ts" {
+            replace { const DEFAULT_TRANSFORM_FILTER: TransformHookFilter = { id: { include: $a, exclude: $b, }, } }
+                => { const DEFAULT_ID_FILTER: NonNullable<TransformHookFilter['id']> = { include: $a, exclude: $b, } }
+        }
+    }
+    step "`buildCodeFilter` joins the built-in names and the additional names from the options into one regular expression. It drops empty and duplicate names. It has no word boundaries, so a name also matches inside a longer word, a comment, or a string." {
+        file "packages/unplugin/index.ts" {
+            add { DEFAULT_COMPONENT_NAMES, DEFAULT_FUNCTION_NAMES, } before { transform }
+            add fn buildCodeFilter before { export const unpluginFactory … }
+        }
+    }
+    step "`escapeRegExp` puts a backslash before each regular expression metacharacter. A name such as `$t` then matches only as literal text." {
+        file "packages/unplugin/index.ts" {
+            add fn escapeRegExp before { export const unpluginFactory … }
+        }
+    }
+}
+
+step "A custom `filter` that omits `id` or `code` now gets the default for that part. Before, the factory passed each custom filter through unchanged." {
+    step "Without a `filter` option, the result has the default `id` and `code` parts. A filter that defines both parts stays the same object. Only an `undefined` part gets a default, so a `null` part stays." {
+        file "packages/unplugin/index.ts" {
+            add fn resolveTransformFilter before { export const unpluginFactory … }
+        }
+    }
+    step "The factory now uses `resolveTransformFilter`. A filter with only `code` now skips `node_modules` and IDs outside the default JavaScript and TypeScript pattern. A filter with only `id` now skips files that contain no built-in or additional name. The README still says that a custom filter replaces the default policy." {
+        file "packages/unplugin/index.ts" {
+            replace { options.filter ?? DEFAULT_TRANSFORM_FILTER } => { resolveTransformFilter(options) }
+        }
+    }
+}
+
+step "New tests cover the default code filter and the merge of partial custom filters." {
+    file "packages/unplugin/tests/transform.test.ts" {
+        step "This test expects the default `code.include` to match one sample for `FormattedMessage` and for each built-in function name. It expects no match for two files without these names, and for `const t = 1`." {
+            add { test('default transform filter.code matches built-in FormatJS identifiers and rejects non-matching files', …) }
+        }
+        step "This test expects additional component and function names to match, and each duplicate to occur once. It expects `$customFn` and `i18n.t` to match only as literal text. The transform compares only the last property name, so `i18n.t` in this option never rewrites an `i18n.t` call." {
+            add { test('default transform filter.code includes escaped additionalComponentNames and additionalFunctionNames', …) }
+        }
+        step "This test expects an `id`-only filter to keep its `id` and to get a `code` filter with the additional names. It expects a `code`-only filter to keep its `code` and to get the default `id` patterns." {
+            add { test('partial custom filter fills in missing default id or code filter', …) }
+        }
+    }
+}

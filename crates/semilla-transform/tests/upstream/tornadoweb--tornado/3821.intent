@@ -1,0 +1,125 @@
+step "Split `run` in `dos_benchmark.py`, so that other scripts can measure a scenario without its command-line options. The command prints the same report as before." {
+    file "maint/benchmark/dos_benchmark.py" {
+        step "`Result` holds the raw numbers of one scenario. `peak_mem` is `None` when memory was not traced." {
+            add class Result
+        }
+        step "The new `measure` takes over the server, the client thread, and the timers from `run`. The caller passes `n` and `size`, and `measure` returns a `Result`." {
+            move {
+                handlers, data = sc.build(n, size)
+                …
+                thread.join()
+            } => { r = await measure(sc, n, size, options.tracemalloc); } to fn measure in file "maint/benchmark/dos_benchmark.py" {
+                add { """Runs one scenario with ``n`` units of ``size`` bytes.""" } before { handlers, data = sc.build(n, size) }
+                step "The parameter `trace_memory` replaces the global option `tracemalloc`. It is off by default. The peak stays a number of bytes, and `run` makes the text from it." {
+                    rewrite { options.tracemalloc } => { trace_memory }
+                    replace { mem = "" } => { peak_mem = None }
+                    replace { mem = " peak_mem=%.1fMB" % ($peak / 1e6) } => { peak_mem = $peak }
+                }
+                add { return Result(…) } after { thread.join() }
+            }
+            move {
+                global done, peak_write_buffer
+                done = asyncio.Event()
+                peak_write_buffer = 0
+            } to before { handlers, data = sc.build(n, size) }
+        }
+        step "`run` still reads the options `n`, `size`, and `tracemalloc`. It now formats the report from the `Result`, with the same text and units." {
+            in fn run {
+                add { mem = "" if r.peak_mem is None else … } before { wbuf = … }
+                step "The write buffer peak comes from the `Result` and no longer from the global variable." {
+                    rewrite { peak_write_buffer } => { r.peak_write_buffer } except in stmt { global done }, in stmt { peak_write_buffer = 0 }
+                }
+                step "The printed line reads the byte count, the times, and the longest stall from the `Result`." {
+                    in stmt { print(…) } {
+                        rewrite { len(data) } => { r.wire_bytes }
+                        replace { f"cpu={cpu:.2f}s wall={wall:.2f}s " } => { f"cpu={r.cpu:.2f}s wall={r.wall:.2f}s " }
+                        rewrite { cpu / $units } => { r.cpu / $units }
+                        rewrite { max_stall } => { r.max_stall }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Add `ci_benchmark.py`, a set of 17 short benchmarks that two Tornado versions can both run. Each benchmark reports one number: microseconds of CPU time per byte, per start line, or per request." {
+    step "Ten benchmarks time a single function, such as a parser, and return the fastest of five repetitions. Seven run a scenario of `dos_benchmark.py` and count only the CPU time of the server thread. `BUDGETS` gives nine of the 17 an absolute ceiling, but this script only reports the ceiling and does not enforce it." {
+        step "The script prints one measurement of each benchmark as JSON, or only those named with `--only`. With `--worker` it answers each name from stdin with one line of JSON. An exception in a benchmark becomes an `error` entry, because the other version can lack the measured code." {
+            add file "maint/benchmark/ci_benchmark.py"
+        }
+    }
+}
+
+step "Add `compare_benchmarks.py`, which runs `ci_benchmark.py` against a base tree and a head tree. It exits with status 1 when a benchmark regresses, exceeds its budget, or fails in head." {
+    step "Both trees run the benchmark script next to `compare_benchmarks.py`, and only `PYTHONPATH` selects the Tornado version. Each round starts a new process for each tree and alternates the measurements between the two. The fastest result counts, because interference can only make a measurement slower." {
+        step "A benchmark that is slower than `--threshold` (default 20%) runs again with twice as many rounds. It fails only when the second comparison agrees. A budget failure alone does not cause a second comparison." {
+            step "The report is a Markdown table on stdout, and `--markdown` also appends it to a file. A benchmark that works only in head has the status `new`, but its budget still applies. If a benchmark process ends early, a `RuntimeError` stops the comparison without a report." {
+                add file "maint/benchmark/compare_benchmarks.py"
+            }
+        }
+    }
+}
+
+step "Run the benchmark comparison on each pull request, after the quick tests pass. The new job `benchmark` checks out the base commit into `base/` and fails when `compare_benchmarks.py` fails. The job does not build the `speedups` extension, so `websocket_mask` and the WebSocket scenarios measure the Python code for masking." {
+    file ".github/workflows/test.yml" changed {
+        insert "  benchmark:\n    # Compares CPU cost per request, per byte, etc. with the PR's base\n    # branch (see maint/benchmark/compare_benchmarks.py) and fails on a\n    # regression of more than 20%. The table is shown on the run's summary\n    # page. This runs alongside the full tests, so it adds no wall time.\n    name: Compare benchmarks with base branch\n    needs: test_quick\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v6\n        with:\n          persist-credentials: false\n      - uses: actions/checkout@v6\n        name: Check out base branch\n        with:\n          persist-credentials: false\n          ref: ${{ github.event.pull_request.base.sha }}\n          path: base\n      - uses: actions/setup-python@v6\n        name: Install Python\n        with:\n          # [[[cog cog.outl(f\"python-version: '3.{default_python_minor}'\")]]]\n          python-version: '3.13'\n          # [[[end]]]\n      - name: Run benchmarks\n        run: >-\n          python maint/benchmark/compare_benchmarks.py --base base --head .\n          --markdown \"$GITHUB_STEP_SUMMARY\"\n\n" before "  zizmor:\n"
+    }
+}
+
+step "Tell contributors about the CI benchmark job and give the command that runs the comparison locally. A new parser, or a new resource-budget test for one, must also get a benchmark of its worst-case input." {
+    file "CONTRIBUTING.md" changed {
+        insert "* The \"Compare benchmarks\" CI job runs `maint/benchmark/ci_benchmark.py` against the PR and\n  its base branch and fails if anything is more than 20% slower, or if an adversarial input\n  exceeds its absolute budget (`BUDGETS` in that file). To run the comparison locally, check\n  out the base in another directory and run\n  `python maint/benchmark/compare_benchmarks.py --base ../base --head .`. When you add a\n  parser or a resource-budget test for one, add a benchmark of its worst-case input too.\n" after "  the test should fail on the code before the fix.\n"
+    }
+}
+
+step "Add tests that limit the peak memory of more parsers, as a ratio to the input size. PyPy skips them, because it lacks `tracemalloc`." {
+    step "`xhtml_escape`, `xhtml_unescape`, `linkify`, and `url_escape` may each use at most 30 bytes of memory per character of a 60,000-character input. The inputs are many `<` characters, unknown entities, short links, and non-ASCII text. The comment in the test speaks of input bytes, but `len(data)` counts characters." {
+        file "tornado/test/escape_test.py" {
+            add { from collections.abc import Callable }
+            in use tornado.test.util { add { assert_memory_budget }; add { skipNotCPython } }
+            add fn test_memory_budget in class EscapeTestCase
+        }
+    }
+    file "tornado/test/httputil_test.py" {
+        step "`parse_multipart_form_data` may use at most 10 bytes for each input byte. The body has 99 empty file parts, one less than the default `max_parts`. The test also checks that the parser returns all 99 files." {
+            add fn test_multipart_memory_budget
+        }
+        step "`parse_cookie` may use at most 30 bytes for each input byte. The input is 10,000 short cookies with empty values." {
+            add fn test_parse_memory_budget in class ParseCookieTest unlike fn test_parse_memory_budget: "the old test of this name stays and checks HTTPHeaders.parse; this one checks parse_cookie"
+        }
+    }
+    step "`decode_signed_value` may use at most 10 bytes for each input byte with a 45,000-byte payload. The test covers the formats 1 and 2, each with a valid value and with a changed last byte. It checks only the memory, not whether the function accepts or rejects the value." {
+        file "tornado/test/web_test.py" {
+            in use tornado.test.util { add { assert_memory_budget }; add { skipNotCPython } }
+            add fn test_decode_memory_budget
+        }
+    }
+}
+
+step "Write down the release process and automate the checks before a tag." {
+    step "`maint/RELEASING.md` describes the tags, the branches, and the release steps. It asks for a pre-release about two weeks before a minor release. Security releases have no public pre-release, so it asks for the full checks on each release branch before disclosure." {
+        add file "maint/RELEASING.md"
+    }
+    step "`CONTRIBUTING.md` now states the deprecation rule. A public name, argument, or behavior must emit a `DeprecationWarning` for at least one minor release before its removal." {
+        file "CONTRIBUTING.md" changed {
+            insert "* Don't remove a public name, argument or behavior without deprecating it first: it should\n  emit a `DeprecationWarning` and have a `.. deprecated::` note (saying what to use instead)\n  for at least one minor release before it goes. See `maint/RELEASING.md`.\n" before "* `tox -e lint` runs flake8, black and mypy."
+        }
+    }
+    step "`pre_tag_checks.py` takes the tag that the maintainer wants to push and exits with status 1 when a check fails." {
+        add file "maint/scripts/pre_tag_checks.py"
+        file "maint/scripts/pre_tag_checks.py" {
+            step "`expected_version` converts a tag to the expected `version`, `version_info`, and name of the release notes. It drops a patch number of 0 from `version`, so `v6.5.0` gives `6.5`. Any tag that is not of the form `vX.Y.Z`, with an optional `a`, `b`, or `rc` suffix, raises `ValueError`." {
+                add fn expected_version
+            }
+            step "`check_metadata` reports uncommitted changes, a version that does not match the tag, and release notes that are missing or not listed. For a final release it also rejects the placeholder `XX`. It does not notice notes that have no date at all." {
+                add fn check_metadata
+            }
+            step "`previous_tag` returns the highest final release tag in the local repository that is below the new version. It raises `ValueError` when there is none." {
+                add fn previous_tag
+            }
+            step "`main` runs tox and then compares the benchmarks with the previous release in a temporary git worktree. It runs them also after a metadata error, and reports the number of problems at the end. `--quick` checks only the metadata." {
+                add fn main
+            }
+        }
+    }
+}

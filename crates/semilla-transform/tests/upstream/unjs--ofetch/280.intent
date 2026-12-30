@@ -1,0 +1,74 @@
+step "The package index now re-exports the types of `src/types.ts` with a type-only export. Code that imports from `src/index.ts` can now name `ResponseMap`, `ResponseType`, `MappedResponseType` and `Fetch`." {
+    file "src/index.ts" {
+        add { export type * from "./types"; }
+    }
+}
+
+step "The public types now live in `src/types.ts`, so one type-only export covers them. `src/node.ts` re-exports only `./base`, not `src/types.ts`. So the `node` entry no longer exports `$Fetch`, `FetchOptions` and the other types that it exported before. `package.json` also maps `ofetch` to the `node` entry under the `node` condition, so those imports lose these types too." {
+    step "`$Fetch`, `FetchContext` and `CreateFetchOptions` leave `src/fetch.ts`. `base` re-exports that file, so `base` no longer exports them." {
+        move { export interface $$Fetch … } to file "src/types.ts" {
+            add comment "// --------------------------\n// $fetch API\n// --------------------------" before { export interface $$Fetch … }
+        }
+        move { export interface FetchContext … } to file "src/types.ts" {
+            add comment "// --------------------------\n// Context\n// --------------------------" before { export interface FetchContext … }
+        }
+        move { export interface CreateFetchOptions … } to file "src/types.ts"
+    }
+    step "`FetchOptions` moves too. Its `params` and `query` are now written as `Record<string, any>` instead of `SearchParameters`, and both still accept any string key." {
+        move { export interface FetchOptions … } to file "src/types.ts" {
+            add comment "// --------------------------\n// Options\n// --------------------------" before { export interface FetchOptions … }
+            rewrite { SearchParameters } => { Record<string, any> }
+        }
+    }
+    step "`FetchResponse`, `FetchRequest` and `SearchParameters` also leave `src/fetch.ts` with the same definitions. `SearchParameters` stays exported from the types file, although `FetchOptions` no longer uses it." {
+        move { export interface FetchResponse<T> … } to file "src/types.ts"
+        move { export type FetchRequest = RequestInfo; } to file "src/types.ts"
+        move { export interface SearchParameters … } to file "src/types.ts"
+    }
+    step "`IFetchError` leaves `src/error.ts` with the same members." {
+        move { export interface IFetchError … } to file "src/types.ts" {
+            add comment "// --------------------------\n// Error\n// --------------------------" before { export interface IFetchError … }
+        }
+    }
+    step "The response type helpers leave `src/utils.ts`. `src/index.ts` did not export these three types before." {
+        move { export interface ResponseMap … } to file "src/types.ts" {
+            add comment "// --------------------------\n// Response Types\n// --------------------------" before { export interface ResponseMap … }
+        }
+        move { export type ResponseType = … } to file "src/types.ts"
+        move { export type MappedType … } to file "src/types.ts"
+    }
+}
+
+step "`MappedType` is renamed to `MappedResponseType`, and the `$Fetch` signatures use the new name. Its definition stays the same. `src/index.ts` now exports it under the new name only." {
+    rename MappedType => MappedResponseType
+}
+
+step "The aliases `RequestInfo`, `RequestInit` and `Response` are removed from `src/types.ts`. Each was equal to the global type of the same name, which the moved types now use directly." {
+    file "src/types.ts" {
+        remove type RequestInfo
+        remove type RequestInit
+        remove type Response
+    }
+}
+
+step "The imports follow the new home of the types." {
+    step "`src/fetch.ts` drops the old alias import. It imports the four types that its code names from `./types`, as a type-only import." {
+        file "src/fetch.ts" {
+            remove { import type { Fetch, … } from "./types"; }
+            in use "./utils" { remove { ResponseType, MappedType } }
+            add { import type { CreateFetchOptions, … } from "./types"; } after { import { … } from "./utils"; }
+        }
+    }
+    step "`src/error.ts` and `src/utils.ts` now import their types from `./types` instead of `./fetch`. `utils` also imports `ResponseType` there, which it declared before." {
+        file "src/error.ts" {
+            replace { import type { FetchContext, FetchOptions, FetchRequest, FetchResponse } from "./fetch"; } => { import type { FetchContext, IFetchError } from "./types"; }
+        }
+        file "src/utils.ts" {
+            replace { import type { FetchOptions } from "./fetch"; } => { import type { FetchOptions, ResponseType } from "./types"; }
+        }
+    }
+}
+
+step "A comment above `Fetch` starts a section for the other types in `src/types.ts`. The other section comments come with the moved types." {
+    add comment "// --------------------------\n// Other types\n// --------------------------" before { export type Fetch = … }
+}

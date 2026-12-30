@@ -1,0 +1,80 @@
+step "One code path now parses both decimal and hexadecimal character references. The digits that each form accepts stay the same." {
+    file "tinyxml2.cpp" {
+        in fn GetCharacterRef {
+            step "New variables hold the differences between the two forms. They default to the decimal values: radix 10 and terminator `#`." {
+                add { bool hex = false; uint32_t radix = 10; const char* q = 0; char terminator = '#'; }
+            }
+            step "The hexadecimal branch now only sets the hexadecimal values and the start of the digits." {
+                replace { const char* q = p+3; } => { hex = true; radix = 16; terminator = 'x'; q = p+3; }
+            }
+            step "The decimal branch now only sets the start of the digits." {
+                replace { const char* q = p+2; } => { q = p+2; }
+            }
+            step "The hexadecimal copy of the empty check and the parse loop moves after the branches. Both forms use it." {
+                move { if ( !(*q) ) { … } q = strchr( q, SEMICOLON ); … while ( *q != 'x' ) { … } } to before { ConvertUTF32ToUTF8( ucs, value, length ); } {
+                    replace { *q != 'x' } => { *q != terminator }
+                }
+            }
+            step "The decimal copy of the same code goes away." {
+                remove { if ( !(*q) ) { … } q = strchr( q, SEMICOLON ); … while ( *q != '#' ) { … } }
+            }
+        }
+    }
+}
+
+step "Inside the shared loop, a letter digit counts only in a hexadecimal reference. A decimal reference with a letter still returns 0." {
+    file "tinyxml2.cpp" {
+        in fn GetCharacterRef {
+            wrap { *q >= 'a' && *q <= 'f' } => { hex && (…) }
+            wrap { *q >= 'A' && *q <= 'F' } => { hex && (…) }
+        }
+    }
+}
+
+step "The parser now limits the arithmetic for long references and rejects sums above 0x10FFFF. Before, long references could fail an assert in debug builds. Values from 0x200000 up could disappear from the text." {
+    file "tinyxml2.cpp" {
+        in fn GetCharacterRef {
+            step "The new constant is the largest Unicode code point, 0x10FFFF." {
+                add { static const uint32_t MAX_CODE_POINT = 0x10FFFF; }
+            }
+            step "The accumulator, the multiplier, and the digit are now `uint32_t`. The assert on the size of `unsigned long` goes away." {
+                replace { unsigned long ucs = 0; TIXMLASSERT( sizeof( ucs ) >= 4 ); } => { uint32_t ucs = 0; }
+                replace { unsigned mult = 1; } => { uint32_t mult = 1; }
+                replace { unsigned int digit = 0; } => { uint32_t digit = 0; }
+            }
+            step "One assert against the radix replaces the digit and overflow asserts. The multiplier stops at 0x10FFFF, so it cannot overflow. But `&#10000000;` and `&#x1000000;` now give U+10FFFF and are not rejected." {
+                replace { TIXMLASSERT( digit < 16 ); TIXMLASSERT( digit == 0 || mult <= UINT_MAX / digit ); } => { TIXMLASSERT( digit < radix ); }
+                remove { TIXMLASSERT( ucs <= ULONG_MAX - digitScaled ); }
+                replace { TIXMLASSERT( mult <= UINT_MAX / 16 ); mult *= 16; } => {
+                    mult *= radix;
+                    // Security check: could a value exist that is out of range?
+                    // Easily; limit to the MAX_CODE_POINT, which also allows for a
+                    // bunch of leading zeroes.
+                    if (mult > MAX_CODE_POINT) { mult = MAX_CODE_POINT; }
+                }
+            }
+            step "A sum above 0x10FFFF now returns 0, so the text keeps the reference as written. Before, values from 0x110000 to 0x1FFFFF were encoded. The sum itself has no overflow check, so a very long reference can wrap past 2^32 and pass." {
+                add { if (ucs > MAX_CODE_POINT) { return 0; } } after { while ( *q != 'x' ) { … } }
+            }
+        }
+    }
+}
+
+step "A comment now says \"Assume\" instead of \"Presume\"." {
+    file "tinyxml2.cpp" {
+        comment "Presume an entity" => "// Assume an entity, and pull it out."
+    }
+}
+
+step "The tests now cover valid and out-of-range character references in attributes. The `CStrSize` test changes its form only." {
+    file "xmltest.cpp" {
+        in fn main {
+            step "The `CStrSize` test now checks that `printer.CStrSize() == 42` is true, instead of comparing 42 with the size." {
+                replace { 42, printer.CStrSize() } => { true, printer.CStrSize() == 42 }
+            }
+            step "Two new CVE-2024-50615 blocks parse attributes. The first expects `12A34` and `56B78` from references between digits. The second expects three bad references to stay as written, and `E` and `!` from zero-padded ones." {
+                add { { const char* xml = "<Hello value='12&#65;34' value2='56&#x42;78'>Text</Hello>"; … } … { const char* xml = "<Hello value='&#ABC9000000065;' value2='&#xffffffff;' value3='&#5000000000;' value4='&#x00000045;' value5='&#x000000000000000021;'>Text</Hello>"; … } }
+            }
+        }
+    }
+}

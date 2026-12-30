@@ -1,0 +1,177 @@
+step "Option descriptions in the help output now wrap through a new shared function, `wrap_text`. This fixes lost characters, needless line breaks, and lines that hold only spaces. It also removes the spaces and tabs at the start and the end of each description line." {
+    file "include/cxxopts.hpp" {
+        step "`wrap_text` breaks a text into lines of at most `allowed` characters. It indents each non-empty line after the first by `start` spaces, which do not count toward `allowed`. A line breaks at its last space or tab, and a word with no such break is split. Each explicit newline stays, but `allowed == 0` returns an empty string." {
+            replace { constexpr std::size_t OPTION_DESC_GAP = 2; } => {
+constexpr std::size_t OPTION_DESC_GAP = 2;
+
+String
+wrap_text
+(
+  const String& text,
+  std::size_t allowed,
+  std::size_t start = 0 // spaces_to_append_at_newline
+)
+{
+  if(allowed == 0) return String{};
+
+  String result;
+  auto current = std::begin(text);
+  using Iterator = decltype(current);
+
+  auto startLine = current;
+  auto lastSpace = current;
+  auto contentEnd = current;
+  auto lastSpaceContentEnd = current;
+  auto size = std::size_t{};
+
+  bool firstLine = true;
+  const auto textEnd = std::end(text);
+
+  // Loop invariants at the beginning of each iteration:
+  // 1 - [std::begin(text), startLine) is already added to result
+  // 2 - currentLine [startLine, current) is not added to result yet
+  // 3 - size is the number of characters in [startLine, current)
+  //
+  // At every loop we try to include current in the currentLine.
+  // If there is a need to start a new line, we do that first.
+
+  // Treat explicit newlines as whitespace for trimming and break detection.
+  auto is_space = [](Iterator itr) -> bool {
+    return *itr == ' ' || *itr == '\t' || *itr == '\n';
+  };
+
+  // Ensure when calling begin <= end
+  auto add_line = [&firstLine, &result, start](Iterator begin, Iterator end) {
+    // begin == end means empty line
+    // Handle newlines, clamping, everything here
+    if(!firstLine) {
+      stringAppend(result, 1, '\n');
+    }
+
+    // Actual Content
+    if(begin != end) {
+      // Clamp if not the first line
+      if(!firstLine) stringAppend(result, start, ' ');
+      stringAppend(result, begin, end);
+    }
+
+    firstLine = false;
+  };
+
+  // Make the line [itr, current]
+  // It is assumed, as a special case for the below algorithm
+  // that [itr, current] doesn't contains any space.
+  // either its called with itr = std::next(current)
+  // or with an itr <= current in case of word splitting
+  auto reset_line_start = [&size, &startLine, &lastSpace, &contentEnd, &lastSpaceContentEnd, &current](Iterator itr, Iterator lineContentEnd) {
+    startLine = itr;
+    lastSpace = startLine;
+    contentEnd = lineContentEnd;
+    lastSpaceContentEnd = startLine;
+
+    size = std::distance(startLine, std::next(current));
+  };
+
+
+  for (; current != textEnd; ++current)
+  {
+    const auto currentNext = std::next(current);
+
+    if(*current == '\n') {
+      add_line(startLine, contentEnd);
+      reset_line_start(currentNext, currentNext);
+
+      // Last character is a newline. Hence there is another line to be added. An empty one
+      // And we need to do that now as we don't be doing further iterations
+      if(currentNext == textEnd) {
+        add_line(currentNext, currentNext);
+      }
+
+    } else {
+      size ++ ;
+      if(is_space(current)) {
+        lastSpace = current;
+        lastSpaceContentEnd = contentEnd;
+      } else {
+        contentEnd = currentNext;
+      }
+      bool endHere = false;
+      auto endLine = contentEnd;
+      auto nextLineStart = currentNext;
+
+      if(currentNext == textEnd) {
+        endHere = true;
+      }
+      else if(is_space(current) && size == 1) {
+        // Ignore leading spaces
+        reset_line_start(currentNext, currentNext);
+      }
+      else if(size >= allowed && !is_space(currentNext)) {
+        // Don't break. Think of cases 'abc   \nxyz' with allowed=5
+        // we will decide in the next iteration if needed
+        //
+        // Now we know currentNext is not a space:
+        // - if there is no breakable whitespace, we have to split the word
+        // - if the line ends in whitespace, split here
+        // - otherwise split from the last whitespace inside the line
+        if(lastSpace != startLine && lastSpace != current)
+        {
+          endLine = lastSpaceContentEnd;
+          nextLineStart = std::next(lastSpace);
+        }
+
+        // If the chosen break lands right before an explicit newline, let the
+        // newline branch handle it instead of forcing an extra wrapped line.
+        if(*endLine == '\n') {
+          endHere = false;
+        } else {
+          endHere = true;
+        }
+      }
+
+      if(endHere) {
+        add_line(startLine, endLine);
+        reset_line_start(nextLineStart, currentNext);
+      }
+    }
+  }
+
+  return result;
+}
+            } unlike { auto size = std : : }: "wrap_text is a new algorithm; only the declarations of its counters look like the old loop"
+        }
+        step "`format_description` returns the result of `wrap_text` for the description, after the default value and the tab expansion are applied. An indent that the author wrote after a newline in a description is now lost. The old code kept it." {
+            in fn format_description {
+                remove { String result; }
+                replace { return result; } => { return wrap_text(desc, allowed, start); }
+            }
+        }
+        step "The old wrap loop goes away. After a line break, it dropped a last line of one character, for example the `b` of `a\n\nb`. It also broke a text that fits the width exactly, and it wrote a line of only spaces after a final newline." {
+            in fn format_description {
+                remove { desc += " "; … if (!onlyWhiteSpace) { … } }
+            }
+        }
+    }
+}
+
+step "`Options::help` now also wraps the header above the options at `m_width`, which is 76 by default. The header holds the program description, the usage line, the custom help, and the positional help. The wrap removes leading spaces, so the program name after `Usage:` loses its indent of two spaces at every width. With `set_width(0)` the whole header is now missing from the output." {
+    file "include/cxxopts.hpp" {
+        in fn Options::help {
+            replace { result += "\n\n"; } => {
+                result += "\n\n";
+                result = wrap_text(result, m_width, 0);
+            }
+        }
+    }
+}
+
+step "Two new table-driven test cases fix the exact output of the wrap." {
+    file "test/options.cpp" {
+        step "`Help output wrapping` compares the full `help()` text of 12 parsers. The cases cover a wrapped header, newlines in the custom help and in descriptions, tab expansion, and a split long word. The expected texts show the program name with no indent." {
+            add { TEST_CASE("Help output wrapping", "[help]") { … } }
+        }
+        step "`wrap_text` calls the function directly with 25 inputs. They cover word splits, exact fits, runs of spaces, leading and trailing newlines, and the widths 0 and 1." {
+            add { TEST_CASE("wrap_text", "[wrap_text]") { … } }
+        }
+    }
+}

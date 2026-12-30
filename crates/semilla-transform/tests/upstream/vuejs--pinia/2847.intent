@@ -1,0 +1,52 @@
+step "`mapWritableState()` now accepts the names of writable computed getters, not only state keys. Before, its key types allowed only state keys. The runtime code still reads and assigns the store property by name. The doc comment still says that only `state` properties can be added." {
+    file "packages/pinia/src/mapHelpers.ts" {
+        step "The new internal type `_MapWritableStateKeys` is the union of the state keys and the writable computed getter keys. The getter keys come from `_StoreWithGetters_Writable<G>`, which keeps the entries of `G` that match `WritableComputedRef`." {
+            add type _MapWritableStateKeys
+            in use "./types" { replace { _Method } => { _StoreWithGetters_Writable } }
+        }
+        step "`_MapWritableStateReturn` now takes the state `S`, the getters `G`, and the mapped `Keys`. The getter result and the setter parameter both have the type `UnwrapRef<(S & G)[key]>`. So a computed with a different setter type gets its read type on both sides." {
+            replace type _MapWritableStateReturn
+        }
+        step "`_MapWritableStateObjectReturn` now takes `S`, `G`, and `KeyMapper`. A key mapper can point to a writable computed getter, and the mapped property gets its unwrapped type." {
+            replace type _MapWritableStateObjectReturn
+        }
+        step "All three signatures of `mapWritableState` drop the `_GettersTree<S>` constraint on `G`. They limit keys to `_MapWritableStateKeys<S, G>` and pass `S` and `G` to the return types. The implementation signature gets the type parameters `Keys` and `KeyArr`." {
+            rewrite { G extends _GettersTree<S>, A, KeyMapper extends Record<string, keyof UnwrapRef<S>>, } => { G, A, KeyMapper extends Record<string, _MapWritableStateKeys<S, G>>, }
+            replace { _MapWritableStateObjectReturn<UnwrapRef<S>, KeyMapper> } => { _MapWritableStateObjectReturn<S, G, KeyMapper> }
+            replace { G extends _GettersTree<S>, A, Keys extends keyof UnwrapRef<S>, } => { G, A, Keys extends _MapWritableStateKeys<S, G>, }
+            replace { Pick<_MapWritableStateReturn<UnwrapRef<S>>, Keys> } => { Pick<_MapWritableStateReturn<S, G, Keys>, Keys> }
+            in fn mapWritableState {
+                replace { G extends _GettersTree<S>, A, KeyMapper extends Record<string, keyof S>, } => { G, A, Keys extends _MapWritableStateKeys<S, G>, KeyArr extends Keys[], KeyMapper extends Record<string, Keys>, }
+                replace { Array<keyof S> } => { KeyArr }
+                replace { _MapWritableStateReturn<S> | _MapWritableStateObjectReturn<S, KeyMapper> } => { | _MapWritableStateReturn<S, G, Keys> | _MapWritableStateObjectReturn<S, G, KeyMapper> }
+                replace { {} as _MapWritableStateReturn<S> } => { {} as _MapWritableStateReturn<S, G, Keys> }
+                replace { {} as _MapWritableStateObjectReturn<S, KeyMapper> } => { {} as _MapWritableStateObjectReturn<S, G, KeyMapper> }
+            }
+        }
+        step "The implementation replaces its `@ts-ignore` and `@ts-expect-error` comments with explicit types. Each getter casts the store value to a type from `S & G`, without `UnwrapRef`. Each setter types its `value` parameter from `Store<Id, S, G, A>`." {
+            in fn mapWritableState {
+                comment "@ts-ignore" => ""
+                comment "@ts-expect-error" => ""
+                replace { return useStore(this.$pinia)[key] } => { return useStore(this.$pinia)[key] as (S & G)[typeof key] }
+                replace { return useStore(this.$pinia)[keysOrMapper[key]] } => { return useStore(this.$pinia)[keysOrMapper[key]] as (S & G)[KeyMapper[typeof key]] }
+                replace { set(this: ComponentPublicInstance, value) { return (useStore(this.$pinia)[key] = value) } } => { set(this: ComponentPublicInstance, value: Store<Id, S, G, A>[typeof key]) { return (useStore(this.$pinia)[key] = value) } }
+                replace { set(this: ComponentPublicInstance, value) { return (useStore(this.$pinia)[keysOrMapper[key]] = value) } } => { set(this: ComponentPublicInstance, value: Store<Id, S, G, A>[KeyMapper[typeof key]]) { return (useStore(this.$pinia)[keysOrMapper[key]] = value) } }
+            }
+        }
+    }
+}
+
+step "A new runtime test maps `text` and the writable computed `textUpper` of a setup store with `mapWritableState`. It expects `initial INITIAL` at first. After both setters receive `replaced`, it expects `replaced REPLACED`. The `text` setter alone gives this result, so the test does not isolate the `textUpper` setter." {
+    file "packages/pinia/__tests__/mapHelpers.spec.ts" {
+        in use "vue" { add { ref, computed } after { defineComponent } }
+        add { it('setup store', …) }
+    }
+}
+
+step "The type test adds `writableUpper`, a computed that reads a `string` and sets `'on' | 'off'`. It expects the mapped entry to fit a `string` getter and an `'on' | 'off'` setter. A setter typed `string` also fits this, so the test does not prove the exact setter type." {
+    file "packages/pinia/test-dts/mapHelpers.test-d.ts" {
+        add { const writableUpper = computed(…); }
+        replace { return { a, upper, toggleA, setToggle } } => { return { a, upper, writableUpper, toggleA, setToggle } }
+        add { expectTypeOf<{ writableUpper: … }>(…) }
+    }
+}

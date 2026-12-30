@@ -1,0 +1,30 @@
+step "A new `WebSocketServer` option, `WebSocket`, sets the class of each server-side connection. Before this change, the server always created the built-in `WebSocket`." {
+    step "The option defaults to the built-in `WebSocket`. An explicit `WebSocket: undefined` or `null` replaces that default, because the caller's options override the defaults." {
+        file "lib/websocket-server.js" {
+            in fn constructor in class WebSocketServer {
+                add { WebSocket } after { port: null }
+            }
+        }
+    }
+    step "Each accepted upgrade now calls `this.options.WebSocket` with `null`. The server does not check the value, so a non-constructor throws a `TypeError` only during an upgrade." {
+        file "lib/websocket-server.js" {
+            in fn completeUpgrade in class WebSocketServer {
+                replace { new WebSocket(null) } => { new this.options.WebSocket(null) }
+            }
+        }
+    }
+    step "The JSDoc and the API document describe the option. They require `WebSocket` or a subclass of it, but the code does not enforce this." {
+        file "lib/websocket-server.js" {
+            doc fn constructor in class WebSocketServer
+        }
+        file "doc/ws.md" changed {
+            insert "  - `WebSocket` {Function} Specifies the `WebSocket` class to be used. It must\n    be extended from the original `WebSocket`. Defaults to `WebSocket`.\n" before "- `callback` {Function}\n\nCreate a new server instance."
+        }
+    }
+}
+
+step "A new test passes a subclass with a `foo` getter as the `WebSocket` option and connects one client. It asserts that the `connection` socket is an instance of the subclass and that `foo` returns `'foo'`." {
+    file "test/websocket-server.test.js" {
+        add { it('honors the `WebSocket` option', …); }
+    }
+}

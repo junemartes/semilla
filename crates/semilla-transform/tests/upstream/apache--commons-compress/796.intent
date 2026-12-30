@@ -1,0 +1,46 @@
+step "The public HuffmanDecoder constructor loses its `codeLengthSize` parameter and now takes `(codeLengths, minCodeLength, maxCodeLength)`. It always reads the whole array, so a caller can no longer decode from a prefix of it. The class first appears in 1.29.0, which this tree still marks as unreleased." {
+    step "The constructor drops the parameter and the check that it did not exceed `codeLengths.length`. An empty array still throws `IllegalArgumentException`. That message still names `codeLengthSize`." {
+        file "src/main/java/org/apache/commons/compress/huffman/HuffmanDecoder.java" {
+            rewrite { final int codeLengthSize } => { } except in fn fillCodeTable
+            remove { if (codeLengths.length < codeLengthSize) { … } }
+        }
+    }
+    step "The empty check, its message value, the validation loop and the size of `sorted` now use `codeLengths.length`." {
+        file "src/main/java/org/apache/commons/compress/huffman/HuffmanDecoder.java" {
+            replace { codeLengthSize <= 0 } => { codeLengths.length <= 0 }
+            replace { String.format($f, codeLengthSize) } => { String.format($f, codeLengths.length) }
+            replace { i < codeLengthSize } => { i < codeLengths.length }
+            replace { new int[codeLengthSize] } => { new int[codeLengths.length] }
+        }
+    }
+    step "The constructor Javadoc drops the `@param` line and describes the range error by the array size. Both constructor comments still give the symbol range as `[0, codeLengthSize)`. The class example still passes `(codeLengths, symbolCount, maxLen)`, which now means a minimum and a maximum code length." {
+        file "src/main/java/org/apache/commons/compress/huffman/HuffmanDecoder.java" {
+            text "@param codeLengthSize number of symbols to read from {@code codeLengths} (must be {@code > 0} and {@code <= codeLengths.length}).\n" => ""
+            text "{@code codeLengthSize} is out of range" => "{@code codeLengths} size is out of range"
+        }
+    }
+    step "The private `fillCodeTable` drops the same parameter. Both of its symbol loops now run to `codeLengths.length`." {
+        file "src/main/java/org/apache/commons/compress/huffman/HuffmanDecoder.java" {
+            in fn fillCodeTable {
+                remove { final int codeLengthSize }
+                rewrite { symbol < codeLengthSize } => { symbol < codeLengths.length }
+            }
+            replace { fillCodeTable($a, $b, $c, codeLengthSize, …) } => { fillCodeTable($a, $b, $c, …) }
+        }
+    }
+    step "The one-argument constructor stops passing `codeLengths.length`. A `null` array therefore now reaches `Objects.requireNonNull`, so the `NullPointerException` carries the message `codeLengths`." {
+        file "src/main/java/org/apache/commons/compress/huffman/HuffmanDecoder.java" {
+            replace { this(codeLengths, codeLengths.length, …); } => { this(codeLengths, …); }
+        }
+    }
+    step "The bzip2 input stream stops passing `alphaSize`. It allocates `codeLengths` with exactly `alphaSize` elements, so it decodes the same symbols as before." {
+        file "src/main/java/org/apache/commons/compress/compressors/bzip2/BZip2CompressorInputStream.java" {
+            replace { new HuffmanDecoder(codeLengths, alphaSize, …) } => { new HuffmanDecoder(codeLengths, …) }
+        }
+    }
+    step "The test for a 258-symbol array calls the three-argument constructor with limits 1 and 20. Its assertions stay the same." {
+        file "src/test/java/org/apache/commons/compress/huffman/HuffmanDecoderTest.java" {
+            replace { new HuffmanDecoder(codeLengths, codeLengths.length, …) } => { new HuffmanDecoder(codeLengths, …) }
+        }
+    }
+}

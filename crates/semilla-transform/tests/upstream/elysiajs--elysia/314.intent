@@ -1,0 +1,20 @@
+step "A compiled validator now gets every registered model as a reference, so a `t.Ref` to a model `$id` can resolve. Before, such a schema could throw `Unable to dereference schema` when the server started. The `dynamic` mode branches still pass no models to `Value.Check` or `Value.Errors`." {
+    file "src/utils.ts" {
+        step "`getSchemaValidator` now passes all values of `models` to `TypeCompiler.Compile`, not only the schema it validates. This covers the body, headers, params, query and cookie validators, and the WebSocket validators." {
+            in const getSchemaValidator {
+                replace { TypeCompiler.Compile(schema) } => { TypeCompiler.Compile(schema, Object.values(models)) }
+            }
+        }
+        step "The local `compile` helper of `getResponseSchemaValidator` takes a new optional `references` list. It forwards the list to `TypeCompiler.Compile`. Its `dynamic` branch ignores the list." {
+            in const getResponseSchemaValidator {
+                replace { (schema: TSchema) => { $..body } } => { (schema: TSchema, references?: TSchema[]) => { $..body } }
+                replace { TypeCompiler.Compile(schema) } => { TypeCompiler.Compile(schema, references) }
+            }
+        }
+        step "Each call of `compile` now passes all model values. This covers a single response schema, a model named by a status code, and an inline schema for a status code." {
+            in const getResponseSchemaValidator {
+                rewrite { compile($s) } => { compile($s, Object.values(models)) }
+            }
+        }
+    }
+}

@@ -1,0 +1,180 @@
+step "`MongoClient` accepts a new keyword option, `server_selector`: a callable or `None`. The client validates the option and stores it in its topology settings." {
+    step "The new validator returns `None` and any callable unchanged. For any other value it raises `ValueError` with the text `<option> must be a callable`." {
+        file "pymongo/common.py" { add fn validate_is_callable_or_none }
+    }
+    step "The option is in `KW_VALIDATORS` only, so it works as a keyword argument and not as a URI option. In a URI, `MongoClient` warns about an unknown option and ignores it." {
+        file "pymongo/common.py" {
+            add { 'server_selector': validate_is_callable_or_none }
+        }
+    }
+    step "`ClientOptions` exposes the value as the property `server_selector`. When the caller omits the option, the value is `any_server_selector`, which returns its input unchanged. An explicit `None` stays `None`." {
+        file "pymongo/client_options.py" {
+            add { from pymongo.server_selectors import any_server_selector }
+            in class ClientOptions {
+                add { self.__server_selector = options.get('server_selector', any_server_selector) }
+                add fn server_selector
+            }
+        }
+    }
+    step "`TopologySettings` takes `server_selector` as a new last parameter with the default `None`. Existing callers that build the settings without it get no custom selector." {
+        file "pymongo/settings.py" {
+            in class TopologySettings {
+                add { server_selector=None }
+                add { self._server_selector = server_selector }
+                add fn server_selector
+            }
+        }
+    }
+    step "`MongoClient` passes the value from its options to `TopologySettings`." {
+        file "pymongo/mongo_client.py" {
+            in fn __init__ in class MongoClient { add { server_selector=options.server_selector } }
+        }
+    }
+}
+
+step "Server selection calls the custom selector after the read preference or write filter and before the latency filter `localThresholdMS`. The selector gets a list of `ServerDescription` objects, and the servers that it returns replace that list." {
+    step "`apply_selector` takes a new optional parameter, `custom_selector`. With the default `None`, the result is the same as before. `has_readable_server` and `has_writable_server` do not pass it, so they ignore the custom selector." {
+        file "pymongo/topology_description.py" {
+            in fn apply_selector { add { custom_selector=None } }
+        }
+    }
+    step "The sharded branch and the replica set branch now store their selection and do not return at once. A sharded cluster still ignores the read preference." {
+        file "pymongo/topology_description.py" {
+            in fn apply_selector {
+                rewrite { return apply_local_threshold($s) } => { selection = $s }
+                comment "Ignore the read preference, but apply" => "# Ignore read preference."
+            }
+        }
+    }
+    step "The custom selector runs only when at least one server is left. The latency filter then measures from the fastest server that the custom selector returned. If the custom selector returns an empty list, no server is suitable." {
+        file "pymongo/topology_description.py" {
+            in fn apply_selector {
+                add { if custom_selector is not None and selection: … } after {
+                    if self.topology_type == TOPOLOGY_TYPE.Single:
+                        …
+                    elif address:
+                        …
+                    elif self.topology_type == TOPOLOGY_TYPE.Sharded:
+                        …
+                    else:
+                        …
+                }
+                add { return apply_local_threshold(selection) } after {
+                    if self.topology_type == TOPOLOGY_TYPE.Single:
+                        …
+                    elif address:
+                        …
+                    elif self.topology_type == TOPOLOGY_TYPE.Sharded:
+                        …
+                    else:
+                        …
+                }
+            }
+        }
+    }
+    step "The custom selector does not run for a topology of type `Single` or for a request with an explicit address. These branches return as before, and only their comments change. The new comment names only a standalone server, but `Single` also covers a direct connection to one replica set member." {
+        file "pymongo/topology_description.py" {
+            in fn apply_selector {
+                comment "Ignore the selector." => "# Ignore selectors for standalone."
+                add comment "# Ignore selectors when explicit address is requested." before { description = self.server_descriptions().get(address) }
+            }
+        }
+    }
+    step "The selection loop passes the custom selector from the settings on the first try and on each retry. The selector therefore runs while the topology lock is held. If it keeps returning an empty list, the loop raises `ServerSelectionTimeoutError` after the timeout. The error message does not mention the custom selector, so it can report no primary although one exists." {
+        file "pymongo/topology.py" {
+            in fn _select_servers_loop {
+                rewrite { self._description.apply_selector(selector, address) } => { self._description.apply_selector(selector, address, custom_selector=self._settings.server_selector) }
+            }
+        }
+    }
+}
+
+step "The documentation describes the option and the selection order." {
+    step "The `MongoClient` docstring describes `server_selector` and links to the new example page." {
+        file "pymongo/mongo_client.py" {
+            text "- `serverSelectionTimeoutMS`: (integer)" => "- `server_selector`: (callable or None) Optional, user-provided\n            function that augments server selection rules. The function should\n            accept as an argument a list of\n            :class:`~pymongo.server_description.ServerDescription` objects and\n            return a list of server descriptions that should be considered\n            suitable for the desired operation.\n          - `serverSelectionTimeoutMS`: (integer)"
+            text "90 seconds." => "90 seconds.\n\n          .. seealso:: :doc:`/examples/server_selection`"
+        }
+    }
+    step "The docstring announces the keyword argument for version 3.8. The 3.6 note moves below the 3.7 note with the same text, so the versions are in descending order." {
+        file "pymongo/mongo_client.py" {
+            in fn __init__ in class MongoClient {
+                text ".. versionchanged:: 3.6" => ".. versionchanged:: 3.8"
+                text "Added support for mongodb+srv:// URIs.\nAdded the ``retryWrites`` keyword argument and URI option." => "Added the ``server_selector`` keyword argument."
+                text ".. versionchanged:: 3.5" =>".. versionchanged:: 3.6\n           Added support for mongodb+srv:// URIs.\n           Added the ``retryWrites`` keyword argument and URI option.\n\n        .. versionchanged:: 3.5"
+            }
+        }
+    }
+    step "A new example page shows a selector that prefers servers on `localhost` and returns the full list when there are none. It gives the order of the selection steps for writes and for reads. It also warns that a wrong selector can degrade read and write performance." {
+        add file "doc/examples/server_selection.rst"
+    }
+    step "The examples index lists the new page between `mod_wsgi` and `tailable`." {
+        file "doc/examples/index.rst" changed { insert "   server_selection\n" before "   tailable\n" }
+    }
+}
+
+step "The selection test helpers can build topology settings with extra options." {
+    step "The mock settings dictionary moves from `create_test` into the new helper `get_topology_settings_dict`. Its heartbeat frequency is now a default, and keyword arguments override or extend the dictionary." {
+        file "test/utils_selection_tests.py" {
+            in fn create_test {
+                move { settings = dict(…) } => {
+                    settings = get_topology_settings_dict(
+                        heartbeat_frequency=frequency,
+                        seeds=seeds
+                    );
+                } to fn get_topology_settings_dict {
+                    replace { frequency } => { HEARTBEAT_FREQUENCY }
+                    add { settings.update(kwargs) … return settings } after { settings = dict(…) }
+                }
+            }
+        }
+    }
+    step "`create_test` now computes the seeds first and passes them to the helper. The JSON scenario tests get the same settings as before." {
+        file "test/utils_selection_tests.py" {
+            in fn create_test {
+                move { settings['seeds'], hosts = get_addresses(…) } to after {
+                    if 'heartbeatFrequencyMS' in scenario_def:
+                        …
+                    else:
+                        …
+                } {
+                    replace { settings['seeds'] } => { seeds }
+                }
+            }
+        }
+    }
+}
+
+step "New tests check the validation, the calls, and the place of the custom selector in the selection order. All of them except the validation test run only on a replica set, also the two that use mock servers." {
+    step "The test module imports the client, the topology classes, the timeout error, and the writable server selector from `pymongo`." {
+        file "test/test_server_selection.py" {
+            add { from pymongo import MongoClient … from pymongo.topology import Topology }
+        }
+    }
+    step "The test module imports the replica set condition and base class from `test`." {
+        file "test/test_server_selection.py" {
+            in use test { add { client_context } add { IntegrationTest } }
+        }
+    }
+    step "The test module imports the client and listener utilities, and the helpers that build mock servers and topology settings." {
+        file "test/test_server_selection.py" {
+            add { from test.utils import rs_or_single_client, wait_until, EventListener } after { from test import unittest }
+            replace { from test.utils_selection_tests import create_selection_tests } => { from test.utils_selection_tests import (create_selection_tests, get_addresses, get_topology_settings_dict, make_server_description) }
+        }
+    }
+    step "Two helper selectors return their input unchanged. `CallCountSelector` counts its calls, and `SelectionStoreSelector` keeps the last list that it received." {
+        file "test/test_server_selection.py" {
+            add class CallCountSelector
+            add class SelectionStoreSelector
+        }
+    }
+    step "`TestCustomServerSelectorFunction` checks that non-callable values raise `ValueError` and that `None` is accepted. With a real client, `find` commands go to the host that the selector chose, and four operations call a selector at least four times. With mock servers, the selector sees all servers, and the latency filter then leaves only the nearest one. A write selection with no writable server times out and never calls the selector." {
+        file "test/test_server_selection.py" { add class TestCustomServerSelectorFunction }
+    }
+}
+
+step "The last entry of `URI_VALIDATORS` gets a trailing comma. This has no effect on behavior." {
+    file "pymongo/common.py" {
+        replace { 'zlibcompressionlevel': validate_zlib_compression_level } => { 'zlibcompressionlevel': validate_zlib_compression_level, }
+    }
+}

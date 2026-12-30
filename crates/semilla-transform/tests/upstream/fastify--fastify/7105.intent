@@ -1,0 +1,11 @@
+step "Cover the array branch of `findPropertyNamesRef`, which the pull request reports as untested. A header schema puts a local `$ref` inside an array at `propertyNames.not.anyOf`. The test expects one `FSTSEC003` warning with `POST`, `/` and `#/definitions/denied`." {
+    file "test/schema-validation.test.js" {
+        add { test('header schema detects a $ref inside propertyNames nested in an array', …) }
+    }
+}
+
+step "Cover the non-string case of `propertyNames` `enum` lowercasing, which the pull request reports as untested. The `not.enum` deny-list holds `'X-Debug-Override'`, `42` and `null`. The app must become ready, so `42` and `null` must not cause an error. The test expects status 400 for an `X-Debug-Override` header and 200 for `X-Other`." {
+    file "test/schema-validation.test.js" {
+        add { test('header schema propertyNames: non-string enum items are left untouched', …) }
+    }
+}

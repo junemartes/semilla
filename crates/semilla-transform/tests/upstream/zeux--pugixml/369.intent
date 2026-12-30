@@ -1,0 +1,178 @@
+step "The XPath parser gets a depth limit and a counter to stop deep queries from overflowing the C stack. Before, the parser had no such limit. A query over the limit now fails with `Exceeded maximum allowed query depth`." {
+    step "The limit is 1024. A build can set a different value with `PUGIXML_XPATH_DEPTH_LIMIT`." {
+        file "src/pugixml.cpp" {
+            replace { struct xpath_parser { $..body }; } => {
+	static const size_t xpath_ast_depth_limit =
+	#ifdef PUGIXML_XPATH_DEPTH_LIMIT
+		PUGIXML_XPATH_DEPTH_LIMIT
+	#else
+		1024
+	#endif
+		;
+
+	struct xpath_parser
+	{
+		$..body
+	};
+            }
+        }
+        file "src/pugiconfig.hpp" {
+            comment "Uncomment this to switch to header-only version" => "// Tune this constant to adjust max nesting for XPath queries\n// #define PUGIXML_XPATH_DEPTH_LIMIT 1024\n\n// Uncomment this to switch to header-only version\n// #define PUGIXML_HEADER_ONLY"
+        }
+    }
+    step "Each parser starts with a depth of 0. `error_rec` reports the new error." {
+        file "src/pugixml.cpp" {
+            in struct xpath_parser {
+                replace { char_t _scratch[32]; } => {
+                    char_t _scratch[32];
+
+                    size_t _depth;
+                }
+                replace { void* alloc_node() { return $value; } } => {
+                    xpath_ast_node* error_rec()
+                    {
+                        return error("Exceeded maximum allowed query depth");
+                    }
+
+                    void* alloc_node()
+                    {
+                        return $value;
+                    }
+                }
+                replace { _result(result) } => { _result(result), _depth(0) }
+            }
+        }
+    }
+}
+
+step "Each `parse_expression` call now adds one level until it returns. This limits nested parentheses, nested function calls, repeated unary minus and nested predicates. A nested predicate costs two levels, because the predicate also counts." {
+    file "src/pugixml.cpp" {
+        in fn parse_expression {
+            replace { xpath_ast_node* n = parse_path_or_unary_expression(); } => {
+                size_t old_depth = _depth;
+
+                if (++_depth > xpath_ast_depth_limit)
+                    return error_rec();
+
+                xpath_ast_node* n = parse_path_or_unary_expression();
+            }
+            replace { return parse_expression_rec(n, limit); } => {
+                n = parse_expression_rec(n, limit);
+                _depth = old_depth;
+                return n;
+            }
+        }
+    }
+}
+
+step "A flat chain can also build a deep tree without deep parser recursion, so the parser now counts each link. A valid query with a long enough chain now fails. Function arguments stay uncounted, although `optimize` recurses once for each argument of a long `concat(…)`. The count also drops after parentheses, so nested chains can still build a tree much deeper than the limit." {
+    step "Each binary operator adds one level, including `|`. The count drops only when the enclosing `parse_expression` call ends." {
+        file "src/pugixml.cpp" {
+            in fn parse_expression_rec {
+                replace { _lexer.next(); xpath_ast_node* rhs = parse_path_or_unary_expression(); } => {
+                    _lexer.next();
+
+                    if (++_depth > xpath_ast_depth_limit)
+                        return error_rec();
+
+                    xpath_ast_node* rhs = parse_path_or_unary_expression();
+                }
+            }
+        }
+    }
+    step "Each predicate after a primary expression adds one level. The old depth comes back after the last predicate." {
+        file "src/pugixml.cpp" {
+            in fn parse_filter_expression {
+                replace { while (_lexer.current() == lex_open_square_brace) { _lexer.next(); $..loop } } => {
+                    size_t old_depth = _depth;
+
+                    while (_lexer.current() == lex_open_square_brace)
+                    {
+                        _lexer.next();
+
+                        if (++_depth > xpath_ast_depth_limit)
+                            return error_rec();
+
+                        $..loop
+                    }
+                }
+                replace { return n; } => {
+                    _depth = old_depth;
+
+                    return n;
+                }
+            }
+        }
+    }
+    step "Each predicate of a location step adds one level. The old depth comes back after the last predicate of that step." {
+        file "src/pugixml.cpp" {
+            in fn parse_step {
+                replace { xpath_ast_node* last = 0; while (_lexer.current() == lex_open_square_brace) { _lexer.next(); $..loop } } => {
+                    size_t old_depth = _depth;
+
+                    xpath_ast_node* last = 0;
+
+                    while (_lexer.current() == lex_open_square_brace)
+                    {
+                        _lexer.next();
+
+                        if (++_depth > xpath_ast_depth_limit)
+                            return error_rec();
+
+                        $..loop
+                    }
+                }
+                replace { return n; } => {
+                    _depth = old_depth;
+
+                    return n;
+                }
+            }
+        }
+    }
+    step "Each `/` or `//` after the first step adds one level. A `//` counts once, although it adds two step nodes." {
+        file "src/pugixml.cpp" {
+            in fn parse_relative_location_path {
+                replace { while (_lexer.current() == lex_slash || _lexer.current() == lex_double_slash) { lexeme_t l = _lexer.current(); _lexer.next(); $..loop } } => {
+                    size_t old_depth = _depth;
+
+                    while (_lexer.current() == lex_slash || _lexer.current() == lex_double_slash)
+                    {
+                        lexeme_t l = _lexer.current();
+                        _lexer.next();
+
+                        if (++_depth > xpath_ast_depth_limit)
+                            return error_rec();
+
+                        $..loop
+                    }
+                }
+                replace { return n; } => {
+                    _depth = old_depth;
+
+                    return n;
+                }
+            }
+        }
+    }
+}
+
+step "After a successful parse, an assert checks that the depth is back to 0." {
+    file "src/pugixml.cpp" {
+        in fn parse {
+            replace { xpath_ast_node* n = parse_expression(); if (!n) return 0; } => {
+                xpath_ast_node* n = parse_expression();
+                if (!n) return 0;
+
+                assert(_depth == 0);
+            }
+        }
+    }
+}
+
+step "A new test checks that five kinds of query fail with a repeat count of 1500: nested parentheses, predicates on a filter expression, predicates on a step, path steps and `+` operators. The new helper `rep` builds the repeated text." {
+    file "tests/test_xpath_parse.cpp" {
+        add fn rep after { TEST(xpath_parse_oom_propagation) { … } }
+        add { TEST(xpath_parse_depth_limit) { … } } after { TEST(xpath_parse_oom_propagation) { … } }
+    }
+}

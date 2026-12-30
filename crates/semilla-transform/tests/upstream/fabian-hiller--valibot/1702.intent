@@ -1,0 +1,30 @@
+step "With `abortEarly` enabled, `checkItems` now stops after it adds the issue for the first invalid item. Before, it added one issue for each invalid item. It no longer calls the requirement for later items. Without `abortEarly`, also with only `abortPipeEarly`, it still checks each item." {
+    file "library/src/actions/checkItems/checkItems.ts" {
+        in fn checkItems {
+            add { if (config.abortEarly) { break; } } after { _addIssue(…); }
+        }
+    }
+}
+
+step "With `abortEarly` enabled, `checkItemsAsync` now adds an issue only for the invalid item with the lowest index. `Promise.all` still runs the requirement for all items before this loop starts. Thus the change limits the issues, but it saves no requirement calls." {
+    file "library/src/actions/checkItems/checkItemsAsync.ts" {
+        in fn checkItemsAsync {
+            add { if (config.abortEarly) { break; } } after { _addIssue(…); }
+        }
+    }
+}
+
+step "A new test for each action runs `[-12, 345, 6, 10]` with `abortEarly: true`. It expects one issue, for `-12` at index 0, although `6` is also invalid. The expected dataset stays typed and keeps the input as its value." {
+    file "library/src/actions/checkItems/checkItems.test.ts" {
+        add { test('with abort early', …); } after { test('for invalid content', …); }
+    }
+    file "library/src/actions/checkItems/checkItemsAsync.test.ts" {
+        add { test('with abort early', …); } after { test('for invalid content', …); }
+    }
+}
+
+step "The changelog announces the fix for both actions under pull request #1702." {
+    file "library/CHANGELOG.md" changed {
+        insert "- Fix `checkItems` and `checkItemsAsync` actions to stop adding issues after the first invalid item when `abortEarly` is enabled (pull request #1702)\n" before "- Fix `hexadecimal` and `octal`"
+    }
+}

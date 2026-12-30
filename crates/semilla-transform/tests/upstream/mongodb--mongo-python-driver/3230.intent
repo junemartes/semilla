@@ -1,0 +1,280 @@
+step "Generate the sync files in `.synchro-staging` instead of directly in the working tree. Before, a run that failed after generation started left rewritten files in `pymongo/synchronous`, `gridfs/synchronous`, and `test`. Now `main` copies files out of the staging area only after generation and ruff succeed." {
+    step "`prepare_staging` deletes an old staging area and creates it again with the three output folders. It copies `pyproject.toml` there, so ruff applies the same per-file ignores as at the repo root. It also inserts `isort.known-first-party` after the `isort.required-imports` line. If that line is missing, it prints a warning to stderr and continues without the insertion." {
+        file "tools/synchro.py" {
+            add { import shutil }
+            add const STAGING
+            add fn prepare_staging
+        }
+    }
+    step "The part of `main` after the ruff check of the async sources now runs in a `try`. The `finally` deletes the staging area after success, an exception, or `sys.exit`." {
+        file "tools/synchro.py" {
+            in fn main {
+                wrap { generated_pymongo = … Path(MANIFEST).write_text(…) } => {
+                    try:
+                        prepare_staging()
+                        …
+                    finally:
+                        shutil.rmtree(STAGING, ignore_errors=True)
+                }
+            }
+        }
+    }
+    step "`main` computes the destination names first and derives one staged name from each of them. `generated_names` replaces two variables that held the same list." {
+        file "tools/synchro.py" {
+            in fn main {
+                comment "Derive generated output paths directly" => ""
+                replace { docstring_translate_files = generated_pymongo + generated_gridfs + generated_tests } => { generated_names = generated_pymongo + generated_gridfs + generated_tests }
+                remove { generated_files = … }
+                add { staged_pymongo = … staged_names = staged_pymongo + staged_gridfs + staged_tests } after { docstring_translate_files = … }
+            }
+        }
+    }
+    step "The three `unasync_directory` calls run after the names exist and write below the staging area. Their sources and replacements stay the same." {
+        file "tools/synchro.py" {
+            in fn main {
+                move { unasync_directory(filtered_async, …) … unasync_directory(filtered_tests, …) } to before { process_files(…) } {
+                    replace { _pymongo_dest_base } => { f"{STAGING}/{_pymongo_dest_base[2:]}" }
+                    replace { _gridfs_dest_base } => { f"{STAGING}/{_gridfs_dest_base[2:]}" }
+                    replace { _test_dest_base } => { f"{STAGING}/{_test_dest_base[2:]}" }
+                }
+            }
+        }
+    }
+    step "`process_files` changes the staged files in place. As before, the docstring translation list has all files, and the import translation list has only the tests." {
+        file "tools/synchro.py" {
+            in fn main {
+                replace { process_files(generated_pymongo + generated_gridfs + generated_tests, docstring_translate_files, generated_tests) } => { process_files(staged_names, staged_names, staged_tests) }
+            }
+        }
+    }
+}
+
+step "Generate a sync test only when its counterpart already exists in `test/`. The old code had the same `is_file` filter, but it ran after `unasync_directory` had written the file. So the filter always passed, and a new async test created a new file in `test/`. Now the filter sees the tree before anything is copied, so such a test gets no sync file." {
+    file "tools/synchro.py" {
+        add {
+            def mirrored_test_files(filtered_tests: list[str]) -> list[str]:
+                """Return the generated test paths for the given async test files.
+
+                A test file is mirrored only when its synchronous counterpart already
+                exists in ``test/``.
+                """
+                return $paths
+        } {
+            move { [_test_dest_base + Path(f).name for f in filtered_tests if (Path(_test_dest_base) / Path(f).name).is_file()] } to $paths
+        }
+        in fn main {
+            replace { generated_tests = $old } => { generated_tests = mirrored_test_files(filtered_tests) }
+        }
+    }
+}
+
+step "Fail the hook when ruff fails on the generated output, also outside CI. Before, a local run ignored the exit code of both ruff commands and continued." {
+    step "Both commands now run on the staged files with `check=True`. A failure prints a message that asks for a fix in the async source and exits with code 1. No file is copied before that point." {
+        file "tools/synchro.py" {
+            in fn main {
+                replace { if generated_files: $..body } => {
+                    if staged_names:
+                        try:
+                            $..body
+                        except subprocess.CalledProcessError:
+                            print(
+                                "Synchro: ruff failed on the generated sync output. Fix the error in "
+                                "the corresponding async source file and run the synchro hook again; "
+                                "the working tree was left unchanged.",
+                                file=sys.stderr,
+                            )
+                            sys.exit(1)
+                }
+                replace { "check", *generated_files, "--fix", *ruff_extra } => { "check", *staged_names, "--fix" }
+                replace { "format", *generated_files, *ruff_extra } => { "format", *staged_names }
+                rewrite { check=is_ci } => { check=True }
+            }
+        }
+    }
+    step "Local runs no longer pass `--silent` to ruff, so its diagnostics are visible. This also applies to the earlier check of the async sources, which already stopped the hook on a failure." {
+        file "tools/synchro.py" {
+            in fn main {
+                remove { ruff_extra = … }
+                replace { "check", *async_sources, *ruff_extra } => { "check", *async_sources }
+            }
+        }
+    }
+}
+
+step "Copy only the generated files whose bytes differ from the working tree, and undo the copies when a later one fails. An identical file is not written, so its modification time stays the same." {
+    step "For each changed file, `copy_changed_files` tries to back up an existing destination, then renames a `.synchro-tmp` sibling over it. On any exception, also Ctrl-C, it restores the written files in reverse order and raises the exception again. If one restore fails, it prints a warning and continues, so that file keeps the new content. If a separate `.synchro-backup` file from an earlier run exists for an existing destination that must change, the function raises `OSError`." {
+        file "tools/synchro.py" { add fn copy_changed_files }
+    }
+    step "`main` pairs each staged file with its destination and passes the pairs to `copy_changed_files`. In CI it passes no manifest and no set of tracked files." {
+        file "tools/synchro.py" {
+            in fn main {
+                add { pairs = … changed = copy_changed_files(…) } after { if generated_files: … }
+            }
+        }
+    }
+}
+
+step "List only the files that need staging in `.synchro-modified`. Before, a successful run listed every generated file, and the `synchro-stage-files` hook staged all of them. An unchanged file that git tracks is no longer listed, even when it has unstaged edits." {
+    step "`git_tracked_files` asks `git ls-files` which destinations git tracks. An unchanged but untracked file is still listed, so a new module gets staged. If git fails, the result is `None` and unchanged files are not listed." {
+        file "tools/synchro.py" { add fn git_tracked_files }
+    }
+    step "`main` deletes the old manifest at its start, so a failed run leaves no list from an earlier run. If the deletion fails, `clear_manifest` only prints a warning and the old list stays." {
+        file "tools/synchro.py" {
+            add fn clear_manifest
+            in fn main { add { clear_manifest(Path(MANIFEST)) } }
+        }
+    }
+    step "`main` no longer writes the manifest itself. `copy_changed_files` writes it outside CI, and a failed write also rolls the copies back. A CI run now leaves no manifest." {
+        file "tools/synchro.py" {
+            in fn main { remove { Path(MANIFEST).write_text(…) } }
+        }
+    }
+}
+
+step "In CI, detect drift by comparing file contents instead of with `git diff`. The hook still leaves the new content in the working tree and exits with code 1. A sync file that is missing under `pymongo` or `gridfs` now also fails CI. The old `git diff` did not report it, because the generated file was untracked." {
+    file "tools/synchro.py" {
+        in fn main {
+            step "CI now prints the count and the names of the changed files only. It prints no list when all files are current. Before, it always printed all generated files." {
+                add { changed_names = … } before { if is_ci and generated_files: result = $r; $..z }
+                remove {
+                    if is_ci and generated_files:
+                        print(f"Synchro generated {len(generated_files)} file(s):")
+                        …
+                }
+                replace {
+                    if is_ci and generated_files:
+                        result = subprocess.run(["git", "diff", "--name-only", "--", *generated_files], capture_output=True, text=True, check=True)
+                        if result.stdout.strip():
+                            $p
+                            for f in result.stdout.strip().splitlines():
+                                $q
+                            sys.exit(1)
+                } => {
+                    if is_ci and changed_names:
+                        print(f"Synchro generated {len(changed_names)} file(s):")
+                        for f in changed_names:
+                            $q
+                        $p
+                        sys.exit(1)
+                }
+            }
+        }
+    }
+}
+
+step "Ignore and document the new files of the hook." {
+    step "Git ignores the staging area and the backup and temporary files that `copy_changed_files` creates beside a destination." {
+        file ".gitignore" changed {
+            insert ".synchro-staging/\n*.synchro-backup\n*.synchro-tmp\n" after ".synchro-modified\n"
+        }
+    }
+    step "The contributor guide no longer says that a failed run can modify many files. It says that a failed run changes and stages nothing, and it sends ruff failures to the `pymongo/asynchronous` source. It also says to inspect and remove a leftover `.synchro-backup` file by hand. The guide does not name two exceptions: a failed restore, and a CI run that fails because of drift." {
+        file "CONTRIBUTING.md" changed {
+            replace "Sometimes, the `synchro` hook will fail and introduce changes many previously unmodified files. This is due to static\nPython errors, such as missing imports, incorrect syntax, or other fatal typos. To resolve these issues,\nrun `pre-commit run --all-files --hook-stage manual ruff` and fix all reported errors before running the `synchro`\nhook again.\n" => "The `synchro` hook stages the generated files and copies into the working tree only those whose content changed, so\na failed run leaves the working tree unchanged and stages nothing. If the hook reports a ruff failure on the\ngenerated output, fix the error in the corresponding `pymongo/asynchronous` source file and run the hook again. If\nit refuses to run because a `.synchro-backup` file holds an unrecovered original from a failed run, inspect and\nremove that file manually, then run the hook again.\n"
+        }
+    }
+}
+
+step "Test the copy, the rollback, the manifest, and the full hook in `tools/test_synchro.py`. Before, the file had only one smoke test." {
+    file "tools/test_synchro.py" {
+        step "The module imports `synchro` and `pytest` at run time. The smoke test keeps its assertions, and it now also replaces `prepare_staging` and `copy_changed_files` with mocks." {
+            step "The imports and the module docstring change." {
+                doc file "tools/test_synchro.py"
+                add { import subprocess }
+                remove { from typing import TYPE_CHECKING }
+                replace { if TYPE_CHECKING: import pytest } => { import pytest }
+                add { import synchro }
+            }
+            in fn test_synchro {
+                replace { patch("synchro.process_files"), } => { patch("synchro.process_files"), patch("synchro.prepare_staging"), patch("synchro.copy_changed_files", return_value=[]), }
+            }
+        }
+        step "The copy tests check which destinations are written and reported." {
+            step "An identical destination is not reported and keeps its modification time." {
+                add fn test_copy_changed_files_skips_identical
+            }
+            step "A different destination gets the new bytes, and no backup file remains." {
+                add fn test_copy_changed_files_updates_differing
+            }
+            step "A missing destination is created together with its parent folder." {
+                add fn test_copy_changed_files_creates_missing_dest
+            }
+        }
+        step "The rollback tests make a copy fail and check that the original bytes come back." {
+            step "A failed `mkdir` for the second file restores the first file and removes an old manifest." {
+                add fn test_copy_changed_files_rolls_back_on_failure
+            }
+            step "Without any backup on disk, the last written file is restored first. The test simulates a full disk that needs this order." {
+                add fn test_copy_changed_files_rollback_restores_in_reverse_order
+            }
+            step "A write that stops after partial bytes leaves both destinations with the old content. No temporary or backup file remains." {
+                add fn test_copy_changed_files_failing_write_leaves_dest_unchanged
+            }
+            step "A `KeyboardInterrupt` directly after the second rename restores both files." {
+                add fn test_copy_changed_files_interrupt_after_replace_rolls_back
+            }
+        }
+        step "The backup tests check what remains when a restore or a cleanup fails." {
+            step "If the restore from a backup fails, the destination keeps the new bytes and the backup keeps the original." {
+                add fn test_copy_changed_files_failed_restore_keeps_backup
+            }
+            step "A backup from an earlier run stops the copy with `OSError`. The destination and the backup stay as they are." {
+                add fn test_copy_changed_files_unrecovered_backup_blocks_publication
+            }
+            step "If the backup cannot be deleted after a successful copy, the run succeeds with a warning on stderr." {
+                add fn test_copy_changed_files_backup_cleanup_failure_is_not_fatal
+            }
+            step "Without a backup on disk, a failed restore leaves the complete new content and no temporary file." {
+                add fn test_copy_changed_files_failed_fallback_restore_is_clean
+            }
+        }
+        step "The manifest tests check the staging list." {
+            step "An unchanged untracked file is listed as `./dest.py` but is not written or reported." {
+                add fn test_copy_changed_files_manifests_untracked_unchanged
+            }
+            step "A failed manifest write restores the destination and leaves no manifest." {
+                add fn test_copy_changed_files_manifest_failure_rolls_back
+            }
+        }
+        step "The tests of `main` run the real generation in a small temporary tree. They replace `subprocess.run`, so neither ruff nor git runs." {
+            step "`setup_tree` creates one async source, points the file lists of `synchro` at it, and unsets `CI`." {
+                add const ASYNC_SOURCE
+                add const SYNC_SOURCE
+                add fn setup_tree
+            }
+            step "Outside CI, only changed files are written and listed." {
+                step "A run with a current sync file writes an empty manifest and leaves the file alone." {
+                    add fn test_noop_run_leaves_tree_unchanged
+                }
+                step "A stale sync file is regenerated and is the only entry of the manifest." {
+                    add fn test_regenerated_file_is_copied_and_manifested
+                }
+                step "An async test with no counterpart creates no file in `test/`." {
+                    add fn test_async_test_without_counterpart_is_not_mirrored
+                }
+            }
+            step "Failures and drift exit with code 1." {
+                step "A ruff failure on the generated output keeps the stale sync file. It leaves no manifest and no staging area." {
+                    add fn test_ruff_failure_leaves_tree_unchanged
+                }
+                step "No ruff command of a local run contains `--silent`." {
+                    add fn test_ruff_commands_keep_diagnostics_visible
+                }
+                step "With `CI` set, a stale sync file is updated and the hook then exits with code 1." {
+                    add fn test_ci_reports_drift
+                }
+            }
+        }
+        step "The helper tests call the new functions directly." {
+            step "Of two async tests, `mirrored_test_files` returns only the one with a counterpart in `test/`." {
+                add fn test_mirrored_test_files_requires_sync_counterpart
+            }
+            step "The staged `pyproject.toml` contains the first-party package list and keeps `isort.required-imports`." {
+                add fn test_prepare_staging_pins_first_party_packages
+            }
+            step "An empty `pyproject.toml` gets no package list, and stderr shows the warning." {
+                add fn test_prepare_staging_warns_when_anchor_missing
+            }
+        }
+    }
+}

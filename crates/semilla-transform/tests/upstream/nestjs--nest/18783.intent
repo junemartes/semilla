@@ -1,0 +1,32 @@
+step "`KafkaRequestSerializer.encode()` now sends a class instance with a custom `toString()` as JSON when its `toJSON()` returns an object or array. Before, it sent the `toString()` text, for example the inspect text of a Mongoose document. This applies to message values and to message keys. Numbers and booleans also reach the new code, but keep their text unless their prototype has a `toJSON`." {
+    file "packages/microservices/serializers/kafka-request.serializer.ts" {
+        step "Import `isFunction` to test for a `toJSON` method." {
+            in use "@nestjs/common/internal" { add { isFunction } }
+        }
+        step "Plain objects, arrays and default-`toString` objects still go directly to `JSON.stringify`. Other non-nil values, except strings and Buffers, call `toJSON('')` if present, else keep the `toString()` text, as do primitive or `null` results. `JSON.stringify` calls `toJSON` again on a returned object that has one, so `return this` runs it twice. Errors from `toJSON` or from stringifying its result now reach the caller." {
+            in fn encode {
+                replace { return $cond ? $keep1 : value.toString(); } => {
+                    if ($cond) {
+                        return $keep1;
+                    }
+                    const json = isFunction(value.toJSON) ? value.toJSON('') : undefined;
+                    return isObject(json) ? JSON.stringify(json) : value.toString();
+                }
+            }
+        }
+    }
+}
+
+step "The specs cover the new `toJSON` path and keep the `toString()` text for a `Date`." {
+    file "packages/microservices/test/serializers/kafka-request.serializer.spec.ts" {
+        step "A new `date` spec expects `new Date(0)` to be sent as its `toString()` text, as before." {
+            add { it('date', …); }
+        }
+        step "A `DocumentLike` class has a fixed `toString()`, and its `constructor` sets what `toJSON()` returns. An object or array result is sent as JSON, also with a nested `Date` as an ISO string. A string or `null` result keeps the `toString()` text. Other specs check one `toJSON('')` call, JSON for both key and value, and a `KafkaParser` round trip." {
+            add { describe('serialize an object with .toString() and .toJSON()', …); }
+        }
+        step "The round trip spec imports `KafkaParser`." {
+            add { import { KafkaParser } from '../../helpers/kafka-parser.js'; }
+        }
+    }
+}

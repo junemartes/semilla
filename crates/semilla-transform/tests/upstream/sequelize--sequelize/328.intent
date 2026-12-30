@@ -1,0 +1,11 @@
+step "A MySQL select with both `options.group` and `options.order` now puts `GROUP BY` before `ORDER BY`. Before, `ORDER BY` came first and broke the SQL. SQLite uses the same `selectQuery`, so it changes too. The Postgres generator still puts `ORDER BY` first." {
+    file "lib/dialects/mysql/query-generator.js" {
+        move { if(options.order) { … } } to after { if(options.group) { … } }
+    }
+}
+
+step "A new MySQL `selectQuery` test case passes group `name` and order `id DESC`. It expects `GROUP BY` with the quoted name, then `ORDER BY id DESC`." {
+    file "spec-jasmine/mysql/query-generator.spec.js" {
+        add { { arguments: ['myTable', {group: "name", order: "id DESC"}], … } }
+    }
+}

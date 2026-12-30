@@ -1,0 +1,22 @@
+step "`baseOrderBy` used `isArrayLike` without an import. So each `orderBy` call with a non-nullish collection threw a `ReferenceError`. The new import fixes this." {
+    file ".internal/baseOrderBy.js" {
+        add { import isArrayLike from '../isArrayLike.js' }
+    }
+}
+step "`isIterateeCall` used `eq` without an import, so a call that reached the comparison threw a `ReferenceError`. It now returns the result of `eq(object[index], value)`. `merge` and `mergeWith` reach this function when their third source argument is truthy." {
+    file ".internal/isIterateeCall.js" {
+        add { import eq from '../eq.js' }
+    }
+}
+step "A lint comment declares `globalThis` and `self` as globals in `root.js`. The code that finds the global object stays the same." {
+    file ".internal/root.js" {
+        add comment "/* global globalThis, self */" before { import freeGlobal from './freeGlobal.js' }
+    }
+}
+step "Lint style edits keep the behavior the same. In `findLast`, the wrapper for object collections now has parentheses around its `key` parameter. The other edits change only semicolons, spaces, a trailing comma, and a final newline." {
+    file "findLast.js" {
+        in fn findLast {
+            replace { key => $b } => { (key) => $b }
+        }
+    }
+}

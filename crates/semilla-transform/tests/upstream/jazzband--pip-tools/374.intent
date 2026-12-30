@@ -1,0 +1,139 @@
+step "pip-tools no longer refuses to run on pip 8.1.2 or later. Before, `assert_compatible_pip_version` printed a downgrade message and exited with status 4. The check for a too old pip stays." {
+    file "piptools/utils.py" {
+        in fn assert_compatible_pip_version {
+            remove { if pip_version_info >= (8, 1, 2): … }
+        }
+    }
+}
+
+step "Requirement names now come from helpers that accept both `pkg_resources` objects and `packaging` objects. pip 8.1.2 switched its requirements from the first library to the second. `compile.py` still reads `ireq.req.key` after it resolves. This change does not update it, so a `packaging` requirement without `key` fails there." {
+    step "`key_from_req` returns `req.key` when it exists, else `req.name.lower()`. Unlike `key`, the fallback does not turn `_` into `-`. On pip 8.1.2, such a name can therefore differ from the key of the installed distribution." {
+        file "piptools/utils.py" { add fn key_from_req }
+    }
+    step "`name_from_req` returns `project_name` when it exists, else `name`, so the case of the name stays." {
+        file "piptools/utils.py" { add fn name_from_req }
+    }
+    step "`format_requirement` without the specifier now also works for a `packaging` requirement." {
+        file "piptools/utils.py" {
+            in fn format_requirement { replace { ireq.req.project_name } => { name_from_req(ireq.req) } }
+        }
+    }
+    step "The resolver groups and sorts constraints by `key_from_req`." {
+        file "piptools/resolver.py" {
+            in use ".utils" { add { key_from_req } after { is_pinned_requirement } }
+            in fn _dep_key { replace { ireq.req.key } => { key_from_req(ireq.req) } }
+        }
+    }
+    step "pip-sync uses `key_from_req` for dependency trees, merging and the install/uninstall diff." {
+        file "piptools/sync.py" {
+            in use ".utils" { add { key_from_req } after { flat_map } }
+            in fn dependency_tree {
+                add { key = key_from_req(v) } before { if v.key in dependencies: … }
+                replace { if v.key in dependencies: $..body } => { if key in dependencies: $..body }
+                replace { dependencies.add(v.key) } => { dependencies.add(key) }
+                replace { dep_specifier.key } => { key_from_req(dep_specifier) }
+            }
+            in fn get_dists_to_ignore { replace { r.key } => { key_from_req(r) } }
+            in fn merge { replace { ireq.req.key } => { key_from_req(ireq.req) } }
+            in fn diff {
+                replace { r.req.key } => { key_from_req(r.req) }
+                replace { key = dist.key } => { key = key_from_req(dist) }
+                replace { to_uninstall.add(dist.key) } => { to_uninstall.add(key) }
+            }
+        }
+    }
+}
+
+step "`as_tuple` now returns the extras as a sorted tuple. Before, it returned `ireq.extras` unchanged. The dependency cache builds its key from this value, so the order of the extras in the key is now stable." {
+    file "piptools/utils.py" {
+        in fn as_tuple {
+            replace { name = ireq.req.key } => { name = key_from_req(ireq.req) }
+            replace { extras = ireq.extras } => { extras = tuple(sorted(ireq.extras)) }
+        }
+    }
+}
+
+step "When the resolver combines constraints, it converts both `extras` values to tuples before it joins them. This also works when `extras` is a set, which `+` cannot join." {
+    file "piptools/resolver.py" {
+        in fn _group_constraints {
+            replace { combined_ireq.extras + ireq.extras } => { tuple(combined_ireq.extras) + tuple(ireq.extras) }
+        }
+    }
+}
+
+step "To find new dependencies in a round, the resolver now compares summaries instead of the requirement objects." {
+    step "`RequirementSummary` makes two requirements equal when their key, specifier text and sorted extras are equal. The specifier text comes from `specs` on old pip, else from `specifier`. It does not include a URL or an environment marker." {
+        file "piptools/resolver.py" { add class RequirementSummary }
+    }
+    step "The round difference uses these summaries and sorts them by key. The debug line for a new dependency now prints the list of key, specifier and extras, not the requirement." {
+        file "piptools/resolver.py" {
+            in fn _resolve_one_round {
+                rewrite { {t.req for t in $s} } => { {RequirementSummary(t.req) for t in $s} }
+                text "the underlying Requirement objects" => "RequirementSummary objects"
+                replace { req.key } => { key_from_req(req.req) }
+            }
+        }
+    }
+}
+
+step "The check of an existing pin in the local repository now has code for both pip versions." {
+    step "`ireq_satisfied_by_existing_pin` tests whether the pinned version fits the new requirement. It reads the version from `specs` on old pip, else from the first entry of `specifier`. On pip 8.1.2, it rejects a pre-release pin when the new specifier does not allow pre-releases." {
+        file "piptools/repositories/local.py" {
+            add {
+                def ireq_satisfied_by_existing_pin(ireq, existing_pin):
+                    …
+                    if hasattr(existing_pin.req, 'specs'):
+                        version = $a
+                        return version in ireq.req
+                    else:
+                        …
+            } {
+                move { existing_pin.req.specs[0][1] } to $a
+            }
+        }
+    }
+    step "`find_best_match` looks up the pin by `key_from_req` and returns it when the new function accepts it. `compile.py` still builds the pin table with `ireq.req.project_name.lower()`. On pip 8.1.2, a `packaging` requirement has no `project_name`, so a run without `--upgrade` still fails on a pinned output file." {
+        file "piptools/repositories/local.py" {
+            add { from piptools.utils import key_from_req } before { from .base import BaseRepository }
+            in fn find_best_match {
+                add { key = key_from_req(ireq.req) } before { existing_pin = … }
+                replace { ireq.req.project_name.lower() } => { key }
+                replace { existing_pin.req.specs[0][1] in ireq.req } => { ireq_satisfied_by_existing_pin(ireq, existing_pin) }
+            }
+        }
+    }
+}
+
+step "The test helpers and tests adapt to both requirement types and to the sorted extras of `as_tuple`." {
+    step "`FakeRepository.find_best_match` looks up the index and builds the result with `key_from_req`." {
+        file "tests/conftest.py" {
+            in use piptools.utils { add { key_from_req } after { as_tuple } }
+            in fn find_best_match {
+                replace { self.index[ireq.req.key] } => { self.index[key_from_req(ireq.req)] }
+                replace { make_install_requirement(ireq.req.key, $v, $e) } => { make_install_requirement(key_from_req(ireq.req), $v, $e) }
+            }
+        }
+    }
+    step "`FakeRepository.get_dependencies` adds the empty extra to the sorted tuple from `as_tuple`, not to `ireq.extras`." {
+        file "tests/conftest.py" {
+            in fn get_dependencies { replace { extras = ireq.extras + ("",) } => { extras += ("",) } }
+        }
+    }
+    step "`FakeInstalledDistribution` sets its `key` with `key_from_req`." {
+        file "tests/conftest.py" {
+            in class FakeInstalledDistribution { replace { self.req.key } => { key_from_req(self.req) } }
+        }
+    }
+    step "`test_no_upgrades` stores each existing pin under `name_from_req`, which keeps the case as `project_name` did." {
+        file "tests/test_minimal_upgrade.py" {
+            add { from piptools.utils import name_from_req } after { from piptools.repositories import LocalRequirementsRepository }
+            in fn test_no_upgrades { replace { ireq.req.project_name } => { name_from_req(ireq.req) } }
+        }
+    }
+}
+
+step "A second blank line before `test_trusted_host` fixes a flake8 failure." {
+    file "tests/test_cli.py" changed {
+        insert "\n" before "def test_trusted_host("
+    }
+}

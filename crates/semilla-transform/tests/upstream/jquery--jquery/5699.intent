@@ -1,0 +1,75 @@
+step "The external test scripts report to a global callback and no longer call `QUnit.assert.ok` themselves. Each call passes the same message as before. The test can then count the runs. The two nomodule scripts no longer assert that `QUnit.isIE` is true." {
+    step "The two outer scripts call `outerExternalCallback`. A `global` comment declares that name." {
+        file "test/data/module.js" {
+            replace { QUnit.assert.ok( true, "evaluated: module with src" ) } => { outerExternalCallback( "evaluated: module with src" ) }
+            add comment "/* global outerExternalCallback */" before { QUnit.assert.ok( … ); }
+        }
+        file "test/data/nomodule.js" {
+            replace { QUnit.assert.ok( QUnit.isIE, "evaluated: nomodule script with src" ) } => { outerExternalCallback( "evaluated: nomodule script with src" ) }
+            add comment "/* global outerExternalCallback */" before { QUnit.assert.ok( … ); }
+        }
+    }
+    step "The two inner scripts call `innerExternalCallback`. A `global` comment declares that name." {
+        file "test/data/inner_module.js" {
+            replace { QUnit.assert.ok( true, "evaluated: inner module with src" ) } => { innerExternalCallback( "evaluated: inner module with src" ) }
+            add comment "/* global innerExternalCallback */" before { QUnit.assert.ok( … ); }
+        }
+        file "test/data/inner_nomodule.js" {
+            replace { QUnit.assert.ok( QUnit.isIE, "evaluated: inner nomodule script with src" ) } => { innerExternalCallback( "evaluated: inner nomodule script with src" ) }
+            add comment "/* global innerExternalCallback */" before { QUnit.assert.ok( … ); }
+        }
+    }
+}
+
+step "The module and nomodule tests now share a new `setup` helper, which counts script runs through four global callbacks. It checks the counts as soon as all expected scripts have run, or when the timeout ends. It does not check the counts again for a later run." {
+    file "test/unit/manipulation.js" {
+        step "A new function wraps the two tests, so `setup` stays local to them." {
+            wrap { QUnit.testUnlessIE( "html(script type module)", … ); QUnit.test( "html(script nomodule)", … ); } => {
+                ( function() {
+                    …
+                } )();
+            }
+        }
+        step "Each callback counts its call and asserts its message, if it has one. `setup` asserts that all four counts equal `expectedCount`, which defaults to 1. It does this once, then clears the timer and calls `done`. With an `expectedCount` of 0, only the timeout starts this check." {
+            add fn setup before { QUnit.testUnlessIE( "html(script type module)", … ); }
+        }
+    }
+}
+
+step "The module test gets up to 5 seconds instead of a fixed 1 second, to reduce flakiness. It finishes as soon as all four scripts have run." {
+    file "test/unit/manipulation.js" {
+        step "The test calls `setup` with a timeout of 5000 ms. The expected assertions go from 4 to 8, because of the four new count checks." {
+            add { setup( { …, timeout: 5000 } ); } before { $fixture.html( [ "<script type='module'>QUnit.assert.ok( true, 'evaluated: module' );</script>", … ].join( "" ) ); }
+            in stmt { QUnit.testUnlessIE( "html(script type module)", … ) } {
+                replace { assert.expect( 4 ) } => { assert.expect( 8 ) }
+            }
+        }
+        step "The two inline scripts call `outerInlineCallback` and `innerInlineCallback` instead of `QUnit.assert.ok`." {
+            replace { "<script type='module'>QUnit.assert.ok( true, 'evaluated: module' );</script>" } => { "<script type='module'>outerInlineCallback( 'evaluated: module' );</script>" }
+            replace { "<script type='module'>QUnit.assert.ok( true, 'evaluated: inner module' );</script>" } => { "<script type='module'>innerInlineCallback( 'evaluated: inner module' );</script>" }
+        }
+        step "The test no longer calls `done` from its own 1000 ms timer. `setup` now calls it." {
+            in stmt { QUnit.testUnlessIE( "html(script type module)", … ) } {
+                remove { setTimeout( … ); }
+            }
+        }
+    }
+}
+
+step "The nomodule test now checks run counts in all browsers. IE expects each of the four scripts to run once. Other browsers expect no runs, so their check always waits 1 second." {
+    file "test/unit/manipulation.js" {
+        step "The test calls `setup` with a 1000 ms timeout and an `expectedCount` of 1 in IE, else 0. Expected assertions go from 4 to 8 in IE, and from 0 to 4 elsewhere." {
+            add { setup( { …, timeout: 1000, … } ); } before { $fixture.html( [ "<script nomodule>QUnit.assert.ok( QUnit.isIE, 'evaluated: nomodule script' );</script>", … ].join( "" ) ); }
+            replace { $ie ? 4 : 0 } => { $ie ? 8 : 4 }
+        }
+        step "The inline scripts call the inline callbacks. They no longer assert `QUnit.isIE`, so the counts now detect a run in the wrong browser." {
+            replace { "<script nomodule>QUnit.assert.ok( QUnit.isIE, 'evaluated: nomodule script' );</script>" } => { "<script nomodule>outerInlineCallback( 'evaluated: nomodule script' );</script>" }
+            replace { "<script nomodule>QUnit.assert.ok( QUnit.isIE, 'evaluated: inner nomodule script' );</script>" } => { "<script nomodule>innerInlineCallback( 'evaluated: inner nomodule script' );</script>" }
+        }
+        step "The test no longer calls `done` from its own timer. `setup` now calls it." {
+            in stmt { QUnit.test( "html(script nomodule)", … ) } {
+                remove { setTimeout( … ); }
+            }
+        }
+    }
+}

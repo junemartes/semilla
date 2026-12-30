@@ -1,0 +1,34 @@
+step "`res.location` now resolves a URL that starts with `.` against the full request path. Before, it used `req.path`, which drops the mount path, so a mounted app redirected to a wrong location." {
+    file "lib/response.js" {
+        step "The base is `req.originalUrl` without its query string. A `/` goes between the base and the URL only when the base does not end with `/`. Before, a `req.path` of `/` gave a location with a leading `//`, for example `//./index`." {
+            replace { url = req.path + '/' + url; } => {
+                path = req.originalUrl.split('?')[0]
+                url = path + ('/' == path[path.length - 1] ? '' : '/') + url;
+            }
+        }
+        step "`app.path()` now runs only for a relative URL that starts with neither `.` nor `/`. The result for such a URL stays the same." {
+            replace { var path = app.path(); } => { var path }
+            add { path = app.path(); } before { url = path + '/' + url; }
+        }
+    }
+}
+
+step "New tests check `res.redirect('./index')` in apps mounted up to three levels deep." {
+    file "test/res.redirect.js" {
+        step "One test checks that the root redirect does not start with `//`. Another expects the full mount path plus `/./index` at depths one to three. A third expects the same for two sub-apps mounted again directly on the root. In the last two tests, only the last request calls `done`, so the tests do not wait for the other assertions." {
+            add { describe('responses redirected to dotted relative paths', …) }
+        }
+    }
+}
+
+step "The signed cookie tests now build the expected JSON with the app's `json replacer` and `json spaces` settings. The expected text thus uses the same serialization as `res.send`, also when these settings are set." {
+    file "test/req.signedCookies.js" {
+        in stmt { it('should return a signed JSON cookie', …) } {
+            add { var replacer = app.get('json replacer'), spaces = app.get('json spaces'); } before { app.use(express.cookieParser('secret')); }
+        }
+        in stmt { it('should return a signed cookie', …) } {
+            add { var replacer = app.get('json replacer'), spaces = app.get('json spaces'); } before { app.use(express.cookieParser('secret')); }
+        }
+        rewrite { JSON.stringify($value) } => { JSON.stringify($value, replacer, spaces) }
+    }
+}

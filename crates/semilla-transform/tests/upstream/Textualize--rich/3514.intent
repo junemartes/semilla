@@ -1,0 +1,45 @@
+step "The package metadata and the English README no longer present Python 3.7 as supported. `pyproject.toml` already requires Python 3.8 or later. The Polish README and `docs/source/introduction.rst` still name 3.7." {
+    step "The package no longer declares the Python 3.7 classifier, which PyPI shows as a supported version." {
+        file "pyproject.toml" changed {
+            delete "    \"Programming Language :: Python :: 3.7\",\n"
+        }
+    }
+    step "The README now states that Rich requires Python 3.8 or later, not 3.7." {
+        file "README.md" changed "Rich requires Python 3.7 or later." => "Rich requires Python 3.8 or later."
+    }
+}
+
+step "The project tools now select Python 3.8 as their oldest version." {
+    step "The default tox environment list no longer has `py37`." {
+        file "tox.ini" changed "py{37,38," => "py{38,"
+    }
+    step "The Read the Docs configuration changes `python.version` from 3.7 to 3.8." {
+        file ".readthedocs.yml" changed "version: 3.7" => "version: 3.8"
+    }
+}
+
+step "Remove the `importlib-metadata` development dependency, which applied only to Python below 3.8. `tests/test_syntax.py` and `docs/source/conf.py` keep their fallback import for those versions. `docs/requirements.txt` still lists the package." {
+    file "pyproject.toml" removed key "tool.poetry.dev-dependencies.importlib-metadata"
+}
+
+step "Remove the `skip_py37` test marker. It skipped tests only on Python 3.7, so the same tests run on Python 3.8 and later." {
+    step "`tests/test_inspect.py` drops the marker and its five uses." {
+        file "tests/test_inspect.py" {
+            remove const skip_py37
+            rewrite { @skip_py37 } => { }
+        }
+    }
+    step "`tests/test_pretty.py` drops the marker and its one use on `test_attrs_broken_310`." {
+        file "tests/test_pretty.py" {
+            remove const skip_py37
+            remove { @skip_py37 }
+        }
+    }
+    step "`tests/test_repr.py` drops the marker and its one use on `test_rich_repr_positional_only`. It also drops the `sys` import, which only the marker used." {
+        file "tests/test_repr.py" {
+            remove const skip_py37
+            remove { @skip_py37 }
+            remove { import sys }
+        }
+    }
+}

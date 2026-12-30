@@ -1,0 +1,10 @@
+step "Remove the duplicate `#include \"jv_dtoa.h\"` that followed `jv_alloc.h` in `jv_parse.c`. The first include of `jv_dtoa.h` stays, so the file keeps the same declarations. The header has an include guard, so the second include added nothing." {
+    file "src/jv_parse.c" {
+        replace {
+            #include "jv_alloc.h"
+            #include "jv_dtoa.h"
+        } => {
+            #include "jv_alloc.h"
+        }
+    }
+}

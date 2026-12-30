@@ -1,0 +1,10 @@
+step "Add the test file `url.test.ts` with two Vitest tests that import `z` from `zod/v4`. No library source changes." {
+    step "The `type inference` test does not use a URL schema. It asserts at type level that `z.infer` of `z.string().array()` is `string[]`." {
+        add file "packages/zod/src/v4/classic/tests/url.test.ts"
+    }
+    step "The `url regex` test parses `http://example.org/` with a URL schema that accepts only the hostname `example.com`. It expects the first issue to have `pattern` equal to the source of the hostname regex, `^example\\.com$`." {
+        file "packages/zod/src/v4/classic/tests/url.test.ts" {
+            add { test("url regex", …); }
+        }
+    }
+}

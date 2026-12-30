@@ -1,0 +1,305 @@
+step "Add three package variables for the initial connection, which tests can override." {
+    file "balancer/autosharding/internal/internal.go" {
+        step "`InitialConnectDelay` is 500 ms. The policy waits this long after a usable first result for a pick to start a connection." {
+            add { "time" }
+            add { InitialConnectDelay = 500 * time.Millisecond }
+        }
+        step "`AfterFunc` wraps `time.AfterFunc` and returns its `Stop` method. A test can replace it to control when the timer fires." {
+            add { AfterFunc = func(d time.Duration, f func()) (stop func() bool) { … } }
+        }
+        step "`RandIntN` is `rand.IntN` from `math/rand/v2`. A test can replace it to fix the choice of the endpoint." {
+            add { rand "math/rand/v2" }
+            add { RandIntN = rand.IntN }
+        }
+    }
+}
+
+step "Report CONNECTING instead of IDLE while no result from the autosharding client exists. RPCs stay queued as before. An IDLE report resets the failover timer of a parent priority policy, which delays failover." {
+    file "balancer/autosharding/autosharding.go" {
+        step "The new method `updateStateLocked` stores each reported state in the new field `state` before it calls the parent. `ExitIdle` reads this field later. The field starts as CONNECTING." {
+            add { state connectivity.State } after { closed bool }
+            add { state: connectivity.Connecting }
+            add fn updateStateLocked
+        }
+        in fn updateStateAndPickerLocked {
+            step "With no assignment and no error, the balancer reports CONNECTING with the same queueing picker. Before, it reported IDLE." {
+                replace {
+                    b.ClientConn.UpdateState(balancer.State{
+                        ConnectivityState: connectivity.Idle,
+                        Picker: $p,
+                    })
+                } => { b.updateStateLocked(connectivity.Connecting, $p) }
+            }
+            step "The two error branches still report TRANSIENT_FAILURE with the same error pickers. They now go through `updateStateLocked`." {
+                rewrite {
+                    b.ClientConn.UpdateState(balancer.State{
+                        ConnectivityState: connectivity.TransientFailure,
+                        Picker: $p,
+                    })
+                } => { b.updateStateLocked(connectivity.TransientFailure, $p) }
+            }
+            step "The last report still sends the aggregated state and a new picker. It also goes through `updateStateLocked`." {
+                inline let newPicker
+                replace {
+                    b.ClientConn.UpdateState(balancer.State{
+                        ConnectivityState: aggState,
+                        Picker: $p,
+                    })
+                } => { b.updateStateLocked(aggState, $p) }
+            }
+        }
+    }
+}
+
+step "Extract the aggregation rules into `computeAggregatedConnectivityStateLocked`. The rules and their order stay the same. `UpdateClientConnState` can now compute the state without a report." {
+    file "balancer/autosharding/autosharding.go" {
+        in fn updateStateAndPickerLocked {
+            move {
+                var nums [5]int
+                …
+                if nums[connectivity.Ready] > 0 { … } else if …
+            } => {
+                // Compute the aggregated connectivity state.
+                aggState := b.computeAggregatedConnectivityStateLocked();
+            } to fn computeAggregatedConnectivityStateLocked {
+                step "The loop only counts the states. It no longer records the IDLE endpoint with the lowest index." {
+                    remove { var firstIdle *endpointState }
+                    replace {
+                        s := es.connectivityState
+                        nums[s]++
+                    } => { nums[es.connectivityState]++ }
+                    remove { if s == connectivity.Idle { … } }
+                }
+                step "A `switch` that returns the state replaces the `if` chain that set `aggState`. TRANSIENT_FAILURE stays the default." {
+                    remove { aggState := connectivity.TransientFailure }
+                    replace {
+                        if $a {
+                            aggState = connectivity.Ready
+                        } else if $b {
+                            aggState = connectivity.TransientFailure
+                        } else if $c {
+                            aggState = connectivity.Connecting
+                        } else if $d {
+                            aggState = connectivity.Connecting
+                        } else if $e {
+                            aggState = connectivity.Idle
+                        }
+                    } => {
+                        switch {
+                        case $a:
+                            return connectivity.Ready
+                        case $b:
+                            return connectivity.TransientFailure
+                        case $c:
+                            return connectivity.Connecting
+                        case $d:
+                            return connectivity.Connecting
+                        case $e:
+                            return connectivity.Idle
+                        default:
+                            return connectivity.TransientFailure
+                        }
+                    }
+                }
+            }
+            comment "Compute the aggregated connectivity state of the" => ""
+        }
+    }
+}
+
+step "Start each connection attempt that no pick causes on a random IDLE endpoint. Before, the balancer used the IDLE endpoint with the lowest index. The random choice spreads the load when many clients connect at the same time." {
+    file "balancer/autosharding/autosharding.go" {
+        step "`connectToRandomIdleEndpointLocked` does nothing while an endpoint is CONNECTING, or when no IDLE endpoint has an `exitIdle` function. During a resolver update it only sets `pendingRandomConnect`. It returns true when an attempt starts or is already pending." {
+            add { "slices" }
+            add fn connectToRandomIdleEndpointLocked
+        }
+        step "While the aggregated state is CONNECTING or TRANSIENT_FAILURE, the balancer calls the new method. The check for a CONNECTING endpoint is now in that method." {
+            in fn updateStateAndPickerLocked {
+                replace {
+                    if nums[connectivity.Connecting] == 0 && firstIdle != nil && firstIdle.exitIdle != nil {
+                        firstIdle.exitIdle()
+                    }
+                } => { b.connectToRandomIdleEndpointLocked() }
+                text "to trigger a connection attempt on. - A119" => "at random to trigger a connection attempt on. - A119"
+            }
+        }
+        step "The field `pendingConnectEndpoint` remembers the chosen endpoint, because its `exitIdle` runs in a goroutine. A second call before the endpoint leaves IDLE does not choose another one." {
+            add { pendingConnectEndpoint *endpointState }
+            step "The balancer clears the field when the endpoint reports a state other than IDLE. `Close` clears it too." {
+                in fn UpdateState { add { if es == b.pendingConnectEndpoint && es.connectivityState != connectivity.Idle { … } } }
+                in fn Close { add { b.pendingConnectEndpoint = nil } }
+            }
+            step "A resolver update now keeps the `endpointState` object of a known hostname and changes only its index. Before, it copied the state into a new object. The pointer in `pendingConnectEndpoint` thus stays valid, and the balancer clears it when the endpoint is gone." {
+                in fn handleNewEndpointsLocked {
+                    add { pendingStillPresent := false }
+                    add { if !pendingStillPresent { … } }
+                    replace {
+                        $create
+                        // There is no need to preserve the child state from the previous
+                        // endpoint map, as the endpointsharding child balancer will report the
+                        // new child states in its UpdateState call inline when we call
+                        // UpdateClientConnState on it (which happens in our
+                        // UpdateClientConnState once we return from this method). This is
+                        // simply to decouple the autosharding balancer from the
+                        // endpointsharding child's implementation details.
+                        if oldEpState != nil {
+                            newEndpointMap[hostname].connectivityState = oldEpState.connectivityState
+                            newEndpointMap[hostname].picker = oldEpState.picker
+                            newEndpointMap[hostname].exitIdle = oldEpState.exitIdle
+                        }
+                    } => {
+                        if oldEpState != nil {
+                            oldEpState.index = idx
+                            newEndpointMap[hostname] = oldEpState
+                            if oldEpState == b.pendingConnectEndpoint {
+                                pendingStillPresent = true
+                            }
+                        } else {
+                            $create
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Start a timer when the first result is usable, so that a queued RPC can choose the first endpoint to connect. A usable result is an assignment, or an error with fallback enabled. While the timer runs, the balancer reports CONNECTING instead of IDLE." {
+    file "balancer/autosharding/autosharding.go" {
+        step "`initialConnectTimerStop` is nil when no timer runs. `stopInitialConnectTimerLocked` increments `initialConnectTimerGen`, so a callback of a stopped timer does nothing. A start does not increment it, although the field comment says so." {
+            add { initialConnectTimerStop func() bool }
+            add { initialConnectTimerGen int; }
+            add fn startInitialConnectTimerLocked
+            add fn stopInitialConnectTimerLocked
+        }
+        step "Both result callbacks call `handleAutoshardingResultLocked` instead of a direct picker update. They tell it whether the result is the first one." {
+            add { firstResult := b.assignment == nil && b.assignmentErr == nil }
+            in fn onAssignmentUpdate { replace { b.updateStateAndPickerLocked() } => { b.handleAutoshardingResultLocked(firstResult) } }
+            in fn onAssignmentError { replace { b.updateStateAndPickerLocked() } => { b.handleAutoshardingResultLocked(firstResult) } }
+            step "The new method starts the timer only for a first result that is usable, unless `ExitIdle` came before it. A first error with fallback disabled starts no timer. All later results only update the picker." {
+                add fn handleAutoshardingResultLocked
+            }
+        }
+        step "When the timer fires, the balancer connects to a random IDLE endpoint and does not start the timer again. Later updates report the aggregated state. An update before the endpoint reports CONNECTING can thus still report IDLE." {
+            add fn onInitialConnectTimer
+        }
+        step "While the timer runs and the aggregated state is IDLE, `updateStateAndPickerLocked` reports CONNECTING with a normal picker. It starts no connection. Any other aggregated state stops the timer." {
+            in fn updateStateAndPickerLocked {
+                step "The balancer now rebuilds the slice map before this check. The early return needs the current map for its picker." {
+                    move { if b.shouldRegenerateSliceMap { … } } to before { if aggState == connectivity.Connecting || aggState == connectivity.TransientFailure { … } }
+                }
+                add { if b.initialConnectTimerStop != nil { … } } before { if aggState == connectivity.Connecting || aggState == connectivity.TransientFailure { … } }
+            }
+        }
+        step "`clearInitialConnectLocked` stops the timer and drops recorded connect requests. It runs in `Close` and before each report of a resolver error, or of a client error with fallback disabled. A later assignment from the same client then follows the normal rules and can report IDLE." {
+            add fn clearInitialConnectLocked
+            in fn Close { add { b.clearInitialConnectLocked() } }
+            step "The two TRANSIENT_FAILURE branches call it before they report the state." {
+                in fn updateStateAndPickerLocked {
+                    in stmt { if b.lastResolverErr != nil } { add { b.clearInitialConnectLocked() } before { b.ClientConn.UpdateState(…) } }
+                    in stmt { if b.assignmentErr != nil && } { add { b.clearInitialConnectLocked() } before { b.ClientConn.UpdateState(…) } }
+                }
+            }
+        }
+    }
+}
+
+step "Make `ExitIdle` start a connection to a random IDLE endpoint. Before, it did nothing." {
+    file "balancer/autosharding/autosharding.go" {
+        step "`ExitIdle` does nothing after `Close`. Else it calls `exitIdleLocked`. While the timer runs, that method stops the timer and connects at once. With no timer, it connects only when the last reported state is IDLE." {
+            replace fn ExitIdle
+            add fn exitIdleLocked
+        }
+        step "Before the first result, `ExitIdle` only sets `seenExitIdle`. A usable first result then starts the connection with no timer and no picker update. `handleAutoshardingResultLocked` ignores whether an attempt started: with no IDLE endpoint, the queueing picker stays until a later update." {
+            in struct autoshardingBalancer {
+                add {
+                    seenExitIdle bool;
+                }
+            }
+        }
+        step "A connect request during a resolver update waits in `pendingRandomConnect` until the update ends." {
+            in struct autoshardingBalancer { add { pendingRandomConnect bool; } }
+            step "The deferred function of `UpdateClientConnState` then connects if the result is usable and the aggregated state is IDLE. When an attempt starts or is pending, it skips the picker update, so it does not report IDLE. In all other cases it updates the picker as before." {
+                in fn UpdateClientConnState {
+                    add { if b.pendingRandomConnect { … } }
+                    add { defer b.mu.Unlock() }
+                    replace {
+                        b.updateStateAndPickerLocked()
+                        b.mu.Unlock()
+                    } => { b.updateStateAndPickerLocked() }
+                }
+            }
+        }
+    }
+}
+
+step "Change the existing tests to the new states and the random choice." {
+    file "balancer/autosharding/autosharding_test.go" {
+        step "An `init` function sets `InitialConnectDelay` to one hour. The real timer thus cannot start a connection in a test that uses picks." {
+            add fn init
+        }
+        step "Six checks now expect CONNECTING, not IDLE, while the balancer waits for the first result. `TestAggregatedConnectivityStateAndAutoConnect` expects CONNECTING after the first assignment too, while the timer runs. `TestAutoshardingClient_Error_FallbackDisabledToEnabled` still expects IDLE, because the balancer reported TRANSIENT_FAILURE before." {
+            rewrite { connectivity.Idle } => { connectivity.Connecting } except in fn injectAssignmentAndConnectSubConns, in fn TestAutoshardingClient_Error_FallbackDisabledToEnabled
+            rewrite { "WaitForConnectivityState(Idle) failed: %v" } => { "WaitForConnectivityState(Connecting) failed: %v" } except in fn injectAssignmentAndConnectSubConns, in fn TestAutoshardingClient_Error_FallbackDisabledToEnabled
+            step "The comments on the resolver error tests name CONNECTING." {
+                text "transition the channel back to Idle with" => "transition the channel to Connecting with"
+                text "Idle with a queueing picker (since" => "Connecting with a queueing picker (since"
+                text "to Idle while waiting" => "to Connecting while waiting"
+            }
+            step "The comments on the endpoint tests and on the common setup name CONNECTING." {
+                text "the channel is in Idle and" => "the channel is in Connecting and"
+                text "starts in Idle with a queueing picker." => "starts in Connecting with a queueing\npicker."
+            }
+        }
+        step "`injectAssignmentAndConnectSubConns` takes the expected state after the assignment as the new parameter `wantState`." {
+            in fn injectAssignmentAndConnectSubConns {
+                add { wantState connectivity.State }
+                replace { connectivity.Idle } => { wantState }
+                replace { "WaitForConnectivityState(Idle) failed: %v" } => { "WaitForConnectivityState(%v) failed: %v", wantState }
+            }
+            step "The function comment explains when each state is correct." {
+                text "verifies that keys route to their assigned SubConns." => "verifies that keys route to their assigned SubConns.\n\nwantState is the connectivity state expected to be reported once the\nassignment is processed, and before any SubConn is created. This is\nCONNECTING if this is the first result from the autosharding client, since no\nendpoint has moved out of IDLE yet. It is IDLE if TRANSIENT_FAILURE was\npreviously reported, since normal aggregation rules apply after that."
+            }
+            step "Five calls pass CONNECTING, because the assignment is the first result." {
+                rewrite { scA, scB := injectAssignmentAndConnectSubConns(ctx, t, env) } => { scA, scB := injectAssignmentAndConnectSubConns(ctx, t, env, connectivity.Connecting) }
+            }
+            step "`TestAutoshardingClient_Error_FallbackDisabled` passes IDLE, because the balancer reported TRANSIENT_FAILURE before the assignment." {
+                in fn TestAutoshardingClient_Error_FallbackDisabled {
+                    replace {
+                        // A subsequent valid assignment should restore the balancer to a working
+                        // state.
+                        injectAssignmentAndConnectSubConns(ctx, t, env)
+                    } => {
+                        // A subsequent valid assignment should restore the balancer to a working
+                        // state. Since TRANSIENT_FAILURE was reported, normal aggregation rules
+                        // apply, and the channel moves to IDLE because all endpoints are IDLE.
+                        injectAssignmentAndConnectSubConns(ctx, t, env, connectivity.Idle)
+                    }
+                }
+            }
+        }
+        step "`TestAggregatedConnectivityStateAndAutoConnect` sets `RandIntN` to return 0. The expected order of connections thus stays host-2, then host-3." {
+            in fn TestAggregatedConnectivityStateAndAutoConnect {
+                add { overrideRandIntN(t, func(int) int { return 0 }) }
+            }
+            step "The comments explain the random choice and the CONNECTING state with four IDLE endpoints." {
+                text "triggering on IDLE endpoints when the aggregated state is CONNECTING or\nTRANSIENT_FAILURE and" => "triggering on a random IDLE endpoint when the aggregated state is CONNECTING\nor TRANSIENT_FAILURE and"
+                in fn TestAggregatedConnectivityStateAndAutoConnect {
+                    text "therefore aggregated state must be IDLE." => "but since no endpoint has moved out of IDLE\nyet, the aggregated state must be CONNECTING."
+                    text "must automatically trigger ExitIdle on the lowest-index IDLE endpoint\n(host-2, \"10.0.0.2:8080\")." => "must automatically trigger ExitIdle on a random IDLE endpoint, which is\nthe lowest-index IDLE endpoint (host-2, \"10.0.0.2:8080\") because of the\noverride above."
+                    text "triggers ExitIdle on the lowest-index IDLE endpoint (host-3,\n\"10.0.0.3:8080\")." => "triggers ExitIdle on a random IDLE endpoint, which is the lowest-index\nIDLE endpoint (host-3, \"10.0.0.3:8080\") because of the override above."
+                }
+            }
+        }
+    }
+}
+
+step "Add tests for the initial connection in a new file. A wrapper of the client connection records each reported state, so a test can detect an early IDLE." {
+    step "With a pick before the timer fires, only the endpoint of the key connects, and the timer stops. With no pick, the fired timer connects to the endpoint that `RandIntN` chooses. The second test covers an assignment, and an error with fallback enabled. A resolver update while the timer runs causes no connection and no IDLE." {
+        step "`ExitIdle` before the first result connects only when the assignment arrives, with no timer. `ExitIdle` while the timer runs stops the timer and connects at once. After an error with fallback disabled, an assignment gives IDLE and no timer. `ExitIdle` then connects." {
+            step "A resolver update with no endpoints drops a recorded `ExitIdle` call and stops a running timer. The first assignment of the next client starts the timer." {
+                add file "balancer/autosharding/initial_connect_test.go"
+            }
+        }
+    }
+}

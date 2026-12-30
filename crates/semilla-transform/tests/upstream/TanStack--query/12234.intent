@@ -1,0 +1,11 @@
+step "Oxlint now reports `vitest/prefer-equality-matcher` as an error. The rule is set in the override for `*.spec.ts*`, `*.test.ts*`, and `*.test-d.ts*` files." {
+    file "oxlint.config.ts" {
+        add { 'vitest/prefer-equality-matcher': 'error' }
+    }
+}
+
+step "The `useMutation` test for deep reactive options now passes `otherObject.name` to `expect` and checks it with `toBe('someOtherObjectName')`. Before, it compared the name with `===` and expected `true`. A failure now shows the received name, or `undefined`, instead of `false`." {
+    file "packages/vue-query/src/__tests__/useMutation.test.ts" {
+        replace { expect($value === 'someOtherObjectName').toBe(true) } => { expect($value).toBe('someOtherObjectName') }
+    }
+}

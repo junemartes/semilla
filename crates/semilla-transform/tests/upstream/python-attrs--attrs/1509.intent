@@ -1,0 +1,165 @@
+step "A `field_transformer` now receives each field with its default alias already set. Before, the hook saw `None` as the alias of a field that the class itself defines without an explicit alias. This breaks a hook that tests `if not field.alias` to find such fields, because that test is now false for them." {
+    step "`_transform_attrs` now runs the alias loop also before the hook. For each field with an empty alias, it strips the leading underscores from the name and sets `alias_is_default` to `True`." {
+        file "src/attr/_make.py" {
+            in fn _transform_attrs {
+                copy {
+                    for a in attrs:
+                        if not a.alias:
+                            …
+                } to before {
+                    if field_transformer is not None:
+                        …
+                } {
+                    comment "Resolve default field alias after executing" => "# Resolve default field alias before executing field_transformer, so that\n# the transformer receives fully populated Attribute objects with usable\n# alias values."
+                    add { _OBJ_SETATTR.__get__(a)("alias_is_default", True) }
+                }
+            }
+        }
+    }
+    step "The loop after the hook stays, for fields that the hook returns without an alias. It now also sets `alias_is_default` to `True` on them." {
+        file "src/attr/_make.py" {
+            in fn _transform_attrs {
+                comment "Resolve default field alias after executing" => "# Resolve default field alias for any new attributes that the\n# field_transformer may have added without setting an alias."
+                replace {
+                    if not a.alias:
+                        # Evolve is very slow, so we hold our nose and do it dirty.
+                        _OBJ_SETATTR.__get__(a)("alias", $value)
+                } => {
+                    if not a.alias:
+                        _OBJ_SETATTR.__get__(a)("alias", $value)
+                        _OBJ_SETATTR.__get__(a)("alias_is_default", True)
+                }
+            }
+        }
+    }
+    step "The error for a mandatory field after a field with a default is raised after the first loop. Its text now shows the resolved alias, so two tests expect `alias='x'` and `alias='y'` instead of `alias=None`." {
+        file "tests/test_hooks.py" {
+            in fn test_hook_conflicting_defaults_after_reorder { text "alias=None" => "alias='x'" }
+        }
+        file "tests/test_make.py" {
+            in fn test_conflicting_defaults { text "alias=None" => "alias='y'" }
+        }
+    }
+    step "New hook tests cover the resolved alias and the second loop." {
+        file "tests/test_hooks.py" {
+            step "The hook sees `private` for `_private` with the flag `True`. It sees the explicit alias `_explicit` with the flag `False`." {
+                add fn test_hook_alias_available
+            }
+            step "A hook appends an `Attribute` named `_extra` with `alias=None`. The class then has the alias `extra` and the flag `True` for it." {
+                add fn test_hook_new_field_without_alias
+            }
+        }
+    }
+}
+
+step "`Attribute` gets a public field `alias_is_default`. It is `True` for a generated alias and `False` for an alias that the user gave, even when both have the same text. The type stub `src/attr/__init__.pyi` does not declare the new field." {
+    step "The class has a new last slot for the flag, and its docstring describes the flag as new in 26.1.0. The flag takes part in the equality and the hash of `Attribute`, because the field list comes from `__slots__`." {
+        file "src/attr/_make.py" {
+            in class Attribute { replace { "on_setattr", "alias" } => { "on_setattr", "alias", "alias_is_default" } }
+            doc class Attribute
+        }
+    }
+    step "The constructor takes an optional `alias_is_default`. Without it, the flag is `True` only when `alias` is `None`. `from_counting_attr` passes the flag by the same rule." {
+        file "src/attr/_make.py" {
+            in fn __init__ in class Attribute {
+                add { alias_is_default=None }
+                add {
+                    bound_setattr(
+                        "alias_is_default",
+                        alias is None if alias_is_default is None else alias_is_default,
+                    )
+                }
+            }
+            in fn from_counting_attr in class Attribute { add { ca.alias is None } after { ca.alias } }
+        }
+    }
+    step "The `repr` of an `Attribute` does not show the flag." {
+        file "src/attr/_make.py" {
+            in const _a { replace { repr=True } => { repr=(name != "alias_is_default") } }
+        }
+    }
+    step "`test_fields` and `test_programmatic` compare hand-built `Attribute` objects to generated fields. They now pass `alias_is_default=True`, because an `alias` argument alone sets the flag to `False` and the equality fails. The test helper `simple_attr` passes it too, because it gives the default alias as an argument." {
+        file "tests/test_functional.py" {
+            rewrite { Attribute($..a, inherited=False) } => { Attribute($..a, inherited=False, alias_is_default=True) }
+        }
+        file "tests/utils.py" {
+            in fn simple_attr { add { alias_is_default=True } }
+        }
+    }
+    step "New tests check the flag for generated aliases, for a different explicit alias, and for an explicit alias that equals the default." {
+        file "tests/test_make.py" { add fn test_alias_is_default }
+        file "tests/test_hooks.py" { add fn test_hook_explicit_alias_matching_default }
+    }
+}
+
+step "`Attribute.evolve()` now keeps the alias and the flag consistent with the changes. This applies to each call, not only to calls in a hook." {
+    step "A call with `alias` and without `alias_is_default` sets the flag to `False`. A call with `name` and without `alias` makes a new default alias from the new name, if the flag of the old field is `True`. Before, `evolve(name=…)` kept an already resolved alias, for example on an inherited field." {
+        file "src/attr/_make.py" {
+            in fn evolve in class Attribute {
+                add {
+                    if "alias" in changes and "alias_is_default" not in changes:
+                        …
+                    elif (…):
+                        …
+                }
+            }
+        }
+    }
+    step "New hook tests call `evolve()` in the hook." {
+        file "tests/test_hooks.py" {
+            step "A rename of `_original` to `renamed` gives the alias `renamed`, and the flag stays `True`." {
+                add fn test_hook_evolve_name_updates_auto_alias
+            }
+            step "A rename keeps the explicit alias `my_alias`, and the flag stays `False`." {
+                add fn test_hook_evolve_name_keeps_explicit_alias
+            }
+            step "`evolve(alias=\"custom\")` sets the alias `custom` and the flag `False`." {
+                add fn test_hook_evolve_alias_sets_not_default
+            }
+        }
+    }
+}
+
+step "An `Attribute` pickled by an older version can still be loaded, although its state has no `alias_is_default`." {
+    step "When the state is shorter than `__slots__`, `__setstate__` appends a guessed flag. The guess is `True` when the alias is missing, is `None`, or equals the default for the name. Thus an explicit alias with the default text also gets `True`. If the state also lacks `alias`, the appended value goes into the wrong slot: `alias` becomes `True` and the flag stays unset." {
+        file "src/attr/_make.py" {
+            in fn __setstate__ in class Attribute {
+                add {
+                    if len(state) < len(self.__slots__):
+                        …
+                }
+            }
+        }
+    }
+    step "Tests cover new pickles and pickles from 25.3." {
+        file "tests/test_make.py" {
+            step "A pickle round trip keeps `alias` and `alias_is_default` for a generated and an explicit alias." {
+                add fn test_alias_is_default_pickle_roundtrip
+            }
+            step "Three stored 25.3 pickles must load as equal `Attribute` objects. The expected flag is `True` for `x` with alias `x` and `_y` with alias `y`, and `False` for `z` with alias `_z_`." {
+                add {
+                    X = …
+                    Y = …
+                    Z = …
+                }
+                add fn test_can_unpickle_25_3_attributes
+            }
+            step "The new tests need `pickle`, and `types` for the expected empty metadata." {
+                add { import pickle }
+                add { import types }
+            }
+        }
+    }
+}
+
+step "The documentation tells hook authors to use the flag." {
+    step "The guide says that the hook receives resolved aliases. Its dataclass example now tests `field.alias_is_default` instead of `not field.alias`, because the old test no longer finds generated aliases." {
+        file "docs/extending.md" changed {
+            replace "operates on {class}`attrs.Attribute` instances before the default private-attribute handling is applied so explicit user-provided aliases can be detected." => "receives {class}`attrs.Attribute` instances with default aliases already resolved, so the leading-underscore stripping has already been applied.\nYou can use the `attrs.Attribute.alias_is_default` flag to detect whether an alias was explicitly provided by the user or auto-generated."
+            replace "if not field.alias\n" => "if field.alias_is_default\n"
+        }
+    }
+    step "A changelog entry announces the earlier alias resolution and the new flag as a breaking change." {
+        add file "changelog.d/1509.breaking.md"
+    }
+}

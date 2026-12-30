@@ -1,0 +1,117 @@
+step "The public music functions that took a slot index now take a `MusicBuffer` value. Code that passes an `int` no longer compiles. This change does not update the callers in `examples`, such as `audio_music_stream.c`." {
+    step "The new struct `MusicBuffer` holds the file name pointer and the slot index in `musicStreams`. `raylib.h` and `audio.h` each define it, because `audio.c` includes only one of them." {
+        file "src/raylib.h", "src/audio.h" { add { typedef struct MusicBuffer { … } MusicBuffer; } }
+    }
+    step "Both headers declare the new `LoadMusicBufferStream`. `PlayMusicStream` takes the struct in place of the slot index and the file name." {
+        file "src/raylib.h", "src/audio.h" {
+            add { MusicBuffer LoadMusicBufferStream(char *fileName, int index); }
+            rewrite { int PlayMusicStream(int index, char *fileName); } => { int PlayMusicStream(MusicBuffer buffer); }
+        }
+    }
+    step "The prototypes to update, stop, pause, resume, and query a stream take the struct in place of the slot index. The return types stay the same." {
+        file "src/raylib.h", "src/audio.h" {
+            rewrite { void $f(int index); } => { void $f(MusicBuffer buffer); } where $f in { UpdateMusicStream, StopMusicStream, PauseMusicStream, ResumeMusicStream }
+            rewrite { bool IsMusicPlaying(int index); } => { bool IsMusicPlaying(MusicBuffer buffer); }
+            rewrite { float $f(int index); } => { float $f(MusicBuffer buffer); } where $f in { GetMusicTimeLength, GetMusicTimePlayed }
+        }
+    }
+    step "The prototype of `SetMusicPitch` changes in both headers. `raylib.h` changes `SetMusicVolume` in the same way." {
+        file "src/raylib.h", "src/audio.h" { rewrite { void SetMusicPitch(int index, float pitch); } => { void SetMusicPitch(MusicBuffer buffer, float pitch); } }
+        file "src/raylib.h" { replace { void SetMusicVolume(int index, float volume); } => { void SetMusicVolume(MusicBuffer buffer, float volume); } }
+    }
+    step "`audio.h` has no comma between the two parameters of `SetMusicVolume`. This is a syntax error in each file that includes `audio.h`, such as `audio.c` with `AUDIO_STANDALONE`." {
+        file "src/audio.h" { replace { void SetMusicVolume(int index, float volume); } => { void SetMusicVolume(MusicBuffer buffer float volume); } }
+    }
+    step "The comment of `GetMusicTimeLength` in `raylib.h` no longer says `current`, as in `audio.h`." {
+        file "src/raylib.h" { text "Get current music time length" => "Get music time length" }
+    }
+}
+
+step "A caller now prepares a stream with `LoadMusicBufferStream` and then starts it with `PlayMusicStream`. The check for a busy slot moves out of `PlayMusicStream`." {
+    step "`LoadMusicBufferStream` stores the file name and the index in a `MusicBuffer`. It does not open the file. For a slot with an open OGG or XM stream, it executes `return;` with no value. The caller then gets an undefined struct." {
+        step "The check uses `>`, so an index equal to `MAX_MUSIC_STREAMS` passes and reads past the end of `musicStreams`. For a larger index, the `TraceLog` call has its arguments in the wrong order. It passes the text as the message type and `ERROR` as the format string. `TraceLog` then reads its format string from an invalid address." {
+            file "src/audio.c" { add fn LoadMusicBufferStream before { int PlayMusicStream(int index, char *fileName) { … } } }
+        }
+    }
+    step "`PlayMusicStream` returns the new error `ERROR_UNINTIALIZED_MUSIC_BUFFER` (32768) when the file name of the struct is null." {
+        file "src/audio.c" {
+            add { ERROR_UNINTIALIZED_MUSIC_BUFFER = 32768 }
+            in fn PlayMusicStream { add { if (musicBuffer.fileName == 0) { … } } }
+        }
+    }
+    step "`PlayMusicStream` no longer returns `ERROR_UNINITIALIZED_CHANNELS` for a slot with an open OGG or XM stream. A second call with the same struct opens the file again. It overwrites the old stream pointer of the slot and does not close the old stream." {
+        file "src/audio.c" { in fn PlayMusicStream { remove { if (musicStreams[index].stream || musicStreams[index].xmctx) return ERROR_UNINITIALIZED_CHANNELS; } } }
+    }
+}
+
+step "The music functions in `audio.c` read the slot from `musicBuffer.index`. Except for the changes in the other steps, their logic stays the same." {
+    step "`PlayMusicStream` reads the slot and the file name from the struct." {
+        file "src/audio.c" {
+            replace { int PlayMusicStream(int index, char *fileName) } => { int PlayMusicStream(MusicBuffer musicBuffer) }
+            in fn PlayMusicStream {
+                rewrite { musicStreams[index] } => { musicStreams[musicBuffer.index] }
+                rewrite { fileName } => { musicBuffer.fileName }
+            }
+        }
+    }
+    step "`UpdateMusicStream` passes the slot index of the struct to `BufferMusicStream`. It passes the full struct to `StopMusicStream` when the stream ends." {
+        file "src/audio.c" {
+            in fn UpdateMusicStream {
+                rewrite { BufferMusicStream(index, processed) } => { BufferMusicStream(musicBuffer.index, processed) }
+                replace { StopMusicStream(index) } => { StopMusicStream(musicBuffer) }
+            }
+        }
+    }
+    step "The functions to update, stop, pause, resume, and query a stream take `MusicBuffer musicBuffer` in place of `int index`." {
+        file "src/audio.c" {
+            rewrite { void $f(int index) } => { void $f(MusicBuffer musicBuffer) } where $f in { UpdateMusicStream, StopMusicStream, PauseMusicStream, ResumeMusicStream }
+            replace { bool IsMusicPlaying(int index) } => { bool IsMusicPlaying(MusicBuffer musicBuffer) }
+            rewrite { float $f(int index) } => { float $f(MusicBuffer musicBuffer) } where $f in { GetMusicTimeLength, GetMusicTimePlayed }
+        }
+    }
+    step "`SetMusicVolume` and `SetMusicPitch` take `MusicBuffer musicBuffer` as their first parameter." {
+        file "src/audio.c" {
+            replace { void SetMusicVolume(int index, float volume) } => { void SetMusicVolume(MusicBuffer musicBuffer, float volume) }
+            replace { void SetMusicPitch(int index, float pitch) } => { void SetMusicPitch(MusicBuffer musicBuffer, float pitch) }
+        }
+    }
+    step "The nine other functions that take a `MusicBuffer` use `musicBuffer.index` for the slot access. The functions that had a bounds check now check `musicBuffer.index`. `GetMusicTimeLength` still has no bounds check. `UpdateMusicStream` still reads the slot before its check." {
+        file "src/audio.c" {
+            rewrite { index < MAX_MUSIC_STREAMS } => { musicBuffer.index < MAX_MUSIC_STREAMS } except in fn CloseAudioDevice
+            rewrite { musicStreams[index] } => { musicStreams[musicBuffer.index] } except in fn CloseAudioDevice, in fn PlayMusicStream, in fn BufferMusicStream, in fn EmptyMusicStream
+        }
+    }
+}
+
+step "`CloseAudioDevice` has only a slot index and no `MusicBuffer`, so it needs a stop function that takes an index." {
+    step "`StopMusicStreamEx` is a copy of the old `StopMusicStream` with its `int index` parameter. The same stop logic now exists two times." {
+        file "src/audio.c" { copy fn StopMusicStream to StopMusicStreamEx { comment "Stop music playing for individual music index" => "" } }
+    }
+    step "`CloseAudioDevice` calls `StopMusicStreamEx` for each slot with a mix channel. No prototype comes before this call, so the call relies on an implicit declaration." {
+        file "src/audio.c" { in fn CloseAudioDevice { replace { StopMusicStream(index) } => { StopMusicStreamEx(index) } } }
+    }
+}
+
+step "Some log messages of the audio module change." {
+    step "The sample rate and the channel count of an OGG stream now have the level `INFO`, not `DEBUG`. `utils.h` defines `DO_NOT_TRACE_DEBUG_MSGS`, which hides `DEBUG` messages. These two lines thus now appear in the log of a default build." {
+        file "src/audio.c" { in fn PlayMusicStream {
+            replace { TraceLog(DEBUG, "[%s] Ogg sample rate: %i", $..args) } => { TraceLog(INFO, "[%s] Ogg sample rate: %i", $..args) }
+            replace { TraceLog(DEBUG, "[%s] Ogg channels: %i", $..args) } => { TraceLog(INFO, "[%s] Ogg channels: %i", $..args) }
+        } }
+    }
+    step "`LoadSound` logs the file name in place of the source ID and the buffer ID." {
+        file "src/audio.c" { in fn LoadSound {
+            replace { TraceLog(INFO, "[SND ID %i][BUFR ID %i] Sound file loaded successfully (SampleRate: %i, BitRate: %i, Channels: %i)", source, buffer, $..format) } => { TraceLog(INFO, "[%s] Sound file loaded successfully (SampleRate: %i, BitRate: %i, Channels: %i)", fileName, $..format) }
+        } }
+    }
+    step "`UnloadSound` no longer logs the source ID and the buffer ID. The messages of `UnloadSound` and `UnloadWave` no longer end with `from RAM`." {
+        file "src/audio.c" {
+            in fn UnloadSound { replace { TraceLog(INFO, "[SND ID %i][BUFR ID %i] Unloaded sound data from RAM", sound.source, sound.buffer) } => { TraceLog(INFO, "Unloaded sound data") } }
+            in fn UnloadWave { replace { "Unloaded wave data from RAM" } => { "Unloaded wave data" } }
+        }
+    }
+}
+
+step "`raylib.h` declares `GenMeshCube`, but no source file in `src` defines it. A program that calls it does not link." {
+    file "src/raylib.h" { add { Mesh GenMeshCube(float width, float height, float depth); } }
+}

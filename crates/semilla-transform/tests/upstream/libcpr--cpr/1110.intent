@@ -1,0 +1,222 @@
+step "Nine error codes get the name of the curl code that they stand for. This breaks callers: the old names are gone, and no alias stays. Each of the nine still comes from the same curl code as before." {
+    step "The codes for a bad URL, an unknown proxy, an unknown host, and a failed connection change their names. The tests for these failures expect the new names." {
+        step "A malformed URL gives `URL_MALFORMAT`. A proxy name that does not resolve gives `COULDNT_RESOLVE_PROXY`." {
+            rename INVALID_URL_FORMAT => URL_MALFORMAT
+            rename PROXY_RESOLUTION_FAILURE => COULDNT_RESOLVE_PROXY
+        }
+        step "A host name that does not resolve gives `COULDNT_RESOLVE_HOST`. A refused or failed connection gives `COULDNT_CONNECT`." {
+            rename HOST_RESOLUTION_FAILURE => COULDNT_RESOLVE_HOST
+            rename CONNECTION_FAILURE => COULDNT_CONNECT
+            text "CONNECTION_FAILURE" => "COULDNT_CONNECT"
+        }
+    }
+    step "The codes for an empty reply, a failed send, and a failed receive become `GOT_NOTHING`, `SEND_ERROR`, and `RECV_ERROR`. No test checks them." {
+        rename EMPTY_RESPONSE => GOT_NOTHING
+        rename NETWORK_SEND_FAILURE => SEND_ERROR
+        rename NETWORK_RECEIVE_ERROR => RECV_ERROR
+    }
+    step "A problem with the local client certificate gives `SSL_CERTPROBLEM`. A server certificate that fails the verification gives `PEER_FAILED_VERIFICATION`." {
+        rename SSL_LOCAL_CERTIFICATE_ERROR => SSL_CERTPROBLEM
+        rename SSL_REMOTE_CERTIFICATE_ERROR => PEER_FAILED_VERIFICATION
+    }
+}
+
+step "Three codes that each covered several curl errors are removed. Each of these curl errors now has its own code. A caller that compared with an old code must now compare with each new one." {
+    step "`REQUEST_CANCELLED` covered an abort by a callback and a write error. They now give `ABORTED_BY_CALLBACK` and `WRITE_ERROR`." {
+        step "The enum loses the shared code and gets the two separate codes." {
+            file "include/cpr/error.h" {
+                remove { REQUEST_CANCELLED }
+                add { WRITE_ERROR } before { OPERATION_TIMEDOUT }
+                add { ABORTED_BY_CALLBACK } after { SSL_CONNECT_ERROR }
+            }
+        }
+        step "The mapping gives each of the two curl errors its own `return`." {
+            file "cpr/error.cpp" {
+                replace { case CURLE_ABORTED_BY_CALLBACK: case CURLE_WRITE_ERROR: return ErrorCode::REQUEST_CANCELLED; } => { case CURLE_ABORTED_BY_CALLBACK: return ErrorCode::ABORTED_BY_CALLBACK; }
+                add { case CURLE_WRITE_ERROR: return ErrorCode::WRITE_ERROR; } after { case CURLE_COULDNT_CONNECT: return ErrorCode::CONNECTION_FAILURE; }
+            }
+        }
+        step "The four tests that cancel a request from a read, header, write, or progress callback accept either code. They do not check which callback gives which code." {
+            file "test/callback_tests.cpp" {
+                rewrite { EXPECT_EQ(response.error.code, ErrorCode::REQUEST_CANCELLED); } => { EXPECT_TRUE((response.error.code == ErrorCode::ABORTED_BY_CALLBACK) || (response.error.code == ErrorCode::WRITE_ERROR)); }
+            }
+        }
+    }
+    step "`GENERIC_SSL_ERROR` covered six curl errors. They are a missing engine, two engine setup failures, a bad cipher, a failed use of SSL, and a failed shutdown." {
+        step "The enum gets one code for each of the six errors." {
+            file "include/cpr/error.h" {
+                step "The shared code goes away. The codes for the engine lookup, the engine selection, and the cipher come in. The code for an empty reply moves from the start of the enum to the place before the engine codes." {
+                    remove { GENERIC_SSL_ERROR }
+                    add { $empty, SSL_ENGINE_NOTFOUND, SSL_ENGINE_SETFAILED } before { NETWORK_SEND_FAILURE } { move { EMPTY_RESPONSE } to $empty }
+                    add { SSL_CIPHER } before { SSL_REMOTE_CERTIFICATE_ERROR }
+                }
+                step "The codes for a failed use of SSL, a failed engine start, and a failed shutdown come in." {
+                    add { USE_SSL_FAILED } after { SSL_REMOTE_CERTIFICATE_ERROR }
+                    add { SSL_ENGINE_INITFAILED } after { SSL_REMOTE_CERTIFICATE_ERROR }
+                    add { SSL_SHUTDOWN_FAILED } after { SSL_REMOTE_CERTIFICATE_ERROR }
+                }
+            }
+        }
+        step "The mapping returns the code with the name of the curl error. Two pairs of `case` labels that shared a `return` are separate now." {
+            file "cpr/error.cpp" {
+                step "The two engine errors and the cipher error return their own codes." {
+                    replace { case CURLE_SSL_ENGINE_NOTFOUND: } => { case CURLE_SSL_ENGINE_NOTFOUND: return ErrorCode::SSL_ENGINE_NOTFOUND; }
+                    replace { case CURLE_SSL_ENGINE_SETFAILED: return ErrorCode::GENERIC_SSL_ERROR; } => { case CURLE_SSL_ENGINE_SETFAILED: return ErrorCode::SSL_ENGINE_SETFAILED; }
+                    replace { case CURLE_SSL_CIPHER: return ErrorCode::GENERIC_SSL_ERROR; } => { case CURLE_SSL_CIPHER: return ErrorCode::SSL_CIPHER; }
+                }
+                step "The errors for the use of SSL, the engine start, and the shutdown return their own codes." {
+                    replace { case CURLE_USE_SSL_FAILED: } => { case CURLE_USE_SSL_FAILED: return ErrorCode::USE_SSL_FAILED; }
+                    replace { case CURLE_SSL_ENGINE_INITFAILED: return ErrorCode::GENERIC_SSL_ERROR; } => { case CURLE_SSL_ENGINE_INITFAILED: return ErrorCode::SSL_ENGINE_INITFAILED; }
+                    replace { case CURLE_SSL_SHUTDOWN_FAILED: return ErrorCode::GENERIC_SSL_ERROR; } => { case CURLE_SSL_SHUTDOWN_FAILED: return ErrorCode::SSL_SHUTDOWN_FAILED; }
+                }
+            }
+        }
+    }
+    step "`SSL_CACERT_ERROR` covered a bad CA file, a bad revocation list, and a failed issuer check. They now give `SSL_CACERT_BADFILE`, `SSL_CRL_BADFILE`, and `SSL_ISSUER_ERROR`." {
+        step "The enum loses `SSL_CACERT_ERROR` and gets the three separate CA codes." {
+            file "include/cpr/error.h" {
+                remove { SSL_CACERT_ERROR }
+                add { SSL_CACERT_BADFILE } after { SSL_REMOTE_CERTIFICATE_ERROR }
+                add { SSL_CRL_BADFILE, SSL_ISSUER_ERROR } after { SSL_REMOTE_CERTIFICATE_ERROR }
+            }
+        }
+        step "The mapping returns the code with the name of the curl error." {
+            file "cpr/error.cpp" {
+                replace { case CURLE_SSL_CACERT_BADFILE: return ErrorCode::SSL_CACERT_ERROR; } => { case CURLE_SSL_CACERT_BADFILE: return ErrorCode::SSL_CACERT_BADFILE; }
+                replace { case CURLE_SSL_CRL_BADFILE: } => { case CURLE_SSL_CRL_BADFILE: return ErrorCode::SSL_CRL_BADFILE; }
+                replace { case CURLE_SSL_ISSUER_ERROR: return ErrorCode::SSL_CACERT_ERROR; } => { case CURLE_SSL_ISSUER_ERROR: return ErrorCode::SSL_ISSUER_ERROR; }
+            }
+        }
+    }
+}
+
+step "`INTERNAL_ERROR` is removed. A curl code with no mapping now gives `UNKNOWN_ERROR`, which the enum already had with the value 1000." {
+    step "The `default` branch of the mapping returns `UNKNOWN_ERROR`. Before, the mapping never returned this code." {
+        file "include/cpr/error.h" { remove { INTERNAL_ERROR } }
+        file "cpr/error.cpp" { replace { return ErrorCode::INTERNAL_ERROR; } => { return ErrorCode::UNKNOWN_ERROR; } }
+    }
+    step "The two tests that search for a free local port retry only on `UNKNOWN_ERROR`. An occupied port now gives `INTERFACE_FAILED`, so the loop stops at the first occupied range and the test fails. Before, the loop tried up to 10 ranges." {
+        file "test/session_tests.cpp" {
+            rewrite { $code != ErrorCode::INTERNAL_ERROR } => { $code != ErrorCode::UNKNOWN_ERROR }
+            text "ErrorCode::INTERNAL_ERROR" => "ErrorCode::UNKNOWN_ERROR"
+        }
+    }
+    step "The two tests that use the port of the server as the local port now expect `INTERFACE_FAILED`. Before, they expected `INTERNAL_ERROR`." {
+        file "test/session_tests.cpp" {
+            rewrite { EXPECT_EQ(ErrorCode::INTERNAL_ERROR, $code) } => { EXPECT_EQ(ErrorCode::INTERFACE_FAILED, $code) }
+        }
+    }
+}
+
+step "More curl errors get their own cpr code. Before, all of them gave `INTERNAL_ERROR`. The new `case` labels have no version guard, so cpr does not compile with a curl header that lacks one of these constants." {
+    step "The enum gets the new codes. `PARTIAL_FILE` is in the enum, but the mapping has no `case` for `CURLE_PARTIAL_FILE`. A partial transfer therefore gives `UNKNOWN_ERROR`." {
+        file "include/cpr/error.h" {
+            step "These codes cover setup and server replies. `PARTIAL_FILE` is one of them." {
+                add { FAILED_INIT } before { INVALID_URL_FORMAT }
+                add { NOT_BUILT_IN } before { PROXY_RESOLUTION_FAILURE }
+                add { WEIRD_SERVER_REPLY, … HTTP_RETURNED_ERROR } before { OPERATION_TIMEDOUT }
+            }
+            step "These codes cover uploads, reads, memory, ranges, and resumed downloads." {
+                add { UPLOAD_FAILED, READ_ERROR, OUT_OF_MEMORY } before { OPERATION_TIMEDOUT }
+                add { RANGE_ERROR, HTTP_POST_ERROR } before { SSL_CONNECT_ERROR }
+                add { BAD_DOWNLOAD_RESUME, FILE_COULDNT_READ_FILE, FUNCTION_NOT_FOUND } after { SSL_CONNECT_ERROR }
+            }
+            step "These codes cover wrong arguments, the local interface, curl options, content encoding, and file size. `TOO_MANY_REDIRECTS` keeps its name and moves between `OBSOLETE46` and `UNKNOWN_OPTION`." {
+                add { BAD_FUNCTION_ARGUMENT, INTERFACE_FAILED, OBSOLETE46, $redirects, UNKNOWN_OPTION, SETOPT_OPTION_SYNTAX } after { SSL_CONNECT_ERROR } { move { TOO_MANY_REDIRECTS } to $redirects }
+                add { BAD_CONTENT_ENCODING, FILESIZE_EXCEEDED } after { SSL_REMOTE_CERTIFICATE_ERROR }
+            }
+            step "These codes cover a failed rewind, a denied login, and a socket that is not ready." {
+                add { SEND_FAIL_REWIND } after { SSL_REMOTE_CERTIFICATE_ERROR }
+                add { LOGIN_DENIED } after { SSL_REMOTE_CERTIFICATE_ERROR }
+                add { AGAIN } after { SSL_REMOTE_CERTIFICATE_ERROR }
+            }
+            step "These codes cover the curl errors from `CHUNK_FAILED` to `TOO_LARGE`, for example HTTP/2 streams, HTTP/3, QUIC, and proxies." {
+                add { CHUNK_FAILED, … TOO_LARGE } before { UNKNOWN_ERROR = 1000 }
+            }
+        }
+    }
+    step "The mapping gets one `case` for each new code except `PARTIAL_FILE`. Each `case` returns the code with the name of the curl error." {
+        file "cpr/error.cpp" {
+            step "These cases cover setup and server replies. `CURLE_PARTIAL_FILE` is missing here." {
+                add { case CURLE_FAILED_INIT: return ErrorCode::FAILED_INIT; } before { case CURLE_URL_MALFORMAT: return ErrorCode::INVALID_URL_FORMAT; }
+                add { case CURLE_NOT_BUILT_IN: return ErrorCode::NOT_BUILT_IN; } before { case CURLE_COULDNT_RESOLVE_PROXY: return ErrorCode::PROXY_RESOLUTION_FAILURE; }
+                add { case CURLE_WEIRD_SERVER_REPLY: … return ErrorCode::HTTP_RETURNED_ERROR; } after { case CURLE_COULDNT_CONNECT: return ErrorCode::CONNECTION_FAILURE; }
+            }
+            step "Failed uploads, failed reads, and a lack of memory no longer reach the `default` branch. The same is true for range, POST, and resume errors, for an unreadable file, and for a missing function." {
+                add { case CURLE_UPLOAD_FAILED: … return ErrorCode::OUT_OF_MEMORY; } after { case CURLE_COULDNT_CONNECT: return ErrorCode::CONNECTION_FAILURE; }
+                add { case CURLE_RANGE_ERROR: … return ErrorCode::HTTP_POST_ERROR; } before { case CURLE_SSL_CONNECT_ERROR: return ErrorCode::SSL_CONNECT_ERROR; }
+                add { case CURLE_BAD_DOWNLOAD_RESUME: … return ErrorCode::FUNCTION_NOT_FOUND; } after { case CURLE_SSL_CONNECT_ERROR: return ErrorCode::SSL_CONNECT_ERROR; }
+            }
+            step "These cases cover wrong arguments, the local interface, curl options, content encoding, and file size." {
+                add { case CURLE_BAD_FUNCTION_ARGUMENT: … return ErrorCode::OBSOLETE46; } before { case CURLE_TOO_MANY_REDIRECTS: return ErrorCode::TOO_MANY_REDIRECTS; }
+                add { case CURLE_UNKNOWN_OPTION: … return ErrorCode::SETOPT_OPTION_SYNTAX; } before { case CURLE_GOT_NOTHING: return ErrorCode::EMPTY_RESPONSE; }
+                add { case CURLE_BAD_CONTENT_ENCODING: … return ErrorCode::FILESIZE_EXCEEDED; } before { case CURLE_USE_SSL_FAILED: }
+            }
+            step "`CURLE_SEND_FAIL_REWIND`, `CURLE_LOGIN_DENIED`, and `CURLE_AGAIN` return the codes with their names. Their cases stand between the SSL cases, as in the curl order." {
+                add { case CURLE_SEND_FAIL_REWIND: return ErrorCode::SEND_FAIL_REWIND; } before { case CURLE_SSL_ENGINE_INITFAILED: return ErrorCode::GENERIC_SSL_ERROR; }
+                add { case CURLE_LOGIN_DENIED: return ErrorCode::LOGIN_DENIED; } before { case CURLE_SSL_CACERT_BADFILE: return ErrorCode::SSL_CACERT_ERROR; }
+                add { case CURLE_AGAIN: return ErrorCode::AGAIN; } before { case CURLE_SSL_CRL_BADFILE: }
+            }
+            step "These cases cover the curl errors from `CURLE_CHUNK_FAILED` to `CURLE_TOO_LARGE`." {
+                add { case CURLE_CHUNK_FAILED: … return ErrorCode::TOO_LARGE; } before { default: return ErrorCode::INTERNAL_ERROR; }
+            }
+        }
+    }
+}
+
+step "The mapping no longer has a branch for curl before 7.62.0. The separate `case` for `CURLE_SSL_CACERT` goes away with it. For curl 7.62.0 and later, a failed peer verification still has one `case`." {
+    file "cpr/error.cpp" {
+        remove {
+            #if LIBCURL_VERSION_NUM < 0x073e00
+            case CURLE_PEER_FAILED_VERIFICATION: return ErrorCode::SSL_REMOTE_CERTIFICATE_ERROR;
+            #endif
+        }
+        replace {
+            #if LIBCURL_VERSION_NUM >= 0x073e00
+            $c
+            #else
+            case CURLE_SSL_CACERT: return ErrorCode::SSL_CACERT_ERROR;
+            #endif
+        } => { $c }
+    }
+}
+
+step "The codes that stay now follow the order of the curl codes. Their numeric values change: `UNSUPPORTED_PROTOCOL` goes from 15 to 1, and `OPERATION_TIMEDOUT` goes from 8 to 18. From `HTTP2` on, the values differ from the values of curl. Code that stores or compares the numbers breaks." {
+    step "The codes for the protocol, the URL, the proxy, the host, and the connection now stand in this order after `OK`." {
+        file "include/cpr/error.h" {
+            step "The code for an unsupported protocol comes directly after `OK`." {
+                move { UNSUPPORTED_PROTOCOL } to after { OK = 0 }
+            }
+            step "The codes for the proxy, the host, and the connection come after the code for a malformed URL." {
+                move { PROXY_RESOLUTION_FAILURE } to before { HOST_RESOLUTION_FAILURE }
+                move { HOST_RESOLUTION_FAILURE } to before { CONNECTION_FAILURE }
+                move { CONNECTION_FAILURE } to after { INVALID_URL_FORMAT }
+            }
+        }
+    }
+    step "The codes for a failed send and a failed receive move directly before `SSL_CERTPROBLEM`. The send code now comes first." {
+        file "include/cpr/error.h" {
+            move { NETWORK_SEND_FAILURE } to before { NETWORK_RECEIVE_ERROR }
+            move { NETWORK_RECEIVE_ERROR } to before { SSL_LOCAL_CERTIFICATE_ERROR }
+        }
+    }
+    step "The `case` for too many redirects moves to its place in the curl order. Its result stays the same." {
+        file "cpr/error.cpp" {
+            move { case CURLE_TOO_MANY_REDIRECTS: return ErrorCode::TOO_MANY_REDIRECTS; } to before { case CURLE_GOT_NOTHING: return ErrorCode::EMPTY_RESPONSE; }
+        }
+    }
+}
+
+step "The enum gets documentation. It says that the codes match `curl.h`, but from `HTTP2` on the numbers differ. The text for `UNKNOWN_ERROR` asks users to report the error, because curl can have a new code that cpr does not know." {
+    file "include/cpr/error.h" {
+        doc enum ErrorCode
+        doc variant OK
+        doc variant UNKNOWN_ERROR
+    }
+}
+
+step "The member `message` loses its empty initializer `{}`. A default `Error` still has an empty message, because the default constructor of `std::string` makes an empty string." {
+    file "include/cpr/error.h" {
+        replace { std::string message{}; } => { std::string message; }
+    }
+}

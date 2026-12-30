@@ -1,0 +1,59 @@
+step "Six commands now reject extra positional arguments, which they silently ignored before. With any such argument, `run` raises `CommandError(\"Too many arguments\")` before it does its own work. pip then reports `ERROR: Too many arguments` and exits with an error status." {
+    step "`pip check` now fails before it reads the installed packages. The new test expects the error on stderr and a nonzero exit status." {
+        file "src/pip/_internal/commands/check.py" {
+            add { from pip._internal.exceptions import CommandError }
+            in fn run { add { if args: raise CommandError("Too many arguments") } }
+        }
+        file "tests/functional/test_check.py" {
+            add fn test_check_rejects_extra_argument
+        }
+    }
+    step "`pip completion` now fails before it looks at the shell option, so it prints no completion script. The new test expects the error on stderr and a nonzero exit status." {
+        file "src/pip/_internal/commands/completion.py" {
+            add { from pip._internal.exceptions import CommandError }
+            in fn run { add { if args: raise CommandError("Too many arguments") } }
+        }
+        file "tests/functional/test_completion.py" {
+            add fn test_completion_rejects_extra_argument
+        }
+    }
+    step "`pip debug` now fails before it logs its debugging warning or any debug data. The new test expects empty stdout and the exact error line on stderr. Its `expect_error=True` also requires a nonzero exit status." {
+        file "src/pip/_internal/commands/debug.py" {
+            add { from pip._internal.exceptions import CommandError }
+            in fn run { add { if args: raise CommandError("Too many arguments") } }
+        }
+        file "tests/functional/test_debug.py" {
+            add fn test_debug__unexpected_argument
+        }
+    }
+    step "`pip freeze` now fails before it lists any package. The new test expects the error on stderr and a nonzero exit status." {
+        file "src/pip/_internal/commands/freeze.py" {
+            add { from pip._internal.exceptions import CommandError }
+            in fn run { add { if args: raise CommandError("Too many arguments") } }
+        }
+        file "tests/functional/test_freeze.py" {
+            add fn test_freeze_rejects_extra_argument
+        }
+    }
+    step "`pip inspect` now fails before it checks the path options or reads the environment. The new test expects the error on stderr and a nonzero exit status." {
+        file "src/pip/_internal/commands/inspect.py" {
+            add { from pip._internal.exceptions import CommandError }
+            in fn run { add { if args: raise CommandError("Too many arguments") } }
+        }
+        file "tests/functional/test_inspect.py" {
+            add fn test_inspect_rejects_extra_argument
+        }
+    }
+    step "`pip list` now fails before it validates its options or lists any package. The file already imports `CommandError`. The new test expects the error on stderr and a nonzero exit status." {
+        file "src/pip/_internal/commands/list.py" {
+            in fn run { add { if args: raise CommandError("Too many arguments") } }
+        }
+        file "tests/functional/test_list.py" {
+            add fn test_list_rejects_extra_argument
+        }
+    }
+}
+
+step "A bugfix news entry announces that the six commands reject extra positional arguments instead of ignoring them." {
+    add file "news/14384.bugfix.rst"
+}

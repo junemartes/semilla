@@ -1,0 +1,146 @@
+step "The four DOM corpus checkers now fail when they cannot load a corpus file. Before, that path returned `EXIT_FAILURE` from a `bool` function. That value converts to `true`, so the test passed." {
+    file "tests/dom/jsoncheck.cpp", "tests/dom/minefieldcheck.cpp", "tests/dom/numberparsingcheck.cpp", "tests/dom/stringparsingcheck.cpp" {
+        rewrite { return EXIT_FAILURE; } => { return false; } except in fn main
+    }
+}
+
+step "The four DOM corpus checkers now fail when they count no checked JSON file in a directory. Before, such a directory could pass." {
+    step "`jsoncheck` and `minefieldcheck` clear `everything_fine` when the count of checked files is zero. The count leaves out `EXCLUDE` files in `jsoncheck` and `i_` files and badly named files in `minefieldcheck`. A directory with only such files now fails." {
+        file "tests/dom/jsoncheck.cpp", "tests/dom/minefieldcheck.cpp" {
+            rewrite { printf("%zu files checked.\n", how_many); } => {
+                printf("%zu files checked.\n", how_many);
+                if (how_many == 0) {
+                    fprintf(stderr, "no JSON file found in %s\n", dirname);
+                    everything_fine = false;
+                }
+            }
+        }
+    }
+    step "`numberparsingcheck` now counts each JSON file that it loads. When the count is zero, it sets `PARSE_ERROR` and `validate` returns `false`." {
+        file "tests/dom/numberparsingcheck.cpp" {
+            in fn validate {
+                add { size_t how_many = 0; }
+                add { ++how_many; }
+                add { if (how_many == 0) { … } }
+            }
+        }
+    }
+    step "`stringparsingcheck` now counts each JSON file that it loads. When the count is zero, it sets `probable_bug` and `validate` returns `false`." {
+        file "tests/dom/stringparsingcheck.cpp" {
+            in fn validate {
+                add { size_t how_many = 0; }
+                add { ++how_many; }
+                add { if (how_many == 0) { … } }
+            }
+        }
+    }
+}
+
+step "`ondemand_object_index_tests` was not registered in CMake, so it was never built. It is now built and run as a CTest test." {
+    step "Register the test with the `ondemand` and `acceptance` labels." {
+        file "tests/ondemand/CMakeLists.txt" changed {
+            insert "add_cpp_test(ondemand_object_index_tests             LABELS ondemand acceptance per_implementation)\n" before "add_cpp_test(ondemand_object_error_tests"
+        }
+    }
+    step "The four loops over child objects no longer use `auto [ child_field, error ]`. Each loop now gets an `ondemand::field` from the result with `get` and asserts success. The key and value checks stay the same." {
+        file "tests/ondemand/ondemand_object_index_tests.cpp" {
+            rewrite { auto [ child_field, error ] } => { auto child_field_result }
+            rewrite { ASSERT_SUCCESS(error); } => {
+                ondemand::field child_field;
+                ASSERT_SUCCESS( std::move(child_field_result).get(child_field) );
+            }
+        }
+    }
+}
+
+step "The brute-force UTF-8 test is now reproducible and tests the mutations that it describes." {
+    file "tests/unicode_tests.cpp" {
+        step "`RandomUTF8` now takes a `uint32_t` seed instead of a `std::random_device`." {
+            rewrite { std::random_device &rd } => { uint32_t seed }
+            replace { gen(rd()) } => { gen(seed) }
+        }
+        step "`brute_force_tests` now uses the fixed seed 1234 for the generator and for a new `std::mt19937`. That second generator replaces the unseeded `rand()` calls for the length, the bit, and the position." {
+            in fn brute_force_tests {
+                replace { std::random_device rd{}; } => { const uint32_t seed = 1234; }
+                in let gen_1_2_3_4 { replace { rd } => { seed } }
+                add { std::mt19937 rng(seed); }
+                replace { rand() % 8 } => { rng() % 8 }
+                replace { rand() % UTF8.size() } => { rng() % UTF8.size() }
+            }
+        }
+        step "The requested length is now 1 to 256 bytes instead of 0 to 255. A length of 0 is no longer requested. `generate` appends a zero byte, so even that request did not make `UTF8.size()` zero." {
+            in fn brute_force_tests {
+                replace { rand() % 256 } => { 1 + rng() % 256 }
+            }
+        }
+        step "Each mutation now flips one bit with `^=`. Before, `=` overwrote the whole byte with a value that had one bit set." {
+            in fn brute_force_tests {
+                replace { $a[$i] = uint8_t(bitflip); } => { $a[$i] ^= uint8_t(bitflip); }
+            }
+        }
+        step "A validation failure now prints the seed and the iteration. A mismatch after a mutation also prints the flip number." {
+            in fn brute_force_tests {
+                in stmt { if (!simdjson::validate_utf8(…)) } {
+                    replace { "bug" } => { "bug (seed " << seed << ", iteration " << i << ")" }
+                }
+                in stmt { if (is_ok != is_ok_basic) } {
+                    replace { "bug" } => { "bug (seed " << seed << ", iteration " << i << ", flip " << flip << ")" }
+                }
+            }
+        }
+    }
+}
+
+step "`allocation_failure_tests` no longer passes silently when a library-side injection does not fire." {
+    step "`allocate_with_failure` now counts the checks where the injection fired in `fired`. It counts the others in `missed`." {
+        file "tests/allocation_failure_tests.cpp" {
+            add { size_t fired = 0; }
+            add { size_t missed = 0; }
+            in fn allocate_with_failure {
+                add { missed++; }
+                add { fired++; }
+            }
+        }
+    }
+    step "`main` looks at the counts only when the tests pass and at least one check was missed. If some other check fired, it fails and reports a wrong expected allocation size. If none fired, it prints that the library-side checks are skipped and returns 77." {
+        file "tests/allocation_failure_tests.cpp" {
+            in fn main {
+                replace { return $run; } => {
+                    int result = $run;
+                    if (result != EXIT_SUCCESS || missed == 0) { return result; }
+                    if (fired > 0) {
+                        std::cerr << missed << " injection(s) did not fire while " << fired
+                                  << " did: an expected allocation size is wrong." << std::endl;
+                        return EXIT_FAILURE;
+                    }
+                    std::cout << "operator new[] is not replaced in the library: library-side checks skipped." << std::endl;
+                    return 77;
+                }
+            }
+        }
+    }
+    step "CTest now reports return code 77 of this test as skipped." {
+        file "tests/CMakeLists.txt" changed {
+            insert "set_tests_properties(allocation_failure_tests PROPERTIES SKIP_RETURN_CODE 77)\n" before "add_cpp_test(padded_string_builder_padding_tests"
+        }
+    }
+    step "`ondemand_string_buffer_failure` now requires the injection to fire, because inline header code allocates the string buffer. It no longer uses `allocate_with_failure`, so a miss fails the test even with a DLL build. This check does not count in `fired` or `missed`." {
+        file "tests/allocation_failure_tests.cpp" {
+            in fn ondemand_string_buffer_failure {
+                replace {
+                    error_code err;
+                    if (allocate_with_failure(parser, 4096, 64, ondemand_string_bytes(4096), err)) { $..checks; }
+                } => {
+                    // The string buffer is allocated by inline header code, so the injection
+                    // fires even when simdjson is a DLL.
+                    size_t before = injected;
+                    fail_size = ondemand_string_bytes(4096);
+                    error_code err = parser.allocate(4096, 64);
+                    fail_size = 0;
+                    ASSERT_EQUAL( injected, before + 1 );
+                    $..checks;
+                }
+            }
+        }
+    }
+}

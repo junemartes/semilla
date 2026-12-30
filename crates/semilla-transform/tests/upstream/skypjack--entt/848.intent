@@ -1,0 +1,142 @@
+step "`dispatcher` can now report how many events are pending. A caller can ask for one queue or for the total of all queues. Both queries are `const` and `noexcept`." {
+    step "Each event queue now reports the number of events that it holds. `publish` removes its batch only after it delivers all events of the batch. Thus a listener that runs during `update` still sees the batch in the count." {
+        file "src/entt/signal/dispatcher.hpp" {
+            in struct basic_pool {
+                replace {
+                    virtual void clear() ENTT_NOEXCEPT = 0;
+                } => {
+                    virtual void clear() ENTT_NOEXCEPT = 0;
+                    virtual std::size_t size() const ENTT_NOEXCEPT = 0;
+                }
+            }
+            in struct pool_handler {
+                replace {
+                    private:
+                } => {
+                    std::size_t size() const ENTT_NOEXCEPT override {
+                        return events.size();
+                    }
+
+                    private:
+                }
+            }
+        }
+    }
+    step "A new private `const` overload of `assure` looks up a queue by `id` and does not create it. It returns a null pointer when no queue exists for `id`. The new public type `size_type`, an alias of `std::size_t`, is the result type of both queries." {
+        file "src/entt/signal/dispatcher.hpp" {
+            in class dispatcher {
+                replace {
+                    public:
+                } => {
+                    template<typename Event>
+                    [[nodiscard]] const pool_handler<Event> *assure(const id_type id) const {
+                        if(const auto it = pools.find(id); it != pools.end()) {
+                            return static_cast<const pool_handler<Event> *>(it->second.get());
+                        }
+
+                        return nullptr;
+                    }
+
+                    public:
+                    /*! @brief Unsigned integer type. */
+                    using size_type = std::size_t;
+                }
+            }
+        }
+    }
+    step "`size<Event>(id)` returns the number of pending events in the queue `id`, by default the queue of the type `Event`. It returns 0 when that queue does not exist, and it does not create the queue. The other overload, `size()`, returns the sum over all queues, also the named ones." {
+        file "src/entt/signal/dispatcher.hpp" {
+            in class dispatcher {
+                replace {
+                    dispatcher &operator=(dispatcher &&) = default;
+                } => {
+                    dispatcher &operator=(dispatcher &&) = default;
+
+                    /**
+                     * @brief Returns the number of pending events for a given type.
+                     * @tparam Event Type of event for which to return the count.
+                     * @param id Name used to map the event queue within the dispatcher.
+                     * @return The number of pending events for the given type.
+                     */
+                    template<typename Event>
+                    size_type size(const id_type id = type_hash<Event>::value()) const ENTT_NOEXCEPT {
+                        const auto *cpool = assure<Event>(id);
+                        return cpool ? cpool->size() : 0u;
+                    }
+
+                    /**
+                     * @brief Returns the total number of pending events.
+                     * @return The total number of pending events.
+                     */
+                    size_type size() const ENTT_NOEXCEPT {
+                        size_type count{};
+
+                        for(auto &&cpool: pools) {
+                            count += cpool.second->size();
+                        }
+
+                        return count;
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The test `Functionalities` now checks both queries at five points." {
+    file "test/entt/signal/dispatcher.cpp" {
+        step "On a new dispatcher, the count for `an_event` and the total are 0." {
+            add {
+                ASSERT_EQ(dispatcher.size<an_event>(), 0u);
+                ASSERT_EQ(dispatcher.size(), 0u);
+            } before { dispatcher.trigger(one_more_event{42}); }
+        }
+        step "After one enqueued `an_event` and one triggered `an_event`, the count and the total are 1. Thus `trigger` adds nothing to a queue. The count for the already updated `one_more_event` is 0." {
+            add {
+                ASSERT_EQ(dispatcher.size<one_more_event>(), 0u);
+                ASSERT_EQ(dispatcher.size<an_event>(), 1u);
+                ASSERT_EQ(dispatcher.size(), 1u);
+            } after {
+                dispatcher.trigger<an_event>();
+                dispatcher.enqueue<an_event>();
+            }
+        }
+        step "An update of `another_event` leaves that count at 0. The pending `an_event` stays, so its count and the total are still 1." {
+            add {
+                ASSERT_EQ(dispatcher.size<another_event>(), 0u);
+                ASSERT_EQ(dispatcher.size<an_event>(), 1u);
+                ASSERT_EQ(dispatcher.size(), 1u);
+            } after { dispatcher.update<another_event>(); }
+        }
+        step "After an update of `an_event`, its count and the total are 0." {
+            replace {
+                dispatcher.trigger<an_event>();
+                ASSERT_EQ(receiver.cnt, 3);
+            } => {
+                dispatcher.trigger<an_event>();
+                ASSERT_EQ(dispatcher.size<an_event>(), 0u);
+                ASSERT_EQ(dispatcher.size(), 0u);
+                ASSERT_EQ(receiver.cnt, 3);
+            }
+        }
+        step "After the calls to both forms of `clear`, each followed by `update()`, the count and the total are 0. The checks run after `update()`, so they do not prove the effect of `clear` alone." {
+            replace {
+                dispatcher.clear();
+                dispatcher.update();
+                ASSERT_EQ(receiver.cnt, 3);
+            } => {
+                dispatcher.clear();
+                dispatcher.update();
+                ASSERT_EQ(dispatcher.size<an_event>(), 0u);
+                ASSERT_EQ(dispatcher.size(), 0u);
+                ASSERT_EQ(receiver.cnt, 3);
+            }
+        }
+    }
+}
+
+step "`AUTHORS` now lists WoLfulus." {
+    file "AUTHORS" changed {
+        insert "WoLfulus \n" before "w1th0utnam3"
+    }
+}

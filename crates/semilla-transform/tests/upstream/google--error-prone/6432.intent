@@ -1,0 +1,10 @@
+step "Record how backtick pairs across HTML, inline tags and line breaks convert today, ahead of a follow-up fix. The new test expects backslash-escaped backticks in all seven cases: unknown tags, `<em>`, line break, `{@code}`, entity, heading and `{@summary}`. So the baseline breaks code spans of the source. For example, with unknown tags the outer backticks are escaped and only `and` becomes a code span." {
+    file "core/src/test/java/com/google/errorprone/bugpatterns/javadoc/TraditionalJavadocToMarkdownTest.java" {
+        add fn backtickPairsAcrossHtmlAndLineBreaks
+    }
+}
+
+step "Record the current output for ten edge cases of backticks. Pairs inside `<b>`, `{@linkplain}` or a link stay code spans, also in two equal `<b>` elements or beside `{@link String}`. A lone backtick is escaped, but two comments with blank or space-padded pairs across lines stay `/** */` comments. Double backticks around `<em>`, and pairs that cross a `<b>` boundary, get escaped backticks." {
+    file "core/src/test/java/com/google/errorprone/bugpatterns/javadoc/TraditionalJavadocToMarkdownTest.java" {
+        add fn backtickPairsEdgeCases    }
+}

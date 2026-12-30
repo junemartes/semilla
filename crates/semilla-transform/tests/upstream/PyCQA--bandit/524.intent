@@ -1,0 +1,5 @@
+step "Correct the title in the docstring of the B603 check: it now says subprocess use without shell equals true, not with it. The Sphinx page for B603 includes this docstring through `autofunction`. The behavior of the check stays the same." {
+    file "bandit/plugins/injection_shell.py" {
+        doc fn subprocess_without_shell_equals_true
+    }
+}

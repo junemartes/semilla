@@ -1,0 +1,45 @@
+step "The reply reader now limits how deep aggregate replies can nest. Before, it had no depth limit. The message says that freeing a very deep reply tree recursively could overflow the stack." {
+    step "The new internal constant fixes the limit at 1024. It is not a reader setting that a caller can change." {
+        file "read.c" {
+            add macro REDIS_READER_MAX_REPLY_DEPTH
+        }
+    }
+    step "Up to 1024 nested aggregates pass, and number 1025 fails with REDIS_ERR_PROTOCOL \"Max nesting depth exceeded\". This applies to arrays, maps, sets, attributes and pushes, also empty or nil ones. The existing error path then frees the partial reply and leaves the reader in the error state." {
+        file "read.c" {
+            in fn processAggregateItem {
+                add { if (r->ridx >= REDIS_READER_MAX_REPLY_DEPTH) { … } }
+            }
+        }
+    }
+}
+
+step "The README documents the limit: replies nested deeper than 1024 get a protocol error." {
+    file "README.md" changed {
+        insert "### Reader max nesting depth\n\nThe hiredis reply parser limits nested aggregate replies to a depth of 1024.\nReplies with deeper nesting are rejected with a protocol error.\n\n" before "## SSL/TLS Support"
+    }
+}
+
+step "Two test names now say \"deeply\" instead of \"arbitrarily\", because nesting now has a limit. Their checks stay the same and use 128 levels." {
+    file "test.c" {
+        in fn test_reply_reader {
+            text "arbitrarily" => "deeply"
+        }
+    }
+}
+
+step "New reader tests cover both sides of the depth limit." {
+    step "A reader with no reply functions gets 1024 nested arrays around `+OK`. The test expects REDIS_OK and the array type as the root reply." {
+        file "test.c" {
+            in fn test_reply_reader {
+                add { test("Can parse a reply at the maximum nesting depth: "); … test_cond(ret == REDIS_OK && reply == (void*)REDIS_REPLY_ARRAY); redisReaderFree(reader); } before { test("Correctly parses LLONG_MAX: "); }
+            }
+        }
+    }
+    step "A default reader gets 1025 nested arrays around `+OK`. The test expects REDIS_ERR and the error text \"Max nesting depth exceeded\", compared without case." {
+        file "test.c" {
+            in fn test_reply_reader {
+                add { test("Set error when nesting depth exceeds the maximum: "); … freeReplyObject(reply); redisReaderFree(reader); } before { test("Correctly parses LLONG_MAX: "); }
+            }
+        }
+    }
+}

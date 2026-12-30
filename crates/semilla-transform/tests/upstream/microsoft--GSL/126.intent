@@ -1,0 +1,27 @@
+step "Remove the optional pointer types from `gsl.h`, to fix issue #123. Code that names `maybe_null`, `maybe_null_ret`, or `maybe_null_dbg` no longer compiles. The header gives no replacement or deprecated alias. `not_null` does not change." {
+    file "include/gsl.h" {
+        step "Remove the public alias `maybe_null<T>`. It always meant the unchecked `maybe_null_ret<T>`, in debug builds too." {
+            remove type maybe_null
+        }
+        step "Remove `maybe_null_dbg`, the checked wrapper. Its `get()`, `->`, and conversion to `T` failed fast until a call of `present()` or a comparison marked the object as tested. A copy, or an assignment of a different pointer, made it untested again. The assertion checked only this mark, not that the pointer was non-null." {
+            remove class maybe_null_dbg
+        }
+        step "Remove the forward declaration of `maybe_null_ret` with the `maybe_null` header comment. Only the conversions in `maybe_null_dbg` needed the declaration." {
+            remove { template<class T> class maybe_null_ret; }
+        }
+        step "Remove `maybe_null_ret`, the unchecked wrapper. Its `get()` returned the pointer with no check, also when the pointer was null." {
+            remove class maybe_null_ret
+        }
+    }
+}
+
+step "Remove the test program of the deleted types. No test of another type is in this file." {
+    step "Delete the `MaybeNullTests` suite. It checked the fail-fast on an untested `maybe_null_dbg`, and the comparisons, copies, and conversions of both wrappers." {
+        remove file "tests/maybenull_tests.cpp"
+    }
+    step "Remove the `maybenull_tests` target from the CMake list, because its source file is gone. The other test targets stay." {
+        file "tests/CMakeLists.txt" changed {
+            delete "add_gsl_test(maybenull_tests)\n"
+        }
+    }
+}

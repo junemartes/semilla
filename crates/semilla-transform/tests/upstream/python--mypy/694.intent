@@ -1,0 +1,617 @@
+step "Each representation of a type variable now has a variance: `INVARIANT`, `COVARIANT`, or `CONTRAVARIANT`. The default is `INVARIANT` when a caller gives none." {
+    step "`TypeVarExpr`, the node of a `TypeVar(...)` call, stores the variance from a new optional last argument. `TransformVisitor.visit_type_var_expr` does not pass it, so a transformed copy of the node becomes invariant." {
+        file "mypy/nodes.py" {
+            step "Three integer constants name the variances." {
+                add { INVARIANT = 0 … CONTRAVARIANT = 2 } before { class TypeVarExpr(SymbolNode): … }
+            }
+            step "The node takes the variance and stores it." {
+                in class TypeVarExpr {
+                    add { variance = INVARIANT } after { values = None }
+                    in fn __init__ {
+                        add { variance: int=INVARIANT } after { values: List['mypy.types.Type'] }
+                        add { self.variance = variance } after { self.values = values }
+                    }
+                }
+            }
+        }
+    }
+    step "`TypeVarDef` and `TypeVarType` take `variance` as the fifth positional argument, before `line`. `TypeAnalyser.visit_unbound_type` still passes `t.line` in fifth place. A bound type variable thus gets its line number as `variance`, and its `line` becomes -1." {
+        file "mypy/types.py" {
+            add { from mypy.nodes import INVARIANT } after { import mypy.nodes }
+            step "The definition of a type variable stores its variance." {
+                in class TypeVarDef {
+                    add { variance = INVARIANT } after { upper_bound = None }
+                    in fn __init__ {
+                        add { variance: int=INVARIANT } before { line: int = -1 }
+                        add { self.variance = variance } after { self.upper_bound = upper_bound }
+                    }
+                }
+            }
+            step "The use of a type variable as a type stores its variance." {
+                in class TypeVarType {
+                    add { variance = INVARIANT } after { upper_bound = None }
+                    in fn __init__ {
+                        add { variance: int=INVARIANT } before { line: int = -1 }
+                        add { self.variance = variance } after { self.upper_bound = upper_bound }
+                    }
+                }
+            }
+        }
+    }
+    step "The semantic analyzer carries the variance from the `TypeVarExpr` into the type variables of functions and classes." {
+        file "mypy/semanal.py" {
+            step "The helpers that find type variables return pairs of name and `TypeVarExpr`. Before, they returned pairs of name and value list, which has no variance." {
+                rewrite { Tuple[str, List[Type]] } => { Tuple[str, TypeVarExpr] }
+                text "List[Tuple[str, List[Type]]]" => "List[Tuple[str, TypeVarExpr]]"
+                step "The search in one type returns the node itself. Its docstring no longer says that the type is non-analyzed." {
+                    in fn find_type_variables_in_type {
+                        replace { cast(TypeVarExpr, node.node).values } => { cast(TypeVarExpr, node.node) }
+                    }
+                    doc fn find_type_variables_in_type
+                }
+                step "The search in a signature collects the nodes. It still keeps the first entry for each name." {
+                    in fn infer_type_variables {
+                        rename tvar => name
+                        rename vals => tvar_expr
+                        rename values => tvars
+                        text "List[List[Type]]" => "List[TypeVarExpr]"
+                    }
+                }
+                step "The analysis of one argument of `Generic[...]` returns the node itself. Before, it returned a copy of the value list." {
+                    in fn analyze_unbound_tvar {
+                        replace { cast(TypeVarExpr, sym.node).values[:] } => { cast(TypeVarExpr, sym.node) }
+                    }
+                }
+            }
+            step "The definitions for a generic function take their values and variance from the node." {
+                in fn update_function_type_variables {
+                    replace { [(tvar, values) for tvar, values in typevars if not self.is_defined_type_var(tvar, defn)] } => { [(name, tvar) for name, tvar in typevars if not self.is_defined_type_var(name, defn)] }
+                    replace { TypeVarDef(tvar[0], -i - 1, tvar[1], self.object_type()) } => { TypeVarDef(tvar[0], -i - 1, tvar[1].values, self.object_type(), tvar[1].variance) }
+                }
+            }
+            step "The definitions for a generic class take their values and variance from the node. The self type of the class gets the same variance." {
+                in fn clean_up_bases_and_infer_type_variables {
+                    replace {
+                        for j, tvar in enumerate(tvars):
+                            name, values = tvar
+                            type_vars.append(TypeVarDef(name, j + 1, values, self.object_type()))
+                    } => {
+                        for j, (name, tvar_expr) in enumerate(tvars):
+                            type_vars.append(TypeVarDef(name, j + 1, tvar_expr.values, self.object_type(), tvar_expr.variance))
+                    }
+                }
+                in fn self_type {
+                    add { typ.defn.type_vars[i].variance } after { typ.defn.type_vars[i].upper_bound }
+                }
+            }
+        }
+    }
+    step "Code that builds a type variable from an existing one now copies the variance." {
+        file "mypy/checkmember.py" {
+            step "The type of a method that is accessed through its class gets the variance of each class type variable. The values are still dropped there." {
+                in fn add_class_tvars {
+                    replace { [TypeVarDef(n, i + 1, None, builtin_type('builtins.object')) for i, n in $names] } => { [TypeVarDef(n, i + 1, None, builtin_type('builtins.object'), tv.variance) for (i, n), tv in zip($names, info.defn.type_vars)] }
+                }
+            }
+            step "The constructor type of a class keeps the variance, also after its class type variables become function type variables." {
+                in fn class_callable { add { tvar.variance } after { tvar.upper_bound } }
+                in class TvarTranslator {
+                    add { t.variance } after { t.upper_bound }
+                    add { v.variance } after { v.upper_bound }
+                }
+            }
+        }
+        step "The analysis of a callable type passes the variance before the line." {
+            file "mypy/typeanal.py" { add { vd.variance } before { vd.line } }
+        }
+    }
+}
+
+step "`TypeVar` accepts the keyword arguments `covariant=True` and `contravariant=True`. Before, each keyword argument was an error." {
+    file "mypy/semanal.py" {
+        step "The names of the three variances are imported." {
+            in use mypy.nodes { add { COVARIANT }; add { CONTRAVARIANT }; add { INVARIANT } }
+        }
+        step "The test for a `TypeVar(...)` assignment moves to `get_typevar_declaration`, with the same conditions. It returns the call, or `None` when the statement is a different one." {
+            in fn process_typevar_declaration {
+                move {
+                    if len(s.lvalues) != 1 or not isinstance(s.lvalues[0], NameExpr):
+                        return
+                    if not isinstance(s.rvalue, CallExpr):
+                        return
+                    call = cast(CallExpr, s.rvalue)
+                    if not isinstance(call.callee, RefExpr):
+                        return
+                    callee = cast(RefExpr, call.callee)
+                    if callee.fullname != 'typing.TypeVar':
+                        return
+                } => {
+                    call = self.get_typevar_declaration(s)
+                    if not call:
+                        return
+                } to fn get_typevar_declaration in class SemanticAnalyzer {
+                    rewrite { return } => { return None }
+                    add { return call } after { if callee.fullname != 'typing.TypeVar': return }
+                    add {
+                        """ Returns the TypeVar() call expression if `s` is a type var declaration
+                        or None otherwise.
+                        """
+                    } before { if len(s.lvalues) != 1 or not isinstance(s.lvalues[0], NameExpr): return }
+                }
+            }
+        }
+        step "The checks of the first argument move to `check_typevar_name`. They now run after the check that the name is a new definition. A redefinition with a bad first argument thus reports the redefinition only." {
+            add fn check_typevar_name
+            in fn process_typevar_declaration {
+                add { if not self.check_typevar_name(call, name, s): return } after { if not lvalue.is_def: … }
+                step "The check for a missing argument keeps its message. Its TODO comment about shared code with `check_argument_count` goes away." {
+                    move { if len(call.args) < 1: … } to fn check_typevar_name {
+                        comment "TODO Share code with check_argument_count" => ""
+                        replace { s } => { context }
+                        replace { return } => { return False }
+                    }
+                }
+                step "The first argument must be a string literal and positional. The error changes to `TypeVar() expects a string literal as first argument`, and `TypeVar(x='b')` now gets it too." {
+                    move { if not isinstance(call.args[0], StrExpr): … } to fn check_typevar_name {
+                        replace { not isinstance(call.args[0], StrExpr) } => { not isinstance(call.args[0], StrExpr) or not call.arg_kinds[0] == ARG_POS }
+                        replace { "TypeVar() expects a string literal argument" } => { "TypeVar() expects a string literal as first argument" }
+                        replace { s } => { context }
+                        replace { return } => { return False }
+                    }
+                }
+                step "The check that the string equals the assigned name keeps its message." {
+                    move { if cast(StrExpr, call.args[0]).value != name: … } to fn check_typevar_name {
+                        replace { s } => { context }
+                        replace { return } => { return False }
+                    }
+                }
+            }
+        }
+        step "`process_typevar_parameters` reads the arguments after the positional ones. At the first bad argument it reports an error and returns `None`, and the type variable is not defined." {
+            step "Each of `covariant` and `contravariant` accepts only the name `True`; `covariant=False` is an error. Both together are an error. `bound` gets a `not supported yet` error, and any other keyword gets an error with its name." {
+                add fn process_typevar_parameters
+            }
+            in fn process_typevar_declaration {
+                step "The hint about the old `values=(...)` syntax now appears for `values` after any valid arguments. Before, it needed exactly one positional argument and one keyword." {
+                    move {
+                        self.fail("TypeVar 'values' argument not supported", s)
+                        self.fail("Use TypeVar('T', t, ...) instead of TypeVar('T', values=(t, ...))", s)
+                    } to fn process_typevar_parameters { rewrite { s } => { context } }
+                    remove { if call.arg_kinds != [ARG_POS] * len(call.arg_kinds): … }
+                }
+                step "Only the positional arguments after the name become the value restriction. The declaration stores the variance in the `TypeVarExpr`." {
+                    replace {
+                        if len(call.args) > 1:
+                            # Analyze enumeration of type variable values.
+                            values = self.analyze_types(call.args[1:])
+                        else:
+                            # Type variables can refer to an arbitrary type.
+                            values = []
+                    } => {
+                        # Constraining types
+                        n_values = call.arg_kinds[1:].count(ARG_POS)
+                        values = self.analyze_types(call.args[1:1+n_values])
+                        variance = self.process_typevar_parameters(call.args[1+n_values:],
+                                                                   call.arg_names[1+n_values:],
+                                                                   call.arg_kinds[1+n_values:],
+                                                                   s)
+                        if variance is None:
+                            return
+                    }
+                    replace { TypeVarExpr(name, node.fullname, values) } => { TypeVarExpr(name, node.fullname, values, variance) }
+                }
+            }
+        }
+    }
+    step "The error tests expect the new messages. A keyword first argument reports the missing string literal, an unknown keyword `x` is named, and `*[int]` gives `Unexpected argument to TypeVar()`." {
+        file "mypy/test/data/semanal-errors.test" changed {
+            replace "Unexpected arguments to TypeVar()" => "TypeVar() expects a string literal as first argument" after "b = TypeVar(x='b')  # E: "
+            replace "string literal argument" => "string literal as first argument" after "c = TypeVar(1)      # E: TypeVar() expects a "
+            replace "arguments to TypeVar()" => "argument to TypeVar(): x" after "e = TypeVar('e', int, str, x=1) # E: Unexpected "
+            replace "arguments to TypeVar()" => "argument to TypeVar(): x" after "g = TypeVar('g', x=(int, str)) # E: Unexpected "
+            replace "arguments" => "argument" after "b = TypeVar('b', *[int]) # E: Unexpected "
+        }
+    }
+}
+
+step "Subtyping of generic instances now follows the declared variance of each type variable. Before, a fixed list made `typing.Iterable`, `typing.Sequence`, and `typing.Reversible` covariant, and each other generic class was invariant." {
+    file "mypy/subtypes.py" {
+        step "`check_type_parameter` compares two type arguments: `left <: right` for covariant, `right <: left` for contravariant, and both directions for invariant." {
+            add fn check_type_parameter
+            in use mypy.nodes { replace { TypeInfo } => { CONTRAVARIANT, COVARIANT } }
+            remove fn is_immutable
+        }
+        step "`is_subtype` and `is_equivalent` take an optional function that compares type arguments. The default is `check_type_parameter`, so existing calls follow the variance." {
+            step "The type of this function has a name: it takes two types and a variance, and it returns a `bool`." {
+                add { Callable } after { Dict }
+                add const TypeParameterChecker
+            }
+            step "`is_subtype` gives the function to each member of a union and to the visitor." {
+                doc fn is_subtype
+                in fn is_subtype {
+                    add { type_parameter_checker: TypeParameterChecker=check_type_parameter } after { right: Type }
+                    replace { is_subtype(left, item) } => { is_subtype(left, item, type_parameter_checker) }
+                    replace { SubtypeVisitor(right) } => { SubtypeVisitor(right, type_parameter_checker) }
+                }
+            }
+            step "`is_equivalent` gives the function to the checks of both directions." {
+                in fn is_equivalent {
+                    add { type_parameter_checker=check_type_parameter } after { b: Type }
+                    replace { is_subtype(a, b) and is_subtype(b, a) } => { is_subtype(a, b, type_parameter_checker) and is_subtype(b, a, type_parameter_checker) }
+                }
+            }
+        }
+        in class SubtypeVisitor {
+            step "The visitor stores the function and passes it to its nested checks. The check of a tuple against `Iterable`, `Sequence`, or `Reversible` and the check of two callables still use the default." {
+                in fn __init__ {
+                    add { type_parameter_checker: TypeParameterChecker } after { right: Type }
+                    add { self.check_type_parameter = type_parameter_checker } after { self.right = right }
+                }
+                rewrite { is_subtype($a, $b) } => { is_subtype($a, $b, self.check_type_parameter) } where $b not in { iter_type, ra }
+            }
+            step "For two instances, the visitor calls the function with each pair of arguments and the variance from the class on the right." {
+                in fn visit_instance {
+                    replace {
+                        if not is_immutable(right):
+                            result = all(is_equivalent(ta, ra) for (ta, ra) in zip(t.args, right.args))
+                        else:
+                            result = all(is_subtype(ta, ra) for (ta, ra) in zip(t.args, right.args))
+                        return result
+                    } => {
+                        return all(self.check_type_parameter(lefta, righta, tvar.variance)
+                                   for lefta, righta, tvar in
+                                   zip(t.args, right.args, right.type.defn.type_vars))
+                    }
+                }
+            }
+        }
+        step "`is_proper_subtype` uses the same three rules, without compatibility through `Any`. An invariant argument must be the same type on both sides." {
+            in fn is_proper_subtype {
+                add fn check_argument
+                add comment "# Map left type to corresponding right instances." before { t = map_instance_to_supertype(t, s.type) }
+                replace {
+                    if not is_immutable(s):
+                        return all(sametypes.is_same_type(ta, ra) for (ta, ra) in zip(t.args, s.args))
+                    else:
+                        return all(is_proper_subtype(ta, ra) for (ta, ra) in zip(t.args, s.args))
+                } => {
+                    return all(check_argument(ta, ra, tvar.variance) for ta, ra, tvar in
+                               zip(t.args, s.args, s.type.defn.type_vars))
+                }
+            }
+        }
+        step "The unused import of `expand_type` goes away." {
+            remove { from mypy.expandtype import expand_type }
+        }
+    }
+    step "Three type checker tests assign `G[A]` and `G[C]` to a variable of type `G[B]`, where C derives from B and B from A. The covariant `G` rejects `G[A]`, the contravariant one rejects `G[C]`, and the invariant one rejects both. The tests define `True = 1` themselves." {
+        file "mypy/test/data/check-generic-subtyping.test" changed {
+            insert "\n\n-- Variance\n-- --------\n\n[case testCovariant]\nfrom typing import TypeVar, Generic\nTrue = 1\n\nT = TypeVar('T', covariant=True)\n\nclass G(Generic[T]): pass\nclass A: pass\nclass B(A): pass\nclass C(B): pass\n\na = None  # type: G[A]\nb = None  # type: G[B]\nc = None  # type: G[C]\n\nb = a  # E: Incompatible types in assignment (expression has type G[A], variable has type G[B])\nb = c\n[out]\n" at end
+            insert "\n[case testContravariant]\nfrom typing import TypeVar, Generic\nTrue = 1\n\nT = TypeVar('T', contravariant=True)\n\nclass G(Generic[T]): pass\nclass A: pass\nclass B(A): pass\nclass C(B): pass\n\na = None  # type: G[A]\nb = None  # type: G[B]\nc = None  # type: G[C]\n\nb = a\nb = c  # E: Incompatible types in assignment (expression has type G[C], variable has type G[B])\n[out]\n" at end
+            insert "\n[case testInvariant]\nfrom typing import TypeVar, Generic\nTrue = 1\n\nT = TypeVar('T')  # invariant (default)\n\nclass G(Generic[T]): pass\nclass A: pass\nclass B(A): pass\nclass C(B): pass\n\na = None  # type: G[A]\nb = None  # type: G[B]\nc = None  # type: G[C]\n\nb = a  # E: Incompatible types in assignment (expression has type G[A], variable has type G[B])\nb = c  # E: Incompatible types in assignment (expression has type G[C], variable has type G[B])\n[out]\n" at end
+        }
+    }
+}
+
+step "The join and the meet of generic instances now use a subtype relation in either direction. Before, the result could depend on the order of the operands." {
+    step "Two instances of one class join when either is a subtype of the other; else the result is `object`. The code always joins the arguments. For a contravariant class the result is thus not a common supertype: `G[A]` and `G[B]` give `G[A]`, not `G[B]`." {
+        file "mypy/join.py" {
+            in fn join_instances {
+                replace {
+                    if is_subtype(t, s):
+                        $..compatible
+                    else:
+                        $..incompatible
+                } => {
+                    if is_subtype(t, s) or is_subtype(s, t):
+                        $..compatible
+                    else:
+                        $..incompatible
+                }
+            }
+        }
+    }
+    step "For instances of two classes, the join goes through the base of `t` when its class derives from the class of `s`. The type arguments no longer matter for this choice. Before, incompatible arguments sent the join through the base of `s`.With a covariant `G`, `GS[B, A]` and `G[B]` now give `G[A]`, not `object`." {
+        file "mypy/join.py" {
+            in fn join_instances { replace { t.type.bases and is_subtype(t, s) } => { t.type.bases and is_subtype_ignoring_tvars(t, s) } }
+            in use mypy.subtypes { add { is_subtype_ignoring_tvars } }
+        }
+        file "mypy/subtypes.py" { add fn is_subtype_ignoring_tvars }
+    }
+    step "Two instances of one class have a meet when either is a subtype of the other; else the result is `NoneTyp`. The code always meets the arguments. For a contravariant class the result is thus not a common subtype: `G[A]` and `G[B]` give `G[B]`, not `G[A]`." {
+        file "mypy/meet.py" {
+            in fn visit_instance {
+                replace {
+                    if is_subtype(t, self.s):
+                        $..compatible
+                    else:
+                        $..incompatible
+                } => {
+                    if is_subtype(t, self.s) or is_subtype(self.s, t):
+                        $..compatible
+                    else:
+                        $..incompatible
+                }
+            }
+        }
+    }
+}
+
+step "The unit tests cover the three variances." {
+    step "`TypeFixture` takes a variance for its type variables and generic classes. The default is `COVARIANT`, so a suite that passes no variance now tests covariant classes." {
+        file "mypy/typefixture.py" {
+            step "The constructor passes the variance to each type variable and class. `InterfaceTypeFixture` takes no variance and uses the default." {
+                in use mypy.nodes { add { COVARIANT } }
+                in fn __init__ in class TypeFixture {
+                    replace { def __init__(self): $..body } => { def __init__(self, variance: int=COVARIANT) -> None: $..body }
+                    rewrite { TypeVarType($n, $i, [], self.o) } => { TypeVarType($n, $i, [], self.o, variance) }
+                    step "Each generic class gets one variance for each of its type variables." {
+                        rewrite { self.make_type_info($n, mro=[self.oi], typevars=['T']) } => { self.make_type_info($n, mro=[self.oi], typevars=['T'], variances=[variance]) }
+                        add { variances=[variance, variance] } after { typevars=['S', 'T'] }
+                        add { variances=[variance, variance] } after { typevars=['T', 'S'] }
+                        add { variances=[variance] } after { typevars=['S'] }
+                    }
+                }
+            }
+            step "`make_type_info` takes a list of variances and uses `COVARIANT` when there is none. The upper bound of a type variable is now the instance `self.o`; before, it was the `TypeInfo` `self.oi`." {
+                in fn make_type_info {
+                    add { variances: List[int] = None } after { typevars: List[str] = None }
+                    replace {
+                        id = 1
+                        for n in typevars:
+                            v.append(TypeVarDef(n, id, None, self.oi))
+                            id += 1
+                    } => {
+                        for id, n in enumerate(typevars, 1):
+                            if variances:
+                                variance = variances[id-1]
+                            else:
+                                variance = COVARIANT
+                            v.append(TypeVarDef(n, id, None, self.o, variance=variance))
+                    }
+                }
+            }
+            step "The new instances `gd`, `gs2d`, and `had` use the class D, which no variance makes compatible with A or B. `GS[A, A]` separates the covariant from the contravariant result. No test uses `gs2b`." {
+                in fn __init__ in class TypeFixture {
+                    add { self.gd = Instance(self.gi, [self.d]) }
+                    add { self.gsaa = Instance(self.gsi, [self.a, self.a]) }
+                    add { self.gs2b = Instance(self.gs2i, [self.b]) }
+                    add { self.gs2d = Instance(self.gs2i, [self.d]) }
+                    add { self.had = Instance(self.hi, [self.a, self.d]) }
+                }
+            }
+        }
+    }
+    step "The subtype suite tests an invariant, a contravariant, and a covariant fixture." {
+        file "mypy/test/testsubtypes.py" {
+            step "The suite makes the three fixtures. The trivial cases use the covariant one." {
+                remove { import typing }
+                add { from mypy.nodes import CONTRAVARIANT, INVARIANT, COVARIANT }
+                in fn set_up {
+                    replace { TypeFixture() } => { TypeFixture(INVARIANT) }
+                    add { self.fx_contra = TypeFixture(CONTRAVARIANT) … self.fx_co = TypeFixture(COVARIANT) } after { self.fx = TypeFixture() }
+                }
+                in fn test_trivial_cases { rewrite { self.fx } => { self.fx_co } }
+            }
+            step "The existing generic tests are now the invariant ones. A new assertion checks that `GS[A, A]` is not a subtype of `G[B]`." {
+                rename fn test_simple_generic_instance_subtyping => test_simple_generic_instance_subtyping_invariant
+                rename fn test_generic_subtyping_with_inheritance => test_generic_subtyping_with_inheritance_invariant
+                in fn test_generic_subtyping_with_inheritance { add { self.assert_not_subtype(self.fx.gsaa, self.fx.gb) } after { self.assert_not_subtype(self.fx.gsab, self.fx.ga) } }
+            }
+            step "With a covariant `G`, `G[B]` and `GS[A, B]` are subtypes of `G[A]`. `G[A]` and `GS[A, A]` are not subtypes of `G[B]`." {
+                copy fn test_simple_generic_instance_subtyping to test_simple_generic_instance_subtyping_covariant {
+                    rewrite { self.fx } => { self.fx_co }
+                    replace { self.assert_not_subtype($left.gb, $right) } => { self.assert_subtype($left.gb, $right) }
+                }
+                add fn test_generic_subtyping_with_inheritance_covariant after { def test_generic_subtyping_with_inheritance(self): … }
+            }
+            step "With a contravariant `G`, `G[A]` and `GS[A, A]` are subtypes of `G[B]`. `G[B]` and `GS[A, B]` are not subtypes of `G[A]`." {
+                copy fn test_simple_generic_instance_subtyping to test_simple_generic_instance_subtyping_contravariant {
+                    rewrite { self.fx } => { self.fx_contra }
+                    replace { self.assert_not_subtype($left, $right.gb) } => { self.assert_subtype($left, $right.gb) }
+                }
+                add fn test_generic_subtyping_with_inheritance_contravariant before { def test_interface_subtyping(self): … }
+            }
+            step "The helper that checks one direction only is now `assert_strict_subtype`. It never called `is_proper_subtype`." {
+                rename assert_proper_subtype => assert_strict_subtype
+            }
+        }
+    }
+    step "The type operation, join, and meet suites get new cases." {
+        file "mypy/test/testtypes.py" {
+            step "`TypeOpsSuite` makes the three fixtures; its `fx` is now explicitly invariant." {
+                in use mypy.nodes { add { CONTRAVARIANT }; add { INVARIANT }; add { COVARIANT } }
+                in fn set_up in class TypeOpsSuite {
+                    replace { TypeFixture() } => { TypeFixture(INVARIANT) }
+                    add { self.fx_co = TypeFixture(COVARIANT) … self.fx_contra = TypeFixture(CONTRAVARIANT) } after { self.fx = TypeFixture() }
+                }
+            }
+            step "Each variance has its own `is_proper_subtype` test. The three invariant assertions move out of the general test, and the invariant test adds two cases." {
+                add fn test_is_proper_subtype_covariance after { def test_is_proper_subtype(self): … }
+                add fn test_is_proper_subtype_contravariance after { def test_is_proper_subtype(self): … }
+                add fn test_is_proper_subtype_invariance after { def test_is_proper_subtype(self): … }
+                in fn test_is_proper_subtype {
+                    step "The moved assertions stay the same." {
+                        move { assert_true(is_proper_subtype(fx.gsab, fx.gb)) } to fn test_is_proper_subtype_invariance
+                        move { assert_false(is_proper_subtype(fx.gsab, fx.ga)) } to fn test_is_proper_subtype_invariance
+                        move { assert_false(is_proper_subtype(fx.gb, fx.ga)) } to fn test_is_proper_subtype_invariance
+                    }
+                }
+            }
+            step "The join suite uses the covariant default. `G[A]` with `G[B]` now joins to `G[A]`, not `object`. New cases with D as an argument still give `object`." {
+                in class JoinSuite {
+                    in fn test_simple_generics {
+                        replace { self.assert_join($a, self.fx.gb, self.fx.o) } => { self.assert_join($a, self.fx.gb, self.fx.ga) }
+                        add { self.assert_join(self.fx.ga, self.fx.gd, self.fx.o) } after { self.assert_join(self.fx.ga, self.fx.gb, self.fx.o) }
+                    }
+                    step "`H[A, B]` with `H[B, B]` now joins to `H[A, B]`, not `object`. The case that expects `object` now joins `H[A, D]` with `H[A, A]`; before, it joined `H[A, B]` with `H[A, A]`." {
+                        in fn test_generics_with_multiple_args {
+                            replace {
+                                self.assert_join(self.fx.hab, self.fx.haa, self.fx.o)
+                                self.assert_join(self.fx.hab, self.fx.hbb, self.fx.o)
+                            } => {
+                                self.assert_join(self.fx.hab, self.fx.hbb, self.fx.hab)
+                                self.assert_join(self.fx.had, self.fx.haa, self.fx.o)
+                            }
+                        }
+                    }
+                    step "`GS[B, A]` with `G[B]`, a subclass with its generic base, now joins to `G[A]`. `GS[A, B]` with `GS2[A]`, two subclasses of `G`, now joins to `G[A]` too. Both expected `object` before." {
+                        in fn test_generics_with_inheritance {
+                            replace { self.assert_join($a, $b, self.fx.o) } => { self.assert_join($a, $b, self.fx.ga) }
+                            add { self.assert_join(self.fx.gsab, self.fx.gd, self.fx.o) } after { self.assert_join(self.fx.gsba, self.fx.gb, self.fx.o) }
+                        }
+                        in fn test_generics_with_inheritance_and_shared_supertype {
+                            replace { self.assert_join($a, $b, self.fx.o) } => { self.assert_join($a, $b, self.fx.ga) }
+                            add { self.assert_join(self.fx.gsab, self.fx.gs2d, self.fx.o) } after { self.assert_join(self.fx.gsab, self.fx.gs2a, self.fx.o) }
+                        }
+                    }
+                }
+            }
+            step "The meet suite uses the covariant default. `G[A]` with `G[B]` now meets in `G[B]`, not `NoneTyp`. `H[A, B]` with `H[A, A]` meets in `H[A, B]`, and with `H[B, B]` in `H[B, B]`. D as an argument still gives `NoneTyp`." {
+                in class MeetSuite {
+                    in fn test_simple_generics {
+                        replace { self.assert_meet($a, self.fx.gb, self.fx.nonet) } => { self.assert_meet($a, self.fx.gb, self.fx.gb) }
+                        add { self.assert_meet(self.fx.ga, self.fx.gd, self.fx.nonet) } after { self.assert_meet(self.fx.ga, self.fx.gb, self.fx.nonet) }
+                    }
+                    step "The class H has two arguments, and the meet applies to each of them. Both changed cases expected `NoneTyp` before." {
+                        in fn test_generics_with_multiple_args {
+                            replace { self.assert_meet($a, self.fx.haa, self.fx.nonet) } => { self.assert_meet($a, self.fx.haa, self.fx.hab) }
+                            add { self.assert_meet(self.fx.hab, self.fx.had, self.fx.nonet) } after { self.assert_meet(self.fx.hab, self.fx.haa, self.fx.nonet) }
+                            replace { self.assert_meet($a, self.fx.hbb, self.fx.nonet) } => { self.assert_meet($a, self.fx.hbb, self.fx.hbb) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The stubs of `typing` declare which library classes are covariant. `Iterator`, `AbstractSet`, and the value type of `Mapping` become covariant. `Reversible` keeps the invariant `_T`, so it loses the covariance that the fixed list gave it." {
+    step "The Python 2.7 stub declares covariant variables and uses them. It adds `_V_co` and `_T_contra`, which no class in the stub uses." {
+        file "stubs/2.7/typing.pyi" {
+            step "The stub defines three covariant variables and one contravariant variable. It has no covariant key variable." {
+                replace {
+                    _VT = $value_type
+
+                    # TODO Container etc.
+                    class SupportsInt(metaclass=ABCMeta): $..body
+                } => {
+                    _VT = $value_type  # Value type.
+                    _T_co = TypeVar('_T_co', covariant=True)  # Any type covariant containers.
+                    _V_co = TypeVar('_V_co', covariant=True)  # Any type covariant containers.
+                    _VT_co = TypeVar('_VT_co', covariant=True)  # Value type covariant containers.
+                    _T_contra = TypeVar('_T_contra', contravariant=True)  # Ditto contravariant.
+
+                    # TODO Container etc.
+                    class SupportsInt(metaclass=ABCMeta): $..body
+                }
+                step "`_T` and `_KT` get comments only." {
+                    add comment "# Some unconstrained type variables.  These are used by the container types." before { _T = TypeVar('_T') }
+                    add comment "# Any type." after { _T = TypeVar('_T') }
+                    add comment "# Key type." after { _KT = TypeVar('_KT') }
+                }
+            }
+            step "`Iterable` and `Sequence` declare the covariance that the fixed list gave them. `Iterator` and `AbstractSet` become covariant." {
+                in class Iterable { rewrite { _T } => { _T_co } }
+                in class Iterator { rewrite { _T } => { _T_co } }
+                in class Sequence { rewrite { _T } => { _T_co } }
+                in class AbstractSet { rewrite { _T } => { _T_co } }
+            }
+            step "`Mapping` is covariant in its value type and invariant in its key type. Its mutating methods, such as `__setitem__`, also take the covariant variable as an argument type. No check reports this." {
+                in class Mapping { rewrite { _VT } => { _VT_co } }
+            }
+        }
+    }
+    step "The Python 3.2 stub does the same, with a covariant key variable `_KT_co` in addition. `_V_co` and `_T_contra` have no use in the classes." {
+        file "stubs/3.2/typing.pyi" {
+            step "The stub defines four covariant variables, with `_KT_co` for keys, and one contravariant variable." {
+                replace {
+                    _VT = $value_type
+
+                    # TODO Container etc.
+                    class SupportsInt(metaclass=ABCMeta): $..body
+                } => {
+                    _VT = $value_type  # Value type.
+                    _T_co = TypeVar('_T_co', covariant=True)  # Any type covariant containers.
+                    _V_co = TypeVar('_V_co', covariant=True)  # Any type covariant containers.
+                    _KT_co = TypeVar('_KT_co', covariant=True)  # Key type covariant containers.
+                    _VT_co = TypeVar('_VT_co', covariant=True)  # Value type covariant containers.
+                    _T_contra = TypeVar('_T_contra', contravariant=True)  # Ditto contravariant.
+
+                    # TODO Container etc.
+                    class SupportsInt(metaclass=ABCMeta): $..body
+                }
+                step "In the 3.2 stub, the definitions of `_T` and `_KT` stay invariant and get comments." {
+                    add comment "# Some unconstrained type variables.  These are used by the container types." before { _T = TypeVar('_T') }
+                    add comment "# Any type." after { _T = TypeVar('_T') }
+                    add comment "# Key type." after { _KT = TypeVar('_KT') }
+                }
+            }
+            step "`Iterator` and `Container` become covariant, in their base classes and in their methods. `Iterable` and `Sequence` were covariant through the fixed list, and they now declare it." {
+                in class Iterable { rewrite { _T } => { _T_co } }
+                in class Iterator { rewrite { _T } => { _T_co } }
+                in class Container { rewrite { _T } => { _T_co } }
+                in class Sequence { rewrite { _T } => { _T_co } }
+            }
+            step "`AbstractSet` and the views of a mapping become covariant. `AbstractSet` and `KeysView` use `_KT_co`, and `ValuesView` uses `_VT_co`." {
+                in class AbstractSet { rewrite { _T } => { _KT_co } }
+                in class KeysView { rewrite { _T } => { _KT_co } }
+                in class ValuesView { rewrite { _T } => { _VT_co } }
+                in class ItemsView {
+                    rewrite { _KT } => { _KT_co }
+                    rewrite { _VT } => { _VT_co }
+                }
+            }
+            step "`Mapping` is covariant in its value type and invariant in its key type. The `default` argument of `get` keeps `_VT`, which is no longer a type variable of the class. `Mapping.get` thus accepts a `default` of any type." {
+                in class Mapping {
+                    rewrite { _VT } => { _VT_co } except in fn get
+                    replace { def get(self, k: _KT, default: _VT = ...) -> _VT: pass } => { def get(self, k: _KT, default: _VT = ...) -> _VT_co: pass }
+                }
+            }
+        }
+    }
+}
+
+step "The runtime `typing` modules follow some of the new declarations." {
+    step "In the Python 2.7 module, `TypeVar` accepts any keyword argument and ignores it. Before, `covariant=True` raised a `TypeError`." {
+        file "lib-typing/2.7/typing.py" {
+            in fn __init__ in class TypeVar { add { **kwargs } }
+            step "`Container`, `Iterator`, `Sequence`, and `AbstractSet` use the new covariant variable `VT_co`. `Iterable` keeps `T` and `Mapping` keeps `VT`, which differs from the 2.7 stub." {
+                add { VT_co = TypeVar('VT_co', covariant=True) }
+                in class Container { rewrite { T } => { VT_co } }
+                in class Iterator { rewrite { T } => { VT_co } }
+                in class Sequence { rewrite { T } => { VT_co } }
+                in class AbstractSet { rewrite { T } => { VT_co } }
+            }
+        }
+    }
+    step "In the Python 3.2 module, the key type of `Mapping` changes from covariant to invariant, as in the stub. The evaluation test thus expects `typing.Mapping[~KT, +VT_co]`." {
+        file "lib-typing/3.2/typing.py" { in class Mapping { rewrite { KT_co } => { KT } } }
+        file "mypy/test/data/pythoneval.test" changed { replace "+KT_co" => "~KT" after "typing.Mapping[" }
+    }
+}
+
+step "The text dump of a covariant `TypeVarExpr` has a `Variance` node with each letter of `COVARIANT` on its own line. It then omits the values. A contravariant variable gets no mark in the dump." {
+    file "mypy/strconv.py" {
+        in fn visit_type_var_expr {
+            add { if o.variance == mypy.nodes.COVARIANT: return self.dump([('Variance', 'COVARIANT')], o) }
+        }
+    }
+}
+
+step "The loop that binds the class type variables in the symbol table uses `enumerate` from 1. The indexes and the result stay the same, and an empty list still gives no nodes." {
+    file "mypy/semanal.py" {
+        in fn bind_class_type_variables_in_symbol_table {
+            replace {
+                if vars:
+                    for i in range(len(vars)):
+                        node = self.bind_type_var(vars[i], i + 1, info)
+                        nodes.append(node)
+            } => {
+                for index, var in enumerate(vars, 1):
+                    node = self.bind_type_var(var, index, info)
+                    nodes.append(node)
+            }
+        }
+    }
+}

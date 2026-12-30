@@ -1,0 +1,86 @@
+step "Add two options to the config: `revalidateOnReconnect` (default `true`) and `refreshWhenOffline` (default `false`)." {
+    step "Declare both options as optional booleans in `ConfigInterface`." {
+        file "src/types.ts" {
+            in interface ConfigInterface {
+                add { refreshWhenOffline?: boolean } after { refreshWhenHidden?: boolean }
+                add { revalidateOnReconnect?: boolean } after { revalidateOnFocus?: boolean }
+            }
+        }
+    }
+    step "Set the defaults in `defaultConfig`: `revalidateOnReconnect` is `true`, and `refreshWhenOffline` is `false`." {
+        file "src/config.ts" {
+            in const defaultConfig {
+                add { revalidateOnReconnect: true } after { revalidateOnFocus: true }
+                add { refreshWhenOffline: false } after { refreshWhenHidden: false }
+            }
+        }
+    }
+}
+
+step "Document the two new options in the README option list." {
+    file "README.md" changed {
+        insert "- `revalidateOnReconnect = true`: automatically revalidate when the browser regains a network connection (via `navigator.onLine`)\n" before "- `refreshInterval = 0`"
+        insert "- `refreshWhenOffline = false`: polling when the browser is offline (determined by `navigator.onLine`)\n" before "- `shouldRetryOnError = true`"
+    }
+}
+
+step "Skip a polling tick when `isOnline()` is false. The new condition is `!config.refreshWhenOffline && isOnline()`, so `refreshWhenOffline: true` stops all polling, also when the browser is online; it does not enable polling while offline as the README says." {
+    file "src/use-swr.ts" {
+        add { import isOnline from './libs/is-online' } after { import isDocumentVisible from './libs/is-document-visible' }
+        in fn useSWR {
+            replace { (config.refreshWhenHidden || isDocumentVisible()) } => { (config.refreshWhenHidden || isDocumentVisible()) && (!config.refreshWhenOffline && isOnline()) }
+        }
+    }
+}
+
+step "When `revalidateOnReconnect` is true, each hook with a key calls the global `addEventListener('online', softRevalidate)`, so it revalidates with deduping when the browser goes back online. The cleanup calls `removeEventListener('online', reconnect)` when `reconnect !== null`, but `reconnect` holds the return value of `addEventListener`, which is `undefined`: the cleanup passes `undefined`, and the listener stays after unmount." {
+    file "src/use-swr.ts" {
+        in fn useSWR {
+            add { let reconnect = null } after { if (config.refreshInterval) { … } }
+            add { if (config.revalidateOnReconnect) { … } } before { return () => { … } }
+            add { if (reconnect !== null) { … } }
+        }
+    }
+}
+
+step "Sort the imports and the import specifiers by name, with no change of behavior: the same names come from the same modules." {
+    step "In `src/use-swr.ts`, put the module imports in the order `fast-deep-equal`, `react`, `./config`, `./libs/hash`, `./libs/is-document-visible`, `./libs/is-online`, `./libs/throttle`, `./swr-config-context`, `./types`." {
+        file "src/use-swr.ts" {
+            move { import deepEqual from 'fast-deep-equal' } to before { import { … } from 'react' }
+            move { import hash from './libs/hash' } to before { import isDocumentVisible from './libs/is-document-visible' }
+            move { import SWRConfigContext from './swr-config-context' } to after { import throttle from './libs/throttle' }
+            move { import { … } from './types' } to after { import SWRConfigContext from './swr-config-context' }
+        }
+    }
+    step "In `src/use-swr.ts`, put the specifiers of the imports from `react`, `./config`, and `./types` in alphabetical order (`cacheGet` and `cacheSet` come before `CACHE_REVALIDATORS`); each import keeps the same names." {
+        file "src/use-swr.ts" {
+            in use "react" {
+                move { useCallback } to before { useEffect }
+                move { useContext } to before { useEffect }
+                move { useRef } to after { useReducer }
+            }
+            in use "./config" {
+                move { CACHE_REVALIDATORS } to after { cacheSet }
+                move { CONCURRENT_PROMISES, CONCURRENT_PROMISES_TS, FOCUS_REVALIDATORS } to after { cacheSet }
+                move { MUTATION_TS } to after { cacheSet }
+            }
+            in use "./types" {
+                move { actionType } to before { ConfigInterface }
+                move { broadcastStateInterface } to before { ConfigInterface }
+                move { fetcherFn } to before { RevalidateOptionInterface }
+                move { keyInterface } to before { RevalidateOptionInterface }
+                move { mutateInterface } to before { RevalidateOptionInterface }
+                move { reducerType } to before { RevalidateOptionInterface }
+                move { responseInterface } to before { RevalidateOptionInterface }
+                move { triggerInterface } to after { RevalidateOptionInterface }
+            }
+        }
+    }
+    step "In `src/config.ts`, put `RevalidateOptionInterface` before `revalidateType` in the import from `./types`." {
+        file "src/config.ts" {
+            in use "./types" {
+                move { revalidateType } to after { RevalidateOptionInterface }
+            }
+        }
+    }
+}

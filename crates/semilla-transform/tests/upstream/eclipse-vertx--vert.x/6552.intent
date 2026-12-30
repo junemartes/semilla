@@ -1,0 +1,39 @@
+step "The HTTP/2 multiplex server now sets up HTTP/1.1 handling for a cleartext request that is not upgraded to h2c. Before, this path never called `configureHttp1Handler`, and the message reports that plain HTTP/1.1 requests hang." {
+    step "The multiplex channel initializer now receives the `HttpServerConnectionInitializer` as a new first constructor argument. It stores it, so the pipeline can call `configureHttp1Handler` later." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http2/multiplex/Http2MultiplexServerChannelInitializer.java" {
+            add { import io.vertx.core.http.impl.tcp.HttpServerConnectionInitializer; }
+            in class Http2MultiplexServerChannelInitializer {
+                add { private final HttpServerConnectionInitializer initializer; }
+                in fn Http2MultiplexServerChannelInitializer {
+                    add { HttpServerConnectionInitializer initializer }
+                    add { this.initializer = initializer; }
+                }
+            }
+        }
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/tcp/HttpServerConnectionInitializer.java" {
+            in stmt { http2ChannelInitializer = new Http2MultiplexServerChannelInitializer } { add { this } before { context } }
+        }
+    }
+    step "A new `h2c-fallback` handler follows the `h2c` upgrade handler. On the first message that reaches it, it calls `configureHttp1Handler`, removes itself and passes the message on. On an `UpgradeEvent`, it removes itself without that call and passes the event on. If the server does not accept the request, `configureHttp1Handler` sends a 503, but the message is still passed on." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http2/multiplex/Http2MultiplexServerChannelInitializer.java" {
+            add { import io.netty.channel.ChannelHandlerContext; }
+            add { import io.netty.channel.ChannelInboundHandlerAdapter; }
+            in fn configureHttp1OrH2CUpgradeHandler {
+                add { pipeline.addAfter("h2c", "h2c-fallback", …); } after { pipeline.addBefore("handler", "h2c", …); }
+            }
+        }
+    }
+}
+step "The `HttpServerUpgradeHandler` now gets three more constructor arguments: the default headers factory, the default trailers factory and the flag `true`. The size limit stays 128 KiB." {
+    file "vertx-core/src/main/java/io/vertx/core/http/impl/http2/multiplex/Http2MultiplexServerChannelInitializer.java" {
+        add { import io.netty.handler.codec.http.DefaultHttpHeadersFactory; }
+        in fn configureHttp1OrH2CUpgradeHandler {
+            replace { new HttpServerUpgradeHandler(sourceCodec, upgradeCodecFactory, 128 * 1024) } => { new HttpServerUpgradeHandler(sourceCodec, upgradeCodecFactory, 128 * 1024, DefaultHttpHeadersFactory.headersFactory(), DefaultHttpHeadersFactory.trailersFactory(), true) }
+        }
+    }
+}
+step "A new test sends an HTTP/1.1 request without TLS or ALPN to the test server. It expects status 200, response version HTTP/1.1 and the body `Yolo!`. The server handler also asserts that the request version is HTTP/1.1. `Http2MultiplexServerTest` extends this class, so the test also covers the multiplex server." {
+    file "vertx-core/src/test/java/io/vertx/tests/http/Http2ServerTest.java" {
+        add fn testPlainHttp1RequestOnH2CServer
+    }
+}

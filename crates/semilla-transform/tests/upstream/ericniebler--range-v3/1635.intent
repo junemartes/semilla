@@ -1,0 +1,61 @@
+step "With libc++, detect a user specialization of `std::iterator_traits` through helper overloads for both base template layouts. This works around a compile error with newer libc++, where `std::__iterator_traits` takes one template parameter." {
+    file "include/std/detail/associated_types.hpp" {
+        step "For the older layout, a traits type that converts to `std::__iterator_traits<I, B>*` selects a `char[2]` result, which means not specialized. Other types select `char`, which means specialized. A `std::__iterator_traits` with one parameter does not match these overloads, so substitution discards them without an error." {
+            add {
+                template<template<typename, bool> class IteratorTraitsBase, typename I, bool B>
+                char (&libcpp_iterator_traits_base_impl(IteratorTraitsBase<I, B> *))[2];
+                template<template<typename, bool> class IteratorTraitsBase, typename I>
+                char libcpp_iterator_traits_base_impl(void *);
+            }
+        }
+        step "For the newer layout, the `char[2]` overload takes `std::iterator_traits<I>::__primary_template*`, so traits that convert to that pointer type are not specialized. Traits without that member discard this overload and select the `char` overload, which means specialized." {
+            add {
+                template<template<typename> class, typename I>
+                char (&libcpp_iterator_traits_base_impl(typename std::iterator_traits<I>::__primary_template *))[2];
+                template<template<typename> class, typename I>
+                char libcpp_iterator_traits_base_impl(void *);
+            }
+        }
+        step "The two former libc++ overloads of `is_std_iterator_traits_specialized_impl_` become one declaration. Its return type is the type of the helper call with `std::__iterator_traits` as template argument." {
+            replace {
+                template<typename I, bool B>
+                char (&is_std_iterator_traits_specialized_impl_(std::__iterator_traits<I, B> *))[2];
+                template<typename I>
+                char is_std_iterator_traits_specialized_impl_(void *);
+            } => {
+                template<typename I>
+                auto is_std_iterator_traits_specialized_impl_(std::iterator_traits<I>* traits)
+                    -> decltype(libcpp_iterator_traits_base_impl<std::__iterator_traits, I>(traits));
+            }
+        }
+    }
+}
+
+step "The `is_std_iterator_traits_specialized_v<T *>` specialization moves after the `#endif`, so it now also applies to the MSVC STL branch that uses `std::_Is_from_primary`. In that branch, every pointer type now gives `false`. Before, pointers got the result of the `_Is_from_primary` test." {
+    file "include/std/detail/associated_types.hpp" {
+        replace {
+            // The standard iterator_traits<T *> specialization(s) do not count
+            // as user-specialized. This will no longer be necessary in C++20.
+            // This helps with `T volatile*` and `void *`.
+            template<typename T>
+            RANGES_INLINE_VAR constexpr bool is_std_iterator_traits_specialized_v<T *> =
+                false;
+            #endif
+        } => {
+            #endif
+            // The standard iterator_traits<T *> specialization(s) do not count
+            // as user-specialized. This will no longer be necessary in C++20.
+            // This helps with `T volatile*` and `void *`.
+            template<typename T>
+            RANGES_INLINE_VAR constexpr bool is_std_iterator_traits_specialized_v<T *> =
+                false;
+        }
+    }
+}
+
+step "The new test `test.bug1633` checks at compile time that an empty user specialization `std::iterator_traits<X>` counts as specialized. It also checks that a class `Y` with the five iterator member types and `int*` do not count. It tests only the standard library of the build." {
+    add file "test/bug1633.cpp"
+    file "test/CMakeLists.txt" changed {
+        insert "rv3_add_test(test.bug1633 bug1633 bug1633.cpp)\n" at end
+    }
+}

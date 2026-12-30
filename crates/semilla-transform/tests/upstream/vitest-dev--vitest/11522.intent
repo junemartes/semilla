@@ -1,0 +1,16 @@
+step "A snapshot file now stores each carriage return in a snapshot key as the escape `\\r`. Before, it stored the raw character, which the template literal read back as a line feed. So a test name with CR or CRLF did not match its stored key on the next run. Snapshot values do not change, because `saveSnapshotFile` already converts their CR and CRLF to LF." {
+    file "packages/snapshot/src/port/utils.ts" {
+        in fn escapeBacktickString {
+            replace { return $x; } => {
+                // a raw CR inside a template literal is read back as LF
+                return $x.replace(/\r/g, '\\r');
+            }
+        }
+    }
+}
+
+step "A new e2e test creates snapshots for three names that contain LF, CRLF, and a lone CR. It expects no error output and checks the exact file, where each CR is `\\r` and each LF stays a line break. A second run with `update: 'none'` must print no error and match all three snapshots, with none added, unmatched, or unchecked." {
+    file "test/e2e/snapshots/snapshots.test.ts" {
+        add { test('test names with line endings match their snapshots on the next run', …) }
+    }
+}

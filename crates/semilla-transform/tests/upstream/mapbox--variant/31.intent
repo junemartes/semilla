@@ -1,0 +1,82 @@
+step "`optional<T>` now marks the empty state with a private nested type, `none_type`. The change removes the public names `mapbox::util::none`, `none_t` and `detail::none_helper`, so code that uses them no longer compiles." {
+    file "optional.hpp" {
+        step "The header no longer declares the old empty marker or its helper namespace." {
+            remove namespace detail
+            remove { typedef int detail::none_helper::*none_t; }
+            remove { none_t const none = (static_cast<none_t>(0)); }
+        }
+        step "The internal variant holds `none_type` or `T`. A default-constructed optional still starts empty." {
+            in class optional {
+                add { struct none_type { }; }
+                replace { variant<none_t, T> variant_; } => { variant<none_type, T> variant_; }
+            }
+        }
+        step "`reset()` still makes the optional empty, now by assigning a `none_type` value." {
+            in fn reset { replace { none } => { none_type{} } }
+        }
+    }
+}
+
+step "An explicit `operator bool`, true when a `T` is stored, replaces `operator!`. `!opt` gives the same result as before, and `if (opt)` now compiles." {
+    file "optional.hpp" {
+        in class optional {
+            remove { bool operator!() const { … } }
+            add { explicit operator bool() const noexcept { return variant_.template is<T>(); } } before { T const& get() const { … } }
+        }
+    }
+}
+
+step "The copy constructor and the constructor from `T` are no longer `explicit`. Copy-initialization such as `optional<double> a = 3.1415;` or `optional<double> b = a;` now compiles." {
+    file "optional.hpp" {
+        step "A `T` value now also converts implicitly to `optional<T>`." {
+            replace { explicit optional(T const& v) { $a; } } => { optional(T const& v) { $a; } }
+        }
+        step "The copy constructor now skips the assignment when `rhs` is the new object itself. A normal copy never meets this condition." {
+            replace { explicit optional(optional const& rhs) { $a; } } => {
+                optional(optional const& rhs) {
+                    if (this != &rhs) { // protect against invalid self-assignment
+                        $a;
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "A new by-value `operator=(optional)` stands beside `operator=(optional const&)`. This makes each assignment from an `optional<T>` ambiguous, so `a = b;` no longer compiles. The body also calls a one-argument `swap` that does not exist for `optional`." {
+    file "optional.hpp" {
+        in class optional {
+            add {
+                optional& operator=(optional other) { … }
+            } after { explicit optional(T const& v) { … } }
+        }
+    }
+}
+
+step "`operator=(optional const&)` now assigns only when `rhs` is a different object. Assignment from a `T` value does not change." {
+    file "optional.hpp" {
+        replace { optional& operator = ( optional const& rhs ) { $a; return *this; } } => {
+            optional& operator = ( optional const& rhs ) {
+                if (this != &rhs)
+                {
+                    $a;
+                }
+                return *this;
+            }
+        }
+    }
+}
+
+step "A new Catch test program checks `optional`. No test assigns one optional to another, so the tests do not show the ambiguous assignment." {
+    step "It checks emptiness, `get()` and `*`, copy-initialization, and `emplace` followed by `reset`. The case named for `const` access uses a non-const optional, so it does not reach the `const` overloads." {
+        add file "test/optional_unit.cpp"
+    }
+}
+
+step "The `out/unit` target now also builds `out/optional_unit`, and `make test` runs it after `out/unit`. A change to `optional.hpp` or the new test file now triggers a rebuild." {
+    file "Makefile" changed {
+        replace "test/unit.cpp variant.hpp" => "test/unit.cpp test/optional_unit.cpp optional.hpp variant.hpp"
+        insert "\t$(CXX) -o out/optional_unit test/optional_unit.cpp -I./ $(RELEASE_FLAGS) $(COMMON_FLAGS) $(CXXFLAGS) $(LDFLAGS)\n" before "\ntest: out/unit"
+        insert "\t./out/optional_unit\n" after "\t./out/unit\n"
+    }
+}

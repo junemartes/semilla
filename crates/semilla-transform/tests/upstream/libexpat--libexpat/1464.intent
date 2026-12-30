@@ -1,0 +1,85 @@
+step "A pool block now stores its capacity as `size_t` instead of `int`. This lets the field hold block sizes above `INT_MAX`. Where `size_t` is wider than `int`, the block header can also grow. The free block comparison in `poolGrow` now casts the pointer difference to `size_t`." {
+    file "expat/lib/xmlparse.c" {
+        replace { int size; } => { size_t size; }
+        in fn poolGrow {
+            replace { $a - pool->start < $b } => { (size_t)($a - pool->start) < $b }
+        }
+    }
+}
+
+step "`poolBytesToAllocateFor` now computes the byte count of a block fully in `size_t`. It returns 0 when the multiplication or the header addition would exceed `SIZE_MAX`. Before, it also returned 0 for results above the `int` range." {
+    file "expat/lib/xmlparse.c" {
+        in fn poolBytesToAllocateFor {
+            step "The parameter is now `size_t`. A block size of 0 no longer returns 0, but gives the header size. Both calls in `poolGrow` pass a nonzero size in a valid pool." {
+                replace { int blockSize } => { size_t blockSize }
+                remove { if (blockSize <= 0) return 0; }
+            }
+            step "The multiplication check now limits `blockSize` to `SIZE_MAX / stretch` instead of `INT_MAX / stretch`." {
+                replace { if (blockSize > (int)(INT_MAX / stretch)) return 0; }
+                    => {
+                        // Detect integer overflow
+                        if (blockSize > SIZE_MAX / stretch) return 0;
+                    }
+            }
+            step "Both intermediate values are now `size_t`. A check before the addition of the header size replaces the old test for a negative `int` result." {
+                replace {
+                    {
+                        const int stretchedBlockSize = blockSize * (int)stretch;
+                        const int bytesToAllocate
+                            = (int)(offsetof(BLOCK, s) + (unsigned)stretchedBlockSize);
+                        if (bytesToAllocate < 0)
+                            return 0;
+                        return (size_t)bytesToAllocate;
+                    }
+                } => {
+                    const size_t stretchedBlockSize = blockSize * stretch;
+
+                    // Detect integer overflow
+                    if (offsetof(BLOCK, s) > SIZE_MAX - stretchedBlockSize)
+                        return 0;
+
+                    const size_t bytesToAllocate = offsetof(BLOCK, s) + stretchedBlockSize;
+
+                    return bytesToAllocate;
+                }
+            }
+        }
+    }
+}
+
+step "When `poolGrow` reallocates the current block, it now doubles the size in `size_t`. It returns `XML_FALSE` if the current length exceeds `SIZE_MAX / 2`. Before, it failed when the doubled 32-bit value was negative as an `int`." {
+    file "expat/lib/xmlparse.c" {
+        in fn poolGrow {
+            replace { int blockSize = (int)((unsigned)(pool->end - pool->start) * 2U); }
+                => { const size_t blockSize = len * 2; }
+            add { const size_t len = pool->end - pool->start; }
+            add { if (len > SIZE_MAX / 2) return XML_FALSE; }
+        }
+    }
+}
+
+step "When `poolGrow` allocates a new block, it now computes and doubles the size in `size_t`. Sizes below `INIT_BLOCK_SIZE` still become `INIT_BLOCK_SIZE`." {
+    file "expat/lib/xmlparse.c" {
+        in fn poolGrow {
+            replace { int blockSize = (int)($a - $b); } => { size_t blockSize = $a - $b; }
+            step "Doubling now returns `XML_FALSE` only if the size exceeds `SIZE_MAX / 2`. Before, it failed when the doubled 32-bit value was negative as an `int`." {
+                replace {
+                    /* Detect overflow, avoiding _signed_ overflow undefined behavior */
+                    if ((int)((unsigned)blockSize * 2U) < 0) { return XML_FALSE; }
+                } => {
+                    // Detect integer overflow
+                    if (blockSize > SIZE_MAX / 2)
+                        return XML_FALSE; /* LCOV_EXCL_LINE */
+                }
+            }
+        }
+    }
+}
+
+step "Both paths of `poolGrow` lose their early `blockSize < 0` test, which cannot be true for an unsigned value. A negative pointer difference converts to more than `SIZE_MAX / 2`. The new check before each doubling still rejects it." {
+    file "expat/lib/xmlparse.c" {
+        in fn poolGrow {
+            rewrite { if (blockSize < 0) { return XML_FALSE; } } => { }
+        }
+    }
+}

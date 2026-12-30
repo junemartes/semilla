@@ -1,0 +1,13 @@
+step "cereal can now serialize `std::atomic<T>` through the new header `cereal/types/atomic.hpp`. Save writes `a.load()`, and load calls `a.store` only after it reads a temporary `T`. `T` must be default-constructible for load. JSON and XML output puts the value in a nested node inside the node of `a`." {
+    add file "include/cereal/types/atomic.hpp"
+}
+
+step "A new test file checks that atomic values stay equal after a save and a load. It runs with the binary, portable binary, XML, and JSON archives. Each run does 100 rounds of random `bool`, `signed char`, `unsigned short`, `int`, `long`, and `unsigned long long` values. The C++ standard does not allow `signed char` in `std::uniform_int_distribution`, which the test uses." {
+    add file "unittests/atomic.cpp"
+}
+
+step "The common test header now includes the atomic support, so the new test can serialize `std::atomic`." {
+    file "unittests/common.hpp" {
+        add { #include <cereal/types/atomic.hpp> }
+    }
+}

@@ -1,0 +1,28 @@
+step "The Reader and InputStream parsers now stop collecting an unrecognized token at 256 Java chars, not bytes. Before, a long run of identifier characters went whole into the error message. UTF8DataInputJsonParser does not change, so DataInput sources still have no limit." {
+    step "The Reader parser reads identifier characters only while the token, including the already matched part, is shorter than 256. A token that reaches 256 gets the suffix `...`." {
+        file "src/main/java/com/fasterxml/jackson/core/json/ReaderBasedJsonParser.java" {
+            in fn _reportInvalidToken {
+                replace { while (true) { $..body } } => {
+                    final int maxTokenLength = 256;
+                    while (sb.length() < maxTokenLength) { $..body }
+                }
+                add { if (sb.length() == maxTokenLength) { sb.append("..."); } } before { _reportError(…); }
+            }
+        }
+    }
+    step "The InputStream parser applies the same limit and the same `...` suffix." {
+        file "src/main/java/com/fasterxml/jackson/core/json/UTF8StreamJsonParser.java" {
+            in fn _reportInvalidToken {
+                replace { while (true) { $..body } } => {
+                    final int maxTokenLength = 256;
+                    while (sb.length() < maxTokenLength) { $..body }
+                }
+                add { if (sb.length() == maxTokenLength) { sb.append("..."); } } before { _reportError(…); }
+            }
+        }
+    }
+}
+
+step "A new test class checks the token in the error message with a Reader source and an InputStream source. A token longer than 256 characters must give exactly 256 characters and then `...`. A shorter token must appear whole, with no `...`. No test covers a token of exactly 256 characters, which also gets `...` although nothing is cut." {
+    add file "src/test/java/com/fasterxml/jackson/core/json/TestMaxErrorSize.java"
+}

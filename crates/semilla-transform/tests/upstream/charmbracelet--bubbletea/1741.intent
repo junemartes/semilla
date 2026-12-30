@@ -1,0 +1,67 @@
+step "Move the body of `flush` into `flushLocked`, so a caller that holds `s.mu` can draw. `flush` still takes the lock and behaves as before." {
+    file "cursed_renderer.go" {
+        in fn flush {
+            move { if !closing && s.viewStale { … } … return true, nil } => { return s.flushLocked(closing) } to fn flushLocked
+        }
+    }
+}
+
+step "`insertAbove` now draws a queued inline view before it prints a non-empty string. Before, a print that arrived before the next frame tick used the old screen state." {
+    file "cursed_renderer.go" {
+        step "It calls `flushLocked(false)` only when the queued view is not an alt screen view. An inline view that leaves the alt screen is therefore drawn first, so the lines reach the normal screen. An inline frame that changed height is drawn before `insertAbove` reads the screen geometry. A view that enters the alt screen stays queued, so the lines go to the normal screen first." {
+            step "If that draw fails, `insertAbove` returns the wrapped error and does not print the lines. After a resize with no new view, `flushLocked` draws nothing, and the print uses the old screen state. A drawn empty view leaves the cell buffer zero wide. `insertAbove` then counts a line wider than the terminal as one row." {
+                in fn insertAbove {
+                    add { if !s.view.AltScreen { … } }
+                }
+            }
+        }
+    }
+}
+
+step "Adapt two existing tests, because `insertAbove` now draws a queued inline view." {
+    file "cursed_renderer_test.go" {
+        step "The test for a print before the first flush compared the whole output. It now requires only a suffix: the `footer` frame, then an insert that makes room for one line." {
+            in fn TestCursedRenderer_insertAboveBeforeFirstFlush {
+                replace {
+                    want := "\r\n" + ansi.CursorUp(1) +
+                        ansi.InsertLine(1) + ansi.EraseLineRight + "startup" + "\r\n"
+                    if got := output.String(); got != want {
+                        t.Fatalf("unexpected insertAbove output:\nwant: %q\n got: %q", want, got)
+                    }
+                } => {
+                    // The one-line view is drawn first, then the line is inserted above it,
+                    // making room for one line rather than for the terminal's height.
+                    got := output.String()
+                    frame := "\r" + ansi.EraseScreenBelow + "footer"
+                    insert := "\r\n" + ansi.CursorUp(1) +
+                        ansi.InsertLine(1) + ansi.EraseLineRight + "startup" + "\r\n"
+                    if !strings.HasSuffix(got, frame+insert) {
+                        t.Fatalf("unexpected insertAbove output:\nwant suffix: %q\n         got: %q", frame+insert, got)
+                    }
+                }
+            }
+        }
+        step "The line boundary test now flushes the view and clears the output before it sets the cursor position. Its expected prefix then covers only the insert." {
+            in fn TestCursedRenderer_insertAboveLineBoundaries {
+                add {
+                    if _, err := r.flush(false); err != nil { … }
+                    out.Reset()
+                }
+            }
+        }
+    }
+}
+
+step "Add three tests for a print while a view is still queued." {
+    file "cursed_renderer_test.go" {
+        step "With a shorter inline view queued, the test checks that `lastView` holds it after the print. It also checks that its text is written before the printed line." {
+            add fn TestCursedRenderer_insertAboveFlushesQueuedView
+        }
+        step "For issue 1881, the test leaves the alt screen and prints before the next flush. It expects the line once, after the alt screen exit and the inline view." {
+            add fn TestCursedRenderer_insertAboveAfterLeavingAltScreen
+        }
+        step "The test enters the alt screen and prints before the next flush. It expects the inline view, then the line, then the alt screen entry and its view." {
+            add fn TestCursedRenderer_insertAboveBeforeEnteringAltScreen
+        }
+    }
+}

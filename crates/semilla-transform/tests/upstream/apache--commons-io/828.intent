@@ -1,0 +1,7 @@
+step "For directory comparisons, `RelativeSortedPaths.extractKey` now replaces each literal occurrence of the file system separator with `>`. Before, `replaceAll` read a backslash plus the separator as a regular expression, which escaped only the first character. For the separators `/` and `\\`, the result stays the same. A separator such as `**`, or one that starts with a letter or digit, could give a wrong key or an error." {
+    file "src/main/java/org/apache/commons/io/file/PathUtils.java" {
+        in fn extractKey {
+            replace { string.replaceAll("\\" + separator, ">") } => { string.replace(separator, ">") }
+        }
+    }
+}

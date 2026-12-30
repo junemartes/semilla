@@ -1,0 +1,98 @@
+step "Add adaptors that pack and convert the four C++11 unordered containers in namespace `std`. The operators are copies of the ones in the `tr1` adaptors, which stay. The copies name `std` directly. The `tr1` files select `std` or `std::tr1` by compiler and library." {
+    step "`unordered_map.hpp` handles `std::unordered_map` and `std::unordered_multimap` as a MAP object. The conversion from an object of a different type throws `type_error`. For a repeated key in the input, `unordered_map` keeps the last value and `unordered_multimap` keeps each pair. The conversion fills a temporary container first, so an exception in an element leaves the target unchanged." {
+        add file "include/msgpack/adaptor/cpp11/unordered_map.hpp" unlike file "include/msgpack/adaptor/tr1/unordered_map.hpp": "the operators are the copy below; only the license text, the include guard, the includes, and the outer namespace are written new"
+        file "include/msgpack/adaptor/tr1/unordered_map.hpp" {
+            copy fn MSGPACK_API_VERSION_NAMESPACE to MSGPACK_API_VERSION_NAMESPACE in namespace msgpack in file "include/msgpack/adaptor/cpp11/unordered_map.hpp" {
+                rewrite { MSGPACK_STD_TR1 } => { std }
+            }
+        }
+    }
+    step "`unordered_set.hpp` handles `std::unordered_set` and `std::unordered_multiset` as an ARRAY object. The conversion from an object of a different type throws `type_error`. `unordered_set` drops repeated elements of the input, and `unordered_multiset` keeps them. The conversion fills a temporary container first, so an exception in an element leaves the target unchanged." {
+        add file "include/msgpack/adaptor/cpp11/unordered_set.hpp" unlike file "include/msgpack/adaptor/tr1/unordered_set.hpp": "the operators are the copy below; only the license text, the include guard, the includes, and the outer namespace are written new"
+        file "include/msgpack/adaptor/tr1/unordered_set.hpp" {
+            copy fn MSGPACK_API_VERSION_NAMESPACE to MSGPACK_API_VERSION_NAMESPACE in namespace msgpack in file "include/msgpack/adaptor/cpp11/unordered_set.hpp" {
+                rewrite { MSGPACK_STD_TR1 } => { std }
+            }
+        }
+    }
+    step "`unordered_map_fwd.hpp` declares the three operators for each of the two map types. They convert from an object, pack to a stream, and create an object with a zone." {
+        add file "include/msgpack/adaptor/cpp11/unordered_map_fwd.hpp" unlike file "include/msgpack/adaptor/tr1/unordered_map_fwd.hpp": "the declarations are the copy below; only the license text, the include guard, the includes, and the outer namespace are written new"
+        file "include/msgpack/adaptor/tr1/unordered_map_fwd.hpp" {
+            copy fn MSGPACK_API_VERSION_NAMESPACE to MSGPACK_API_VERSION_NAMESPACE in namespace msgpack in file "include/msgpack/adaptor/cpp11/unordered_map_fwd.hpp" {
+                rewrite { MSGPACK_STD_TR1 } => { std }
+            }
+        }
+    }
+    step "`unordered_set_fwd.hpp` declares the same three operators for each of the two set types." {
+        add file "include/msgpack/adaptor/cpp11/unordered_set_fwd.hpp" unlike file "include/msgpack/adaptor/tr1/unordered_set_fwd.hpp": "the declarations are the copy below; only the license text, the include guard, the includes, and the outer namespace are written new"
+        file "include/msgpack/adaptor/tr1/unordered_set_fwd.hpp" {
+            copy fn MSGPACK_API_VERSION_NAMESPACE to MSGPACK_API_VERSION_NAMESPACE in namespace msgpack in file "include/msgpack/adaptor/cpp11/unordered_set_fwd.hpp" {
+                rewrite { MSGPACK_STD_TR1 } => { std }
+            }
+        }
+    }
+}
+
+step "Include the `std` adaptors in C++11 builds, and the `tr1` adaptors only when `MSGPACK_USE_CPP03` is defined. Before, every C++ build included the `tr1` adaptors, which support only `std::tr1` types on GCC with libstdc++. A C++11 program that uses `std::tr1` containers must now include the `tr1` adaptor headers itself." {
+    step "`object.hpp` selects the forward declarations. MSVC builds always define `MSGPACK_USE_CPP03`, so they still use the `tr1` headers." {
+        step "Open the C++03 condition above the `tr1` includes, and turn the old C++11 condition into its `#else`." {
+            file "include/msgpack/object.hpp" {
+                add { #if defined(MSGPACK_USE_CPP03) } before { #include "msgpack/adaptor/tr1/unordered_map_fwd.hpp" }
+                replace { #if !defined(MSGPACK_USE_CPP03) } => { #else  // defined(MSGPACK_USE_CPP03)
+                }
+                comment "// !defined(MSGPACK_USE_CPP03)" => "// defined(MSGPACK_USE_CPP03)"
+            }
+        }
+        step "Declare the operators for the `std` unordered containers in C++11 builds." {
+            file "include/msgpack/object.hpp" {
+                replace {
+                    #include "adaptor/cpp11/tuple_fwd.hpp"
+                } => {
+                    #include "adaptor/cpp11/tuple_fwd.hpp"
+                    #include "adaptor/cpp11/unordered_map_fwd.hpp"
+                    #include "adaptor/cpp11/unordered_set_fwd.hpp"
+                }
+            }
+        }
+    }
+    step "`type.hpp` selects the implementations by the same condition." {
+        step "In C++11 builds, `msgpack.hpp` no longer defines the `MSGPACK_HAS_STD_*` macros of the `tr1` headers. The unordered container tests in `msgpack_container.cpp` and `object_with_zone.cpp` depend on these macros. C++11 builds now skip those tests." {
+            file "include/msgpack/type.hpp" {
+                add { #if defined(MSGPACK_USE_CPP03) } before { #include "adaptor/tr1/unordered_map.hpp" }
+                replace { #if !defined(MSGPACK_USE_CPP03) } => { #else  // defined(MSGPACK_USE_CPP03)
+                }
+                comment "// !defined(MSGPACK_USE_CPP03)" => "// defined(MSGPACK_USE_CPP03)"
+            }
+        }
+        step "Define the operators for the `std` unordered containers in C++11 builds. On libc++, the `tr1` headers define the same `std` operators. A C++11 program there that also includes a `tr1` adaptor header gets a redefinition error." {
+            file "include/msgpack/type.hpp" {
+                add { #include "adaptor/cpp11/unordered_map.hpp" }
+                add { #include "adaptor/cpp11/unordered_set.hpp" }
+            }
+        }
+    }
+}
+
+step "List the four new headers in the two build files. Autotools installs only the headers in its list. CMake installs the full `include` directory, so its list only adds the headers to the library targets." {
+    file "CMakeLists.txt" changed {
+        insert "        include/msgpack/adaptor/cpp11/unordered_map.hpp\n        include/msgpack/adaptor/cpp11/unordered_map_fwd.hpp\n        include/msgpack/adaptor/cpp11/unordered_set.hpp\n        include/msgpack/adaptor/cpp11/unordered_set_fwd.hpp\n" before "        include/msgpack/adaptor/define.hpp\n"
+    }
+    file "src/Makefile.am" changed {
+        insert "\t\t../include/msgpack/adaptor/cpp11/unordered_map.hpp \\\n\t\t../include/msgpack/adaptor/cpp11/unordered_map_fwd.hpp \\\n\t\t../include/msgpack/adaptor/cpp11/unordered_set.hpp \\\n\t\t../include/msgpack/adaptor/cpp11/unordered_set_fwd.hpp \\\n" before "\t\t../include/msgpack/adaptor/define.hpp \\\n"
+    }
+}
+
+step "Add one C++11 round-trip test for each of the four containers. Each test packs random `int` data, unpacks it, converts it back, and expects a container equal to the original. No new test creates an object with a zone from these containers." {
+    step "Test the two map types. The multimap test inserts two values for each key." {
+        file "test/msgpack_cpp11.cpp" {
+            add { TEST(MSGPACK_STL, simple_buffer_unordered_map) { … } } after { TEST(MSGPACK_STL, simple_buffer_forward_list) { … } } unlike fn TEST: "a new test of unordered_map; the forward_list test stays"
+            add { TEST(MSGPACK_STL, simple_buffer_unordered_multimap) { … } } after { TEST(MSGPACK_STL, simple_buffer_forward_list) { … } } unlike fn TEST: "a new test of unordered_multimap; the forward_list test stays"
+        }
+    }
+    step "Test the two set types. The multiset test inserts only random values, so it does not guarantee a repeated element." {
+        file "test/msgpack_cpp11.cpp" {
+            add { TEST(MSGPACK_STL, simple_buffer_unordered_set) { … } } after { TEST(MSGPACK_STL, simple_buffer_forward_list) { … } } unlike fn TEST: "a new test of unordered_set; the forward_list test stays"
+            add { TEST(MSGPACK_STL, simple_buffer_unordered_multiset) { … } } after { TEST(MSGPACK_STL, simple_buffer_forward_list) { … } } unlike fn TEST: "a new test of unordered_multiset; the forward_list test stays"
+        }
+    }
+}

@@ -1,0 +1,10 @@
+step "The Javadoc specification links of the three Caverphone classes now point to Internet Archive copies of the same PDF URLs. The pull request reports that the old links return 404. Only class Javadoc changes, so runtime behavior stays the same. Test comments still cite the old URLs." {
+    file "src/main/java/org/apache/commons/codec/language/Caverphone.java", "src/main/java/org/apache/commons/codec/language/Caverphone2.java" {
+        // Caverphone 2.0 specification, archive snapshot 20230823021823.
+        text "https://caversham.otago.ac.nz/files/working/ctp150804.pdf" => "https://web.archive.org/web/20230823021823/https://caversham.otago.ac.nz/files/working/ctp150804.pdf"
+    }
+    file "src/main/java/org/apache/commons/codec/language/Caverphone1.java" {
+        // Caverphone 1.0 specification, archive snapshot 20231002034901.
+        text "https://caversham.otago.ac.nz/files/working/ctp060902.pdf" => "https://web.archive.org/web/20231002034901/https://caversham.otago.ac.nz/files/working/ctp060902.pdf"
+    }
+}

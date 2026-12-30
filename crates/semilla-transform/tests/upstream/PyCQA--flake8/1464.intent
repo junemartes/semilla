@@ -1,0 +1,62 @@
+step "The command-line entry points now annotate `argv` as `Sequence[str]` instead of `List[str]`, so a tuple also matches the type. Only annotations and imports change, so runtime behavior stays the same." {
+    step "`cli.main` takes `Optional[Sequence[str]]`. It still reads `sys.argv[1:]` when `argv` is `None`." {
+        file "src/flake8/main/cli.py" {
+            remove { from typing import List }
+            add { from typing import Sequence }
+            in fn main { replace { Optional[List[str]] } => { Optional[Sequence[str]] } }
+        }
+    }
+    step "`Application.run`, `_run`, `initialize` and `parse_preliminary_options` take any sequence of strings. The return type of `parse_preliminary_options` and the `argv` of `parse_configuration_and_cli` keep `List[str]`." {
+        file "src/flake8/main/application.py" {
+            add { from typing import Sequence }
+            rewrite { argv: List[str] } => { argv: Sequence[str] } except in fn parse_configuration_and_cli
+        }
+    }
+}
+
+step "The integration tests in `test_main.py` call `cli.main` directly and assert its exit code in the test body. The `_call_main` helper, which did this with a default expected code of 0, goes away." {
+    file "tests/integration/test_main.py" {
+        step "The helper is removed." {
+            remove fn _call_main
+        }
+        step "Calls that expected exit code 1 now assert `cli.main(...) == 1`." {
+            rewrite { _call_main($a, retv=1) } => { assert cli.main($a) == 1 }
+        }
+        step "Calls that return and expected exit code 0, by default or by `retv=0`, now assert `cli.main(...) == 0`." {
+            rewrite { _call_main($a) } => { assert cli.main($a) == 0 } except in fn test_bug_report_successful, in fn test_obtaining_args_from_sys_argv_when_not_explicity_provided
+            replace { _call_main($a, retv=0) } => { assert cli.main($a) == 0 }
+        }
+        step "The `--bug-report` test calls `cli.main` with no assert on a return value, because it expects `SystemExit`. It still checks that the exit value is 0." {
+            in fn test_bug_report_successful {
+                replace { _call_main($a) } => { cli.main($a) }
+            }
+        }
+        step "The `sys.argv` test calls `cli.main()` with no argument instead of passing `None`. The `sys.argv` patch now encloses the `pytest.raises` block, not the reverse." {
+            in fn test_obtaining_args_from_sys_argv_when_not_explicity_provided {
+                replace {
+                    with $raises as excinfo:
+                        with $patch:
+                            _call_main(None)
+                } => {
+                    with $patch:
+                        with $raises as excinfo:
+                            cli.main()
+                }
+            }
+        }
+    }
+}
+
+step "A new integration test checks that a local plugin without `off_by_default` reports its errors with no option that selects them." {
+    file "tests/integration/test_plugins.py" {
+        step "The `AlwaysErrors` plugin yields `ABC123` at line 1, column 0 of each file that it checks." {
+            add class AlwaysErrors
+        }
+        step "The test registers the plugin as `ABC` under `[flake8:local-plugins]` and checks an empty file. It expects exit code 1, one `ABC123` line at column 1 on stdout, and empty stderr." {
+            add fn test_plugin_gets_enabled_by_default
+        }
+        step "The test imports `main` from `flake8.main.cli` and passes it a tuple, which the new `Sequence[str]` annotation allows." {
+            add { from flake8.main.cli import main }
+        }
+    }
+}

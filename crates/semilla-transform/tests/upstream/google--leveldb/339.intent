@@ -1,0 +1,84 @@
+step "When the inputs of a compaction end at a user key, also compact the files of that level that continue with older records of the key. Before, a compaction could push the newer record of a key to `level+1` and leave an older record of that key in `level`. A later `Get` searches `level` first, so it returned the older value." {
+    step "`AddBoundaryInputs` takes the largest internal key of `compactionFiles` and appends the boundary file from `levelFiles`. It then repeats the search from the largest key of the appended file, until no boundary file is left. An empty `compactionFiles` stays empty. The function has external linkage but no header declares it." {
+        file "db/version_set.cc" {
+            add fn AddBoundaryInputs
+        }
+    }
+    step "These two helpers do the searches for `AddBoundaryInputs`." {
+        step "`FindLargestKey` writes the largest `largest` key of the files to `*largestKey`. For an empty list it returns false and does not write the key." {
+            file "db/version_set.cc" {
+                add fn FindLargestKey
+            }
+        }
+        step "`FindSmallestBoundaryFile` selects files whose `smallest` key has the user key of `largestKey` but sorts after it, so its record is older. It returns the selected file with the smallest `smallest` key, or `NULL` when no file fits." {
+            file "db/version_set.cc" {
+                add fn FindSmallestBoundaryFile
+            }
+        }
+    }
+    step "`SetupOtherInputs` now adds the boundary files at two places. Automatic and manual compactions both call this function, for level 0 and for higher levels." {
+        step "The first call extends `inputs_[0]` before `GetRange`. Thus the key range, and the `level+1` files that overlap it, include the boundary files." {
+            file "db/version_set.cc" {
+                in fn VersionSet::SetupOtherInputs {
+                    add { AddBoundaryInputs(icmp_, current_->files_[level], &c->inputs_[0]); } before { GetRange(c->inputs_[0], &smallest, &largest); }
+                }
+            }
+        }
+        step "The second call extends `expanded0`, the larger candidate set for `level`, before its size is measured. The boundary files therefore count toward the byte limit of the expansion. If the expansion is refused, the compaction keeps `inputs_[0]` from the first call." {
+            file "db/version_set.cc" {
+                in fn VersionSet::SetupOtherInputs {
+                    add { AddBoundaryInputs(icmp_, current_->files_[level], &expanded0); } after { current_->GetOverlappingInputs(level, &all_start, &all_limit, &expanded0); }
+                }
+            }
+        }
+    }
+}
+
+step "Test `AddBoundaryInputs` directly with file metadata in memory. No test in this file calls `SetupOtherInputs`." {
+    step "The test file declares the function itself, because no header does. The fixture `AddBoundaryInputsTest` holds the two file lists and deletes each file that `CreateFileMetaData` made." {
+        file "db/version_set_test.cc" {
+            add { void AddBoundaryInputs(const InternalKeyComparator &icmp, const std::vector<FileMetaData *> &levelFiles, std::vector<FileMetaData *> *compactionFiles); } after { TEST(FindFileTest, OverlappingFiles) { … } }
+            add class AddBoundaryInputsTest after { TEST(FindFileTest, OverlappingFiles) { … } }
+        }
+    }
+    step "With an empty level list, an empty compaction list, or both, the two lists do not change." {
+        file "db/version_set_test.cc" {
+            add { TEST(AddBoundaryInputsTest, TestEmptyFileSets) { … } } after { TEST(FindFileTest, OverlappingFiles) { … } }
+            add { TEST(AddBoundaryInputsTest, TestEmptyLevelFiles) { … } } after { TEST(FindFileTest, OverlappingFiles) { … } }
+            add { TEST(AddBoundaryInputsTest, TestEmptyCompactionFiles) { … } } after { TEST(FindFileTest, OverlappingFiles) { … } }
+        }
+    }
+    step "These tests use level files in an order that is not sorted by key." {
+        step "Three files with the separate user keys 100, 200, and 300 give no boundary file. The compaction list keeps its two files." {
+            file "db/version_set_test.cc" {
+                add { TEST(AddBoundaryInputsTest, TestNoBoundaryFiles) { … } } after { TEST(FindFileTest, OverlappingFiles) { … } }
+            }
+        }
+        step "`f1` ends at user key 100 with sequence 2, and `f2` starts at 100 with sequence 1. The test expects `f1`, then `f2`, and not the file for key 300." {
+            file "db/version_set_test.cc" {
+                add { TEST(AddBoundaryInputsTest, TestOneBoundaryFiles) { … } } after { TEST(FindFileTest, OverlappingFiles) { … } }
+            }
+        }
+        step "User key 100 covers three files in a chain. The test expects the order `f1`, `f3`, `f2`, from the newest sequence to the oldest, so the search must repeat." {
+            file "db/version_set_test.cc" {
+                add { TEST(AddBoundaryInputsTest, TestTwoBoundaryFiles) { … } } after { TEST(FindFileTest, OverlappingFiles) { … } }
+            }
+        }
+        step "The compaction file `f1` is not in the level list, but `f2` there has the same key range. The test expects `f1`, `f4`, `f3`. The function does not add `f2`, because `f2` starts before the end of `f1`." {
+            file "db/version_set_test.cc" {
+                add { TEST(AddBoundaryInputsTest, TestDisjoinFilePointers) { … } } after { TEST(FindFileTest, OverlappingFiles) { … } }
+            }
+        }
+    }
+}
+
+step "Add the regression test `issue320_test`, which changes a real database while snapshots are active. The message reports that it fails after 64k writes without the fix." {
+    step "The test makes 200000 writes to at most 10000 live keys and keeps up to 100 snapshots. Before it changes or deletes a live key, `Get` must return the last value written. Deletes start only when all 10000 keys are live. The test does not read through the snapshots." {
+        add file "issues/issue320_test.cc" unlike fn main: "Each test program needs its own entry point; this is the same standard call of RunAllTests."
+    }
+    step "CMake builds and registers the test when `LEVELDB_BUILD_TESTS` is on, also for a shared library." {
+        file "CMakeLists.txt" changed {
+            insert "  leveldb_test(\"${PROJECT_SOURCE_DIR}/issues/issue320_test.cc\")\n" after "issues/issue200_test.cc\")\n"
+        }
+    }
+}

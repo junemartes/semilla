@@ -1,0 +1,49 @@
+step "`{{#each}}` now iterates over the properties of an object, not only over arrays and array-like values. It renders the `else` block when it ran no iteration." {
+    file "lib/handlebars/base.js" {
+        step "`each` now loops only when the context is truthy and `typeof` gives `'object'`. A string, which the old code iterated by character, now renders the `else` block. A function also renders the `else` block." {
+            replace { context && context.length > 0 } => { context && typeof context === 'object' }
+        }
+        step "An `Array` instance keeps the indexed loop and `@index`. Each other object goes to a `for…in` loop over its own enumerable properties, in engine order. That loop sets `@key`, not `@index`. An array-like object also takes this path, so its own `length` property is rendered if it is enumerable. An object without `hasOwnProperty`, such as `Object.create(null)` with properties, now throws a `TypeError`." {
+            wrap { for(…; i<j; i++) { … } } => {
+                if(context instanceof Array){
+                    …
+                } else {
+                    for(var key in context) {
+                        if(context.hasOwnProperty(key)) {
+                            if(data) { data.key = key; }
+                            ret = ret + fn(context[key], {data: data});
+                            i++;
+                        }
+                    }
+                }
+            }
+        }
+        step "The counter `i` now starts at 0 for the whole helper, so both loops can count their iterations in it." {
+            replace { var ret = "", data; } => { var i = 0, ret = "", data; }
+            replace { var i=0, j=context.length } => { var j = context.length }
+        }
+        step "The `else` block now depends on `i === 0` after the loops, not on the `length` test. So an empty array, an object with no own enumerable properties, and a non-object all render it." {
+            add { if(i === 0){ $a } } { move { ret = inverse(this); } to $a }
+            remove { else { ret = inverse(this); } }
+        }
+    }
+}
+
+step "The spec helper splits rendering from the assertion, so a test can accept more than one output." {
+    file "spec/qunit_spec.js" {
+        move {
+            var template = …
+            var result = template.apply(this, ary);
+        } => {
+            var result = compileWithPartials(string, hashOrArray, partials);
+        } to fn compileWithPartials {
+            replace { var result = template.apply(this, ary); } => { return template.apply(this, ary); }
+        }
+    }
+}
+
+step "A new test renders an object with the keys `<b>#1</b>` and `2` through `{{@key}}`. It accepts both property orders and expects `@key` to be HTML-escaped. Its empty case passes an empty array, not an empty object, although the message says \"object argument\"." {
+    file "spec/qunit_spec.js" {
+        add { test("each with an object and @key", …); }
+    }
+}

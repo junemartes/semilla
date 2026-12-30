@@ -1,0 +1,173 @@
+step "Bar, Line, and Radar charts keep an element for a value that is not a number. Before, they skipped such a value, so each later element moved one index left, away from its label. The automatic scale of Bar and Line, and of Radar after an update, now reads these values too: `null` counts as 0. An `undefined` or a text that is not a number makes that scale `NaN`." {
+    step "The constructors create a bar or a point for every entry of `dataset.data`. An element now has the same index as its entry and its label." {
+        file "Chart.js", "src/Chart.Bar.js", "src/Chart.Line.js", "src/Chart.Radar.js" {
+            rewrite { if (helpers.isNumber(dataPoint)){ $..body } } => { $..body }
+        }
+        file "Chart.js", "src/Chart.Line.js", "src/Chart.Radar.js" {
+            comment "Best way to do this? or in draw sequence...?" => ""
+        }
+    }
+    step "`addData` adds an element to a dataset also when its value is not a number. Before, that dataset got no element, but the chart still got the new label." {
+        file "Chart.js", "src/Chart.Bar.js", "src/Chart.Line.js", "src/Chart.Radar.js" {
+            rewrite { if (helpers.isNumber(value)){ $..body } } => { $..body }
+        }
+    }
+}
+
+step "The new method `hasValue()` of `Chart.Element` tells if the `value` of an element is a number. Numeric strings count as numbers. `null`, `undefined`, `NaN`, and infinite values do not." {
+    file "Chart.js", "src/Chart.Core.js" {
+        add { hasValue: function(){ … } }
+    }
+}
+
+step "The tooltip for more than one dataset leaves out elements with no numeric value. The tooltip of a chart with one dataset has no such check." {
+    file "Chart.js", "src/Chart.Core.js" {
+        rewrite { if (dataCollection[dataIndex]){ $..body } } => { if (dataCollection[dataIndex] && dataCollection[dataIndex].hasValue()){ $..body } }
+    }
+}
+
+step "A Bar chart does not move or draw a bar with no numeric value. Its place stays empty." {
+    file "Chart.js", "src/Chart.Bar.js" {
+        rewrite { helpers.each(dataset.bars,function(bar,index){ $..body },this); } => { helpers.each(dataset.bars,function(bar,index){ if (bar.hasValue()){ $..body } },this); }
+    }
+}
+
+step "A Radar chart does not move a point with no numeric value and does not draw its dot. The loop that draws the outline does not change, so the outline still goes through that point. For a `null` in the first data, the point is at the chart center when `animation` is on." {
+    file "Chart.js", "src/Chart.Radar.js" {
+        rewrite { point.transition($position, easeDecimal); } => { if (point.hasValue()){ point.transition($position, easeDecimal); } }
+    }
+    file "src/Chart.Radar.js" {
+        wrap { point.draw(); } => { if (point.hasValue()){ … } }
+    }
+}
+
+step "A Line chart moves only the points with a numeric value to their place on the scale." {
+    file "Chart.js", "src/Chart.Line.js" {
+        rewrite { point.transition($position, easingDecimal); } => { if (point.hasValue()){ point.transition($position, easingDecimal); } }
+    }
+}
+
+step "The built file `Chart.js` gets a simpler Line fix than `src/Chart.Line.js`. It has no new search helpers, no limits for the curve handles, and no change to the fill." {
+    file "Chart.js" {
+        step "The line skips a point with no numeric value. With `bezierCurve`, the handles still come from the direct neighbors in `dataset.points`. A curve after a gap thus uses the handle of the skipped point." {
+            wrap { if (index>0){ if(this.options.bezierCurve){ … } else{ … } } else{ … } } => { if (point.hasValue()){ … } }
+        }
+        step "The Line chart and the Radar chart draw no dot for a point with no numeric value." {
+            rewrite { point.draw(); } => { if (point.hasValue()){ point.draw(); } }
+        }
+    }
+}
+
+step "The new public helper `helpers.where` returns an array with all items that a callback accepts. The new `helpers.findNextWhere` and `helpers.findPreviousWhere` return the nearest accepted item after or before `startIndex`, or `undefined`. With a `startIndex` of 0, `findNextWhere` starts at item 0 and not at item 1. With a `startIndex` of 0, `findPreviousWhere` starts at the last item." {
+    file "src/Chart.Core.js" {
+        replace { inherits = helpers.inherits = $body } => {
+            where = helpers.where = function(collection, filterCallback){
+                var filtered = [];
+
+                helpers.each(collection, function(item){
+                    if (filterCallback(item)){
+                        filtered.push(item);
+                    }
+                });
+
+                return filtered;
+            },
+            findNextWhere = helpers.findNextWhere = function(arrayToSearch, filterCallback, startIndex){
+                // Default to start of the array
+                if (!startIndex){
+                    startIndex = -1;
+                }
+                for (var i = startIndex + 1; i < arrayToSearch.length; i++) {
+                    var currentItem = arrayToSearch[i];
+                    if (filterCallback(currentItem)){
+                        return currentItem;
+                    }
+                };
+            },
+            findPreviousWhere = helpers.findPreviousWhere = function(arrayToSearch, filterCallback, startIndex){
+                // Default to end of the array
+                if (!startIndex){
+                    startIndex = arrayToSearch.length;
+                }
+                for (var i = startIndex - 1; i >= 0; i--) {
+                    var currentItem = arrayToSearch[i];
+                    if (filterCallback(currentItem)){
+                        return currentItem;
+                    }
+                };
+            },
+            inherits = helpers.inherits = $body
+        }
+    }
+}
+
+step "In `src/Chart.Line.js`, a dataset's line, curve, fill, and dots use only the points whose value is not `null`. The line joins the two points beside a gap directly." {
+        file "src/Chart.Line.js" {
+            step "`pointsWithValues` holds these points for each dataset. The local `hasValue` tests only `value !== null`, unlike the method `point.hasValue()`. A point with the value `undefined` is thus drawn, but it does not move to a place on the scale." {
+                add { var hasValue = function(item){ … }, nextPoint = …, previousPoint = …; }
+                replace { helpers.each(this.datasets,function(dataset){
+                    //Transition each point first so that the line and point drawing isn't out of sync
+                    //We can use this extra loop to calculate the control points of this dataset also in this loop
+                    helpers.each(dataset.points,$move,this);
+                    $..draw
+                },this); } => { helpers.each(this.datasets,function(dataset){
+                    var pointsWithValues = helpers.where(dataset.points, hasValue);
+                    //Transition each point first so that the line and point drawing isn't out of sync
+                    //We can use this extra loop to calculate the control points of this dataset also in this loop
+                    helpers.each(dataset.points,$move,this);
+                    $..draw
+                },this); }
+            }
+            step "The curve handles of a point come from its neighbors in `pointsWithValues`. The first and the last point keep the tension 0. A dataset with one point no longer throws a `TypeError` for the missing next point." {
+                replace { if (this.options.bezierCurve){ helpers.each(dataset.points,$each,this); } } => { if (this.options.bezierCurve){ helpers.each(pointsWithValues,$each,this); } }
+                replace {
+                        //If we're at the start or end, we don't have a previous/next point
+                        //By setting the tension to 0 here, the curve will transition to straight at the end
+                        if (index === 0){
+                            point.controlPoints = helpers.splineCurve(point,point,dataset.points[index+1],0);
+                        }
+                        else if (index >= dataset.points.length-1){
+                            point.controlPoints = helpers.splineCurve(dataset.points[index-1],point,point,0);
+                        }
+                        else{
+                            point.controlPoints = helpers.splineCurve(dataset.points[index-1],point,dataset.points[index+1],this.options.bezierCurveTension);
+                        }
+                } => {
+                        var tension = (index > 0 && index < pointsWithValues.length - 1) ? this.options.bezierCurveTension : 0;
+                        point.controlPoints = helpers.splineCurve(
+                            previousPoint(point, pointsWithValues, index),
+                            point,
+                            nextPoint(point, pointsWithValues, index),
+                            tension
+                        );
+
+                        // Prevent the bezier going outside of the bounds of the graph
+
+                }
+            }
+            step "The `y` of each curve handle stays between `scale.startPoint` and `scale.endPoint`. Before, a handle could go outside the scale. This limit applies to all datasets, also those with no gap." {
+                add { if (point.controlPoints.outer.y > this.scale.endPoint){ … } else if (…){ … } } after { if (index === 0){ … } else if (…){ … } else{ … } }
+                add { if (point.controlPoints.inner.y > this.scale.endPoint){ … } else if (…){ … } } after { if (index === 0){ … } else if (…){ … } else{ … } }
+            }
+            step "The line starts at the first point with a value. Each curve uses the outer handle of the previous point with a value." {
+                replace { helpers.each(dataset.points,function(point,index){ if (index>0){ $..line } else{ $..start } },this); } => { helpers.each(pointsWithValues, function(point, index){ if (index === 0){ $..start } else{ $..line } }, this); }
+                add { var previous = previousPoint(point, pointsWithValues, index); } before { ctx.bezierCurveTo(…); }
+                rewrite { dataset.points[index-1].controlPoints.outer } => { previous.controlPoints.outer }
+            }
+            step "The fill goes down to the base below the last point with a value and back to below the first one. Before, it always went back to the `x` of index 0. A dataset with no such point gets no fill; before, an empty dataset threw a `TypeError` here." {
+                replace { if (this.options.datasetFill){ $..fill } } => { if (this.options.datasetFill && pointsWithValues.length > 0){ $..fill } }
+                replace { dataset.points[dataset.points.length-1].x } => { pointsWithValues[pointsWithValues.length - 1].x }
+                replace { this.scale.calculateX(0) } => { pointsWithValues[0].x }
+            }
+            step "The chart draws dots only for the points in `pointsWithValues`." {
+                replace { helpers.each(dataset.points,function(point){ point.draw(); }) } => { helpers.each(pointsWithValues,function(point){ point.draw(); }) }
+            }
+        }
+}
+
+step "Two comments in `src/Chart.Core.js` change, with no effect on the behavior. A commented-out `console.log` in `retinaScale` goes. The commented-out debug code of `Chart.Point` now also passes the handle line through the point." {
+    file "src/Chart.Core.js" {
+        comment "console.log(width" => ""
+        text "// ctx.moveTo(this.controlPoints.inner.x,this.controlPoints.inner.y);\n" => "// ctx.moveTo(this.controlPoints.inner.x,this.controlPoints.inner.y);\n// ctx.lineTo(this.x, this.y);\n"
+    }
+}

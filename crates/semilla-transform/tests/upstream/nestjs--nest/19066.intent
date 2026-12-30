@@ -1,0 +1,141 @@
+step "Take a short path in the injector when a provider has no dependencies, properties, or enhancers. The three async short paths still yield one microtask, as `await Promise.all([])` did. The pull request says that without this yield, `forwardRef` consumers and lifecycle hooks break, and deep property chains overflow the stack." {
+    file "packages/core/injector/injector.ts" {
+        step "When the dependency list is empty, `resolveConstructorParams` skips the `Barrier` and `Promise.all`. It still releases detached wrappers and then awaits `callback([], 0)`, as before. The check uses the resolved list, so an `inject` array of length 0 with a custom iterator still loads its dependencies." {
+            in fn resolveConstructorParams {
+                add { if (!dependencies.length) { … } }
+            }
+        }
+        step "When a class has no `@Inject()` properties, `resolveProperties` skips the `Barrier` and `Promise.all`. It still releases detached wrappers and returns `[]`, as before." {
+            in fn resolveProperties {
+                add { if (!properties.length) { … } }
+            }
+        }
+        step "When a provider has no enhancers, the injector skips the enhancer callback and `Promise.all`. It loads nothing, as before." {
+            step "`loadEnhancers` accepts a missing list. For a missing or empty list it returns after one microtask." {
+                in fn loadEnhancers {
+                    replace { enhancers: InstanceWrapper[] } => { enhancers?: InstanceWrapper[] }
+                    add { if (!enhancers?.length) { … } }
+                }
+            }
+            step "`enhancers` of `loadEnhancersPerContext` is now optional and has no default value. When the caller omits it, the method still uses the enhancers of the wrapper. It reads them after the static-context check and no longer creates a fallback `[]`." {
+                in fn loadEnhancersPerContext {
+                    replace { enhancers: InstanceWrapper[] = wrapper.getEnhancersMetadata() || [] } => { enhancers?: InstanceWrapper[] }
+                    replace { this.loadEnhancers(ctx, inquirer, enhancers) } => { this.loadEnhancers(ctx, inquirer, enhancers ?? wrapper.getEnhancersMetadata()) }
+                }
+            }
+        }
+        step "When a class has no property metadata or an empty array, `reflectProperties` returns `[]` before it reads the optional-property metadata. A truthy value that is not an array still reaches `.map()`, so a plain object still throws a `TypeError`." {
+            in fn reflectProperties {
+                replace { Reflect.getMetadata(PROPERTY_DEPS_METADATA, type) || [] } => { Reflect.getMetadata(PROPERTY_DEPS_METADATA, type) }
+                add { if (!properties || (Array.isArray(properties) && properties.length === 0)) { … } }
+            }
+        }
+        step "When `wrapper.inject` is not set, `getFactoryProviderDependencies` returns two empty lists before it calls `Array.from`. The result is the same as before. The injector itself calls this method only for providers with an `inject` list." {
+            in fn getFactoryProviderDependencies {
+                move { const inject = wrapper.inject ?? []; } to after { const optionalDependenciesIds: number[] = []; } {
+                    replace { wrapper.inject ?? [] } => { wrapper.inject }
+                }
+                add { if (!inject) { … } }
+            }
+        }
+    }
+}
+
+step "Use plain loops and one shared context object in the injector to allocate less on each resolution. The injected values and the hierarchy levels stay the same." {
+    file "packages/core/injector/injector.ts" {
+        step "`applyProperties` assigns the properties in an indexed loop instead of an `iterate` chain. It still skips `null` and `undefined` instances. It now returns at once for an empty or missing list." {
+            in fn applyProperties {
+                replace { !isObject(instance) } => { !properties?.length || !isObject(instance) }
+                replace { iterate(properties).filter(item => $isSet).forEach(item => ($assign)); } => {
+                    for (let i = 0; i < properties.length; i++) {
+                        const item = properties[i];
+                        if ($isSet) {
+                            $assign;
+                        }
+                    }
+                }
+            }
+        }
+        step "`loadInstance` finds the highest hierarchy level of the property dependencies in a loop, not with `Math.max` over a mapped array. The result is still 0 when there are no property dependencies." {
+            in fn loadInstance {
+                replace { const propertiesDepth = Math.max(0, ...($metadata ?? []).map(property => property.wrapper.hierarchyLevel)); } => {
+                    let propertiesDepth = 0;
+                    const propertiesMetadata = $metadata;
+                    if (propertiesMetadata?.length) {
+                        for (const property of propertiesMetadata) {
+                            if (property.wrapper.hierarchyLevel > propertiesDepth) {
+                                propertiesDepth = property.wrapper.hierarchyLevel;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        step "`loadCtorMetadata` and `loadPropertiesMetadata` create the resolution context once, before the `.map()` over the loaded hosts. Before, they created an equal object for each dependency. Sharing it is safe because `getEffectiveInquirerId` only reads it." {
+            in fn loadCtorMetadata {
+                move { this.createResolutionContext(contextId, inquirer, inquirerId) } => { resolutionContext } to let resolutionContext before { return hosts.map(…); }
+            }
+            in fn loadPropertiesMetadata {
+                move { this.createResolutionContext(contextId, inquirer, inquirerId) } => { resolutionContext } to let resolutionContext before { return dependenciesHosts.map(…); }
+            }
+        }
+    }
+}
+
+step "Add unit tests for the short paths of the injector and for the behavior that they must keep." {
+    file "packages/core/test/injector/injector.spec.ts" {
+        step "`loadEnhancersPerContext` must not call `loadInstance` when the wrapper has no enhancers or when the caller passes an empty list." {
+            add { it('should return early when wrapper has no enhancers', …); }
+        }
+        step "Two tests cover `resolveConstructorParams` with no dependencies. The callback must get `[]` and depth 0. Dependencies added later to the class metadata or to the `inject` array must still load. The method must also release a detached wrapper and a detached parent inquirer once each." {
+            add { it('should invoke callback with empty args for empty constructor dependencies and reflect in-place metadata or inject mutations', …); }
+            add { it('should release detached wrappers when constructor dependencies are empty', …); }
+        }
+        step "Three tests cover `resolveProperties` and property chains." {
+            step "With no property dependencies the result must be `[]`. Property metadata added after that call must still take effect in the next call." {
+                in use "@nestjs/common/constants.js" { add { PROPERTY_DEPS_METADATA } }
+                add { it('should return an empty array for classes without property dependencies and reflect in-place metadata updates', …); }
+            }
+            step "With no property dependencies, the method must release a detached wrapper and a detached parent inquirer once each." {
+                add { it('should release detached wrappers when property dependencies are empty', …); }
+            }
+            step "A chain of 500 request-scoped classes, linked by properties, must load in two contexts with all 500 levels set. The test comment says that the second load overflows the call stack if `resolveConstructorParams` has no microtask boundary." {
+                add { it('should resolve a 500-level acyclic request-scoped property dependency chain without overflowing the call stack', …); }
+            }
+        }
+        step "`reflectProperties` must throw a `TypeError` when the property metadata is an object that is not an array." {
+            add { describe('reflectProperties', …); }
+        }
+        step "`getFactoryProviderDependencies` must read an `inject` array through its own `Symbol.iterator`, even when its `length` is 0. The test expects both yielded tokens and marks the second one as optional." {
+            add { it('should iterate a custom Array subclass overriding Symbol.iterator even when length is 0', …); }
+        }
+    }
+}
+
+step "Add integration tests for the load order and the hook order that depend on the kept microtasks." {
+    file "integration/injector/e2e/injector.spec.ts" {
+        step "Two cases run for request-scoped and for durable providers. A consumer that reads a field of a `forwardRef` provider in its constructor must see the constructed instance. One case has a circular `Cache` and `Connection` pair, the other an acyclic `Client` with a sibling that has no enhancers. For durable providers, a second context of the same tenant must return the same root." {
+            add { describe('when resolving request-scoped providers with a shared forwardRef dependency', …); }
+            step "The providers use `forwardRef`, and the acyclic `Client` also has an optional property that no provider supplies." {
+                in use "@nestjs/common" {
+                    add { forwardRef }
+                    add { Optional }
+                }
+            }
+            step "The tests resolve the root through `ModuleRef`, in contexts from `ContextIdFactory`. For a durable tree, `getParent` returns one shared tenant context." {
+                in use "@nestjs/core" {
+                    add { type ContextId }
+                    add { ContextIdFactory }
+                    add { ModuleRef }
+                }
+            }
+        }
+        step "`Bootstrapper` injects `Client` as a property, and `Client` has a `forwardRef` dependency. The `onModuleInit` of `Bootstrapper` must run after the asynchronous one of `Client` finishes. On close, `Client` must still be open when the `onModuleDestroy` of `Bootstrapper` ends." {
+            add { describe('when ordering lifecycle hooks with forwardRef dependencies', …); }
+            in use "@nestjs/common" {
+                add { OnModuleDestroy }
+                add { OnModuleInit }
+            }
+        }
+    }
+}

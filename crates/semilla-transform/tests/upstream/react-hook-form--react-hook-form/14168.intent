@@ -1,0 +1,97 @@
+step "Async default values no longer overwrite a form after a reset that cancels their request. Only the latest request can now change the form. Before, each request that resolved called reset with its values." {
+    step "Each load stores a new request object as the pending request. The object records the reset counter at the start of the request. When defaultValues is not a function, the loader still returns false." {
+        file "src/logic/createFormControl.ts" {
+            add { let _pendingDefaultValues: { resetCallId: number } | undefined; } before { let _resetCallId = 0; }
+            replace { $isLoader && $load.then($f) } => {
+                {
+                    if (!$isLoader) {
+                        return false;
+                    }
+                    const request = { resetCallId: _resetCallId };
+                    _pendingDefaultValues = request;
+                    return $load.then($f);
+                }
+            }
+        }
+    }
+    step "A request that a newer one replaced now does nothing when it resolves. It does not set values, and it does not set isLoading to false. If the latest request rejects, an earlier result is no longer applied." {
+        file "src/logic/createFormControl.ts" {
+            in let _resetDefaultValues {
+                add {
+                    if (_pendingDefaultValues !== request) {
+                        return;
+                    }
+                    _pendingDefaultValues = undefined;
+                } before { reset(values, _options.resetOptions); }
+            }
+        }
+    }
+    step "The latest request applies its values only if the reset counter still matches its record. Otherwise the current values and default values stay. In both cases isLoading becomes false." {
+        file "src/logic/createFormControl.ts" {
+            in let _resetDefaultValues {
+                wrap { reset(values, _options.resetOptions); } => {
+                    if (request.resetCallId === _resetCallId) {
+                        …
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "A reset with both keepValues and keepDefaultValues does not cancel the pending async defaults. It advances the request's record with the reset counter, so an earlier cancelled request stays cancelled. Each other reset cancels the request, also one with only one of these options. This includes the reset for a changed values prop, unless resetOptions sets both options." {
+    file "src/logic/createFormControl.ts" {
+        in let _reset {
+            add {
+                if (
+                    keepStateOptions.keepValues &&
+                    keepStateOptions.keepDefaultValues &&
+                    _pendingDefaultValues?.resetCallId === _resetCallId
+                ) {
+                    _pendingDefaultValues.resetCallId++;
+                }
+            } before { _resetCallId++; }
+        }
+    }
+}
+
+step "New tests cover one pending request with a reset during the load." {
+    step "After reset(saved) and an edit to Janet, the late result Bill is ignored. The value stays Janet, the default values stay Jane, and isLoading becomes false." {
+        file "src/__tests__/useForm.test.tsx" {
+            add { it('keeps a reset and subsequent edits when async default values arrive late', …); }
+        }
+    }
+    step "After only a reset with keepValues and keepDefaultValues, the loaded Bill still becomes the value and the default value." {
+        file "src/__tests__/useForm.test.tsx" {
+            add { it('loads async default values after a state-only reset', …); }
+        }
+    }
+    step "A reset with keepValues and keepDefaultValues after reset(saved) does not restore the cancelled request. The value stays Janet and the default values stay Jane." {
+        file "src/__tests__/useForm.test.tsx" {
+            add { it('does not revive invalidated async defaults after a state-only reset', …); }
+        }
+    }
+}
+
+step "New tests cover two overlapping requests on one shared formControl." {
+    step "The helper mounts the form, unmounts it, and mounts it again while loading. It returns the second hook result, the resolvers of both requests, and a render mock." {
+        file "src/__tests__/useForm.test.tsx" {
+            add fn remountWhileLoading
+        }
+    }
+    step "When the first request resolves first, isLoading stays true and the values stay empty. The second result then loads as values and default values." {
+        file "src/__tests__/useForm.test.tsx" {
+            add { it('keeps loading when an earlier request resolves before the latest', …); }
+        }
+    }
+    step "When the first request resolves last, it causes no render. The values and default values of the second request stay." {
+        file "src/__tests__/useForm.test.tsx" {
+            add { it('ignores async defaults from a previous mount that finish last', …); }
+        }
+    }
+    step "After a reset to Janet, the first result leaves isLoading true. The second result sets isLoading to false, and Janet stays as value and default value." {
+        file "src/__tests__/useForm.test.tsx" {
+            add { it('keeps a reset while overlapping async defaults are pending', …); }
+        }
+    }
+}

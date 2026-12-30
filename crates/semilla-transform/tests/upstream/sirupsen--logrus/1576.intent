@@ -1,0 +1,391 @@
+step "Reset the timer at the start of each `BenchmarkLoggerLog` sub-benchmark. The logger setup runs in the parent benchmark, outside the three measured loops, before and after this change. The call therefore excludes only the `b.ReportAllocs()` call before it." {
+    file "logger_bench_test.go" {
+        in fn BenchmarkLoggerLog {
+            step "Each of the three sub-benchmarks calls `b.ResetTimer()` directly before its loop." {
+                rewrite { b.ReportAllocs(); for range b.N { $..body } } => { b.ReportAllocs(); b.ResetTimer(); for range b.N { $..body } }
+            }
+            step "The parent no longer calls `b.ReportAllocs()`. Each sub-benchmark still makes this call itself, so it still reports allocations." {
+                replace { logger.SetOutput($out); b.ReportAllocs() } => { logger.SetOutput($out) }
+            }
+        }
+    }
+}
+
+step "Declare the no-op test helpers together at the top of `entry_test.go`. Their behavior stays the same." {
+    step "`nopFormatter` returns no bytes and no error. It leaves `logger_bench_test.go`, which TinyGo builds exclude, for a file with no build constraint. The new benchmarks in `entry_bench_test.go`, which also has no constraint, use it." {
+        file "logger_bench_test.go" {
+            move { type nopFormatter struct{} … func (nopFormatter) Format(*logrus.Entry) ([]byte, error) { return nil, nil } } to file "entry_test.go"
+        }
+    }
+    step "`noopHook` and `nopBufferPool` move up from their place above `runEntryLoggerRace`." {
+        file "entry_test.go" {
+            move {
+                type noopHook struct{}
+                …
+                func (nopBufferPool) Put(*bytes.Buffer) {}
+            } to before { type contextKeyType string }
+        }
+    }
+}
+
+step "Add benchmarks for entry creation, chained fields, and reused entries. They give baselines for later changes to how an `Entry` collects, builds, and reuses its fields." {
+    file "entry_bench_test.go" {
+        step "`BenchmarkEntry_NewEntry` measures `NewEntry` alone and `NewEntry` with one `WithField` call. It never logs the entries." {
+            add fn BenchmarkEntry_NewEntry unlike { logger := logrus.New() }: "a new benchmark needs its own logger"
+        }
+        step "Two benchmarks add four fields and one error to a base entry, then call `Debug`. Both use `nopFormatter`, so they do not measure real formatting." {
+            step "At `InfoLevel`, `Debug` drops the message. The benchmark measures the cost of fields that no log call uses." {
+                add fn BenchmarkEntry_WithField_Chain_Disabled unlike { logger := logrus.New() }: "a new benchmark needs its own logger"
+            }
+            step "At `DebugLevel`, the same chain goes through the full log path to `io.Discard`." {
+                add fn BenchmarkEntry_WithField_Chain_Enabled unlike { logger := logrus.New() }: "a new benchmark needs its own logger"
+            }
+        }
+        step "`BenchmarkEntry_WithFields_Reused` builds one entry before the timer starts and calls `Info` on it in the loop. The cases use the small and the large field set. The `_duplicates` cases apply the same set three times, so the later calls overwrite equal keys." {
+            add fn BenchmarkEntry_WithFields_Reused unlike { logger := logrus.New() }: "a new benchmark needs its own logger"
+        }
+    }
+}
+
+step "Four entry tests check fields and field errors in the logged result. They log through a local logger and read its test hook or its output buffer. Before, they read `Entry.Data` or `Entry.String()` without a log call." {
+    file "entry_test.go" {
+        step "`TestEntryWithError` logs one error with the default key and one after `ErrorKey` becomes `err`. It expects two hook entries with the error under `error` and `err`. It no longer calls the package-level `logrus.WithError`." {
+            in fn TestEntryWithError {
+                replace {
+                    assert.Equal(t, expErr, logrus.WithError(expErr).Data["error"])
+                    logger := logrus.New()
+                    logger.SetOutput(io.Discard)
+                    entry := logrus.NewEntry(logger)
+                    assert.Equal(t, expErr, entry.WithError(expErr).Data["error"])
+                } => {
+                    logger, hook := test.NewNullLogger()
+                    logger.WithError(expErr).Error("default key")
+                }
+                replace { assert.Equal(t, expErr, entry.WithError(expErr).Data["err"]) } => {
+                    logger.WithError(expErr).Error("custom key")
+                    require.Len(t, hook.Entries, 2)
+                    assert.Equal(t, expErr, hook.Entries[0].Data["error"])
+                    assert.Equal(t, expErr, hook.Entries[1].Data["err"])
+                }
+            }
+        }
+        step "The `WithContext` and `WithTime` tests now check that both children and the reused parent log the parent field. They no longer check that a write to one child's `Data` leaves its sibling and its parent unchanged." {
+            step "The test names now end in `PreservesData` instead of `CopiesData`." {
+                rename fn TestEntryWithContextCopiesData => TestEntryWithContextPreservesData
+                rename fn TestEntryWithTimeCopiesData => TestEntryWithTimePreservesData
+            }
+            step "Both tests take a logger and a hook from `test.NewNullLogger` and create the parent directly from that logger." {
+                rewrite {
+                    assert := assert.New(t)
+
+                    // Initialize a parent Entry object with a key/value set in its Data map
+                    logger := logrus.New()
+                    logger.SetOutput(io.Discard)
+                    parentEntry := logrus.NewEntry(logger).WithField("parentKey", "parentValue")
+                } => {
+                    logger, hook := test.NewNullLogger()
+
+                    // Initialize a parent Entry object with a key/value field.
+                    parentEntry := logger.WithField("parentKey", "parentValue")
+                }
+            }
+            step "Each test logs child 1, child 2, and then the parent. It expects three hook entries, each with `parentKey` set to `parentValue`." {
+                rewrite {
+                    // Ensure that data set in the parent Entry are preserved to both children
+                    assert.Equal("parentValue", childEntry1.Data["parentKey"])
+                    assert.Equal("parentValue", childEntry2.Data["parentKey"])
+
+                    // Modify data stored in the child entry
+                    childEntry1.Data["childKey"] = "childValue"
+
+                    // Verify that data is successfully stored in the child it was set on
+                    val, exists := childEntry1.Data["childKey"]
+                    assert.True(exists)
+                    assert.Equal("childValue", val)
+
+                    // Verify that the data change to child 1 has not affected its sibling
+                    val, exists = childEntry2.Data["childKey"]
+                    assert.False(exists)
+                    assert.Empty(val)
+
+                    // Verify that the data change to child 1 has not affected its parent
+                    val, exists = parentEntry.Data["childKey"]
+                    assert.False(exists)
+                    assert.Empty(val)
+                } => {
+                    childEntry1.Info("child 1")
+                    childEntry2.Info("child 2")
+                    parentEntry.Info("parent")
+
+                    require.Len(t, hook.Entries, 3)
+
+                    // Ensure that data set in the parent Entry are preserved in both children
+                    // and when the parent is reused.
+                    assert.Equal(t, "parentValue", hook.Entries[0].Data["parentKey"])
+                    assert.Equal(t, "parentValue", hook.Entries[1].Data["parentKey"])
+                    assert.Equal(t, "parentValue", hook.Entries[2].Data["parentKey"])
+                }
+            }
+            step "The context checks stay, but pass `t` to the package functions of `assert`." {
+                in fn TestEntryWithContextCopiesData {
+                    rewrite { assert.Equal($ctx, $child.Context) } => { assert.Equal(t, $ctx, $child.Context) }
+                    replace { assert.NotEqual(ctx1, ctx2) } => { assert.NotEqual(t, ctx1, ctx2) }
+                }
+            }
+            step "Two comments get new wording." {
+                text "Create two children Entry objects from the parent in different contexts" => "Create two child Entry objects from the parent in different contexts."
+                text "Create two children Entry objects from the parent with two different times" => "Create two child Entry objects from the parent with two different times."
+            }
+        }
+        step "`TestEntryWithIncorrectField` reads the unsupported-field error from the logged JSON. Before, it read the result of `Entry.String()`. The expected error texts stay the same." {
+            step "The logger writes to a buffer instead of `io.Discard`." {
+                in fn TestEntryWithIncorrectField {
+                    add { var buf bytes.Buffer } before { logger := logrus.New() }
+                    replace { io.Discard } => { &buf }
+                }
+            }
+            step "The test creates its entries directly from the logger, without a base entry." {
+                in fn TestEntryWithIncorrectField {
+                    remove { entry := logrus.NewEntry(logger) }
+                    rewrite { entry.WithFields($f) } => { logger.WithFields($f) }
+                }
+            }
+            step "`getErr` takes the buffer as a new parameter, and the six calls pass it." {
+                rewrite { getErr(t, $e) } => { getErr(t, &buf, $e) }
+                in fn getErr { replace { e *logrus.Entry } => { buf *bytes.Buffer, entry *logrus.Entry } }
+            }
+            step "`getErr` empties the buffer, logs `test` at info level, and decodes the buffer." {
+                in fn getErr {
+                    replace { out, err := e.String(); require.NoError(t, err) } => { buf.Reset(); entry.Info("test") }
+                    replace { []byte(out) } => { buf.Bytes() }
+                    rename local m => data
+                }
+            }
+        }
+    }
+}
+
+step "Add two tests for the isolation of parent and child entries." {
+    file "entry_test.go" {
+        step "`TestEntryWithFieldsThenBranch` logs a parent, logs a child with the extra field `c`, and logs the parent again. The second parent record must not contain `c`." {
+            add fn TestEntryWithFieldsThenBranch
+        }
+        step "`TestEntryDataIsMutable` checks that `Data` shows fields before any log call. Direct writes to the `Data` of a `WithFields` child must not reach its parent. The child's log record must contain these writes." {
+            add fn TestEntryDataIsMutable
+        }
+    }
+}
+
+step "Nine JSON formatter tests log through a local logger. Before, they called `Format` directly on an entry of the standard logger. Their entries now have info level and the current time. Before, they had the zero time and, in eight tests, the zero level `panic`." {
+    file "json_formatter_test.go" {
+        step "`formatJSONEntry` logs the given fields with an empty message and returns the decoded JSON object. It stops the test when the output is not valid JSON. A `Format` error no longer has its own check: the logger prints it to stderr, and the decode of the empty buffer then fails." {
+            add fn formatJSONEntry unlike { logger := logrus.New() }: "the new helper needs its own logger" unlike { t.Fatal("Unable to unmarshal formatted entry: ", …) }: "one shared decode replaces the copies in six tests" unlike { entry := make(map …) }: "one shared decode replaces the copies in six tests"
+        }
+        step "Six tests use the helper. Their field checks stay the same, except for the time check." {
+            step "Five tests pass one field and a default `JSONFormatter`." {
+                rewrite {
+                    formatter := &logrus.JSONFormatter{}
+                    b, err := formatter.Format(logrus.WithField($key, $value))
+                    if err != nil {
+                        t.Fatal("Unable to format entry: ", err)
+                    }
+                    entry := make(map[string]any)
+                    err = json.Unmarshal(b, &entry)
+                    if err != nil {
+                        t.Fatal("Unable to unmarshal formatted entry: ", err)
+                    }
+                } => {
+                    entry := formatJSONEntry(t, &logrus.JSONFormatter{}, logrus.Fields{
+                        $key: $value,
+                    })
+                } except in fn TestFieldDoesNotClashWithCaller
+            }
+            step "`TestFieldClashWithRemappedFields` passes its own formatter with the `FieldMap`." {
+                in fn TestFieldClashWithRemappedFields {
+                    replace {
+                        b, err := formatter.Format(logrus.WithFields($fields))
+                        if err != nil {
+                            t.Fatal("Unable to format entry: ", err)
+                        }
+                        entry := make(map[string]any)
+                        err = json.Unmarshal(b, &entry)
+                        if err != nil {
+                            t.Fatal("Unable to unmarshal formatted entry: ", err)
+                        }
+                    } => {
+                        entry := formatJSONEntry(t, formatter, $fields)
+                    }
+                }
+            }
+            step "`TestFieldClashWithTime` can no longer expect the exact zero time. It accepts any non-empty string in `time` that is not the user value `right now!`. It does not check that the string is a valid time." {
+                in fn TestFieldClashWithTime {
+                    replace {
+                        if entry["time"] != "0001-01-01T00:00:00Z" {
+                            t.Fatal("time field not set to current time, was: ", entry["time"])
+                        }
+                    } => {
+                        timeVal, ok := entry["time"].(string)
+                        if !ok || timeVal == "" || timeVal == "right now!" {
+                            t.Fatal("time field not set to Entry time")
+                        }
+                    }
+                }
+            }
+        }
+        step "Three tests set up their own logger and buffer. Their checks on the output stay the same." {
+            step "`TestFieldsInNestedDictionary` gets the info level from the `Info` call. Before, it set `logEntry.Level` by hand." {
+                in fn TestFieldsInNestedDictionary {
+                    step "A local logger with the `DataKey` formatter creates the entry and writes to a buffer." {
+                        replace { formatter := $formatter } => {
+                            var buf bytes.Buffer
+                            logger := logrus.New()
+                            logger.SetOutput(&buf)
+                            logger.SetFormatter($formatter)
+                        } unlike { logger := logrus.New() }: "the test gets its own logger; before, it used the standard logger"
+                        replace { logrus.WithFields($fields) } => { logger.WithFields($fields) }
+                    }
+                    step "The test logs the entry and decodes the bytes of the buffer." {
+                        replace {
+                            logEntry.Level = logrus.InfoLevel
+                            b, err := formatter.Format(logEntry)
+                            if err != nil {
+                                t.Fatal("Unable to format entry: ", err)
+                            }
+                        } => {
+                            logEntry.Info("test")
+                            b := buf.Bytes()
+                        }
+                        replace { err = json.Unmarshal(b, &entry) } => { err := json.Unmarshal(b, &entry) }
+                    }
+                }
+            }
+            step "`TestJSONEntryEndsWithNewline` checks the last byte that the logger writes." {
+                in fn TestJSONEntryEndsWithNewline {
+                    replace {
+                        formatter := $formatter
+                        b, err := formatter.Format(logrus.WithField($key, $value))
+                        if err != nil {
+                            t.Fatal("Unable to format entry: ", err)
+                        }
+                    } => {
+                        var buf bytes.Buffer
+                        logger := logrus.New()
+                        logger.SetOutput(&buf)
+                        logger.SetFormatter($formatter)
+                        logger.WithField($key, $value).Info("")
+                        b := buf.Bytes()
+                    } unlike { logger := logrus.New() }: "the test gets its own logger; before, it used the standard logger"
+                }
+            }
+            step "`TestFieldDoesNotClashWithCaller` turns off `ReportCaller` on its local logger. It no longer changes the standard logger." {
+                in fn TestFieldDoesNotClashWithCaller {
+                    replace {
+                        logrus.SetReportCaller(false)
+                        formatter := $formatter
+                        b, err := formatter.Format(logrus.WithField($key, $value))
+                        if err != nil {
+                            t.Fatal("Unable to format entry: ", err)
+                        }
+                        entry := make(map[string]any)
+                        err = json.Unmarshal(b, &entry)
+                        if err != nil { $..fail }
+                    } => {
+                        var buf bytes.Buffer
+                        logger := logrus.New()
+                        logger.SetOutput(&buf)
+                        logger.SetFormatter($formatter)
+                        logger.SetReportCaller(false)
+                        logger.WithField($key, $value).Info("")
+                        var entry map[string]any
+                        if err := json.Unmarshal(buf.Bytes(), &entry); err != nil { $..fail }
+                    } unlike { logger := logrus.New() }: "the test gets its own logger; before, it used the standard logger"
+                }
+            }
+        }
+        step "`TestFieldClashWithCaller` still calls `Format` directly, but on an `Entry` literal with `Data` and `Caller`. It no longer turns `ReportCaller` on and off on the standard logger. The formatter reads `Caller` and not `ReportCaller`, so the expected fields stay the same." {
+            in fn TestFieldClashWithCaller {
+                step "The entry literal replaces the global setting and the entry of the standard logger." {
+                    remove { logrus.SetReportCaller(true) }
+                    remove { t.Cleanup(…) }
+                    replace {
+                        e := logrus.WithField("func", "howdy pardner")
+                        e.Caller = &runtime.Frame{Function: "somefunc"}
+                        b, err := formatter.Format(e)
+                    } => {
+                        b, err := formatter.Format(&logrus.Entry{
+                            Data: logrus.Fields{
+                                "func": "howdy pardner",
+                            },
+                            Caller: &runtime.Frame{
+                                Function: "somefunc",
+                            },
+                        })
+                    }
+                }
+                step "The decode error becomes local to its `if` statement." {
+                    replace { err = json.Unmarshal(b, &entry); if err != nil { $..fail } } => { if err := json.Unmarshal(b, &entry); err != nil { $..fail } }
+                }
+            }
+        }
+    }
+}
+
+step "Three text formatter tests log through a local logger that writes to a buffer. Before, they called `Format` directly on an entry of the standard logger." {
+    file "text_formatter_test.go" {
+        step "`TestFormatting`, `TestQuoting`, and the merged `TestEscaping` empty the buffer and log an empty message at info level for each value. They read the output from the buffer." {
+            rewrite { b, _ := tf.Format(WithField("test", $value)) } => {
+                buf.Reset()
+                logger.WithField("test", $value).Info("")
+            } except in fn TestDisableTimestampWithColoredOutput, in fn TestEscaping_Interface
+        }
+        step "`TestFormatting` now expects `level=info test=foo`. Before, it expected the zero time and `level=panic`." {
+            in fn TestFormatting {
+                step "The formatter also disables the timestamp, so the expected line has no `time` field." {
+                    replace { tf := &TextFormatter{DisableColors: true} } => {
+                        var buf bytes.Buffer
+                        tf := &TextFormatter{
+                            DisableColors: true,
+                            DisableTimestamp: true,
+                        }
+                        logger := New()
+                        logger.SetOutput(&buf)
+                        logger.SetFormatter(tf)
+                    }
+                    replace { "time=\"0001-01-01T00:00:00Z\" level=panic test=foo\n" } => { "level=info test=foo\n" }
+                }
+                step "The comparison and the failure text use the content of the buffer." {
+                    rewrite { string(b) } => { buf.String() }
+                    rename local testCases => tests
+                }
+            }
+        }
+        step "`TestQuoting` keeps all its cases. The logger holds the same `tf` pointer, so the later changes to the quote options still apply." {
+            in fn TestQuoting {
+                add { var buf bytes.Buffer } before { tf := &TextFormatter{DisableColors: true} }
+                add { logger := New() … logger.SetFormatter(tf) } after { tf := &TextFormatter{DisableColors: true} }
+                replace { bytes.Cut(b, ([]byte)("test=")) } => { bytes.Cut(buf.Bytes(), []byte("test=")) }
+            }
+        }
+        step "`TestEscaping` takes over the two cases of `TestEscaping_Interface`, which goes away. One table now covers two strings, a time, and an error." {
+            step "The `value` field becomes `any` so that the table can hold a time and an error." {
+                in fn TestEscaping { replace { value string } => { value any } }
+            }
+            step "The time and error cases move with the `ts` variable. The rest of `TestEscaping_Interface` goes away." {
+                move { ts := time.Now() } to before { testCases := []struct { value string; expected string } { {`ba"r`, …}, … } }
+                move { {ts, fmt.Sprintf("\"%s\"", ts.String())}, {errors.New("error: something went wrong"), "\"error: something went wrong\""} } to after { {`ba'r`, `ba'r`} }
+                remove fn TestEscaping_Interface
+            }
+            step "The test logs through a local logger and checks the content of the buffer." {
+                in fn TestEscaping {
+                    add { var buf bytes.Buffer } before { tf := &TextFormatter{DisableColors: true} }
+                    add { logger := New() … logger.SetFormatter(tf) } after { tf := &TextFormatter{DisableColors: true} }
+                    step "The search and the failure text use the buffer, and the table gets the name `tests`." {
+                        replace { bytes.Contains(b, $want) } => { bytes.Contains(buf.Bytes(), $want) }
+                        replace { string(b) } => { buf.String() }
+                        rename local testCases => tests
+                    }
+                }
+            }
+        }
+    }
+}

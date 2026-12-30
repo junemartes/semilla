@@ -1,0 +1,323 @@
+step "The existing `vadd`, `vaddFP32`, `vsim`, and `vsimByElement` methods without params now pass an empty params object, not `null`. The command arguments stay the same, because an empty `VAddParams` or `VSimParams` adds no argument. The overloads with params still accept `null`." {
+    file "src/main/java/redis/clients/jedis/CommandObjects.java" {
+        step "The String and binary forms of `vadd` and `vaddFP32` pass `new VAddParams()`." {
+            rewrite { vadd(key, vector, element, null) } => { vadd(key, vector, element, new VAddParams()) }
+            rewrite { vaddFP32(key, vectorBlob, element, null) } => { vaddFP32(key, vectorBlob, element, new VAddParams()) }
+        }
+        step "The String and binary forms of `vsim` and `vsimByElement` pass `new VSimParams()`." {
+            rewrite { vsim(key, vector, null) } => { vsim(key, vector, new VSimParams()) }
+            rewrite { vsimByElement(key, element, null) } => { vsimByElement(key, element, new VSimParams()) }
+        }
+    }
+}
+
+step "A caller can now reduce the vector dimension with `vadd` or `vaddFP32` and give no `VAddParams`. Before, each `reduceDim` overload required a params argument, so a caller passed `null` or an empty object. Each new overload exists for String and for binary keys." {
+    step "`CommandObjects` builds the command. Each new overload calls the overload with params and passes `new VAddParams()`, so no option follows the element." {
+        file "src/main/java/redis/clients/jedis/CommandObjects.java" {
+            step "`vadd` sends `REDUCE` with the dimension, then the vector as `VALUES` with its length and its numbers." {
+                add { public final CommandObject<Boolean> vadd(String key, float[] vector, String element, int reduceDim) { … } } before { public final CommandObject<Boolean> vadd(String key, …, int reduceDim, VAddParams params) { … } } unlike fn vadd: "a new overload; the old overloads stay"
+                add { public final CommandObject<Boolean> vadd(byte[] key, float[] vector, byte[] element, int reduceDim) { … } } before { public final CommandObject<Boolean> vadd(byte[] key, …, int reduceDim, VAddParams params) { … } } unlike fn vadd: "a new overload; the old overloads stay"
+            }
+            step "`vaddFP32` sends `REDUCE` with the dimension, then `FP32` with the binary blob." {
+                add { public final CommandObject<Boolean> vaddFP32(String key, byte[] vectorBlob, String element, int reduceDim) { … } } before { public final CommandObject<Boolean> vaddFP32(String key, …, int reduceDim, VAddParams params) { … } } unlike fn vaddFP32: "a new overload; the old overloads stay"
+                add { public final CommandObject<Boolean> vaddFP32(byte[] key, byte[] vectorBlob, byte[] element, int reduceDim) { … } } before { public final CommandObject<Boolean> vaddFP32(byte[] key, …, int reduceDim, VAddParams params) { … } } unlike fn vaddFP32: "a new overload; the old overloads stay"
+            }
+        }
+    }
+    step "The command interfaces declare the overloads as `@Experimental` abstract methods. A class outside Jedis that implements one of these interfaces must add them to compile." {
+        step "The String interface has the full Javadoc. It says that the methods return 1 or 0, but they return a `boolean`." {
+            file "src/main/java/redis/clients/jedis/commands/VectorSetCommands.java" {
+                add { boolean vadd(String key, float[] vector, String element, int reduceDim); } before { boolean vadd(String key, …, int reduceDim, VAddParams params); } unlike fn vadd: "a new overload; the old overloads stay"
+                add { boolean vaddFP32(String key, byte[] vectorBlob, String element, int reduceDim); } before { boolean vaddFP32(String key, …, int reduceDim, VAddParams params); } unlike fn vaddFP32: "a new overload; the old overloads stay"
+            }
+        }
+        step "The Javadoc of the binary interface only links to the String methods." {
+            file "src/main/java/redis/clients/jedis/commands/VectorSetBinaryCommands.java" {
+                add { boolean vadd(byte[] key, float[] vector, byte[] element, int reduceDim); } before { boolean vadd(byte[] key, …, int reduceDim, VAddParams params); } unlike fn vadd: "a new overload; the old overloads stay"
+                add { boolean vaddFP32(byte[] key, byte[] vectorBlob, byte[] element, int reduceDim); } before { boolean vaddFP32(byte[] key, …, int reduceDim, VAddParams params); } unlike fn vaddFP32: "a new overload; the old overloads stay"
+            }
+        }
+    }
+    step "`Jedis` runs the command on its connection. Like the overloads with params, each method first calls `checkIsInMultiOrPipeline()`." {
+        file "src/main/java/redis/clients/jedis/Jedis.java" {
+            step "`vadd` and `vaddFP32` with a `String` key return `true` when Redis adds the element." {
+                add { public boolean vadd(String key, float[] vector, String element, int reduceDim) { … } } before { public boolean vadd(String key, …, int reduceDim, VAddParams params) { … } } unlike fn vadd: "a new overload; the old overloads stay"
+                add { public boolean vaddFP32(String key, byte[] vectorBlob, String element, int reduceDim) { … } } before { public boolean vaddFP32(String key, …, int reduceDim, VAddParams params) { … } } unlike fn vaddFP32: "a new overload; the old overloads stay"
+            }
+            step "`vadd` and `vaddFP32` with a `byte[]` key and a `byte[]` element return the same `boolean`." {
+                add { public boolean vadd(byte[] key, float[] vector, byte[] element, int reduceDim) { … } } before { public boolean vadd(byte[] key, …, int reduceDim, VAddParams params) { … } } unlike fn vadd: "a new overload; the old overloads stay"
+                add { public boolean vaddFP32(byte[] key, byte[] vectorBlob, byte[] element, int reduceDim) { … } } before { public boolean vaddFP32(byte[] key, …, int reduceDim, VAddParams params) { … } } unlike fn vaddFP32: "a new overload; the old overloads stay"
+            }
+        }
+    }
+    step "`UnifiedJedis` runs the same command objects through `executeCommand`." {
+        file "src/main/java/redis/clients/jedis/UnifiedJedis.java" {
+            step "`vadd` and `vaddFP32` with a `String` key return `true` when Redis adds the element." {
+                add { public boolean vadd(String key, float[] vector, String element, int reduceDim) { … } } before { public boolean vadd(String key, …, int reduceDim, VAddParams params) { … } } unlike fn vadd: "a new overload; the old overloads stay"
+                add { public boolean vaddFP32(String key, byte[] vectorBlob, String element, int reduceDim) { … } } before { public boolean vaddFP32(String key, …, int reduceDim, VAddParams params) { … } } unlike fn vaddFP32: "a new overload; the old overloads stay"
+            }
+            step "`vadd` and `vaddFP32` with a `byte[]` key and a `byte[]` element return the same `boolean`." {
+                add { public boolean vadd(byte[] key, float[] vector, byte[] element, int reduceDim) { … } } before { public boolean vadd(byte[] key, …, int reduceDim, VAddParams params) { … } } unlike fn vadd: "a new overload; the old overloads stay"
+                add { public boolean vaddFP32(byte[] key, byte[] vectorBlob, byte[] element, int reduceDim) { … } } before { public boolean vaddFP32(byte[] key, …, int reduceDim, VAddParams params) { … } } unlike fn vaddFP32: "a new overload; the old overloads stay"
+            }
+        }
+    }
+    step "The pipeline interfaces declare the overloads with a `Response<Boolean>` result. They are abstract too, so an outside implementer must add them." {
+        step "The String pipeline interface gets both overloads." {
+            file "src/main/java/redis/clients/jedis/commands/VectorSetPipelineCommands.java" {
+                add { Response<Boolean> vadd(String key, float[] vector, String element, int reduceDim); } before { Response<Boolean> vadd(String key, …, int reduceDim, VAddParams params); } unlike fn vadd: "a new overload; the old overloads stay"
+                add { Response<Boolean> vaddFP32(String key, byte[] vectorBlob, String element, int reduceDim); } before { Response<Boolean> vaddFP32(String key, …, int reduceDim, VAddParams params); } unlike fn vaddFP32: "a new overload; the old overloads stay"
+            }
+        }
+        step "The binary pipeline interface gets both overloads." {
+            file "src/main/java/redis/clients/jedis/commands/VectorSetPipelineBinaryCommands.java" {
+                add { Response<Boolean> vadd(byte[] key, float[] vector, byte[] element, int reduceDim); } before { Response<Boolean> vadd(byte[] key, …, int reduceDim, VAddParams params); } unlike fn vadd: "a new overload; the old overloads stay"
+                add { Response<Boolean> vaddFP32(byte[] key, byte[] vectorBlob, byte[] element, int reduceDim); } before { Response<Boolean> vaddFP32(byte[] key, …, int reduceDim, VAddParams params); } unlike fn vaddFP32: "a new overload; the old overloads stay"
+            }
+        }
+    }
+    step "`PipeliningBase` appends the command and returns its `Response`. Pipelines and transactions both inherit these methods." {
+        file "src/main/java/redis/clients/jedis/PipeliningBase.java" {
+            step "`vadd` and `vaddFP32` with a `String` key return a `Response<Boolean>`." {
+                add { public Response<Boolean> vadd(String key, float[] vector, String element, int reduceDim) { … } } before { public Response<Boolean> vadd(String key, …, int reduceDim, VAddParams params) { … } } unlike fn vadd: "a new overload; the old overloads stay"
+                add { public Response<Boolean> vaddFP32(String key, byte[] vectorBlob, String element, int reduceDim) { … } } before { public Response<Boolean> vaddFP32(String key, …, int reduceDim, VAddParams params) { … } } unlike fn vaddFP32: "a new overload; the old overloads stay"
+            }
+            step "`vadd` and `vaddFP32` with a `byte[]` key and a `byte[]` element also return a `Response<Boolean>`." {
+                add { public Response<Boolean> vadd(byte[] key, float[] vector, byte[] element, int reduceDim) { … } } before { public Response<Boolean> vadd(byte[] key, …, int reduceDim, VAddParams params) { … } } unlike fn vadd: "a new overload; the old overloads stay"
+                add { public Response<Boolean> vaddFP32(byte[] key, byte[] vectorBlob, byte[] element, int reduceDim) { … } } before { public Response<Boolean> vaddFP32(byte[] key, …, int reduceDim, VAddParams params) { … } } unlike fn vaddFP32: "a new overload; the old overloads stay"
+            }
+        }
+    }
+}
+
+step "A caller can now get similarity scores from `vsimWithScores` and `vsimByElementWithScores` without a `VSimParams` argument. Before, both methods existed only with that argument. Each new overload exists for String and for binary keys." {
+    step "`CommandObjects` calls the overload with params and passes `new VSimParams()`. The command ends with `WITHSCORES` and has no other option." {
+        file "src/main/java/redis/clients/jedis/CommandObjects.java" {
+            step "`vsimWithScores` searches with a vector, which it sends as `VALUES`." {
+                add { public final CommandObject<Map<String, Double>> vsimWithScores(String key, float[] vector) { … } } before { public final CommandObject<Map<String, Double>> vsimWithScores(String key, …, VSimParams params) { … } } unlike fn vsimWithScores: "a new overload; the old overload stays"
+                add { public final CommandObject<Map<byte[], Double>> vsimWithScores(byte[] key, float[] vector) { … } } before { public final CommandObject<Map<byte[], Double>> vsimWithScores(byte[] key, …, VSimParams params) { … } } unlike fn vsimWithScores: "a new overload; the old overload stays"
+            }
+            step "`vsimByElementWithScores` searches with an element of the set, which it sends as `ELE`." {
+                add { public final CommandObject<Map<String, Double>> vsimByElementWithScores(String key, String element) { … } } before { public final CommandObject<Map<String, Double>> vsimByElementWithScores(String key, …, VSimParams params) { … } } unlike fn vsimByElementWithScores: "a new overload; the old overload stays"
+                add { public final CommandObject<Map<byte[], Double>> vsimByElementWithScores(byte[] key, byte[] element) { … } } before { public final CommandObject<Map<byte[], Double>> vsimByElementWithScores(byte[] key, …, VSimParams params) { … } } unlike fn vsimByElementWithScores: "a new overload; the old overload stays"
+            }
+        }
+    }
+    step "The command interfaces declare the overloads as `@Experimental` abstract methods. They return a map from each element to its score." {
+        step "The String interface returns `Map<String, Double>`." {
+            file "src/main/java/redis/clients/jedis/commands/VectorSetCommands.java" {
+                add { Map<String, Double> vsimWithScores(String key, float[] vector); } before { Map<String, Double> vsimWithScores(String key, …, VSimParams params); } unlike fn vsimWithScores: "a new overload; the old overload stays"
+                add { Map<String, Double> vsimByElementWithScores(String key, String element); } before { Map<String, Double> vsimByElementWithScores(String key, …, VSimParams params); } unlike fn vsimByElementWithScores: "a new overload; the old overload stays"
+            }
+        }
+        step "The binary interface returns `Map<byte[], Double>`." {
+            file "src/main/java/redis/clients/jedis/commands/VectorSetBinaryCommands.java" {
+                add { Map<byte[], Double> vsimWithScores(byte[] key, float[] vector); } before { Map<byte[], Double> vsimWithScores(byte[] key, …, VSimParams params); } unlike fn vsimWithScores: "a new overload; the old overload stays"
+                add { Map<byte[], Double> vsimByElementWithScores(byte[] key, byte[] element); } before { Map<byte[], Double> vsimByElementWithScores(byte[] key, …, VSimParams params); } unlike fn vsimByElementWithScores: "a new overload; the old overload stays"
+            }
+        }
+    }
+    step "`Jedis` calls `checkIsInMultiOrPipeline()` and then runs the command on its connection." {
+        file "src/main/java/redis/clients/jedis/Jedis.java" {
+            step "`vsimWithScores` and `vsimByElementWithScores` with a `String` key return a `Map<String, Double>`." {
+                add { public Map<String, Double> vsimWithScores(String key, float[] vector) { … } } before { public Map<String, Double> vsimWithScores(String key, …, VSimParams params) { … } } unlike fn vsimWithScores: "a new overload; the old overload stays"
+                add { public Map<String, Double> vsimByElementWithScores(String key, String element) { … } } before { public Map<String, Double> vsimByElementWithScores(String key, …, VSimParams params) { … } } unlike fn vsimByElementWithScores: "a new overload; the old overload stays"
+            }
+            step "`vsimWithScores` and `vsimByElementWithScores` with a `byte[]` key return a `Map<byte[], Double>`." {
+                add { public Map<byte[], Double> vsimWithScores(byte[] key, float[] vector) { … } } before { public Map<byte[], Double> vsimWithScores(byte[] key, …, VSimParams params) { … } } unlike fn vsimWithScores: "a new overload; the old overload stays"
+                add { public Map<byte[], Double> vsimByElementWithScores(byte[] key, byte[] element) { … } } before { public Map<byte[], Double> vsimByElementWithScores(byte[] key, …, VSimParams params) { … } } unlike fn vsimByElementWithScores: "a new overload; the old overload stays"
+            }
+        }
+    }
+    step "`UnifiedJedis` runs the same command objects through `executeCommand`." {
+        file "src/main/java/redis/clients/jedis/UnifiedJedis.java" {
+            step "`vsimWithScores` and `vsimByElementWithScores` with a `String` key return a `Map<String, Double>`." {
+                add { public Map<String, Double> vsimWithScores(String key, float[] vector) { … } } before { public Map<String, Double> vsimWithScores(String key, …, VSimParams params) { … } } unlike fn vsimWithScores: "a new overload; the old overload stays"
+                add { public Map<String, Double> vsimByElementWithScores(String key, String element) { … } } before { public Map<String, Double> vsimByElementWithScores(String key, …, VSimParams params) { … } } unlike fn vsimByElementWithScores: "a new overload; the old overload stays"
+            }
+            step "`vsimWithScores` and `vsimByElementWithScores` with a `byte[]` key return a `Map<byte[], Double>`." {
+                add { public Map<byte[], Double> vsimWithScores(byte[] key, float[] vector) { … } } before { public Map<byte[], Double> vsimWithScores(byte[] key, …, VSimParams params) { … } } unlike fn vsimWithScores: "a new overload; the old overload stays"
+                add { public Map<byte[], Double> vsimByElementWithScores(byte[] key, byte[] element) { … } } before { public Map<byte[], Double> vsimByElementWithScores(byte[] key, …, VSimParams params) { … } } unlike fn vsimByElementWithScores: "a new overload; the old overload stays"
+            }
+        }
+    }
+    step "The pipeline interfaces declare the overloads as abstract methods with the map in a `Response`." {
+        step "The String pipeline interface gets both overloads." {
+            file "src/main/java/redis/clients/jedis/commands/VectorSetPipelineCommands.java" {
+                add { Response<Map<String, Double>> vsimWithScores(String key, float[] vector); } before { Response<Map<String, Double>> vsimWithScores(String key, …, VSimParams params); } unlike fn vsimWithScores: "a new overload; the old overload stays"
+                add { Response<Map<String, Double>> vsimByElementWithScores(String key, String element); } before { Response<Map<String, Double>> vsimByElementWithScores(String key, …, VSimParams params); } unlike fn vsimByElementWithScores: "a new overload; the old overload stays"
+            }
+        }
+        step "The binary pipeline interface gets both overloads." {
+            file "src/main/java/redis/clients/jedis/commands/VectorSetPipelineBinaryCommands.java" {
+                add { Response<Map<byte[], Double>> vsimWithScores(byte[] key, float[] vector); } before { Response<Map<byte[], Double>> vsimWithScores(byte[] key, …, VSimParams params); } unlike fn vsimWithScores: "a new overload; the old overload stays"
+                add { Response<Map<byte[], Double>> vsimByElementWithScores(byte[] key, byte[] element); } before { Response<Map<byte[], Double>> vsimByElementWithScores(byte[] key, …, VSimParams params); } unlike fn vsimByElementWithScores: "a new overload; the old overload stays"
+            }
+        }
+    }
+    step "`PipeliningBase` appends the command and returns its `Response`." {
+        file "src/main/java/redis/clients/jedis/PipeliningBase.java" {
+            step "`vsimWithScores` and `vsimByElementWithScores` with a `String` key return a `Response<Map<String, Double>>`." {
+                add { public Response<Map<String, Double>> vsimWithScores(String key, float[] vector) { … } } before { public Response<Map<String, Double>> vsimWithScores(String key, …, VSimParams params) { … } } unlike fn vsimWithScores: "a new overload; the old overload stays"
+                add { public Response<Map<String, Double>> vsimByElementWithScores(String key, String element) { … } } before { public Response<Map<String, Double>> vsimByElementWithScores(String key, …, VSimParams params) { … } } unlike fn vsimByElementWithScores: "a new overload; the old overload stays"
+            }
+            step "`vsimWithScores` and `vsimByElementWithScores` with a `byte[]` key return a `Response<Map<byte[], Double>>`." {
+                add { public Response<Map<byte[], Double>> vsimWithScores(byte[] key, float[] vector) { … } } before { public Response<Map<byte[], Double>> vsimWithScores(byte[] key, …, VSimParams params) { … } } unlike fn vsimWithScores: "a new overload; the old overload stays"
+                add { public Response<Map<byte[], Double>> vsimByElementWithScores(byte[] key, byte[] element) { … } } before { public Response<Map<byte[], Double>> vsimByElementWithScores(byte[] key, …, VSimParams params) { … } } unlike fn vsimByElementWithScores: "a new overload; the old overload stays"
+            }
+        }
+    }
+}
+
+step "A caller can now get scores and attributes from `vsimWithScoresAndAttribs` and `vsimByElementWithScoresAndAttribs` without a `VSimParams` argument. Before, both methods existed only with that argument. Each new overload exists for String and for binary keys." {
+    step "`CommandObjects` calls the overload with params and passes `new VSimParams()`. The command ends with `WITHSCORES WITHATTRIBS` and has no other option." {
+        file "src/main/java/redis/clients/jedis/CommandObjects.java" {
+            step "`vsimWithScoresAndAttribs` searches with a vector." {
+                add { public final CommandObject<Map<String, VSimScoreAttribs>> vsimWithScoresAndAttribs(String key, float[] vector) { … } } before { public final CommandObject<Map<String, VSimScoreAttribs>> vsimWithScoresAndAttribs(String key, …, VSimParams params) { … } } unlike fn vsimWithScoresAndAttribs: "a new overload; the old overload stays"
+                add { public final CommandObject<Map<byte[], VSimScoreAttribs>> vsimWithScoresAndAttribs(byte[] key, float[] vector) { … } } before { public final CommandObject<Map<byte[], VSimScoreAttribs>> vsimWithScoresAndAttribs(byte[] key, …, VSimParams params) { … } } unlike fn vsimWithScoresAndAttribs: "a new overload; the old overload stays"
+            }
+            step "`vsimByElementWithScoresAndAttribs` searches with an element of the set." {
+                add { public final CommandObject<Map<String, VSimScoreAttribs>> vsimByElementWithScoresAndAttribs(String key, String element) { … } } before { public final CommandObject<Map<String, VSimScoreAttribs>> vsimByElementWithScoresAndAttribs(String key, …, VSimParams params) { … } } unlike fn vsimByElementWithScoresAndAttribs: "a new overload; the old overload stays"
+                add { public final CommandObject<Map<byte[], VSimScoreAttribs>> vsimByElementWithScoresAndAttribs(byte[] key, byte[] element) { … } } before { public final CommandObject<Map<byte[], VSimScoreAttribs>> vsimByElementWithScoresAndAttribs(byte[] key, …, VSimParams params) { … } } unlike fn vsimByElementWithScoresAndAttribs: "a new overload; the old overload stays"
+            }
+        }
+    }
+    step "The command interfaces declare the overloads as `@Experimental` abstract methods. They return a map from each element to its `VSimScoreAttribs`." {
+        step "The String interface uses `String` map keys." {
+            file "src/main/java/redis/clients/jedis/commands/VectorSetCommands.java" {
+                add { Map<String, VSimScoreAttribs> vsimWithScoresAndAttribs(String key, float[] vector); } before { Map<String, VSimScoreAttribs> vsimWithScoresAndAttribs(String key, …, VSimParams params); } unlike fn vsimWithScoresAndAttribs: "a new overload; the old overload stays"
+                add { Map<String, VSimScoreAttribs> vsimByElementWithScoresAndAttribs(String key, String element); } before { Map<String, VSimScoreAttribs> vsimByElementWithScoresAndAttribs(String key, …, VSimParams params); } unlike fn vsimByElementWithScoresAndAttribs: "a new overload; the old overload stays"
+            }
+        }
+        step "The binary interface uses `byte[]` map keys." {
+            file "src/main/java/redis/clients/jedis/commands/VectorSetBinaryCommands.java" {
+                add { Map<byte[], VSimScoreAttribs> vsimWithScoresAndAttribs(byte[] key, float[] vector); } before { Map<byte[], VSimScoreAttribs> vsimWithScoresAndAttribs(byte[] key, …, VSimParams params); } unlike fn vsimWithScoresAndAttribs: "a new overload; the old overload stays"
+                add { Map<byte[], VSimScoreAttribs> vsimByElementWithScoresAndAttribs(byte[] key, byte[] element); } before { Map<byte[], VSimScoreAttribs> vsimByElementWithScoresAndAttribs(byte[] key, …, VSimParams params); } unlike fn vsimByElementWithScoresAndAttribs: "a new overload; the old overload stays"
+            }
+        }
+    }
+    step "`Jedis` calls `checkIsInMultiOrPipeline()` and then runs the command on its connection." {
+        file "src/main/java/redis/clients/jedis/Jedis.java" {
+            step "`vsimWithScoresAndAttribs` and `vsimByElementWithScoresAndAttribs` with a `String` key return a `Map<String, VSimScoreAttribs>`." {
+                add { public Map<String, VSimScoreAttribs> vsimWithScoresAndAttribs(String key, float[] vector) { … } } before { public Map<String, VSimScoreAttribs> vsimWithScoresAndAttribs(String key, …, VSimParams params) { … } } unlike fn vsimWithScoresAndAttribs: "a new overload; the old overload stays"
+                add { public Map<String, VSimScoreAttribs> vsimByElementWithScoresAndAttribs(String key, String element) { … } } before { public Map<String, VSimScoreAttribs> vsimByElementWithScoresAndAttribs(String key, …, VSimParams params) { … } } unlike fn vsimByElementWithScoresAndAttribs: "a new overload; the old overload stays"
+            }
+            step "`vsimWithScoresAndAttribs` and `vsimByElementWithScoresAndAttribs` with a `byte[]` key return a `Map<byte[], VSimScoreAttribs>`." {
+                add { public Map<byte[], VSimScoreAttribs> vsimWithScoresAndAttribs(byte[] key, float[] vector) { … } } before { public Map<byte[], VSimScoreAttribs> vsimWithScoresAndAttribs(byte[] key, …, VSimParams params) { … } } unlike fn vsimWithScoresAndAttribs: "a new overload; the old overload stays"
+                add { public Map<byte[], VSimScoreAttribs> vsimByElementWithScoresAndAttribs(byte[] key, byte[] element) { … } } before { public Map<byte[], VSimScoreAttribs> vsimByElementWithScoresAndAttribs(byte[] key, …, VSimParams params) { … } } unlike fn vsimByElementWithScoresAndAttribs: "a new overload; the old overload stays"
+            }
+        }
+    }
+    step "`UnifiedJedis` runs the same command objects through `executeCommand`." {
+        file "src/main/java/redis/clients/jedis/UnifiedJedis.java" {
+            step "`vsimWithScoresAndAttribs` and `vsimByElementWithScoresAndAttribs` with a `String` key return a `Map<String, VSimScoreAttribs>`." {
+                add { public Map<String, VSimScoreAttribs> vsimWithScoresAndAttribs(String key, float[] vector) { … } } before { public Map<String, VSimScoreAttribs> vsimWithScoresAndAttribs(String key, …, VSimParams params) { … } } unlike fn vsimWithScoresAndAttribs: "a new overload; the old overload stays"
+                add { public Map<String, VSimScoreAttribs> vsimByElementWithScoresAndAttribs(String key, String element) { … } } before { public Map<String, VSimScoreAttribs> vsimByElementWithScoresAndAttribs(String key, …, VSimParams params) { … } } unlike fn vsimByElementWithScoresAndAttribs: "a new overload; the old overload stays"
+            }
+            step "`vsimWithScoresAndAttribs` and `vsimByElementWithScoresAndAttribs` with a `byte[]` key return a `Map<byte[], VSimScoreAttribs>`." {
+                add { public Map<byte[], VSimScoreAttribs> vsimWithScoresAndAttribs(byte[] key, float[] vector) { … } } before { public Map<byte[], VSimScoreAttribs> vsimWithScoresAndAttribs(byte[] key, …, VSimParams params) { … } } unlike fn vsimWithScoresAndAttribs: "a new overload; the old overload stays"
+                add { public Map<byte[], VSimScoreAttribs> vsimByElementWithScoresAndAttribs(byte[] key, byte[] element) { … } } before { public Map<byte[], VSimScoreAttribs> vsimByElementWithScoresAndAttribs(byte[] key, …, VSimParams params) { … } } unlike fn vsimByElementWithScoresAndAttribs: "a new overload; the old overload stays"
+            }
+        }
+    }
+}
+
+step "Pipelines and transactions can now request scores with attributes. Before, they had neither `vsimWithScoresAndAttribs` nor `vsimByElementWithScoresAndAttribs`. The change adds both methods, with and without `VSimParams`. The message text says that the pipeline does not have these variants, but the code adds them." {
+    step "The String pipeline interface declares four abstract methods that return `Response<Map<String, VSimScoreAttribs>>`." {
+        file "src/main/java/redis/clients/jedis/commands/VectorSetPipelineCommands.java" {
+            step "The interface imports the result type." {
+                add { import redis.clients.jedis.resps.VSimScoreAttribs; }
+            }
+            step "`vsimWithScoresAndAttribs` searches with a vector." {
+                add { Response<Map<String, VSimScoreAttribs>> vsimWithScoresAndAttribs(String key, float[] vector); } after { Response<Map<String, Double>> vsimWithScores(String key, …, VSimParams params); } unlike fn vsimWithScoresAndAttribs: "new for pipelines; the direct method stays"
+                add { Response<Map<String, VSimScoreAttribs>> vsimWithScoresAndAttribs(String key, float[] vector, VSimParams params); } before { Response<List<String>> vsimByElement(String key, String element); } unlike fn vsimWithScoresAndAttribs: "new for pipelines; the direct method stays"
+            }
+            step "`vsimByElementWithScoresAndAttribs` searches with an element of the set." {
+                add { Response<Map<String, VSimScoreAttribs>> vsimByElementWithScoresAndAttribs(String key, String element); } after { Response<Map<String, Double>> vsimByElementWithScores(String key, …, VSimParams params); } unlike fn vsimByElementWithScoresAndAttribs: "new for pipelines; the direct method stays"
+                add { Response<Map<String, VSimScoreAttribs>> vsimByElementWithScoresAndAttribs(String key, String element, VSimParams params); } before { Response<Long> vdim(String key); } unlike fn vsimByElementWithScoresAndAttribs: "new for pipelines; the direct method stays"
+            }
+        }
+    }
+    step "The binary pipeline interface declares four abstract methods that return `Response<Map<byte[], VSimScoreAttribs>>`." {
+        file "src/main/java/redis/clients/jedis/commands/VectorSetPipelineBinaryCommands.java" {
+            step "The interface imports the result type." {
+                add { import redis.clients.jedis.resps.VSimScoreAttribs; }
+            }
+            step "`vsimWithScoresAndAttribs` searches with a vector." {
+                add { Response<Map<byte[], VSimScoreAttribs>> vsimWithScoresAndAttribs(byte[] key, float[] vector); } after { Response<Map<byte[], Double>> vsimWithScores(byte[] key, …, VSimParams params); } unlike fn vsimWithScoresAndAttribs: "new for pipelines; the direct method stays"
+                add { Response<Map<byte[], VSimScoreAttribs>> vsimWithScoresAndAttribs(byte[] key, float[] vector, VSimParams params); } before { Response<List<byte[]>> vsimByElement(byte[] key, byte[] element); } unlike fn vsimWithScoresAndAttribs: "new for pipelines; the direct method stays"
+            }
+            step "`vsimByElementWithScoresAndAttribs` searches with an element of the set." {
+                add { Response<Map<byte[], VSimScoreAttribs>> vsimByElementWithScoresAndAttribs(byte[] key, byte[] element); } after { Response<Map<byte[], Double>> vsimByElementWithScores(byte[] key, …, VSimParams params); } unlike fn vsimByElementWithScoresAndAttribs: "new for pipelines; the direct method stays"
+                add { Response<Map<byte[], VSimScoreAttribs>> vsimByElementWithScoresAndAttribs(byte[] key, byte[] element, VSimParams params); } before { Response<Long> vdim(byte[] key); } unlike fn vsimByElementWithScoresAndAttribs: "new for pipelines; the direct method stays"
+            }
+        }
+    }
+    step "`PipeliningBase` implements the eight overloads. Each one appends the `CommandObjects` command with the same parameters and returns its `Response`." {
+        file "src/main/java/redis/clients/jedis/PipeliningBase.java" {
+            step "These overloads search with a vector in a set with a `String` key." {
+                add { public Response<Map<String, VSimScoreAttribs>> vsimWithScoresAndAttribs(String key, float[] vector) { … } } after { public Response<Map<String, Double>> vsimWithScores(String key, …, VSimParams params) { … } } unlike fn vsimWithScoresAndAttribs: "new for pipelines; the direct method stays"
+                add { public Response<Map<String, VSimScoreAttribs>> vsimWithScoresAndAttribs(String key, float[] vector, VSimParams params) { … } } before { public Response<List<String>> vsimByElement(String key, String element) { … } } unlike fn vsimWithScoresAndAttribs: "new for pipelines; the direct method stays"
+            }
+            step "These overloads search with an element in a set with a `String` key." {
+                add { public Response<Map<String, VSimScoreAttribs>> vsimByElementWithScoresAndAttribs(String key, String element) { … } } after { public Response<Map<String, Double>> vsimByElementWithScores(String key, …, VSimParams params) { … } } unlike fn vsimByElementWithScoresAndAttribs: "new for pipelines; the direct method stays"
+                add { public Response<Map<String, VSimScoreAttribs>> vsimByElementWithScoresAndAttribs(String key, String element, VSimParams params) { … } } before { public Response<Long> vdim(String key) { … } } unlike fn vsimByElementWithScoresAndAttribs: "new for pipelines; the direct method stays"
+            }
+            step "These overloads search with a vector in a set with a `byte[]` key." {
+                add { public Response<Map<byte[], VSimScoreAttribs>> vsimWithScoresAndAttribs(byte[] key, float[] vector) { … } } after { public Response<Map<byte[], Double>> vsimWithScores(byte[] key, …, VSimParams params) { … } } unlike fn vsimWithScoresAndAttribs: "new for pipelines; the direct method stays"
+                add { public Response<Map<byte[], VSimScoreAttribs>> vsimWithScoresAndAttribs(byte[] key, float[] vector, VSimParams params) { … } } before { public Response<List<byte[]>> vsimByElement(byte[] key, byte[] element) { … } } unlike fn vsimWithScoresAndAttribs: "new for pipelines; the direct method stays"
+            }
+            step "These overloads search with an element in a set with a `byte[]` key." {
+                add { public Response<Map<byte[], VSimScoreAttribs>> vsimByElementWithScoresAndAttribs(byte[] key, byte[] element) { … } } after { public Response<Map<byte[], Double>> vsimByElementWithScores(byte[] key, …, VSimParams params) { … } } unlike fn vsimByElementWithScoresAndAttribs: "new for pipelines; the direct method stays"
+                add { public Response<Map<byte[], VSimScoreAttribs>> vsimByElementWithScoresAndAttribs(byte[] key, byte[] element, VSimParams params) { … } } before { public Response<Long> vdim(byte[] key) { … } } unlike fn vsimByElementWithScoresAndAttribs: "new for pipelines; the direct method stays"
+            }
+        }
+    }
+}
+
+step "Some `UnifiedJedis` integration tests now call the new overloads where they passed an empty params object before. All assertions stay the same. No changed test calls the new `vaddFP32` overload or the new binary `vadd` overload." {
+    file "src/test/java/redis/clients/jedis/commands/unified/VectorSetCommandsTestBase.java" {
+        step "`testVdimWithDimensionReduction` adds a 4D vector with `reduceDim` 2 and no params. It still expects `vdim` to return 2." {
+            in fn testVdimWithDimensionReduction {
+                remove { VAddParams params = new VAddParams(); }
+                replace { jedis.vadd(testKey, vector4D, "element_reduced", 2, params) } => { jedis.vadd(testKey, vector4D, "element_reduced", 2) }
+            }
+        }
+        step "Six `vsim` tests no longer create an empty `VSimParams`. The String and binary score tests declare `params` later, at the query with `count(2)`. That query still uses the overload with params." {
+            rewrite { VSimParams params = new VSimParams(); } => { }
+            rewrite { params = new VSimParams().count(2); } => { VSimParams params = new VSimParams().count(2); }
+        }
+        step "The String and binary score tests make their first query by vector and their query by element without params." {
+            replace { Map<String, Double> similarWithScores = jedis.vsimWithScores(testKey, $v, params); } => { Map<String, Double> similarWithScores = jedis.vsimWithScores(testKey, $v); }
+            replace { Map<byte[], Double> similarWithScores = jedis.vsimWithScores(testKey, $v, params); } => { Map<byte[], Double> similarWithScores = jedis.vsimWithScores(testKey, $v); }
+            rewrite { vsimByElementWithScores(testKey, $e, params) } => { vsimByElementWithScores(testKey, $e) }
+        }
+        step "The String and binary tests of scores with attributes query by vector and by element without params. This file no longer calls these two methods with a `VSimParams`." {
+            rewrite { vsimWithScoresAndAttribs(testKey, $v, params) } => { vsimWithScoresAndAttribs(testKey, $v) }
+            rewrite { vsimByElementWithScoresAndAttribs(testKey, $e, params) } => { vsimByElementWithScoresAndAttribs(testKey, $e) }
+        }
+    }
+}
+
+step "New unit tests cover the eight pipeline overloads that return scores with attributes. They use mocks and need no server. The message names a `VectorSetPlainOverloadsTest`, but the change does not contain it." {
+    step "`PipeliningBaseVectorSetCommandsTest` has one test for each overload: by vector or by element, String or binary, with or without `VSimParams`. Each test checks that the pipeline appends exactly the mocked command and returns the predefined response. The tests do not check the command arguments." {
+        add file "src/test/java/redis/clients/jedis/mocked/pipeline/PipeliningBaseVectorSetCommandsTest.java" unlike { VSimParams params = new VSimParams ( … ) }: "the new tests need their own params object"
+    }
+    step "The shared mock base class gets one mocked command object for the String map and one for the binary map." {
+        file "src/test/java/redis/clients/jedis/mocked/MockedCommandObjectsTestBase.java" {
+            add { protected CommandObject<Map<String, VSimScoreAttribs>> mapStringVSimScoreAttribsCommandObject; }
+            add { protected CommandObject<Map<byte[], VSimScoreAttribs>> mapBytesVSimScoreAttribsCommandObject; }
+        }
+    }
+    step "The Maven formatter plugin now also processes the new test file. The existing pattern `**/VectorSet*.java` does not match its name." {
+        file "pom.xml" changed {
+            insert "\t\t\t\t\t\t<include>src/test/java/redis/clients/jedis/mocked/pipeline/PipeliningBaseVectorSetCommandsTest.java</include>\n" before "\t\t\t\t\t\t<include>**/VectorTestUtils.java</include>\n"
+        }
+    }
+}
+
+step "The 8.1.0 release notes announce the overloads without params in a new section, `API Additions`. The section does not say that the pipeline also gets new `vsim*WithScoresAndAttribs` overloads with `VSimParams`." {
+    file "docs/release-notes/8.1.0.md" changed {
+        insert "## API Additions\n\n### Vector set plain overloads ([#4693](https://github.com/redis/jedis/pull/4693))\n\nParameter-free overloads for the experimental vector-set methods that previously required `null`\nparams: `vadd`/`vaddFP32` with `reduceDim`, and the `vsim*WithScores` and `vsim*WithScoresAndAttribs`\nvariants, across the String, binary, and pipeline APIs.\n\n" before "## Behavior Changes\n"
+    }
+}

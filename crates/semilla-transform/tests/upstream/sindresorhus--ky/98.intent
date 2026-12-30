@@ -1,0 +1,14 @@
+step "`ResponsePromise.json()` now takes an optional type argument `T` and returns `Promise<T>`, where `T` was fixed to `JSONValue` before. A call with no type argument and no expected type still returns `Promise<JSONValue>`. `T` has no constraint, so a caller can name any type, and nothing checks the response body against it. New comments give two examples and a TODO to add `extends JSONValue` when TypeScript allows it." {
+    file "index.d.ts" {
+        in interface ResponsePromise {
+            replace fn json
+        }
+    }
+}
+
+step "The type test now checks that `json<Result>()` resolves to the interface `Result`, which has one `value: number` field." {
+    file "index.test-d.ts" {
+        add interface Result
+        add { expectType<Result>(await ky(server.url).json<Result>()); }
+    }
+}

@@ -1,0 +1,63 @@
+step "Reject a stream window increase that does not fit in `int32_t`. In `nghttp2_session_set_local_window_size`, a negative stream window can make `window_size - local_window_size` overflow. The function now computes the difference in 64 bits and returns `NGHTTP2_ERR_FLOW_CONTROL` when it exceeds `NGHTTP2_MAX_WINDOW_SIZE`." {
+    file "lib/nghttp2_submit.c" {
+        in fn nghttp2_session_set_local_window_size {
+            add { if ((int64_t)window_size - (int64_t)stream->local_window_size > NGHTTP2_MAX_WINDOW_SIZE) { … } }
+        }
+    }
+}
+
+step "Avoid signed overflow when `nghttp2_adjust_local_window_size` decreases a window that is already negative. The function now tests in 64 bits whether the new local window is below zero. In that case it returns `NGHTTP2_ERR_FLOW_CONTROL`, for example for a negative `nghttp2_submit_window_update` increment." {
+    file "lib/nghttp2_helper.c" {
+        in fn nghttp2_adjust_local_window_size {
+            replace { *local_window_size_ptr + *delta_ptr < 0 } => { (int64_t)*local_window_size_ptr + (int64_t)*delta_ptr < 0 }
+            add comment "/* *local_window_size_ptr could be negative if local endpoint
+     reduced SETTINGS_INITIAL_WINDOW_SIZE, so do the addition in 64
+     bits to avoid signed integer overflow. */" before { if (*local_window_size_ptr + *delta_ptr < 0 || …) { … } }
+        }
+    }
+}
+
+step "Avoid signed overflow when received DATA is checked against a very negative local window. The old check computed `local_window_size - delta`, which can fall below `INT32_MIN`. The new check compares the 64-bit sum `*recv_window_size_ptr + delta` with `local_window_size`. This applies to stream and connection windows, and a failure still ends the session with `FLOW_CONTROL_ERROR`." {
+    file "lib/nghttp2_session.c" {
+        in fn adjust_recv_window_size {
+            replace { *recv_window_size_ptr > local_window_size - (int32_t)delta } => { (int64_t)*recv_window_size_ptr + (int64_t)delta > local_window_size }
+            add comment "/* local_window_size could be negative if local endpoint reduced
+     SETTINGS_INITIAL_WINDOW_SIZE, so do the arithmetic in 64 bits to
+     avoid signed integer overflow. */" before { if (*recv_window_size_ptr > local_window_size - (int32_t)delta || …) { … } }
+        }
+    }
+}
+
+step "Document that `nghttp2_session_set_local_window_size` can return `NGHTTP2_ERR_FLOW_CONTROL`. The public header gives the reason as a local window size that overflows or gets negative." {
+    file "lib/includes/nghttp2/nghttp2.h" {
+        text "The |stream_id| is negative.\n" => "The |stream_id| is negative.\n * :enum:`nghttp2_error.NGHTTP2_ERR_FLOW_CONTROL`\n *     The local window size overflow or gets negative.\n"
+    }
+}
+
+step "Test a stream whose local window size is very negative, in `test_nghttp2_session_set_local_window_size`." {
+    file "tests/nghttp2_session_test.c" {
+        in fn test_nghttp2_session_set_local_window_size {
+            step "Declare the SETTINGS entry, frame, DATA buffer, frame header, and result variable for the new case." {
+                replace {
+                    nghttp2_stream *stream;
+                } => {
+                    nghttp2_stream *stream;
+                    nghttp2_settings_entry iv;
+                    nghttp2_frame frame;
+                    uint8_t data[NGHTTP2_MAX_PAYLOADLEN + NGHTTP2_FRAME_HDLEN] = {0};
+                    nghttp2_frame_hd hd;
+                    int rv;
+                }
+            }
+            step "Open a new client stream. Raise the initial window to `INT32_MAX`, set the stream window to 0, then lower the initial window to 0. The test expects local and received window sizes of `-INT32_MAX`, a reported stream window of 0, and no queued frame." {
+                add { nghttp2_session_client_new(&session, &callbacks, NULL); stream = open_sent_stream(session, 1); iv = … assert_null(nghttp2_session_get_next_ob_item(session)); } after { assert_int32(0, ==, item->frame.hd.stream_id); assert_int32(NGHTTP2_INITIAL_WINDOW_SIZE, ==, item->frame.window_update.window_size_increment); nghttp2_session_del(session); }
+            }
+            step "Expect `NGHTTP2_ERR_FLOW_CONTROL` when the stream window is set to `NGHTTP2_MAX_WINDOW_SIZE`. Expect the same error for a window update of -2. Both calls leave the window sizes unchanged." {
+                add { rv = nghttp2_session_set_local_window_size(session, NGHTTP2_FLAG_NONE, 1, NGHTTP2_MAX_WINDOW_SIZE); … assert_int32(INT32_MAX, ==, stream->recv_reduction); rv = nghttp2_submit_window_update(session, NGHTTP2_FLAG_NONE, 1, -2); … assert_int32(INT32_MAX, ==, stream->recv_reduction); } after { assert_int32(0, ==, item->frame.hd.stream_id); assert_int32(NGHTTP2_INITIAL_WINDOW_SIZE, ==, item->frame.window_update.window_size_increment); nghttp2_session_del(session); }
+            }
+            step "Then feed a DATA frame of `NGHTTP2_MAX_PAYLOADLEN` bytes to this stream. The test expects a queued GOAWAY with `NGHTTP2_FLOW_CONTROL_ERROR` and an unchanged received window size." {
+                add { nghttp2_frame_hd_init(&hd, NGHTTP2_MAX_PAYLOADLEN, NGHTTP2_DATA, NGHTTP2_FLAG_NONE, 1); … nghttp2_session_del(session); } after { assert_int32(0, ==, item->frame.hd.stream_id); assert_int32(NGHTTP2_INITIAL_WINDOW_SIZE, ==, item->frame.window_update.window_size_increment); nghttp2_session_del(session); }
+            }
+        }
+    }
+}

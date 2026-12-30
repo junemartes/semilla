@@ -1,0 +1,9 @@
+step "Tests in three classes of swagger-core no longer print debug output, which made failed tests harder to find. The assertions stay the same." {
+    file "modules/swagger-core/src/test/java/io/swagger/v3/core/converting/Issue5055Test.java",
+         "modules/swagger-core/src/test/java/io/swagger/v3/core/issues/Issue4838Test.java",
+         "modules/swagger-core/src/test/java/io/swagger/v3/core/issues/Issue5077Test.java" {
+        // Issue5055Test printed the generated schema JSON between two banner lines. Issue4838Test printed one schema object.
+        // Seven tests in Issue5077Test printed their name and the resolved schema as JSON. They no longer serialize that schema.
+        rewrite { System.out.println(…); } => { }
+    }
+}

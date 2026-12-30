@@ -1,0 +1,28 @@
+step "`--bind` now accepts the actions `half-page-up` and `half-page-down`, which move the cursor by half a page. Before, fzf rejected these names as unknown actions. The change binds no key to them by default, so a user must bind them." {
+    step "Two new action constants identify the half-page moves." {
+        file "src/terminal.go" {
+            add { actHalfPageUp; actHalfPageDown }
+        }
+    }
+    step "The key binding parser maps each new name to its action. As for other actions, the name is not case-sensitive." {
+        file "src/options.go" {
+            in fn parseKeymap {
+                add { case "half-page-up": keymap[key] = actHalfPageUp }
+                add { case "half-page-down": keymap[key] = actHalfPageDown }
+            }
+        }
+    }
+    step "Each action moves the cursor by half of the visible item rows, rounded down, and requests a list redraw. A full page move uses the row count minus one. With fewer than two rows, the cursor does not move. `--reverse` and `--cycle` apply as they do to page moves." {
+        file "src/terminal.go" {
+            in fn Loop {
+                add { case actHalfPageUp: t.vmove(t.maxItems() / 2); req(reqList) }
+                add { case actHalfPageDown: t.vmove(-(t.maxItems() / 2)); req(reqList) }
+            }
+        }
+    }
+}
+step "The man page adds `half-page-down` and `half-page-up` to the list of bindable actions, with no default key." {
+    file "man/man1/fzf.1" changed {
+        insert "    \\fBhalf-page-down\\fR\n    \\fBhalf-page-up\\fR\n" before "    \\fBpreview-down\\fR\n"
+    }
+}

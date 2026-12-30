@@ -1,0 +1,10 @@
+step "Six value constructors in `jv.h` were declared with `()`, which in C does not specify the parameters. They now declare `(void)`, so the compiler rejects a call that passes an argument through these prototypes." {
+    file "jv.h" {
+        rewrite { jv $f(); } => { jv $f(void); }
+    }
+}
+step "The `jv.h` declaration of `jv_parser_new` now takes one `jv_parser_flags` argument, as the definition in `jv_parse.c` does. The old `()` declaration let the compiler accept a call with any arguments. The existing calls in `main.c` and `jv_file.c` already pass one argument." {
+    file "jv.h" {
+        replace { struct jv_parser* jv_parser_new(); } => { struct jv_parser* jv_parser_new(jv_parser_flags); }
+    }
+}

@@ -1,0 +1,33 @@
+step "Plugins can now tell a generated HEAD route from a declared one. Each `onRoute` hook receives the boolean `isGeneratedHeadRoute` in its route options." {
+    step "`route` sets the flag to `true` only when `isFastify` is `true`, which the automatic HEAD route for a GET route passes. Other routes get `false`, and this overwrites a value that the caller supplied." {
+        file "lib/route.js" {
+            in fn route {
+                add { opts.isGeneratedHeadRoute = isFastify === true } after { const opts = { ...options } }
+            }
+        }
+    }
+    step "The options type of the `onRoute` hook handler declares `isGeneratedHeadRoute` as a required `boolean`." {
+        file "types/hooks.d.ts" {
+            in interface onRouteHookHandler {
+                add { isGeneratedHeadRoute: boolean }
+            }
+        }
+    }
+    step "The hooks reference lists the new property. It states that only a HEAD route generated from a GET route has `true`." {
+        file "docs/Reference/Hooks.md" changed {
+            insert "  routeOptions.isGeneratedHeadRoute // `true` only for a HEAD route generated from a GET route\n" after "  routeOptions.prefix\n"
+        }
+    }
+}
+
+step "A new test records the flag for each `onRoute` call. It expects `true` for the HEAD routes generated at `/get`, `/prefix`, and `/prefix/`. It expects `false` for the GET routes, the explicit HEAD route, and the combined GET and HEAD route." {
+    file "test/route.8.test.js" {
+        add { test('onRoute identifies generated HEAD routes', …) }
+    }
+}
+
+step "The type test of the `onRoute` hook now expects `isGeneratedHeadRoute: boolean` in the options type." {
+    file "test/types/hooks.tst.ts" {
+        add { isGeneratedHeadRoute: boolean }
+    }
+}

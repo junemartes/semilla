@@ -1,0 +1,99 @@
+step "After the first resize, a new size reaches the screens through a 1/120 second timer, not at the next idle. The pull request states that this reduces lag during window resizing." {
+    step "`_resize_timer` holds the pending timer. It is `None` when no resize timer waits." {
+        file "src/textual/app.py" {
+            in fn __init__ in class App {
+                add {
+                    self._resize_timer: Timer | None = None
+                    """Timer used to invoke screen resize."""
+                }
+            }
+        }
+    }
+    step "`_on_resize` now stores each event in `_resize_event` before its new early returns." {
+        file "src/textual/app.py" {
+            in fn _on_resize in class App {
+                move { self._resize_event = event } to before { self._size = event.size }
+            }
+        }
+    }
+    step "The first resize, when `_size` is `None`, stores the size and calls `_check_resize` at once." {
+        file "src/textual/app.py" {
+            in fn _on_resize in class App {
+                add {
+                    if self._size is None:
+                        self._size = event.size
+                        self._check_resize()
+                        return
+                } after { self._resize_event = event }
+            }
+        }
+    }
+    step "A resize with an unchanged size starts no timer. Its event still replaces `_resize_event`, so a waiting timer or the idle handler sends it." {
+        file "src/textual/app.py" {
+            in fn _on_resize in class App {
+                add {
+                    if self._size == event.size:
+                        return
+                } before { self._size = event.size }
+            }
+        }
+    }
+    step "A changed size updates `_size` at once and starts the timer only when none waits. Later resizes do not restart it, and the timer sends the latest event." {
+        file "src/textual/app.py" {
+            in fn _on_resize in class App {
+                add {
+                    if self._resize_timer is None:
+                        self._resize_timer = self.set_timer(1 / 120, self._check_resize)
+                }
+            }
+        }
+    }
+}
+
+step "The send logic moves from `_on_idle` to the new method `_check_resize`, so the timer and `_on_resize` can also call it." {
+    step "`_on_idle` now calls `_check_resize` only when an event is pending and no timer waits. So idle no longer sends a resize before the timer fires." {
+        file "src/textual/app.py" {
+            in class App {
+                move {
+                    event = self._resize_event
+                    if event is not None: …
+                } => {
+                    if self._resize_event is not None and self._resize_timer is None:
+                        self._check_resize()
+                } to fn _check_resize {
+                    step "`_check_resize` first stops and clears any pending timer, so a later size change can start a new one." {
+                        add {
+                            if self._resize_timer is not None:
+                                self._resize_timer.stop()
+                                self._resize_timer = None
+                        }
+                    }
+                    step "When `self.screen` raises `ScreenError`, `_check_resize` now returns and keeps the event for a later idle call. Before, the code cleared the event first, and then the screen access raised." {
+                        add {
+                            try:
+                                self.screen
+                            except ScreenError:
+                                return
+                        }
+                    }
+                    step "The new docstring says that `_check_resize` sends the resize event to the screens." {
+                        add { """Send a resize event to screen(s) (invoked from `self._resize_timer`).""" }
+                    }
+                }
+            }
+        }
+    }
+    step "The old `_on_idle` docstring, about resizing on idle, goes away." {
+        file "src/textual/app.py" {
+            in class App {
+                doc fn _on_idle
+            }
+        }
+    }
+}
+
+step "The changelog announces version 8.2.3, not yet released, with the lower resize lag." {
+    file "CHANGELOG.md" changed {
+        insert "## [8.2.3] - Unreleased\n\n### Changed\n\n- Reduce lag when resizing window, by moving resize from idle to a timer\n\n" before "## [8.2.2] - 2026-04-03"
+    }
+}

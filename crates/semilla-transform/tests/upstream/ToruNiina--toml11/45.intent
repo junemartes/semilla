@@ -1,0 +1,293 @@
+step "Add the trait `detail::is_string_literal<T>`, which selects the string-literal overloads of `get_or` and `find_or`. It is true for `const char*` and for an array of `const char`. The caller must remove the reference from `T` first. A `char*` and a `const char* const` give false." {
+    file "toml/traits.hpp" {
+        replace {
+            template<typename F, typename ... Args>
+            using return_type_of_t = typename std::result_of<F(Args...)>::type;
+            #endif
+        } => {
+            template<typename F, typename ... Args>
+            using return_type_of_t = typename std::result_of<F(Args...)>::type;
+            #endif
+            // ---------------------------------------------------------------------------
+            // is_string_literal
+            //
+            // to use this, pass `typename remove_reference<T>::type` to T.
+            template<typename T>
+            struct is_string_literal:
+            disjunction<
+                std::is_same<const char*, T>,
+                conjunction<
+                    std::is_array<T>,
+                    std::is_same<const char, typename std::remove_extent<T>::type>
+                    >
+                >{};
+        }
+    }
+}
+
+step "Give `TOML11_MARK_AS_DEPRECATED` a message parameter, so that the compiler warning can name the replacement function. The C++14, GNU, and MSVC forms take `msg`. The `#else` form still has no parameter. There the text `(\"…\")` stays in the code, so `toml/get.hpp` does not compile on other compilers." {
+    file "toml/utility.hpp" {
+        replace { #  define TOML11_MARK_AS_DEPRECATED [[deprecated]] } => { #  define TOML11_MARK_AS_DEPRECATED(msg) [[deprecated(msg)]] }
+        replace { #  define TOML11_MARK_AS_DEPRECATED __attribute__((deprecated)) } => { #  define TOML11_MARK_AS_DEPRECATED(msg) __attribute__((deprecated(msg))) }
+        replace { #  define TOML11_MARK_AS_DEPRECATED __declspec(deprecated) } => { #  define TOML11_MARK_AS_DEPRECATED(msg) __declspec(deprecated(msg)) }
+    }
+}
+
+step "Split `get_or(value, fallback)` into overload groups by the type of the fallback. Each overload still returns the fallback when `get` throws any exception." {
+    file "toml/get.hpp" {
+        step "Limit the three old overloads to the exact TOML types, such as `toml::integer` and `toml::string`. A mutable value with an rvalue or const fallback now compiles, because it selects the `const&` overload." {
+            text "get_or" => "get_or(value, fallback)"
+            add comment "// ----------------------------------------------------------------------------\n// specialization for the exact toml types (return type becomes lvalue ref)" before { template<typename T> decltype(::toml::get<typename std::remove_cv<typename std::remove_reference<T>::type>::type>(std::declval<const toml::value&>())) get_or(const toml::value& v, T&& opt) { … } }
+            step "The const overload returns `T const&`. The result refers to the value or to the fallback. With a temporary fallback, the result can dangle after the full expression." {
+                replace {
+                    template<typename T>
+                    decltype(::toml::get<typename std::remove_cv<
+                            typename std::remove_reference<T>::type>::type>(
+                        std::declval<const toml::value&>()))
+                    get_or(const toml::value& v, T&& opt)
+                    { try { $..b } catch(...) { return std::forward<T>(opt); } }
+                } => {
+                    template<typename T, typename std::enable_if<
+                        detail::is_exact_toml_type<T>::value, std::nullptr_t>::type = nullptr>
+                    T const& get_or(const toml::value& v, const T& opt)
+                    { try { $..b } catch(...) { return opt; } }
+                }
+            }
+            step "The mutable overload takes `T&` and returns `T&`, so the caller can write through the result to the value or to the fallback." {
+                replace {
+                    template<typename T>
+                    decltype(::toml::get<typename std::remove_cv<
+                            typename std::remove_reference<T>::type>::type>(
+                        std::declval<toml::value&>()))
+                    get_or(toml::value& v, T&& opt)
+                    { try { $..b } catch(...) { return std::forward<T>(opt); } }
+                } => {
+                    template<typename T, typename std::enable_if<
+                        detail::is_exact_toml_type<T>::value, std::nullptr_t>::type = nullptr>
+                    T& get_or(toml::value& v, T& opt)
+                    { try { $..b } catch(...) { return opt; } }
+                }
+            }
+            step "The rvalue overload no longer moves the value. With an rvalue fallback it does not compile in C++11, because `T&&` cannot bind to the lvalues that it returns. With an lvalue fallback, the result is an lvalue reference that can refer into the expiring value." {
+                replace {
+                    template<typename T>
+                    decltype(::toml::get<typename std::remove_cv<
+                            typename std::remove_reference<T>::type>::type>(
+                        std::declval<toml::value&&>()))
+                    get_or(toml::value&& v, T&& opt)
+                    { try { return get<$..g>(std::move(v)); } catch(...) { return std::forward<T>(opt); } }
+                } => {
+                    template<typename T, typename std::enable_if<
+                        detail::is_exact_toml_type<T>::value, std::nullptr_t>::type = nullptr>
+                    T&& get_or(toml::value&& v, T&& opt)
+                    { try { return get<$..g>(v); } catch(...) { return opt; } }
+                }
+            }
+        }
+        step "Add overloads for a `std::string` fallback. The const and mutable forms return a reference to the string in the value or to the fallback. The `value&&` form returns a copy. An rvalue value with a const `std::string` lvalue selects the const form, so the result can dangle." {
+            add comment "// ----------------------------------------------------------------------------\n// specialization for std::string (return type becomes lvalue ref)" after { template<typename T> decltype(::toml::get<typename std::remove_cv<typename std::remove_reference<T>::type>::type>(std::declval<toml::value&&>())) get_or(toml::value&& v, T&& opt) { … } }
+            add {
+                template<typename T, typename std::enable_if<
+                    std::is_same<T, std::string>::value, std::nullptr_t>::type = nullptr>
+                std::string const& get_or(const toml::value& v, const T& opt) { … }
+                template<typename T, typename std::enable_if<
+                    std::is_same<T, std::string>::value, std::nullptr_t>::type = nullptr>
+                std::string& get_or(toml::value& v, T& opt) { … }
+                template<typename T, typename std::enable_if<
+                    std::is_same<T, std::string>::value, std::nullptr_t>::type = nullptr>
+                std::string get_or(toml::value&& v, T&& opt) { … }
+            } after { template<typename T> decltype(::toml::get<typename std::remove_cv<typename std::remove_reference<T>::type>::type>(std::declval<toml::value&&>())) get_or(toml::value&& v, T&& opt) { … } } unlike fn get_or: "new overloads for std::string; the old overloads stay for the exact TOML types"
+        }
+        step "Add an overload for a string literal or a `const char*` fallback. It returns a new `std::string`. Before, such a call did not compile, because `get` has no form for a character array or pointer." {
+            add {
+                template<typename T, typename std::enable_if<
+                    detail::is_string_literal<typename std::remove_reference<T>::type>::value,
+                    std::nullptr_t>::type = nullptr>
+                std::string get_or(const toml::value& v, T&& opt) { … }
+            } after { template<typename T> decltype(::toml::get<typename std::remove_cv<typename std::remove_reference<T>::type>::type>(std::declval<toml::value&&>())) get_or(toml::value&& v, T&& opt) { … } } unlike fn get_or: "a new overload for string literals, which no old overload accepted"
+        }
+        step "Add an overload for all other types, such as `unsigned int`, which returns `T`. An lvalue fallback makes `T` a reference: a mutable `int` no longer compiles, and a const `int` can return a dangling reference. A mutable `std::string` lvalue with a const or rvalue value also selects this overload and no longer compiles. A `std::chrono` duration or time point no longer works with a mutable value, because its `get` needs `value&`." {
+            add comment "// ----------------------------------------------------------------------------\n// others (require type conversion and return type cannot be lvalue reference)" after { template<typename T> decltype(::toml::get<typename std::remove_cv<typename std::remove_reference<T>::type>::type>(std::declval<toml::value&&>())) get_or(toml::value&& v, T&& opt) { … } }
+            add {
+                template<typename T, typename std::enable_if<detail::conjunction<
+                    detail::negation<detail::is_exact_toml_type<T>>,
+                    detail::negation<std::is_same<T, std::string>>,
+                    detail::negation<detail::is_string_literal<typename std::remove_reference<T>::type>>
+                    >::value, std::nullptr_t>::type = nullptr>
+                T get_or(const toml::value& v, T&& opt) { … }
+            } after { template<typename T> decltype(::toml::get<typename std::remove_cv<typename std::remove_reference<T>::type>::type>(std::declval<toml::value&&>())) get_or(toml::value&& v, T&& opt) { … } } unlike fn get_or: "a new overload that returns T by its own type; the old overloads stay for the exact TOML types"
+        }
+    }
+}
+
+step "Deprecate `get_or` with a key in favor of `find_or`. A call that compiles still returns the fallback for a missing key, a value that is not a table, or a failed conversion. Some calls no longer compile with the new overloads, such as a call with a mutable `int` fallback." {
+    file "toml/get.hpp" {
+        step "Mark the three overloads that take a `toml::table`. The warning names `toml::find_or(table, key, opt)`." {
+            add comment "// ===========================================================================\n// get_or(table, key, fallback)\n//\n// DEPRECATED: use find_or instead." before { template<typename T> auto get_or(const toml::table& tab, const toml::key& ky, T&& opt) -> … { … } }
+            rewrite { template<typename T> auto get_or($..t tab, const toml::key& ky, T&& opt) $..r { $..b } } => { template<typename T> TOML11_MARK_AS_DEPRECATED("use toml::find_or(table, key, opt) instead.") auto get_or($..t tab, const toml::key& ky, T&& opt) $..r { $..b } }
+        }
+        step "Mark the three overloads that take a `toml::value`. The warning names `toml::find_or(value, key, opt)`. The heading comment of the new `find_or` functions follows the last one." {
+            rewrite { template<typename T> auto get_or($..t v, const toml::key& ky, T&& opt) $..r { $..b } } => { template<typename T> TOML11_MARK_AS_DEPRECATED("use toml::find_or(value, key, opt) instead.") auto get_or($..t v, const toml::key& ky, T&& opt) $..r { $..b } } where $t != { toml::value&& }
+            replace {
+                template<typename T>
+                auto get_or(toml::value&& v, const toml::key& ky, T&& opt) $..r { $..b }
+            } => {
+                template<typename T>
+                TOML11_MARK_AS_DEPRECATED("use toml::find_or(value, key, opt) instead.")
+                auto get_or(toml::value&& v, const toml::key& ky, T&& opt) $..r { $..b }
+
+                // ===========================================================================
+                // find_or(value, key, fallback)
+
+            }
+        }
+        step "Return `opt` without `std::forward` when the key is missing or the value is not a table. When the call returns by value, C++11 now copies an rvalue fallback and does not move it. The test `!v.is_table()` has the same result as the old comparison of `v.type()`." {
+            rewrite { if(tab.count(ky) == 0) {return std::forward<T>(opt);} } => { if(tab.count(ky) == 0) {return opt;} }
+            rewrite { if(v.type() != toml::value_t::Table){return std::forward<T>(opt);} } => { if(!v.is_table()) {return opt;} }
+        }
+    }
+}
+
+step "Add `find_or(value, key, fallback)`. It returns the fallback when the value is not a table, the key is missing, or the conversion fails. The overload groups and their limits are the same as for `get_or(value, fallback)`." {
+    file "toml/get.hpp" {
+        step "For the exact TOML types, the const and mutable overloads return a reference to the element or to the fallback. The `value&&` overload moves the table into a local variable. With an lvalue fallback it can return a reference into that local table, which dangles. With an rvalue fallback it does not compile in C++11." {
+            add {
+                template<typename T, typename std::enable_if<
+                    detail::is_exact_toml_type<T>::value, std::nullptr_t>::type = nullptr>
+                T const& find_or(const toml::value& v, const toml::key& ky, const T& opt) { … }
+                template<typename T, typename std::enable_if<
+                    detail::is_exact_toml_type<T>::value, std::nullptr_t>::type = nullptr>
+                T& find_or(toml::value& v, const toml::key& ky, T& opt) { … }
+                template<typename T, typename std::enable_if<
+                    detail::is_exact_toml_type<T>::value, std::nullptr_t>::type = nullptr>
+                T&& find_or(toml::value&& v, const toml::key& ky, T&& opt) { … }
+            } after { template<typename T> auto get_or(toml::value&& v, const toml::key& ky, T&& opt) -> … { … } }
+        }
+        step "For `std::string`, the const and mutable overloads return a reference to the element or to the fallback. The `value&&` overload returns a new string." {
+            add {
+                template<typename T, typename std::enable_if<
+                    std::is_same<T, std::string>::value, std::nullptr_t>::type = nullptr>
+                std::string const& find_or(const toml::value& v, const toml::key& ky, const T& opt) { … }
+                template<typename T, typename std::enable_if<
+                    std::is_same<T, std::string>::value, std::nullptr_t>::type = nullptr>
+                std::string& find_or(toml::value& v, const toml::key& ky, T& opt) { … }
+                template<typename T, typename std::enable_if<
+                    std::is_same<T, std::string>::value, std::nullptr_t>::type = nullptr>
+                std::string find_or(toml::value&& v, const toml::key& ky, T&& opt) { … }
+            } after { template<typename T> auto get_or(toml::value&& v, const toml::key& ky, T&& opt) -> … { … } }
+        }
+        step "For a string literal or a `const char*`, the result is a new `std::string`." {
+            add {
+                template<typename T, typename std::enable_if<
+                    detail::is_string_literal<typename std::remove_reference<T>::type>::value,
+                    std::nullptr_t>::type = nullptr>
+                std::string find_or(const toml::value& v, const toml::key& ky, T&& opt) { … }
+            } after { template<typename T> auto get_or(toml::value&& v, const toml::key& ky, T&& opt) -> … { … } }
+        }
+    }
+}
+
+step "Add `find_or(table, key, fallback)` with the same overload groups for a `toml::table`. It returns the fallback when the key is missing or the conversion fails. The first part also holds the last overload for a `toml::value`." {
+    file "toml/get.hpp" {
+        step "The first function returns `T` for the remaining fallback types, and an lvalue fallback has the same problems as in `get_or`. The other three take a `toml::table` and an exact TOML type. Their const and mutable forms return a reference to the element or to the fallback. The `table&&` form does not compile with an rvalue fallback in C++11." {
+            add {
+                template<typename T, typename std::enable_if<detail::conjunction<
+                    detail::negation<detail::is_exact_toml_type<T>>,
+                    detail::negation<std::is_same<T, std::string>>,
+                    detail::negation<detail::is_string_literal<typename std::remove_reference<T>::type>>
+                    >::value, std::nullptr_t>::type = nullptr>
+                T find_or(const toml::value& v, const toml::key& ky, T&& opt) { … }
+                template<typename T, typename std::enable_if<
+                    detail::is_exact_toml_type<T>::value, std::nullptr_t>::type = nullptr>
+                T const& find_or(const toml::table& tab, const toml::key& ky, const T& opt) { … }
+                template<typename T, typename std::enable_if<
+                    detail::is_exact_toml_type<T>::value, std::nullptr_t>::type = nullptr>
+                T& find_or(toml::table& tab, const toml::key& ky, T& opt) { … }
+                template<typename T, typename std::enable_if<
+                    detail::is_exact_toml_type<T>::value, std::nullptr_t>::type = nullptr>
+                T&& find_or(toml::table&& tab, const toml::key& ky, T&& opt) { … }
+            } after { template<typename T> auto get_or(toml::value&& v, const toml::key& ky, T&& opt) -> … { … } }
+        }
+        step "The const and mutable table forms for `std::string` return a reference to the string in the table or to the fallback. A mutable `std::string` lvalue with a const table selects the other-types overload and does not compile. With an rvalue table and an rvalue fallback, the result is a new string." {
+            add {
+                template<typename T, typename std::enable_if<
+                    std::is_same<T, std::string>::value, std::nullptr_t>::type = nullptr>
+                std::string const& find_or(const toml::table& tab, const toml::key& ky, const T& opt) { … }
+                template<typename T, typename std::enable_if<
+                    std::is_same<T, std::string>::value, std::nullptr_t>::type = nullptr>
+                std::string& find_or(toml::table& tab, const toml::key& ky, T& opt) { … }
+                template<typename T, typename std::enable_if<
+                    std::is_same<T, std::string>::value, std::nullptr_t>::type = nullptr>
+                std::string find_or(toml::table&& tab, const toml::key& ky, T&& opt) { … }
+            } after { template<typename T> auto get_or(toml::value&& v, const toml::key& ky, T&& opt) -> … { … } }
+        }
+        step "For a string literal or a `const char*`, the result is a new `std::string`. For the remaining types, the result is `T`, and an lvalue fallback has the same problems as in `get_or`." {
+            add {
+                template<typename T, typename std::enable_if<
+                    detail::is_string_literal<typename std::remove_reference<T>::type>::value,
+                    std::nullptr_t>::type = nullptr>
+                std::string find_or(const toml::table& tab, const toml::key& ky, T&& opt) { … }
+                template<typename T, typename std::enable_if<detail::conjunction<
+                    detail::negation<detail::is_exact_toml_type<T>>,
+                    detail::negation<std::is_same<T, std::string>>,
+                    detail::negation<detail::is_string_literal<typename std::remove_reference<T>::type>>
+                    >::value, std::nullptr_t>::type = nullptr>
+                T find_or(const toml::table& tab, const toml::key& ky, T&& opt) { … }
+            } after { template<typename T> auto get_or(toml::value&& v, const toml::key& ky, T&& opt) -> … { … } }
+        }
+    }
+}
+
+step "Test `get_or(value, fallback)` for each overload group. Each block checks that a matching value gives its content and that a value of a different type gives the fallback." {
+    file "tests/test_get_related_func.cpp" {
+        step "The old integer block now passes `0u` and lets the compiler deduce `unsigned int`, where it named `int` before." {
+            add comment "// requires conversion int -> uint" before { { toml::value v1(42); toml::value v2(3.14); BOOST_CHECK_EQUAL(42, toml::get_or<int>(v1, 0)); … } }
+            replace { BOOST_CHECK_EQUAL(42, toml::get_or<int>(v1, 0)); } => { BOOST_CHECK_EQUAL(42u, toml::get_or(v1, 0u)); }
+            replace { BOOST_CHECK_EQUAL(0, toml::get_or<int>(v2, 0)); } => { BOOST_CHECK_EQUAL(0u, toml::get_or(v2, 0u)); }
+        }
+        step "New blocks cover `toml::integer`, `toml::string`, `std::string`, a string literal, and a `const char*`. The `std::string` block binds the result to `std::string&` and also passes a const and an rvalue fallback. All values are mutable lvalues, so no block checks a const or an rvalue value." {
+            add {
+                { toml::value v1(42); toml::value v2(3.14); toml::integer opt(0); … }
+                { toml::value v1("foobar"); toml::value v2(42); std::string s1("bazqux"); … }
+                { toml::value v1("foobar"); toml::value v2(42); BOOST_CHECK_EQUAL("foobar", toml::get_or(v1, "bazqux")); … }
+            } after { { toml::value v1(42); toml::value v2(3.14); BOOST_CHECK_EQUAL(42, toml::get_or<int>(v1, 0)); … } }
+        }
+    }
+}
+
+step "Add `test_find_or`, which checks `find_or` for a `toml::table` and then for a `toml::value`. The two old `get_or` blocks with a key move into it, so no test calls the deprecated overloads now." {
+    file "tests/test_get_related_func.cpp" {
+        step "New blocks check a present key, an element of the wrong type, and, for `toml::integer` and `toml::string`, a missing key. The `std::string` blocks also pass an rvalue table or value with an rvalue fallback. No block passes a value that is not a table." {
+            add {
+                BOOST_AUTO_TEST_CASE(test_find_or)
+                {
+                    // ========================================================================
+                    // pass toml::value
+                    //
+                    // requires conversion int -> uint
+                    $a
+                    …
+                    // ========================================================================
+                    // pass toml::value
+                    //
+                    // requires conversion int -> uint
+                    $b
+                    { toml::value v1 = toml::table{{"key", 42}}; … }
+                    …
+                }
+            } before { BOOST_AUTO_TEST_CASE(test_expect) { … } } {
+                move { { toml::table v{{"num", 42}}; BOOST_CHECK_EQUAL(42, toml::get_or<int>(v, "num", 0)); … } } to $a {
+                    add comment "// ========================================================================\n// pass toml::value\n//\n// requires conversion int -> uint" before { { toml::table v{{"num", 42}}; … } }
+                }
+                move { { toml::value v = toml::table{{"num", 42}}; BOOST_CHECK_EQUAL(42, toml::get_or<int>(v, "num", 0)); … } } to $b {
+                    add comment "// ========================================================================\n// pass toml::value\n//\n// requires conversion int -> uint" before { { toml::value v = toml::table{{"num", 42}}; … } }
+                    replace { toml::value v = $t; } => { toml::table v = $t; }
+                }
+            }
+        }
+        step "The two moved blocks now call `find_or` with the fallback `0u` and expect `42u` and `0u`. The second block now declares `v` as a `toml::table`, so no `toml::value` test covers the conversion to `unsigned int`. Both section comments say `toml::value`, but the first section passes a `toml::table`." {
+            rewrite { BOOST_CHECK_EQUAL(42, toml::get_or<int>(v, "num", 0)); } => { BOOST_CHECK_EQUAL(42u, toml::find_or(v, "num", 0u)); }
+            rewrite { BOOST_CHECK_EQUAL(0, toml::get_or<int>(v, "foo", 0)); } => { BOOST_CHECK_EQUAL(0u, toml::find_or(v, "foo", 0u)); }
+        }
+    }
+}

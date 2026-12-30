@@ -1,0 +1,14 @@
+step "Before, an uncaught exception from `jscodefmt.format` for one file stopped the CLI before it could process the remaining files. Now the CLI catches it, logs the error object without adding the file name, and sets `process.exitCode` to 2. It then returns early, so it neither prints nor writes output for that file." {
+    file "bin/prettier.js" {
+        replace { const output = jscodefmt.format($input, $options); } => {
+            let output;
+            try {
+                output = jscodefmt.format($input, $options);
+            } catch (e) {
+                process.exitCode = 2;
+                console.error(e);
+                return;
+            }
+        }
+    }
+}

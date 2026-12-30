@@ -1,0 +1,18 @@
+step "`_.toArray(new String(''))` now returns `[]` instead of `null`. A string object is truthy, so it passes the falsy check and reaches `String#match`, which returns `null` for no characters." {
+    step "The string branch of `toArray` falls back to `[]` when `match` returns `null`. Before, `_.sample(new String(''), n)` and `_.shuffle(new String(''))` threw a `TypeError` on that `null`. They now return `[]`." {
+        file "modules/toArray.js", "underscore-esm.js", "underscore-node-f.cjs", "underscore-umd.js" {
+            rewrite { return $a; } => { return $a || []; } where $a == { obj.match(reStrSymbol) }
+        }
+    }
+    step "The source maps of the three changed bundles get new line mappings for the longer `return` line. The minified bundles and `underscore.js` do not change, so they do not have this fix." {
+        file "underscore-esm.js.map" changed "WAAW,CAAC,CAAC;AAClC" => "WAAW,CAAC,IAAI,EAAE,CAAC;AACxC"
+        file "underscore-node-f.cjs.map" changed "WAAW,CAAC,CAAC;AAClC" => "WAAW,CAAC,IAAI,EAAE,CAAC;AACxC"
+        file "underscore-umd.js.map" changed "WAAW,CAAC,CAAC;EAClC" => "WAAW,CAAC,IAAI,EAAE,CAAC;EACxC"
+    }
+}
+step "The `toArray` test now passes string objects. It checks that a string object with astral characters keeps each surrogate pair together. It checks that an empty string object gives `[]`. The astral check also passes without the fix." {
+    file "test/collections.js" {
+        add { assert.deepEqual(_.toArray(new String(expected.join(''))), expected, 'maintains astral characters in a string object'); }
+        add { assert.deepEqual(_.toArray(new String('')), [], 'empty string object into empty array'); }
+    }
+}

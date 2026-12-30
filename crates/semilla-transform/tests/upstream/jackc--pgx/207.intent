@@ -1,0 +1,23 @@
+step "`ParseURI` now writes the `sslmode` entry of `ignoreKeys` as `{}`, without the repeated `struct{}` type. The map type already gives that type, so the ignored key stays the same." {
+    file "conn.go" {
+        in fn ParseURI {
+            replace { "sslmode": struct{}{} } => { "sslmode": {} }
+        }
+    }
+}
+
+step "`restrictBinaryToDatabaseSqlTypes` drops the unused `_` value from its `range` over `ps.FieldDescriptions`. The loop still visits each index in the same order." {
+    file "stdlib/sql.go" {
+        in fn restrictBinaryToDatabaseSqlTypes {
+            replace { for i, _ := range ps.FieldDescriptions { $..body } } => { for i := range ps.FieldDescriptions { $..body } }
+        }
+    }
+}
+
+step "`TestNullHstoreTranscode` omits the repeated `pgx.NullString` type from all 14 map values in its test cases. The keys, `String` values, `Valid` flags and test assertions stay the same." {
+    file "hstore_test.go" {
+        in fn TestNullHstoreTranscode {
+            rewrite { pgx.NullString{String: $s, Valid: $v} } => { {String: $s, Valid: $v} }
+        }
+    }
+}

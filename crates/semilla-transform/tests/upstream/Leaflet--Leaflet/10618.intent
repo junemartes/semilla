@@ -1,0 +1,46 @@
+step "The postponing of path updates during a view reset moves from `Canvas` to the base class `Renderer`, so `SVG` gets it too. A view reset fires `zoomend` and `moveend` before `viewreset`. With the steps below, each path is now projected and updated once per view reset. Before, it was projected up to two times and updated two or three times." {
+    step "`Renderer` now listens to `viewprereset` and sets `_postponeUpdatePaths`. Before, only `Canvas` did this. A new comment above the handler gives the reason." {
+        move fn getEvents in class Canvas in file "src/layer/vector/Canvas.js" to class Renderer in file "src/layer/vector/Renderer.js"
+        move fn _onViewPreReset in class Canvas in file "src/layer/vector/Canvas.js" to class Renderer in file "src/layer/vector/Renderer.js" {
+            comment "Set a flag so that" => ""
+            add comment "// A view reset fires zoomend and moveend before viewreset, so leave projecting and updating paths to viewreset,\n// which does each once" before { _onViewPreReset() { … } }
+        }
+    }
+    step "While the flag is set, the `zoomend` handler returns early, so it does not move the path view or project paths. The base `_updatePaths()` also returns early, which stops `SVG` path updates. The `Canvas` override already had this check. In a view reset that changes zoom, `zoomend` and `moveend` listeners can now get wrong `Circle.getBounds()` results." {
+        file "src/layer/vector/Renderer.js" {
+            in fn _onZoomEnd in class Renderer {
+                add { if (this._postponeUpdatePaths) { return; } } before { this._setPathView(); }
+            }
+            in fn _updatePaths in class Renderer {
+                add { if (this._postponeUpdatePaths) { return; } } before { for (…) { … } }
+            }
+        }
+    }
+    step "`_reset()` moves from `Canvas` to `Renderer`. It now always clears the flag and calls `_updatePaths()`, not only when the flag was set. So a `viewreset` fired by hand still updates the paths." {
+        move fn _reset in class Canvas in file "src/layer/vector/Canvas.js" to class Renderer in file "src/layer/vector/Renderer.js" {
+            replace { if (this._postponeUpdatePaths) { this._postponeUpdatePaths = false; this._updatePaths(); } } => { this._postponeUpdatePaths = false; this._updatePaths(); }
+        }
+    }
+}
+
+step "On `viewreset`, the renderer now only calls `_project()` on each path, not `_reset()`, which also updated it. The `_updatePaths()` call in the renderer `_reset()` then updates the paths. A path subclass that overrides `_reset()` no longer gets that call on `viewreset`." {
+    file "src/layer/vector/Renderer.js" {
+        in fn _onViewReset in class Renderer {
+            replace { layer._reset(); } => { layer._project(); }
+        }
+    }
+}
+
+step "`onRemove()` now clears `_postponeUpdatePaths`, because a renderer removed during a view reset gets no `viewreset`. Before, such a `Canvas` renderer kept skipping path updates after it was added back, until a later view reset." {
+    file "src/layer/vector/Renderer.js" {
+        in fn onRemove in class Renderer {
+            add { this._postponeUpdatePaths = false; } after { this.off('update', this._updatePaths, this); }
+        }
+    }
+}
+
+step "New specs run for both `Canvas` and `SVG`. They check one `_project()` and one `_update()` call on a polyline for a large zoom change and for a far pan. Paths changed in `zoomend` or added in `moveend` must match an untouched path at the new view. A renderer removed in `moveend` and added back must update its path on a pan. A `viewreset` fired by hand must reproject a path with stale points." {
+    file "spec/suites/layer/vector/PathSpec.js" {
+        add { describe(`view reset (${Renderer.name})`, …); }
+    }
+}

@@ -1,0 +1,25 @@
+step "The bolt command now imports the library from github.com/coreos/bbolt, not github.com/boltdb/bolt. The import now names the package bolt explicitly, because the new path ends in bbolt. The references in the command stay the same. The README still shows the old import path." {
+    file "cmd/bolt/main.go" {
+        replace { "github.com/boltdb/bolt" } => { bolt "github.com/coreos/bbolt" }
+    }
+}
+
+step "The errcheck target of the Makefile now checks the package github.com/coreos/bbolt instead of github.com/boltdb/bolt." {
+    file "Makefile" changed {
+        replace "github.com/boltdb/bolt" => "github.com/coreos/bbolt"
+    }
+}
+
+step "The test helper mustContainKeys drops the unused blank value from its two range loops over maps. The loops visit the same keys, so the checks do not change." {
+    file "db_test.go" {
+        in fn mustContainKeys {
+            rewrite { for $k, _ := range $m { $..body } } => { for $k := range $m { $..body } }
+        }
+    }
+}
+
+step "A format cleanup removes the trailing space after the test target name in the Makefile. The target runs the same commands. The cleanup also removes one extra blank line after the imports of freelist.go." {
+    file "Makefile" changed {
+        replace "test: \n" => "test:\n"
+    }
+}

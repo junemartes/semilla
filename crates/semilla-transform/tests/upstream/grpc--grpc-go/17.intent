@@ -1,0 +1,27 @@
+step "Run gofmt, which puts the moved import lines in path order inside their group. The set of imports in each file stays the same, so no behavior changes." {
+    step "In four files of package `rpc`, the `github.com/golang/protobuf/proto` import moves up, before the `grpc-go/rpc/codes` import." {
+        file "rpc/call.go" {
+            move { "github.com/golang/protobuf/proto" } to before { "github.com/google/grpc-go/rpc/codes" }
+        }
+        file "rpc/rpc_util.go" {
+            move { "github.com/golang/protobuf/proto" } to before { "github.com/google/grpc-go/rpc/codes" }
+        }
+        file "rpc/server.go" {
+            move { "github.com/golang/protobuf/proto" } to before { "github.com/google/grpc-go/rpc/codes" }
+        }
+        file "rpc/stream.go" {
+            move { "github.com/golang/protobuf/proto" } to before { "github.com/google/grpc-go/rpc/codes" }
+        }
+    }
+    step "The test `rpc/rpc_util_test.go` gets the same move of the `proto` import." {
+        file "rpc/rpc_util_test.go" {
+            move { "github.com/golang/protobuf/proto" } to before { "github.com/google/grpc-go/rpc/codes" }
+        }
+    }
+    step "In `rpc/test/end2end_test.go`, the `proto` import and then the `grpc-go/rpc` import move before the `rpc/codes` import." {
+        file "rpc/test/end2end_test.go" {
+            move { "github.com/golang/protobuf/proto" } to before { "github.com/google/grpc-go/rpc/codes" }
+            move { "github.com/google/grpc-go/rpc" } to before { "github.com/google/grpc-go/rpc/codes" }
+        }
+    }
+}

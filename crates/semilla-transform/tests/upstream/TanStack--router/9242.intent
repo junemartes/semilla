@@ -1,0 +1,134 @@
+step "Example links in `docs/start` and `docs/router` guides now resolve to `examples/<framework>/`. Before, only `docs/framework/…` links did, so existing examples were reported as missing." {
+    step "A resolved path under `docs/framework`, `docs/router/framework`, or `docs/start/framework` plus `<framework>/examples/` maps to `examples/<framework>/`. The target must be a directory. Any other path with `/examples/` is now checked as a Markdown file, not as a directory." {
+        file "scripts/verify-links.ts" {
+            in fn relativeLinkExists {
+                replace {
+                    // Check if this is an example path
+                    const isExample = absPath.includes('/examples/')
+                } => {
+                    // Both documentation sites serve framework examples from the same tree.
+                    const target = path.replace(
+                        /^docs\/(?:router\/|start\/)?framework\/([^/]+)\/examples\//,
+                        'examples/$1/',
+                    )
+                }
+                replace { if (isExample) { $..a } else { $..b } } => { if (target.startsWith('examples/')) { $..a } else { $..b } }
+                replace {
+                    // Transform /docs/framework/{framework}/examples/ to /examples/{framework}/
+                    absPath = absPath.replace(
+                        /\/docs\/framework\/([^/]+)\/examples\//,
+                        '/examples/$1/',
+                    )
+                } => { absPath = resolve(target) }
+                replace {
+                    // For examples, we want to check if the directory exists
+                    exists = existsSync(absPath) && statSync(absPath).isDirectory()
+                } => {
+                    exists =
+                        statSync(absPath, { throwIfNoEntry: false })?.isDirectory() ?? false
+                }
+            }
+        }
+    }
+    step "The new `repoPath` returns a path relative to the current directory, with `/` separators. So the example match also works with Windows separators." {
+        file "scripts/verify-links.ts" {
+            add fn repoPath
+            in use "node:path" {
+                add { relative } after { extname }
+                add { sep } after { resolve }
+            }
+        }
+    }
+}
+
+step "The `/docs` boundary check now needs a relative path that starts with `docs/`. Before, a string prefix test also accepted the `docs` directory itself and siblings such as `docs-old`." {
+    file "scripts/verify-links.ts" {
+        in fn relativeLinkExists {
+            replace {
+                const docsRoot = resolve('docs')
+                if (!absPath.startsWith(docsRoot)) { $..body }
+            } => {
+                const path = repoPath(absPath)
+                if (!path.startsWith('docs/')) { $..body }
+            }
+        }
+    }
+}
+
+step "The script now accepts file paths as arguments and checks links only in those files. With no arguments, it still checks each `docs/**/*.md` file outside `node_modules`." {
+    step "A first argument `--` is dropped. Each path goes through `repoPath`, and a set removes duplicates. The count message now uses the size of that set." {
+        file "scripts/verify-links.ts" {
+            in fn verifyMarkdownLinks {
+                replace {
+                    // Find all markdown files in docs directory
+                    const markdownFiles = await glob('docs/**/*.md', {
+                        $keep1,
+                    })
+                } => {
+                    const docs = new Set(
+                        await glob('docs/**/*.md', { $keep1 }),
+                    )
+                    const args = process.argv.slice(2)
+                    const files = args[0] === '--' ? args.slice(1) : args
+                    const markdownFiles = args.length ? new Set(files.map(repoPath)) : docs
+                }
+                replace { markdownFiles.length } => { markdownFiles.size }
+                comment "Process each file" => ""
+            }
+        }
+    }
+    step "An empty selection now exits with code 1, also `--` alone or a tree with no docs. A selected path that is not in the `docs` file list also exits with code 1 and is named. Both checks run before any link check." {
+        file "scripts/verify-links.ts" {
+            in fn verifyMarkdownLinks {
+                add { if (!markdownFiles.size) { … } for (const file of markdownFiles) { if (!docs.has(file)) { … } } } before { console.log(`Found ${markdownFiles.length} markdown files\n`) }
+            }
+        }
+    }
+}
+
+step "The script now awaits `verifyMarkdownLinks()` at the top level and has no `catch`. Before, an unexpected error was only logged, so the process could still exit with code 0. Now such an error makes the run fail." {
+    file "scripts/verify-links.ts" {
+        replace { verifyMarkdownLinks().catch(console.error) } => { await verifyMarkdownLinks() }
+    }
+}
+
+step "An early return for a link with only a hash gets braces. Its behavior stays the same." {
+    file "scripts/verify-links.ts" {
+        in fn relativeLinkExists {
+            replace { if (!linkWithoutHash) return false } => { if (!linkWithoutHash) { return false } }
+        }
+    }
+}
+
+step "A new `node:test` file runs the script in temporary directory trees and checks its exit code and output. This change adds no package script or Nx target that runs these tests." {
+    step "The `fixture` helper makes a temporary directory that is removed after the test. It can write files there and run the script there with arguments." {
+        add file "scripts/verify-links.test.ts"
+    }
+    step "This test expects success for an existing React example linked from a Start guide, with a hash. It also expects success for an existing Solid example linked from a Router guide." {
+        file "scripts/verify-links.test.ts" {
+            add { test('resolves framework examples from TanStack Start and TanStack Router guides', …) }
+        }
+    }
+    step "This test expects two selected valid files to pass while a third file is broken. A full run must report the missing example and page. A run on the broken file must find 2 broken links." {
+        file "scripts/verify-links.test.ts" {
+            add { test('checks only requested docs but reports missing examples and pages by default', …) }
+        }
+    }
+    step "This test expects exit code 1 for a tree with no docs, for `--` alone, and for a missing file. It also expects it for `README.md` outside `docs`, even beside a valid file. The error output must name the rejected path." {
+        file "scripts/verify-links.test.ts" {
+            add { test('rejects empty and invalid selections even alongside a valid doc', …) }
+        }
+    }
+}
+
+step "The Nx cache of `test:docs` now also depends on the checker script and on the files under `examples/`. So a removed example can no longer reuse an earlier successful result." {
+    file "nx.json" changed {
+        replace "[\"sharedGlobals\", \"{workspaceRoot}/docs/**/*\"]" => "[\n        \"sharedGlobals\",\n        \"{workspaceRoot}/scripts/verify-links.ts\",\n        \"{workspaceRoot}/docs/**/*\",\n        \"{workspaceRoot}/examples/**/*\"\n      ]"
+    }
+}
+
+step "The docs guide for agents now shows how to check only specific files with `pnpm test:docs <paths>`. It no longer says that Markdown outside `docs` is not checked." {
+    file "docs/AGENTS.md" changed {
+        replace "for Markdown link validation. It checks `docs/**/*.md`, not Markdown elsewhere." => "to check links in all `docs/**/*.md` files. To check only specific files, pass their paths, e.g. `pnpm test:docs docs/router/overview.md docs/start/framework/react/overview.md`."
+    }
+}

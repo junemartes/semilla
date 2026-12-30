@@ -1,0 +1,13 @@
+step "A new test opens a `File` transport on an existing log file under `maxsize`, so this `stat()` path always runs. Before, leftover files between tests decided if it ran, and coverage changed between runs. The test asserts that the old text stays at the start of the file. It does not check that the new log reaches the file." {
+    file "test/unit/winston/transports/file.test.js" {
+        // The test goes in the `Filename Option` group. The file holds 'preexisting\n' and `maxsize` is 4096.
+        add { it('should reuse an existing file that is under maxsize on open', …); }
+    }
+}
+
+step "A new test forces backpressure in `File.log()` with one 32 KB message, above the 16 KB buffer limit. It asserts that `log()` returns false, then sends a second log that must wait for `drain`. Before, only timing-sensitive stress tests reached these paths, so coverage changed between runs. The test sets no timeout of its own, but the Jest test timeout still limits the wait." {
+    file "test/unit/winston/transports/file.test.js" {
+        // The transport has no `maxsize`, so no rotation occurs. At the end, the test asserts that `_drain` is false.
+        add { describe('Backpressure', …); }
+    }
+}

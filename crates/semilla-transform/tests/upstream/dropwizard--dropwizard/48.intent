@@ -1,0 +1,66 @@
+step "The HTTP configuration accepts two new optional settings, `adminUsername` and `adminPassword`. Both are unset by default." {
+    step "Each new getter returns an `Optional` that is absent when the configuration does not set the value." {
+        file "dropwizard-core/src/main/java/com/yammer/dropwizard/config/HttpConfiguration.java" {
+            add { @JsonProperty private String adminUsername = null; }
+            add { @JsonProperty private String adminPassword = null; }
+            add fn getAdminUsername
+            add fn getAdminPassword
+        }
+    }
+    step "Two new tests check that the getters return `admin` and `password` from the test YAML file." {
+        file "dropwizard-core/src/test/java/com/yammer/dropwizard/config/tests/HttpConfigurationTest.java" {
+            add fn hasAnAdminUsername
+            add fn hasAnAdminPassword
+        }
+        file "dropwizard-core/src/test/resources/yaml/http.yml" changed {
+            insert "adminUsername: admin\nadminPassword: password\n" at end
+        }
+    }
+}
+
+step "When `adminPort` equals `port`, the server now serves the admin servlets on that port under `/admin`. The pull request says Heroku needs this to run Dropwizard out of the box." {
+    file "dropwizard-core/src/main/java/com/yammer/dropwizard/config/ServerFactory.java" {
+        step "The server adds the separate internal connector only when the two ports differ." {
+            in fn createServer {
+                wrap { server.addConnector(createInternalConnector()); } => {
+                    if (config.getAdminPort() != config.getPort()) {
+                        …
+                    }
+                }
+            }
+        }
+        step "With equal ports, the admin context gets the path `/admin` and listens on the `main` connector. With different ports, it stays on the `internal` connector as before." {
+            in fn createInternalServlet {
+                remove { static }
+                wrap { handler.setConnectorNames(new String[]{"internal"}); } => {
+                    if (config.getAdminPort() == config.getPort()) {
+                        handler.setContextPath("/admin");
+                        handler.setConnectorNames(new String[]{"main"});
+                    } else {
+                        …
+                    }
+                }
+            }
+        }
+        step "The handler collection now holds the admin context before the application context, for equal and for different ports." {
+            in fn createHandler {
+                move { collection.addHandler(createInternalServlet(env)); } to before { collection.addHandler(createExternalServlet(…)); }
+            }
+        }
+    }
+}
+
+step "The admin context can now require HTTP basic authentication. Before, the server set no security handler on it." {
+    file "dropwizard-core/src/main/java/com/yammer/dropwizard/config/ServerFactory.java" {
+        step "Authentication is on when the username or the password is set, for equal and for different ports. The server uses an empty string for the unset value." {
+            in fn createInternalServlet {
+                add { if (config.getAdminUsername().isPresent() || config.getAdminPassword().isPresent()) { … } }
+            }
+        }
+        step "The new method protects each path of the admin context, including the tasks. It accepts only the one configured user, in the realm `admin`." {
+            add fn basicAuthHandler
+            add { import org.eclipse.jetty.security.ConstraintMapping; … import org.eclipse.jetty.security.authentication.BasicAuthenticator; }
+            add { import org.eclipse.jetty.util.security.Constraint; import org.eclipse.jetty.util.security.Credential; }
+        }
+    }
+}

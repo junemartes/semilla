@@ -1,0 +1,46 @@
+step "Before, with FailFast(false), an earlier binding error stopped later valid numeric, bool, time and duration slices from reaching their destinations. Now each slice converter assigns when its own conversion adds no error. An invalid element still leaves its destination unchanged. The default fail-fast mode behaves as before." {
+    file "binder.go" {
+        step "ints compares the error count for []int64, []int32, []int16, []int8 and []int. The change reaches the plural methods and also BindWithDelimiter, which calls this converter." {
+            in fn ints {
+                add { errorsBefore := len(b.errors) } before { switch d := dest.(type) { … } }
+                rewrite { b.errors == nil } => { len(b.errors) == errorsBefore }
+            }
+        }
+        step "uints applies the same rule to []uint64, []uint32, []uint16, []uint8 and []uint." {
+            in fn uints {
+                add { errorsBefore := len(b.errors) } before { switch d := dest.(type) { … } }
+                rewrite { b.errors == nil } => { len(b.errors) == errorsBefore }
+            }
+        }
+        step "bools applies the same rule to []bool." {
+            in fn bools {
+                add { errorsBefore := len(b.errors) }
+                replace { b.errors == nil } => { len(b.errors) == errorsBefore }
+            }
+        }
+        step "floats applies the same rule to []float64 and []float32." {
+            in fn floats {
+                add { errorsBefore := len(b.errors) } before { switch d := dest.(type) { … } }
+                rewrite { b.errors == nil } => { len(b.errors) == errorsBefore }
+            }
+        }
+        step "times applies the same rule to []time.Time. It takes the count after the check for missing values, just before it parses the elements." {
+            in fn times {
+                add { errorsBefore := len(b.errors) }
+                replace { b.errors == nil } => { len(b.errors) == errorsBefore }
+            }
+        }
+        step "durations applies the same rule to []time.Duration." {
+            in fn durations {
+                add { errorsBefore := len(b.errors) }
+                replace { b.errors == nil } => { len(b.errors) == errorsBefore }
+            }
+        }
+    }
+}
+
+step "A new test makes one scalar Int binding fail with FailFast(false), then binds valid slices. It expects exactly one error and the parsed values in the []int, []uint, []bool, []float64, []time.Time and []time.Duration destinations. It does not test an invalid slice element after an earlier error." {
+    file "binder_test.go" {
+        add fn TestValueBinder_FailFastFalseBindsValidSlicesAfterError
+    }
+}

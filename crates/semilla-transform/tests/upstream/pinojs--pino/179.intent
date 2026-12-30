@@ -1,0 +1,145 @@
+step "Split the private helpers of `pino.js` into five modules under `lib/`. The exports of `pino.js` and the log output stay the same. The change does not add `lib` to the `files` list of `package.json`. So an npm package made from this tree lacks these modules, and `require('pino')` fails in it." {
+    step "Move the exit hook to `lib/events.js`, which exports `onExit`. Its body does not change, so it still registers the same seven process events with the same exit codes." {
+        add file "lib/events.js"
+        file "pino.js" {
+            move { var once = require('once') } to file "lib/events.js"
+            move { function onExit … } to file "lib/events.js"
+        }
+    }
+    step "Move the level tables and the two standard-level checks to `lib/levels.js`. The module exports all five values." {
+        add file "lib/levels.js"
+        step "`levels` maps a name to its number, and `nums` maps the number back to the name. `lscache` holds the prebuilt `\"level\":N` text for each number." {
+            file "pino.js" {
+                move { var levels = … } to file "lib/levels.js"
+                move { var nums = … } to file "lib/levels.js"
+                move { var lscache = … } to file "lib/levels.js"
+            }
+        }
+        step "Both checks still build their key list one time, at module load. `lib/levels.js` loads `flatstr` itself for `lscache`, and `pino.js` keeps its own import." {
+            file "pino.js" {
+                move { var isStandardLevel = … } to file "lib/levels.js"
+                move { var isStandardLevelVal = … } to file "lib/levels.js"
+            }
+        }
+    }
+    step "Move the request, response, and error serializers to `lib/serializers.js` with no change to their code. The module exports all five functions." {
+        add file "lib/serializers.js"
+        step "These three functions make the plain objects for a request, a response, and an error. `pino.stdSerializers` exposes them as `req`, `res`, and `err`." {
+            file "pino.js" {
+                move { function asReqValue … } to file "lib/serializers.js"
+                move { function asResValue … } to file "lib/serializers.js"
+                move { function asErrValue … } to file "lib/serializers.js"
+            }
+        }
+        step "These two functions put the plain request under the key `req` and the plain response under `res`. The log methods call them when the first argument looks like an HTTP request or response." {
+            file "pino.js" {
+                move { function mapHttpRequest … } to file "lib/serializers.js"
+                move { function mapHttpResponse … } to file "lib/serializers.js"
+            }
+        }
+    }
+    step "Move the three timestamp functions to `lib/time.js` with no change to their code. `getNoTime` returns an empty string. `getTime` writes epoch milliseconds, and `getSlowTime` writes an ISO string." {
+        add file "lib/time.js"
+        file "pino.js" {
+            step "`applyOptions` still chooses one of the three for each logger from the `timestamp` and `slowtime` options." {
+                move { function getNoTime … } to file "lib/time.js"
+                move { function getTime … } to file "lib/time.js"
+                move { function getSlowTime … } to file "lib/time.js"
+            }
+        }
+    }
+    step "Move the remaining helpers to `lib/tools.js`. The module exports six of them and keeps `countInterp` and `baseLog` private." {
+        step "The new file loads `./levels`, `./serializers`, and `./time` through `require(require.resolve(…))`. `pino.js` loads its modules with a plain `require`." {
+            add file "lib/tools.js"
+        }
+        step "Move the imports that only these helpers use. `lib/tools.js` also loads `flatstr`, which `pino.js` still loads for its own use." {
+            file "pino.js" {
+                move { var format = require('quick-format-unescaped') } to file "lib/tools.js"
+                move { var util = require('util') } to file "lib/tools.js"
+            }
+        }
+        step "Move `baseLog`, the constant start of each log line, with the values that it needs. The process ID and the host name are still read one time, at module load." {
+            file "pino.js" {
+                step "Move the process ID and the `os` import." {
+                    move { var pid = process.pid } to file "lib/tools.js"
+                    move { var os = require('os') } to file "lib/tools.js"
+                }
+                step "Move the host name and the text made from it." {
+                    move { var hostname = os.hostname() } to file "lib/tools.js"
+                    move { var baseLog = … } to file "lib/tools.js"
+                }
+            }
+        }
+        step "Move three small helpers with no change to their code. `streamIsBlockable` returns true only for a stream with a file descriptor other than 0." {
+            file "pino.js" {
+                move { function noop () {} } to file "lib/tools.js"
+                move { function copy … } to file "lib/tools.js"
+                move { function streamIsBlockable … } to file "lib/tools.js"
+            }
+        }
+        step "Move the helpers that need level, serializer, or time functions. They now read these names from the new modules." {
+            file "pino.js" {
+                step "`applyOptions` still sets the options, the level, the start of the log line, and the timestamp function of a logger. Its option handling does not change." {
+                    move { function applyOptions … } to file "lib/tools.js" {
+                        step "The level checks come from `levels`. A `levelVal` that equals a standard level number, or is not finite, still throws an `Error` with the same message. The code only drops the optional `new`." {
+                            replace { isStandardLevel(opts.level) } => { levels.isStandardLevel(opts.level) }
+                            replace { isStandardLevelVal(opts.levelVal) } => { levels.isStandardLevelVal(opts.levelVal) }
+                            replace { new Error($m) } => { Error($m) }
+                        }
+                        step "The timestamp function comes from `time`. `timestamp: false` still wins over `slowtime`, and the default is still `getTime`." {
+                            rewrite { this.time = $f } => { this.time = time.$f }
+                        }
+                    }
+                }
+                step "`defineLevelsProperty` still copies both tables, so each object that it sets up has its own `levels` tables. The tables now come from the `levels` module." {
+                    move { function defineLevelsProperty … } to file "lib/tools.js" {
+                        replace { copy({}, levels) } => { copy({}, levels.levels) }
+                        replace { copy({}, nums) } => { copy({}, levels.nums) }
+                    }
+                }
+                step "`genLog` makes the log method for one level number. It takes the two HTTP wrappers from `serializers`, and `countInterp` moves with it." {
+                    move { function countInterp … } to file "lib/tools.js"
+                    move { function genLog … } to file "lib/tools.js" {
+                        replace { mapHttpRequest(m) } => { serializers.mapHttpRequest(m) }
+                        replace { mapHttpResponse(m) } => { serializers.mapHttpResponse(m) }
+                    }
+                }
+            }
+        }
+    }
+    step "Make `pino.js` use the helpers through four module objects." {
+        file "pino.js" {
+            step "Load the four modules. `pino.js` does not load `lib/time.js`, because only `applyOptions` needs it. The name `levels` now means the module and not the level table." {
+                add { var events = require('./lib/events') … var serializers = require('./lib/serializers') } after { var flatstr = require('flatstr') }
+            }
+            step "In extreme mode, `pino` takes the stream check from `tools` and the exit hook from `events`. The exit handler still recognizes the hook's own listeners by their source text, now read from `events.onExit`." {
+                in fn pino {
+                    replace { streamIsBlockable(istream) } => { tools.streamIsBlockable(istream) }
+                    replace { onExit($f) } => { events.onExit($f) }
+                    rewrite { onExit.$p + '' } => { events.onExit.$p + '' }
+                }
+            }
+            step "The setup of `pino`, of each logger, and of each child uses the new modules. `applyOptions` still runs through `.call()`, which its comment requires for speed." {
+                rewrite { defineLevelsProperty($o) } => { tools.defineLevelsProperty($o) }
+                rewrite { applyOptions.call($o, opts) } => { tools.applyOptions.call($o, opts) }
+                replace { isStandardLevelVal(this.levelVal) } => { levels.isStandardLevelVal(this.levelVal) }
+            }
+            step "The log methods and the level code use `tools` and `levels`." {
+                step "Each log method comes from `tools.genLog`. The six standard methods read their number from `levels.levels`." {
+                    rewrite { genLog($n) } => { tools.genLog($n) }
+                    rewrite { levels.$l } => { levels.levels.$l }
+                }
+                step "The `levelVal` setter still replaces the methods below the active level with `noop`. The prototype still gets its own copy of the level text cache." {
+                    replace { this[key] = noop } => { this[key] = tools.noop }
+                    replace { isStandardLevel(key) } => { levels.isStandardLevel(key) }
+                    replace { copy({}, lscache) } => { tools.copy({}, levels.lscache) }
+                }
+            }
+            step "`pino.stdSerializers` exposes the same three functions, now from `serializers`." {
+                in stmt { module.exports.stdSerializers = … } {
+                    rewrite { $key: $f } => { $key: serializers.$f }
+                }
+            }
+        }
+    }
+}

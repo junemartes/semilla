@@ -1,0 +1,20 @@
+step "`with_jump_fixers` no longer raises `KeyError` when a `with` line in `with_exits` has no onward arc. One example is a `with` ending a `finally` clause after a `try` clause that always returns. The loop over `with_exits` now skips such a line. For a single `with`, the jump from the body back to it stays in the arcs." {
+    file "coverage/parser.py" {
+        in fn with_jump_fixers {
+            wrap { fixers[(end, start)] = (end, final_next(start)) } => {
+                # A `with` statement can have no onward arc, for example if it
+                # ends a `finally` clause whose `try` clause can't complete
+                # normally.  There is nowhere to redirect the jump to, so the
+                # arc is left alone.
+                if start in nexts:
+                    …
+            }
+        }
+    }
+}
+
+step "A new test measures a function whose `try` returns and whose `finally` ends in a `with`. It expects the run to print 7, with no possible branches and no missing branches." {
+    file "tests/test_arcs.py" {
+        in class WithTest { add fn test_with_at_end_of_finally }
+    }
+}

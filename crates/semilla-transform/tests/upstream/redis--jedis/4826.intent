@@ -1,0 +1,30 @@
+step "`JedisMonitor.proceed` now marks its connection broken on each exit from the read loop. Before, a throwing `onCommand` left an open `MONITOR` stream on a connection that `Jedis.close()` returned to the pool. The next borrower could read other clients' commands as its replies. Now the pool destroys that connection." {
+    file "src/main/java/redis/clients/jedis/JedisMonitor.java" {
+        in fn proceed {
+            wrap { do { … } while (client.isConnected()); } => {
+                try {
+                    …
+                } finally {
+                    // The server keeps streaming unless the socket closed; no new borrower may read that stream.
+                    client.setBroken();
+                }
+            }
+        }
+    }
+}
+
+step "A new `JedisMonitorMockTest` uses a mock server that sends another client's command after the `MONITOR` reply. Its listener throws `IllegalStateException` on the first line, and both tests use RESP2. The pool test expects one destroyed connection, then `hello` from `get` for the next borrower. The non-pooled test expects `isBroken()` and a `JedisConnectionException` from the next `get`." {
+    add file "src/test/java/redis/clients/jedis/JedisMonitorMockTest.java"
+}
+
+step "The formatter plugin's file list in `pom.xml` now includes the new test file." {
+    file "pom.xml" changed {
+        insert "                        <include>src/test/java/redis/clients/jedis/JedisMonitorMockTest.java</include>\n" after "<include>src/test/java/redis/clients/jedis/ConnectionErrorHandlingTest.java</include>\n"
+    }
+}
+
+step "The 8.1.0 release notes announce the fix and tell users to replace a non-pooled `Jedis` after `monitor` exits. They say that further commands fail with `JedisConnectionException`. That is not true when the client closed the socket, for example through `disconnect()` in `onCommand`. Then the next command opens a new socket and clears the broken flag." {
+    file "docs/release-notes/8.1.0.md" changed {
+        insert "### `monitor` no longer returns a monitoring connection to the pool\n\nA `JedisMonitor.onCommand` that threw left the connection in `MONITOR` mode with an infinite read\ntimeout, and `Jedis.close()` returned it to `JedisPool`. The next borrower read the queued `MONITOR`\nlines as its replies, so `get` could return another client's command and its arguments. The\nconnection is now marked broken when `monitor` exits, and the pool destroys it.\n\n**Action required:** none for pooled clients. Replace a non-pooled `Jedis` after `monitor` exits:\nfurther commands on it fail with `JedisConnectionException`.\n\n" before "## Deprecations"
+    }
+}

@@ -1,0 +1,8 @@
+step "Add a depth-first topological sort in a new script. It lists each sample-graph vertex after its successors, the reverse of the usual edge-direction order. It does not detect cycles and reports no error for them." {
+    step "`topological_sort` recurses into unvisited neighbors, appends the current vertex, then also visits each still-unvisited vertex of the global `vertices`. These extra visits run before the callers append their vertices. So an unreachable vertex with an edge to a pending caller lands before it, which is wrong. With edges a→c and b→a, start 'a' gives ['c', 'b', 'a']." {
+        file "sorts/topological_sort.py" { add fn topological_sort }
+    }
+    step "The script defines a five-vertex sample graph, drawn in the top comment. On run or import, it sorts from 'a' and prints ['c', 'd', 'e', 'b', 'a']." {
+        add file "sorts/topological_sort.py"
+    }
+}

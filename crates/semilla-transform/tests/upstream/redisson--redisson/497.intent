@@ -1,0 +1,166 @@
+step "Add `RemoteInvocationOptions`, which holds the ack timeout and the execution timeout of a remote call. A null timeout means that the client does not expect that message. The pull request text says that a negative timeout turns off a wait, but the code has no such rule. Only `noAck()` and `noResult()` turn off a wait." {
+    step "`defaults()` sets an ack timeout of 1 second and an execution timeout of 20 seconds. Its Javadoc and the class Javadoc wrongly say 30 seconds. The `expect…` and `no…` methods change the object itself and return it." {
+        add file "src/main/java/org/redisson/core/RemoteInvocationOptions.java"
+    }
+}
+
+step "Send the full options object in each `RemoteServiceRequest`, so that the server knows which messages the client expects. The request loses its two timeout numbers, so its serialized fields change." {
+    file "src/main/java/org/redisson/remote/RemoteServiceRequest.java" {
+        step "One `options` field replaces `ackTimeout` and `responseTimeout`. The public constructor takes the options in place of the two numbers." {
+            add { import org.redisson.core.RemoteInvocationOptions; }
+            replace { private long ackTimeout; private long responseTimeout; } => { private RemoteInvocationOptions options; }
+            replace { long ackTimeout, long responseTimeout, long date } => { RemoteInvocationOptions options, long date }
+            replace { this.ackTimeout = ackTimeout; this.responseTimeout = responseTimeout; } => { this.options = options; }
+        }
+        step "`getOptions()` replaces the public getters `getAckTimeout()` and `getResponseTimeout()`. `toString()` prints the options, so logs and timeout errors now show the execution timeout too." {
+            remove fn getResponseTimeout
+            remove fn getAckTimeout
+            add fn getOptions
+            in fn toString {
+                replace { ", ackTimeout=" } => { ", options=" }
+                replace { ackTimeout } => { options }
+            }
+        }
+    }
+}
+
+step "On the server, send the ack and the response only when the options of the request expect them. A request that expects both runs as before." {
+    file "src/main/java/org/redisson/RedissonRemoteService.java" {
+        step "The server drops a request older than its ack timeout only when the client expects an ack. A request with `noAck()` has no age limit, so the server runs it however long it was in the queue." {
+            in fn subscribe {
+                wrap { System.currentTimeMillis() - request.getDate() > request.getAckTimeout() } => { request.getOptions().isAckExpected() && … }
+                add comment "// check the ack only if expected" before { if (System.currentTimeMillis() - request.getDate() > request.getAckTimeout()) { … } }
+                rewrite { request.getAckTimeout() } => { request.getOptions().getAckTimeoutInMillis() }
+            }
+        }
+        step "With `noAck()`, the server invokes the method immediately and writes no ack. Otherwise it still invokes the method only after it sent the ack." {
+            in fn subscribe {
+                wrap { Future<List<?>> ackClientsFuture = …; ackClientsFuture.addListener(…); } => {
+                    // send the ack only if expected
+                    if (request.getOptions().isAckExpected()) {
+                        …
+                    } else {
+                        invokeMethod(remoteInterface, requestQueue, request, method, responseName);
+                    }
+                }
+            }
+        }
+        step "With `noResult()`, the server writes no response and takes the next request directly after the method ends. An exception of the method then appears only in the server log." {
+            in fn invokeMethod {
+                wrap { Future<List<?>> clientsFuture = …; clientsFuture.addListener(…); } => {
+                    // send the response only if expected
+                    if (request.getOptions().isResultExpected()) {
+                        …
+                    } else {
+                        // re-subscribe anyways after the method invocation
+                        subscribe(remoteInterface, requestQueue);
+                    }
+                }
+                replace { request.getResponseTimeout() } => { request.getOptions().getExecutionTimeoutInMillis() }
+            }
+        }
+    }
+}
+
+step "On the client, add `get(Class, RemoteInvocationOptions)`, whose proxy waits only for the messages that the options expect. The three older `get` methods now build options and call it." {
+    file "src/main/java/org/redisson/RedissonRemoteService.java" {
+        step "`get(Class)` now uses `defaults()`, so its execution timeout falls from 30 to 20 seconds. The two `get` methods with timeouts still use the timeouts of the caller. When the caller gives no ack timeout, it stays 1 second." {
+            replace { get(remoteInterface, 30, TimeUnit.SECONDS) } => { get(remoteInterface, RemoteInvocationOptions.defaults()) }
+            replace { get(remoteInterface, executionTimeout, executionTimeUnit, 1, TimeUnit.SECONDS) } => { get(remoteInterface, RemoteInvocationOptions.defaults().expectResultWithin(executionTimeout, executionTimeUnit)) }
+        }
+        step "The proxy code moves from the `get` with two timeouts into the new method. The old method now only puts both timeouts into the options and calls the new one. The new method copies the options first, so a later change by the caller does not affect the proxy." {
+            replace {
+                public <T> T get(final Class<T> remoteInterface, final long executionTimeout, final TimeUnit executionTimeUnit, final long ackTimeout, final TimeUnit ackTimeUnit) {
+                    $..body
+                }
+            } => {
+                public <T> T get(final Class<T> remoteInterface, final long executionTimeout, final TimeUnit executionTimeUnit, final long ackTimeout, final TimeUnit ackTimeUnit) {
+                    return get(remoteInterface, RemoteInvocationOptions.defaults()
+                        .expectAckWithin(ackTimeout, ackTimeUnit)
+                        .expectResultWithin(executionTimeout, executionTimeUnit));
+                }
+
+                public <T> T get(final Class<T> remoteInterface, final RemoteInvocationOptions options) {
+                    // local copy of the options, to prevent mutation
+                    final RemoteInvocationOptions optionsCopy = new RemoteInvocationOptions(options);
+                    $..body
+                }
+            } {
+                step "With `noResult()`, a call to a method that does not return `void` or `Void` throws `IllegalArgumentException`. The check runs before the client queues the request." {
+                    replace { String requestId = $id; } => {
+                        if (!optionsCopy.isResultExpected() && !(method.getReturnType().equals(Void.class) || method.getReturnType().equals(Void.TYPE)))
+                            throw new IllegalArgumentException("The noResult option only supports void return value");
+                        String requestId = $id;
+                    }
+                    replace { ackTimeUnit.toMillis(ackTimeout), executionTimeUnit.toMillis(executionTimeout), System.currentTimeMillis() } => { optionsCopy, System.currentTimeMillis() }
+                }
+                step "The client opens the response queue only when it expects an ack or a result. With `noAck()`, it skips the ack wait and cannot throw `RemoteServiceAckTimeoutException`." {
+                    replace { String responseName = $n; RBlockingQueue<RRemoteServiceResponse> responseQueue = $q; } => {
+                        RBlockingQueue<RRemoteServiceResponse> responseQueue = null;
+                        if (optionsCopy.isAckExpected() || optionsCopy.isResultExpected()) {
+                            String responseName = $n;
+                            responseQueue = $q;
+                        }
+                    }
+                    wrap { RemoteServiceAck ack = …; if (ack == null) { … } } => {
+                        // poll for the ack only if expected
+                        if (optionsCopy.isAckExpected()) { … }
+                    }
+                    replace { poll(ackTimeout, ackTimeUnit) } => { poll(optionsCopy.getAckTimeoutInMillis(), TimeUnit.MILLISECONDS) }
+                    replace { "No ACK response after " + ackTimeUnit.toMillis(ackTimeout) } => { "No ACK response after " + optionsCopy.getAckTimeoutInMillis() }
+                }
+                step "With `noResult()`, the call returns `null` with no wait for the method to end. The client sees neither an exception of the method nor `RemoteServiceTimeoutException`." {
+                    wrap { RemoteServiceResponse response = …; if (response == null) { … } if (response.getError() != null) { … } return response.getResult(); } => {
+                        // poll for the response only if expected
+                        if (optionsCopy.isResultExpected()) { … }
+                        return null;
+                    }
+                    replace { poll(executionTimeout, executionTimeUnit) } => { poll(optionsCopy.getExecutionTimeoutInMillis(), TimeUnit.MILLISECONDS) }
+                    replace { "No response after " + executionTimeUnit.toMillis(executionTimeout) } => { "No response after " + optionsCopy.getExecutionTimeoutInMillis() }
+                }
+            }
+        }
+    }
+    file "src/main/java/org/redisson/core/RRemoteService.java" {
+        step "The public interface declares the new `get`, so each other implementation of `RRemoteService` must add it. Its Javadoc names the `IllegalArgumentException` for `noResult()`." {
+            add { <T> T get(Class<T> remoteInterface, RemoteInvocationOptions options); } after { <T> T get(Class<T> remoteInterface, long executionTimeout, TimeUnit executionTimeUnit, long ackTimeout, TimeUnit ackTimeUnit); } unlike fn get: "a new overload that takes the options; the three older overloads stay"
+        }
+        step "The Javadoc of the three older `get` methods now describes each one as a shortcut for the new method. It no longer states the default timeouts and links to `defaults()` or the options class." {
+            text "Ack timeout = 1000 ms by default\n<p/>\nExecution timeout = 30 sec by default\n\n@param" => "This method is a shortcut for\n<pre>\n    get(remoteInterface, RemoteInvocationOptions.defaults())\n</pre>\n\n@see RemoteInvocationOptions#defaults()\n@see #get(Class, RemoteInvocationOptions)\n\n@param"
+            text "with specified invocation timeout.\n<p/>\nAck timeout = 1000 ms by default\n\n@param" => "with specified invocation timeout.\n<p/>\nThis method is a shortcut for\n<pre>\n    get(remoteInterface, RemoteInvocationOptions.defaults()\n     .expectResultWithin(executionTimeout, executionTimeUnit))\n</pre>\n\n@see RemoteInvocationOptions#defaults()\n@see #get(Class, RemoteInvocationOptions)\n\n@param"
+            text "for remote invocations\nwith specified invocation and ack timeouts\n\n@param" => "for remote invocations\nwith specified invocation and ack timeouts\n<p/>\nThis method is a shortcut for\n<pre>\n    get(remoteInterface, RemoteInvocationOptions.defaults()\n     .expectAckWithin(ackTimeout, ackTimeUnit)\n     .expectResultWithin(executionTimeout, executionTimeUnit))\n</pre>\n\n@see RemoteInvocationOptions\n@see #get(Class, RemoteInvocationOptions)\n\n@param"
+        }
+    }
+}
+
+step "Reorder the imports of `RedissonRemoteService` with no change of behavior. The `java` imports go last, and wildcard imports replace the single imports of `org.redisson.core` and `org.redisson.remote`." {
+    file "src/main/java/org/redisson/RedissonRemoteService.java" {
+        step "The `java` imports go below the `slf4j` imports, and the `netty` imports go to the top." {
+            move { import java.lang.reflect.InvocationHandler; … import java.util.concurrent.atomic.AtomicReference; } to after { import org.slf4j.LoggerFactory; }
+            move { import io.netty.buffer.ByteBufUtil; … import io.netty.util.internal.ThreadLocalRandom; } to before { import org.redisson.core.RBatch; }
+        }
+        step "The `org.redisson.core` wildcard also imports the new `RemoteInvocationOptions`." {
+            replace { import org.redisson.core.RBatch; import org.redisson.core.RBlockingQueue; import org.redisson.core.RBlockingQueueAsync; import org.redisson.core.RRemoteService; } => { import org.redisson.core.*; }
+            replace { import org.redisson.remote.RRemoteServiceResponse; import org.redisson.remote.RemoteServiceAck; import org.redisson.remote.RemoteServiceAckTimeoutException; import org.redisson.remote.RemoteServiceKey; import org.redisson.remote.RemoteServiceMethod; import org.redisson.remote.RemoteServiceRequest; import org.redisson.remote.RemoteServiceResponse; import org.redisson.remote.RemoteServiceTimeoutException; } => { import org.redisson.remote.*; }
+        }
+    }
+}
+
+step "Test the three option combinations that turn off a wait, and test that service names are separate." {
+    file "src/test/java/org/redisson/RedissonRemoteServiceTest.java" {
+        step "With `noAck()` and a 1-second execution timeout, results and server exceptions still reach the client. The 2-second `timeoutMethod()` must throw `RemoteServiceTimeoutException`." {
+            add { import org.redisson.core.RemoteInvocationOptions; }
+            add fn testNoAckWithResultInvocations
+        }
+        step "With `noResult()` and a 1-second ack timeout, `resultMethod` must throw `IllegalArgumentException`, and server exceptions must not reach the client. The first `timeoutMethod()` must return in less than 2 seconds. The second must throw `RemoteServiceAckTimeoutException`, because the only executor is still busy." {
+            add { import org.redisson.remote.RemoteServiceAckTimeoutException; }
+            add fn testAckWithoutResultInvocations
+        }
+        step "With `noAck()` and `noResult()`, `resultMethod` must also throw `IllegalArgumentException`, and `timeoutMethod()` must return in less than 2 seconds. A `void` call to a service name with no server must throw nothing." {
+            add fn testNoAckWithoutResultInvocations
+        }
+        step "`testInvocationWithServiceName` now also calls a different service name and the default name, which have no registered service. Both calls must throw `RemoteServiceAckTimeoutException`. The test no longer calls `voidMethod`, and its `resultMethod` check uses 21 and 42 in place of 100 and 200." {
+            replace fn testInvocationWithServiceName
+        }
+    }
+}

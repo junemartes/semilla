@@ -1,0 +1,25 @@
+step "The `ruamel.yaml` stubs now spell the return type of calls that never return as `Never`, not `NoReturn`. Both names mean the bottom type to a type checker, so callers see the same types. The pull request says this prepares a fix for Y069." {
+    step "Four stub files now import `Never` from `typing_extensions` and no longer import `NoReturn` from `typing`." {
+        file "stubs/ruamel.yaml/ruamel/yaml/comments.pyi" {
+            in use typing { remove { NoReturn } }
+            in use typing_extensions { add { Never } before { Self } }
+        }
+        file "stubs/ruamel.yaml/ruamel/yaml/constructor.pyi" {
+            in use typing { remove { NoReturn } }
+            in use typing_extensions { add { Never } before { Self } }
+        }
+        file "stubs/ruamel.yaml/ruamel/yaml/main.pyi" {
+            in use typing { remove { NoReturn } }
+            in use typing_extensions { add { Never } before { Self } }
+        }
+        file "stubs/ruamel.yaml/ruamel/yaml/representer.pyi" {
+            in use typing { remove { NoReturn } }
+            in use typing_extensions { add { Never } before { Self } }
+        }
+    }
+    step "Each `NoReturn` return annotation in these files becomes `Never`. This covers the mutating methods and `fromkeys` of `CommentedKeyMap`, the undefined-value handlers, and unsupported `YAML` members. It also covers `error_deprecation` and the deprecated module-level functions in `main.pyi`." {
+        file "stubs/ruamel.yaml/ruamel/yaml/comments.pyi", "stubs/ruamel.yaml/ruamel/yaml/constructor.pyi", "stubs/ruamel.yaml/ruamel/yaml/main.pyi", "stubs/ruamel.yaml/ruamel/yaml/representer.pyi" {
+            rewrite { NoReturn } => { Never } except in use typing
+        }
+    }
+}

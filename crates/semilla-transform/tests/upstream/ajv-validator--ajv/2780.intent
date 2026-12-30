@@ -1,0 +1,106 @@
+step "A new test checks that `errorsText` returns \"No errors\" when it has no errors to report. It passes no argument, `null`, and an empty array." {
+    file "spec/ajv.spec.ts" {
+        add { describe("errorsText method", …) }
+    }
+}
+
+step "A new test covers a `loadSchema` that itself calls `addSchema` with the loaded schema, then returns it. `compileAsync` must not add the schema a second time. The compiled validator must accept a string and reject a number." {
+    file "spec/async.spec.ts" {
+        add { it("should compile when loadSchema adds the loaded schema itself", …) }
+    }
+}
+
+step "The discriminator tests that use the `ajvs` list now run with Ajv2020 instances too, in addition to Ajv and Ajv2019." {
+    file "spec/discriminator.spec.ts" {
+        add { import _Ajv2020 from "./ajv2020" }
+        add { ...getAjvs(_Ajv2020) }
+    }
+}
+
+step "A new test checks `meta: false` in Ajv2019, Ajv2020 and AjvJTD. `getSchema` must not find the default meta-schema of each class. `validateSchema` must then return true even for the invalid schema `{type: 123}`." {
+    step "The test file now imports the Ajv2019, Ajv2020 and AjvJTD classes. It also imports the `AjvCore` type for the shared helper of the new test." {
+        file "spec/options/meta_validateSchema.spec.ts" {
+            add { import type AjvCore from "../../dist/core" }
+            add { import _Ajv2019 from "../ajv2019" }
+            add { import _Ajv2020 from "../ajv2020" }
+            add { import AjvJTD from "../ajv_jtd" }
+        }
+    }
+    step "The test creates one instance of each class with `meta: false` and a silent logger. It runs the same two checks on each instance." {
+        file "spec/options/meta_validateSchema.spec.ts" {
+            add { it("should not add meta-schemas with meta: false in Ajv2019, Ajv2020 and AjvJTD", …) }
+        }
+    }
+}
+
+step "A new test checks that with `messages: false` the validation error has no `message` property." {
+    file "spec/options/options_reporting.spec.ts" {
+        add { describe("messages", …) }
+    }
+}
+
+step "Two new tests cover option values for `formats` and for the deprecated `keywords` map." {
+    step "An `undefined` value in `formats` must add no format. A schema that uses that format name then fails to compile with \"unknown format\"." {
+        file "spec/options/options_validation.spec.ts" {
+            replace { chai.should() } => { const should = chai.should() }
+            add { it("should not add formats with undefined value from options", …) }
+        }
+    }
+    step "A definition in the `keywords` map can contain its own `keyword` property. The name is equal to the map key, so the test cannot show which of the two Ajv uses." {
+        file "spec/options/options_validation.spec.ts" {
+            add { it("should support old keywords option as map with keyword in definition", …) }
+        }
+    }
+}
+
+step "A new test checks that `schemaId: \"$id\"`, which is also the default, still works. `getSchema` must find an added schema by its `$id`. That validator must accept a string and reject a number." {
+    file "spec/options/schemaId.spec.ts" {
+        add { it('should use $id with schemaId: "$id"', …) }
+    }
+}
+
+step "A new test checks that with `strictSchema: false` a schema with an unknown keyword compiles and accepts a valid number." {
+    file "spec/options/strict.spec.ts" {
+        add { describe("strictSchema option", …) }
+    }
+}
+
+step "New tests cover branches of user-defined keywords and of `addKeyword`." {
+    step "With `validateSchema: false`, a macro keyword still applies its expanded schema. The expansion here is valid, so the test cannot show that Ajv skips its validation, although its title says so." {
+        file "spec/keyword.spec.ts" {
+            add { it("should not validate macro expansion with validateSchema: false", …) }
+        }
+    }
+    step "`addKeyword` must throw for an empty `keyword` array. It must also throw when a definition is passed as both arguments." {
+        file "spec/keyword.spec.ts" {
+            add { it("should throw if keyword is an empty array", …) }
+            add { it("should throw if definition is passed as both parameters", …) }
+        }
+    }
+    step "A keyword with `post: true` must run after a keyword that was added later. `addKeyword` must throw when such a keyword also has a `type`." {
+        file "spec/keyword.spec.ts" {
+            add { it('should apply keyword with "post" flag after other keywords', …) }
+            add { it('should throw if keyword with "post" flag has type', …) }
+        }
+    }
+    step "A `before` that names an unknown keyword must log the warning \"rule unknownKeyword is not defined\". The new keyword is still added and its schema compiles." {
+        file "spec/keyword.spec.ts" {
+            add { it('should warn if keyword in "before" is not defined', …) }
+        }
+    }
+    step "Compilation must fail with \"failed to compile\" when the `compile` function of a keyword returns `undefined`." {
+        file "spec/keyword.spec.ts" {
+            add { it('should throw if "compile" function returns undefined', …) }
+        }
+    }
+    step "With `validateSchema: \"log\"`, a keyword value that fails its `metaSchema` is only logged as an error. The schema still compiles and accepts the data." {
+        file "spec/keyword.spec.ts" {
+            add { it("should log invalid keyword value with validateSchema: log", …) }
+        }
+    }
+    step "A keyword with `modifying: true` and `errors: false` must still change the data. The test turns the property `foo` from \"bar\" into \"BAR\"." {
+        file "spec/keyword.spec.ts" {
+            add { it('should update data with option modifying and "errors: false"', …) }
+        }
+    }
+}

@@ -1,0 +1,29 @@
+step "Declare the public AEGIS-256 API: combined and detached encryption and decryption, key generation, size getters, and an availability check. The API follows `crypto_aead_aes256gcm.h`, but it has no precomputation interface. The change adds no test. It also does not add the new names to `test/symbols/all-symbols.txt` or `dist-build/emscripten-symbols.def`." {
+    step "The key and the public nonce have 32 bytes each, and the tag has 16 bytes. The maximum message length is `SODIUM_SIZE_MAX` minus the 16 tag bytes. Both decryption functions have `warn_unused_result`, so a compiler can warn when a caller ignores the result. Their nonnull attribute leaves out `m`, so the header permits a NULL output." {
+        add file "src/libsodium/include/sodium/crypto_aead_aegis256.h"
+    }
+    step "A program that includes `sodium.h` gets the AEGIS-256 API. The export list makes `make install` install the new header." {
+        file "src/libsodium/include/sodium.h" {
+            add { #include "sodium/crypto_aead_aegis256.h" }
+        }
+        file "src/libsodium/include/Makefile.am" changed {
+            insert "\tsodium/crypto_aead_aegis256.h \\\n" after "\tsodium/crypto_aead_aes256gcm.h \\\n"
+        }
+    }
+}
+
+step "Implement AEGIS-256 with AES-NI only, when `HAVE_TMMINTRIN_H` and `HAVE_WMMINTRIN_H` are both defined. In other builds, encryption and decryption set `errno` to `ENOSYS` and return -1, and `crypto_aead_aegis256_is_available` returns 0. In an AES-NI build, that function returns whether the CPU has AES-NI. Encryption and decryption do not check the CPU, so a caller must check first." {
+    step "The state has six 128-bit blocks. `crypto_aead_aegis256_update` applies one AES round to each block and XORs 16 data bytes into block 0. The setup runs 16 updates with the key and the nonce. The tag is the XOR of all six blocks after seven updates with the bit lengths." {
+        step "Encryption pads a last partial block of the additional data or the message with zeros, but the ciphertext keeps the message length. `crypto_aead_aegis256_encrypt` writes the tag after the ciphertext and reports `mlen + 16` in `clen_p`. A message above the maximum length calls `sodium_misuse()`, which aborts the program. The detached function does not check the length." {
+            step "Detached decryption writes the plaintext to `m` before it verifies the tag. If the tag is wrong, it clears `m` and returns -1. Its `m == NULL` check comes after the writes, so a NULL `m` with a non-empty ciphertext writes through a null pointer. `crypto_aead_aegis256_decrypt` also returns -1 for an input shorter than 16 bytes." {
+                add file "src/libsodium/crypto_aead/aegis256/aesni/aead_aegis256_aesni.c"
+            }
+        }
+    }
+}
+
+step "Compile the new source file into `libaesni`, which already has the SSSE3 and AES-NI compiler flags. Only the Automake build gets the file. The committed Visual Studio project files do not list it, so a build from them lacks the functions that `sodium.h` now declares." {
+    file "src/libsodium/Makefile.am" changed {
+        insert " \\\n\tcrypto_aead/aegis256/aesni/aead_aegis256_aesni.c" after "\tcrypto_aead/aes256gcm/aesni/aead_aes256gcm_aesni.c"
+    }
+}

@@ -1,0 +1,12 @@
+step "The `matcher` overload of `AddListenerOverloads` now accepts a type guard that narrows to an interface extending `Action`. Before, the guarded type had to fit `UnknownAction`, so an interface without an index signature was a type error. The guarded type must still fit `Action`. The types of `startListening`, `stopListening`, `addListener`, and `removeListener` all use this overload." {
+    file "packages/toolkit/src/listenerMiddleware/types.ts" {
+        replace { MatchFunction<UnknownAction> } => { MatchFunction<Action> }
+    }
+}
+
+step "A new type test passes `isAnyOf(isExtraAction)` as the `matcher` of `startListening`. The guard narrows to `interface ExtraAction extends Action` with a numeric `payload`. The test checks that the `action` of the effect matches `ExtraAction`." {
+    file "packages/toolkit/src/listenerMiddleware/tests/listenerMiddleware.test-d.ts" {
+        in use "@reduxjs/toolkit" { add { isAnyOf } }
+        add { test('matcher works with interface-based custom type guards', …) }
+    }
+}

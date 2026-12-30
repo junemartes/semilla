@@ -1,0 +1,14 @@
+step "`writeTo(File)` now accepts a package directory that already exists. Before, `mkdirs()` returned false for it and the method threw `IOException`. For example, the second type of one package caused this failure. If the full package path is a regular file, `new FileWriter` now fails instead of this check." {
+    file "src/main/java/com/squareup/javawriter/JavaWriter.java" {
+        in fn writeTo {
+            replace { !outputDir.mkdirs() } => { !outputDir.exists() && !outputDir.mkdirs() }
+        }
+    }
+}
+
+step "A new test writes `example.Test1` and `example.Test2` in one `writeTo(File)` call and checks that both files exist. A second test does the same with `writeTo(Path)`, whose code this change does not edit." {
+    file "src/test/java/com/squareup/javawriter/JavaWriterTest.java" {
+        add fn fileSamePackage
+        add fn pathSamePackage
+    }
+}

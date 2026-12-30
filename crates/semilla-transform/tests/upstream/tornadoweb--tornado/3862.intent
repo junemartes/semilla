@@ -1,0 +1,59 @@
+step "Add a private helper that rebuilds a pickled exception without calling `__init__`. It restores `args` and the instance `__dict__` directly. Exception classes need this when their constructor arguments do not match `args`." {
+    file "tornado/util.py" {
+        add fn _restore_exception
+    }
+}
+
+step "Fix unpickling of `HTTPClientError` subclasses whose constructors differ from the base class. Before, unpickling `HTTPTimeoutError`, `HTTPStreamClosedError` or `CurlError` raised `TypeError`." {
+    step "`HTTPClientError.__reduce__` now rebuilds the object with `_restore_exception`. This also applies to the base class and to user subclasses, so unpickling no longer runs their `__init__`. An older Tornado without the helper cannot load these new pickles." {
+        file "tornado/httpclient.py" {
+            in use tornado.util { add { _restore_exception } after { Configurable } }
+            in class HTTPClientError { add fn __reduce__ }
+        }
+    }
+    step "A new test round-trips a base `HTTPError` with code 404. It checks the type, `code`, `message`, `args` and `str()`. The old code also unpickled this base class case." {
+        file "tornado/test/httpclient_test.py" {
+            add { import pickle }
+            in class HTTPErrorTestCase { add fn test_pickle }
+        }
+    }
+    step "A new test class round-trips `HTTPTimeoutError` and `HTTPStreamClosedError`. It checks the type, code 599, `args` and `str()`." {
+        file "tornado/test/simple_httpclient_test.py" {
+            add { import pickle }
+            in use tornado.test.util { add { TestCase } after { AsyncTestCase } }
+            add class HTTPErrorPickleTest
+        }
+    }
+    step "The public API listing gains `HTTPClientError.__reduce__`." {
+        file "tornado/test/api.txt" changed {
+            insert "tornado.httpclient.HTTPClientError.__reduce__: method(self)\n" before "tornado.httpclient.HTTPClientError.__repr__"
+        }
+    }
+}
+
+step "Fix pickling of `web.HTTPError`, whose `args` holds only the log message arguments. Before, unpickling passed those to the constructor as `status_code`, `log_message` and further arguments. The saved `__dict__` then restored the status code and log message, but the first two `args` items were lost." {
+    step "`HTTPError.__reduce__` now keeps `args` unchanged and restores `__dict__` without calling `__init__`. This also fixes `MissingArgumentError`, which raised `TypeError` on unpickling because its `args` is empty. The new code comment says the status code and log message were lost, but `__dict__` already restored them. An older Tornado without the helper cannot load new `web.HTTPError` pickles." {
+        file "tornado/web.py" {
+            replace { from tornado.util import ObjectDict, _websocket_mask, unicode_type } => {
+                from tornado.util import (
+                    ObjectDict,
+                    _restore_exception,
+                    _websocket_mask,
+                    unicode_type,
+                )
+            }
+            in class HTTPError { add fn __reduce__ }
+        }
+    }
+    step "A new test round-trips an error with a format argument, one with a literal `%`, and a `MissingArgumentError`. It checks the type, `status_code`, `reason`, `log_message`, `args` and `str()`." {
+        file "tornado/test/web_test.py" {
+            add { import pickle }
+            in class HTTPErrorTest { add fn test_pickle }
+        }
+    }
+    step "`api.txt` records the new `web.HTTPError.__reduce__` method with no arguments besides `self`." {
+        file "tornado/test/api.txt" changed {
+            insert "tornado.web.HTTPError.__reduce__: method(self)\n" before "tornado.web.HTTPError.__str__"
+        }
+    }
+}

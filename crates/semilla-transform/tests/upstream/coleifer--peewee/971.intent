@@ -1,0 +1,20 @@
+step "`Model.insert_many` now passes the caller's `validate_fields` value to `InsertQuery` instead of always `True`. With `False`, an unknown row key no longer raises `KeyError` from the field validation. Instead, SQL generation raises `AttributeError` for an unknown string key in the first row and ignores one in later rows. The default stays `True`." {
+    file "peewee.py" {
+        in fn insert_many in class Model {
+            in stmt { return InsertQuery } {
+                replace { True } => { validate_fields }
+            }
+        }
+    }
+}
+
+step "Two new tests check the `_validate_fields` flag of the query that `User.insert_many([])` returns. They do not execute the query or insert rows with unknown keys." {
+    file "playhouse/tests/test_models.py" {
+        step "This test checks that the flag is true when the caller omits `validate_fields`." {
+            add fn test_insert_many_validates_fields_by_default
+        }
+        step "This test checks that the flag is false when the caller passes `validate_fields=False`." {
+            add fn test_insert_many_without_field_validation
+        }
+    }
+}

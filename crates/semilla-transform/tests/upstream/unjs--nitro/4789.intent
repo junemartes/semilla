@@ -1,0 +1,13 @@
+step "The Vercel skew protection cookie `__vdpl` now has `SameSite=Lax`, not `SameSite=Strict`. A browser can now send it when the user follows a link from a different site. The pull request says that with `Strict`, asset requests could return 404 from the wrong deployment. The cookie stays `Secure` and `HttpOnly`." {
+    file "src/presets/vercel/utils.ts" {
+        in fn generateBuildConfig {
+            text "SameSite=Strict" => "SameSite=Lax"
+        }
+    }
+}
+
+step "A new test block builds the `vercel` preset with `skewProtection: true` and `VERCEL_DEPLOYMENT_ID` set to `dpl_test`. In `config.json`, it checks that the cookie route matches `/.*` document requests and has `continue: true`. It also checks the full `Set-Cookie` value, with `Path=/` and `SameSite=Lax`. After the setup, it restores or deletes the environment variable, also when the setup fails." {
+    file "test/presets/vercel.test.ts" {
+        add { describe("nitro:preset:vercel:skew-protection", …); }
+    }
+}

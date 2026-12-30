@@ -1,0 +1,53 @@
+step "`SequenceWriter.close()` now closes an owned generator when writing the end of the array throws a `RuntimeException`. Before, the exception skipped the close, and a second `close()` did nothing. A caller-supplied generator stays open, and the exception propagates as before. An `Error` still skips the close." {
+    file "src/main/java/tools/jackson/databind/SequenceWriter.java" {
+        in fn close {
+            wrap { _generator.writeEndArray(); } => {
+                try {
+                    …
+                } catch (RuntimeException e) {
+                    if (_closeGenerator) {
+                        ClassUtil.closeOnFailAndThrowAsJacksonE(_generator, e);
+                    }
+                    throw e;
+                }
+            }
+        }
+    }
+}
+
+step "New tests in `SequenceWriterLeakTest` make the end-of-array write fail during `close()`. They check the owned and the caller-supplied generator." {
+    step "The shared writer uses a pretty printer whose `writeEndArray` throws `IllegalStateException`. The helper writes one value and checks that `close()` throws that exception with its message." {
+        file "src/test/java/tools/jackson/databind/seq/SequenceWriterLeakTest.java" {
+            add { import tools.jackson.core.util.MinimalPrettyPrinter; }
+            add { import tools.jackson.databind.ObjectWriter; }
+            add { import tools.jackson.databind.SequenceWriter; }
+            add { private final ObjectWriter FAILING_END_ARRAY_WRITER = … ; }
+            add fn writeAndFailClose
+        }
+    }
+    step "For an owned generator, the test checks that the output stream is closed. It also checks that the exception has no suppressed exception, so the close did not retry the failing write." {
+        file "src/test/java/tools/jackson/databind/seq/SequenceWriterLeakTest.java" {
+            add fn writeValuesAsArrayClosesOwnedGeneratorWhenWriteEndArrayFails
+        }
+    }
+    step "When the stream's `close()` also throws `IOException`, the original exception still propagates. It has one suppressed exception, whose cause is that `IOException`." {
+        file "src/test/java/tools/jackson/databind/seq/SequenceWriterLeakTest.java" {
+            add fn writeValuesAsArrayPreservesWriteEndArrayExceptionWhenCloseAlsoFails
+        }
+    }
+    step "A caller-supplied generator and its stream stay open after the failure. The test then turns off `AUTO_CLOSE_CONTENT`, closes the generator, and checks that the stream is closed." {
+        file "src/test/java/tools/jackson/databind/seq/SequenceWriterLeakTest.java" {
+            add { import tools.jackson.core.StreamWriteFeature; }
+            add fn writeValuesAsArrayLeavesCallerGeneratorOpenWhenWriteEndArrayFails
+        }
+    }
+}
+
+step "The release notes announce the fix for #6520. They credit @AlwaysPS for the report and Shivam Srivastav (@iam-ssrivastav) for the fix." {
+    file "release-notes/VERSION" changed {
+        insert "#6520: `SequenceWriter.close()` skips closing its owned generator if\n  `writeEndArray()` fails\n (reported by @AlwaysPS)\n (fix by @iam-ssrivastav)\n" before "#6526: Decode"
+    }
+    file "release-notes/CREDITS" changed {
+        insert "\n@AlwaysPS\n * Reported #6520: `SequenceWriter.close()` skips closing its owned generator if\n   `writeEndArray()` fails\n  [3.4.0]\n\nShivam Srivastav (@iam-ssrivastav)\n * Contributed fix for #6520: `SequenceWriter.close()` skips closing its owned\n   generator if `writeEndArray()` fails\n  [3.4.0]\n" at end
+    }
+}

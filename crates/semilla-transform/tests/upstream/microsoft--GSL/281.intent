@@ -1,0 +1,45 @@
+step "gsl_util.h now disables MSVC warning 4127, conditional expression is constant, for each MSVC version. Before, it disabled 4127 only for `_MSC_VER <= 1800`. The disable ends at the end of the header." {
+    file "include/gsl_util.h" {
+        step "The 4127 disable moves out of the `_MSC_VER <= 1800` block, behind a new `push` before the version check. The block still disables 4351." {
+            add { #pragma warning(push) } after { #define constexpr }
+            move { #pragma warning(disable: 4127) } to after { #define constexpr }
+        }
+        step "A new `pop` at the end of the header restores the warning state for each MSVC version." {
+            add { #pragma warning(pop) } before { #undef constexpr }
+        }
+    }
+}
+
+step "span.h now disables nine CppCoreCheck warnings, 26481 to 26495 with gaps, so that they do not annoy users of the tool. In a default build, span.h has no matching `pop` for this. The warnings then stay disabled in the code after the include. Only `GSL_THROW_ON_CONTRACT_VIOLATION` builds restore them." {
+    file "include/span.h" {
+        add { #pragma warning(disable: 26481 26482 26483 26485 26490 26491 26492 26493 26495) } before { #pragma push_macro("constexpr") }
+    }
+}
+
+step "In span.h, the comment about warnings from the `Expects` statements moves below `push`. It now sits directly above the 4127 disable that it describes." {
+    file "include/span.h" {
+        move comment "turn off some warnings that are noisy" to before { #pragma warning(disable : 4127) }
+    }
+}
+
+step "string_span.h now disables the same nine CppCoreCheck warnings for MSVC. A new `push` and `pop` pair limits this disable to the header. In a default build, the included span.h already leaves these warnings disabled, so the `pop` does not restore them." {
+    file "include/string_span.h" {
+        add {
+            #pragma warning(push)
+            #pragma warning(disable: 26481 26482 26483 26485 26490 26491 26492 26493 26495)
+        } after { #define constexpr }
+        add { #pragma warning(pop) } before { #undef constexpr }
+    }
+}
+
+step "In the cleanup block of string_span.h, the \"VS 2013 workarounds\" comment moves down to the `_MSC_VER <= 1800` check that it describes." {
+    file "include/string_span.h" {
+        replace {
+            // VS 2013 workarounds
+            #ifdef _MSC_VER
+        } => {
+            #ifdef _MSC_VER
+        }
+        add comment "// VS 2013 workarounds" after { #pragma pop_macro("constexpr") }
+    }
+}

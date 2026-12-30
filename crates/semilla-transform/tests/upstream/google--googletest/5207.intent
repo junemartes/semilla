@@ -1,0 +1,38 @@
+step "GoogleMock matchers read tuple sizes with `std::tuple_size_v`, not `std::tuple_size<T>::value`. The computed sizes and the static assert messages stay the same." {
+    file "googlemock/include/gmock/gmock-matchers.h" {
+        in fn TupleMatches {
+            replace {
+  static_assert(std::tuple_size<MatcherTuple>::value ==
+                    std::tuple_size<ValueTuple>::value,
+                "matcher and value have different numbers of fields");
+            } => {
+  static_assert(
+      std::tuple_size_v<MatcherTuple> == std::tuple_size_v<ValueTuple>,
+      "matcher and value have different numbers of fields");
+            }
+        }
+        rewrite { std::tuple_size<$t>::value } => { std::tuple_size_v<$t> }
+        rewrite { ::std::tuple_size<$t>::value } => { ::std::tuple_size_v<$t> }
+    }
+}
+step "`TransformTupleValuesHelper` drops its private `TupleSize` typedef and uses `::std::tuple_size_v<Tuple>` directly. The traversal still visits each member in order, with the size of the outer `Tuple`." {
+    file "googlemock/include/gmock/gmock-matchers.h" {
+        in class TransformTupleValuesHelper {
+            remove { private: typedef ::std::tuple_size<Tuple> TupleSize; }
+            rewrite { TupleSize::value } => { ::std::tuple_size_v<Tuple> }
+        }
+    }
+}
+step "The mock method macro checks the declared argument count with `::std::tuple_size_v` instead of `::testing::tuple_size<...>::value`. A wrong count still fails to compile with the same message. The header now includes `<tuple>` itself." {
+    file "googlemock/include/gmock/gmock-function-mocker.h" {
+        replace { ::testing::tuple_size<typename ::testing::internal::Function<__VA_ARGS__>::ArgumentTuple>::value }
+            => { ::std::tuple_size_v<typename ::testing::internal::Function<__VA_ARGS__>::ArgumentTuple> }
+        add { #include <tuple> } before { #include <type_traits> }
+    }
+}
+step "`INSTANTIATE_TEST_SUITE_P` counts the arguments after the suite name with `std::tuple_size_v`. More than two still fail with \"Too Many Args!\". The header now includes `<tuple>` itself." {
+    file "googletest/include/gtest/gtest-param-test.h" {
+        replace { std::tuple_size<decltype(t)>::value } => { std::tuple_size_v<decltype(t)> }
+        add { #include <tuple> } after { #include <iterator> }
+    }
+}

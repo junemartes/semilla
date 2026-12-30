@@ -1,0 +1,5 @@
+step "`catch_stream.h` now includes `<memory>` itself to fix a build error from a missing include. `DebugOutStream` declares a `CATCH_AUTO_PTR` member, which expands to `std::unique_ptr` or `std::auto_ptr`. Before, this header did not directly include `<memory>`, the standard header for both types." {
+    file "include/internal/catch_stream.h" {
+        add { #include <memory> } after { #include <fstream> }
+    }
+}

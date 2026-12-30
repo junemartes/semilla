@@ -1,0 +1,89 @@
+step "To save bytes, createElement and cloneElement no longer pass NULL as the fifth argument of createVNode. The parameter original is now undefined, which createVNode treats the same because it only tests whether original is truthy." {
+    file "src/create-element.js" {
+        rewrite { createVNode($a, $b, $c, $d, NULL) } => { createVNode($a, $b, $c, $d) }
+    }
+}
+
+step "The recursive call in insert drops its false argument for isMounting. insert receives undefined there, which is also falsy, and the JSDoc now marks the parameter as optional." {
+    file "src/diff/children.js" {
+        in fn insert {
+            replace { insert(child, oldDom, parentDom, false) } => { insert(child, oldDom, parentDom) }
+        }
+        text "{boolean} isMounting" => "{boolean} [isMounting]"
+    }
+}
+
+step "render now creates commitQueue and refQueue inside the argument list of the diff call, not in their declaration. diff and commitRoot still receive the same two arrays, which are empty when diff starts." {
+    file "src/render.js" {
+        in fn render {
+            replace { let commitQueue = [], refQueue = []; } => { let commitQueue, refQueue; }
+            replace { diff($a, $b, $c, $d, $e, $f, commitQueue, $g, $h, refQueue) } => { diff($a, $b, $c, $d, $e, $f, (commitQueue = []), $g, $h, (refQueue = [])) }
+        }
+    }
+}
+
+step "diff no longer copies options._render to the local renderHook before the render loop. Each loop iteration now reads options._render again and calls it as a method of options. A hook that is replaced during a render therefore applies from the next iteration." {
+    file "src/diff/index.js" {
+        in fn diff {
+            remove { const renderHook = options._render; } keep comment
+            replace { if (renderHook) renderHook(newVNode); } => { if (options._render) options._render(newVNode); }
+        }
+    }
+}
+
+step "For a new component instance, diff now sets COMPONENT_DIRTY after it creates the two callback arrays, not before. The instance ends with the same values." {
+    file "src/diff/index.js" {
+        in fn diff {
+            move { c._bits |= COMPONENT_DIRTY; } to after { c._renderCallbacks = []; c._stateCallbacks = []; }
+        }
+    }
+}
+
+step "The function markAsForce moves from below rangeEnd to above diff, with the same body." {
+    file "src/diff/index.js" {
+        move { function markAsForce … } to before { export function diff … }
+    }
+}
+
+step "setProperty now compares the whole event name with 'a', not its first character, to decide whether to lowercase it. The result is the same: a name with an uppercase first letter is lowercased, and a custom event that starts with a lowercase letter keeps its casing." {
+    file "src/diff/props.js" {
+        in fn setProperty {
+            replace { name[0] < 'a' } => { name < 'a' }
+        }
+    }
+}
+
+step "setProperty reorders the attribute branch to remove the early return for function values. It first removes the attribute for a null or undefined value, or for false when the fifth character of the name is not '-'. Otherwise it sets the attribute only when the value is not a function, so a function still leaves the attribute as it was." {
+    file "src/diff/props.js" {
+        in fn setProperty {
+            remove { if (typeof value == 'function') return; } keep comment
+            replace {
+                if (value != NULL && (value !== false || name[4] == '-')) {
+                    dom.setAttribute($..a);
+                } else {
+                    $keep1;
+                }
+            } => {
+                if (value == NULL || (value === false && name[4] != '-')) {
+                    $keep1;
+                } else if (typeof value != 'function') {
+                    dom.setAttribute($..a);
+                }
+            }
+        }
+    }
+}
+
+step "A new comment in the catch block of diff explains the existing _vnode check. An instance that already took over newVNode may have been unmounted during this diff, so diff does not attach it again." {
+    file "src/diff/index.js" {
+        in fn diff {
+            add comment "// When the instance already took over newVNode it may have been unmounted\n// during this diff, don't put it back." before { if ((tmp = oldVNode._component) && tmp._vnode != newVNode) { … } }
+        }
+    }
+}
+
+step "A new test covers a child that unmounts itself from componentWillReceiveProps, through a parent rerender whose replacement component throws. It checks that render throws 'replacement failed' and logs one unmount. It then checks that the next render mounts a new child instance, and that render(null) unmounts that instance." {
+    file "test/browser/lifecycles/componentDidCatch.test.jsx" {
+        add { it('should not reuse a component that unmounted itself before throwing', …); }
+    }
+}

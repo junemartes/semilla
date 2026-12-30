@@ -1,0 +1,74 @@
+step "`slurp_file` gets a `raw` flag, so it can return a file as text or as parsed JSON values." {
+    file "main.c" {
+        step "A nonzero `raw` keeps the old result, one string with the file content. With `raw` 0, the result starts as an empty array and a JSON parser starts. No code frees this parser." {
+            in fn slurp_file {
+                add { int raw } after { const char* filename }
+                add { struct jv_parser parser; jv data; } after { FILE* file = fopen(filename, "r"); }
+                remove { jv data = jv_string(""); }
+                add {
+                    if (raw) {
+                        data = jv_string("");
+                    } else {
+                        data = jv_array();
+                        jv_parser_init(&parser);
+                    }
+                } before { while (…) { … } }
+            }
+        }
+        step "With `raw` 0, each complete JSON value in a chunk goes to the array. The parser gets the length `strlen(buf)`, not `n`, so it can read stale, uninitialized or out-of-bounds bytes. A parse error is not checked, so bad JSON does not make `slurp_file` fail. After an error inside a chunk, the next read can abort on an assertion in `jv_parser_set_buf`." {
+            in fn slurp_file {
+                wrap { data = jv_string_concat(data, jv_string_sized(buf, (int)n)); } => {
+                    if (raw) {
+                        …
+                    } else {
+                        jv_parser_set_buf(&parser, buf, strlen(buf), !feof(file));
+                        jv value;
+                        while (jv_is_valid((value = jv_parser_next(&parser))))
+                            data = jv_array_append(data, value);
+                    }
+                }
+            }
+        }
+        step "The `-f` program file is still read as text, because its call passes `raw` 1." {
+            in fn main { replace { slurp_file(program) } => { slurp_file(program, 1) } }
+        }
+    }
+}
+
+step "The new option `--argfile name filename` binds `$name` to JSON read from a file. The code means to bind a single value as it is, and zero or several values as an array." {
+    file "main.c" {
+        step "`jv_array_length(data)` consumes the only reference to the array, so each successful read then uses freed memory. The `Bad JSON` message and return code 1 occur only when the file cannot be opened or read. With fewer than two arguments, jq exits, and its usage example wrongly shows `-a`." {
+            in fn main {
+                wrap { if (isoption(argv[i], 0, "debug-dump-disasm")) { … } else … } => {
+                    if (isoption(argv[i], 0, "argfile")) {
+                        if (i >= argc - 2) {
+                            fprintf(stderr, "%s: --argfile takes two parameters (e.g. -a varname filename)\n", progname);
+                            die();
+                        }
+                        jv arg = jv_object();
+                        arg = jv_object_set(arg, jv_string("name"), jv_string(argv[i+1]));
+                        jv data = slurp_file(argv[i+2], 0);
+                        if (!jv_is_valid(data)) {
+                            data = jv_invalid_get_msg(data);
+                            fprintf(stderr, "%s: Bad JSON in --argfile %s %s: %s\n", progname,
+                                    argv[i+1], argv[i+2], jv_string_value(data));
+                            jv_free(data);
+                            return 1;
+                        }
+                        if (jv_array_length(data) == 1)
+                            data = jv_array_get(data, 0);
+                        arg = jv_object_set(arg, jv_string("value"), data);
+                        program_arguments = jv_array_append(program_arguments, arg);
+                        i += 2; // skip the next two arguments
+                    } else …
+                }
+            }
+        }
+    }
+}
+
+step "The manual describes `--argfile`. It says that only the first value is passed, but the code builds an array when the file has several values." {
+    file "docs/content/3.manual/manual.yml" changed {
+        insert "      * `--argfile name filename`:\n\n        This option passes the first value from the named file as a\n        value to the jq program as a predefined variable. If you run jq\n        with `--argfile foo bar`, then `$foo` is available in the\n        program and has the value resulting from parsing the content of\n        the file named `bar`.\n\n" before "  - title: Basic filters\n"
+    }
+}

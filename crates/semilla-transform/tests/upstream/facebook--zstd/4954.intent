@@ -1,0 +1,71 @@
+step "`ZSTD_decompressBound()` now returns `ZSTD_CONTENTSIZE_ERROR` when the sum over concatenated frames reaches that value or more. Before, the unsigned sum could wrap to a small number or land on a reserved value. The largest numeric result is now `ZSTD_CONTENTSIZE_ERROR - 1`. The check runs before each addition and compares with `ZSTD_CONTENTSIZE_ERROR - bound`, so it cannot overflow." {
+    file "lib/decompress/zstd_decompress.c" {
+        in fn ZSTD_decompressBound {
+            add { if (decompressedBound >= ZSTD_CONTENTSIZE_ERROR - bound) return ZSTD_CONTENTSIZE_ERROR; } before { assert(srcSize >= compressedSize); }
+        }
+    }
+}
+
+step "The API comment of `ZSTD_decompressBound()` now names a bound above `ZSTD_CONTENTSIZE_ERROR - 1` as an error cause. It also limits the equality with `ZSTD_findDecompressedSize()` to exact sizes that the return value can represent." {
+    file "lib/zstd.h" {
+        text "incorrectly formatted frame." => "incorrectly formatted frame,\n *            or the bound exceeds the largest returnable value, ZSTD_CONTENTSIZE_ERROR - 1."
+        text "in this case, `ZSTD_findDecompressedSize`" => "When this exact size is representable, `ZSTD_findDecompressedSize`"
+    }
+}
+
+step "The frame-info fuzz target now asserts that `ZSTD_decompressBound()` never returns `ZSTD_CONTENTSIZE_UNKNOWN` for any input. Before, it ignored the result. The assertion does not check that a numeric bound is correct." {
+    file "tests/fuzz/zstd_frame_info.c" {
+        in fn LLVMFuzzerTestOneInput {
+            replace { ZSTD_decompressBound($..a); } => {
+                /* Unlike findDecompressedSize(), this API never returns UNKNOWN. */
+                FUZZ_ASSERT(ZSTD_decompressBound($..a) != ZSTD_CONTENTSIZE_UNKNOWN);
+            }
+        }
+    }
+}
+
+step "A new unit test in `fuzzer.c` checks the limit of `ZSTD_decompressBound()` on hand-built frames. `basicUnitTests` runs it after `test_decompressBound`." {
+    step "The new 16-byte frame template has an 8-byte content size field and one empty last block. The helper copies the template and writes the given content size at offset `ZSTD_FRAMEIDSIZE + 1`." {
+        file "tests/fuzzer.c" {
+            add var FUZ_contentSizeFrame
+            add fn FUZ_writeContentSizeFrame
+        }
+    }
+    step "For one, two, and three frames, sums up to `ZSTD_CONTENTSIZE_ERROR - 1` must pass and larger sums must fail, also after wrap. Skippable frames must add zero, and a frame with no content size must add its 1024-byte block bound. A truncated skippable frame or one trailing byte must give an error. For a declared size of `ZSTD_CONTENTSIZE_UNKNOWN`, the test only requires a different result." {
+        file "tests/fuzzer.c" {
+            add fn test_decompressBoundOverflow
+        }
+    }
+    step "The test list now calls the new test." {
+        file "tests/fuzzer.c" {
+            in fn basicUnitTests {
+                replace {
+                    test_decompressBound(testNb++);
+
+                    test_decompressSplitLitBuffer(testNb++);
+                } => {
+                    test_decompressBound(testNb++);
+
+                    test_decompressBoundOverflow(testNb++);
+
+                    test_decompressSplitLitBuffer(testNb++);
+                }
+            }
+        }
+    }
+}
+
+step "The legacy test now checks the same limit with the concatenated test frames of the enabled format versions as the tail." {
+    step "The new function puts one modern frame before these frames. The head size must give a total of `ZSTD_CONTENTSIZE_ERROR - 1`, then one more, which must fail. It also fails when the tail bound is zero or an error. Both mismatch cases print the message about an accepted unrepresentable bound, also when a valid sum is rejected." {
+        file "tests/legacy.c" {
+            add fn testDecompressBoundConcatenation
+        }
+    }
+    step "`main` runs this check after the frame decoding test. A failure stops the run with exit code 1." {
+        file "tests/legacy.c" {
+            in fn main {
+                add { if (testDecompressBoundConcatenation(compressed, compressedSize)) break; } after { if (testFrameDecoding(compressed, compressedSize, expectedSize)) break; }
+            }
+        }
+    }
+}

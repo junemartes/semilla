@@ -1,0 +1,13 @@
+step "The range and token range of a variable name no longer include C-style brackets such as `args[]`. Before, `VariableDeclaratorId()` stretched both to the last closing bracket, if the parser stored tokens. Now the name keeps the range that `SimpleName()` gave it." {
+    step "Remove this override from the grammar rule that fields, local variables, parameters, and `catch` parameters use. `VariableDeclarator` and `Parameter` compute their own ranges, so they still cover the brackets. The pull request reports one new failure: on `int f[], g;`, `setType` or `setName` on `f` now throws instead of printing wrong code." {
+        file "javaparser-core/src/main/javacc/java.jj" changed {
+            delete "        if(storeTokens) {\n            name.setTokenRange(name.getTokenRange().get().withEnd(token()));\n        }\n"
+        }
+    }
+}
+
+step "The new `Issue2310Test` checks the name range and one lexical-preserving rename. The rename test covers only a local variable. The pull request says that renaming `argz` in a parameter `String argz[]` still prints `String argz[]renamed`." {
+    step "A parameterized test compares the range of the name `args` with the range of its first token. It covers parameters with plain or annotated brackets, a field, a local, and a `catch` parameter without brackets as control. The second test renames `loc` in `int loc[] = null;` and expects `int renamed[] = null;`. The pull request says this rename threw `UnsupportedOperationException` before." {
+        add file "javaparser-core-testing/src/test/java/com/github/javaparser/issues/Issue2310Test.java"
+    }
+}

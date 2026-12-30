@@ -1,0 +1,5 @@
+step "Fix a typo in the doc comment of `SchemaLink`: \"mocking dataa\" now reads \"mocking data\". Only the comment changes, so runtime behavior stays the same." {
+    file "src/link/schema/index.ts" {
+        text "mocking dataa." => "mocking data."
+    }
+}

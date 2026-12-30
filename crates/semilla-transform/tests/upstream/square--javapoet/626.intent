@@ -1,0 +1,17 @@
+step "`MethodSpec.overriding(method)` now throws `IllegalArgumentException` when the element that declares `method` is `final`. The message is `Cannot override method on final class` plus that element. Before, only the modifiers of the method itself caused a rejection. The check runs before the method modifier check, so its message wins when both apply." {
+    step "The new check reads the modifiers of the enclosing element of `method`. The three-argument `overriding` calls this method, so it also throws. It does not check whether its `enclosing` type argument is `final`." {
+        file "src/main/java/com/squareup/javapoet/MethodSpec.java" {
+            add { import javax.lang.model.element.Element; }
+            in fn overriding {
+                add { Element enclosingClass = method.getEnclosingElement(); }
+                add { if (enclosingClass.getModifiers().contains(Modifier.FINAL)) { … } }
+            }
+        }
+    }
+    step "The new test calls `overriding` on `method`, which the new `final` class `FinalClass` declares. It expects `IllegalArgumentException` with a message that ends in the full name of `FinalClass`." {
+        file "src/test/java/com/squareup/javapoet/MethodSpecTest.java" {
+            add class FinalClass
+            add fn overrideFinalClassMethod
+        }
+    }
+}

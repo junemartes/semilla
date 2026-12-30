@@ -1,0 +1,22 @@
+step "A decorator's `writeObject` override now gets the values first. Before, the outer `SimpleObjectJsonGeneratorDelegate` wrote strings, numbers and other simple values without calling it." {
+    file "src/main/java/net/logstash/logback/composite/AbstractCompositeJsonFormatter.java" {
+        step "`jsonGeneratorDecorator` now receives the factory's generator already wrapped in `SimpleObjectJsonGeneratorDelegate`. So the Smile, CBOR and YAML feature decorators now throw `ClassCastException` on the first `writeEvent`, because they require their format's generator class. A decorator that passes `writeObject` straight down also no longer sees those strings or numbers in its `writeString` or `writeNumber` overrides." {
+            in fn decorateGenerator {
+                replace { jsonGeneratorDecorator.decorate(generator) } => { jsonGeneratorDecorator.decorate(new SimpleObjectJsonGeneratorDelegate(generator)) }
+            }
+        }
+        step "`decorateGenerator` returns the decorated generator with no outer wrapper. The simple-value shortcut therefore runs only for `writeObject` calls that the decorator passes down." {
+            in fn decorateGenerator {
+                replace { return new SimpleObjectJsonGeneratorDelegate(decorated); } => { return decorated; }
+            }
+        }
+    }
+}
+
+step "A new test sets a decorator that formats each `writeObject` value as `is <value>`. It writes a key-value argument `answer=42` and expects exactly `{\"answer\":\"is <42>\"}`. No test in this change covers the format-specific feature decorators." {
+    file "src/test/java/net/logstash/logback/composite/loggingevent/LoggingEventCompositeJsonFormatterTest.java" {
+        add { import static org.assertj.core.api.Assertions.assertThat; }
+        add { import com.fasterxml.jackson.core.util.JsonGeneratorDelegate; }
+        add fn testOverriddenJsonGeneratorWriteObjectIsHonored
+    }
+}

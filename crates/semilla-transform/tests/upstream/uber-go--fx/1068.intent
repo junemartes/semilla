@@ -1,0 +1,75 @@
+step "Reject fx.As on a function that returns an fx.Out struct. Before, only fx.ResultTags caused this error, so fx.As applied to the fields of the struct. The message says this behavior was unintended and needs a design discussion before a release." {
+    step "The type check of the original function now fails for an fx.Out result when there is a ResultTags or an As annotation. The error text now names both annotations. A struct result that is not fx.Out still passes." {
+        file "annotated.go" {
+            in fn typeCheckOrigFn {
+                replace {
+                    if $hasResultTags && dig.IsOut($result) {
+                        return errors.New("fx.Out structs cannot be annotated with fx.ResultTags")
+                    }
+                } => {
+                    if !dig.IsOut($result) {
+                        continue
+                    }
+                    if $hasResultTags || len(ann.As) > 0 {
+                        return errors.New("fx.Out structs cannot be annotated with fx.ResultTags or fx.As")
+                    }
+                }
+            }
+        }
+    }
+    step "The comment on the type check now says that an fx.Out result fails only with ResultTags or As. The As documentation now warns that As cannot be used with an Out return struct." {
+        file "annotated.go" {
+            text "returns an fx.Out struct as a result." => "returns an fx.Out struct as a result and has either a ResultTags or an As annotation"
+            text "return w, r\n}" => "return w, r\n//	}\n//\n// As annotation cannot be used in a function that returns an [Out] struct as a return type."
+        }
+    }
+    step "The existing fx.Out subtest now names ResultTags in its title. It now expects the full error text with both annotation names." {
+        file "annotated_test.go" {
+            replace { "annotate a fx.Out" } => { "annotate a fx.Out with ResultTags" }
+            replace { "fx.Out structs cannot be annotated" } => { "fx.Out structs cannot be annotated with fx.ResultTags or fx.As" }
+        }
+    }
+    step "A new subtest annotates a constructor that returns an fx.Out struct with fx.As. It expects the app to fail with the new error." {
+        file "annotated_test.go" {
+            add { t.Run("annotate a fx.Out with As", …) } after { t.Run("annotate a fx.Out", …) }
+        }
+    }
+}
+
+step "Reject fx.From on a function that takes an fx.In struct. Before, only fx.ParamTags caused this error, so fx.From could change the field types of the struct. The message gives the same reason as for fx.As: do not release this behavior before a design decision." {
+    step "The type check now fails for an fx.In parameter when there is a ParamTags annotation or a From annotation with targets. The error text now names both annotations. A struct parameter that is not fx.In still passes." {
+        file "annotated.go" {
+            in fn typeCheckOrigFn {
+                replace {
+                    if $hasParamTags && dig.IsIn($param) {
+                        return errors.New("fx.In structs cannot be annotated with fx.ParamTags")
+                    }
+                } => {
+                    if !dig.IsIn($param) {
+                        continue
+                    }
+                    if $hasParamTags || len(ann.From) > 0 {
+                        return errors.New("fx.In structs cannot be annotated with fx.ParamTags or fx.From")
+                    }
+                }
+            }
+        }
+    }
+    step "For parameters, the same type check comment now limits the fx.In error to ParamTags or From. The From documentation now warns against functions that take an In struct." {
+        file "annotated.go" {
+            text "takes in an fx.In struct as a parameter." => "takes in an fx.In struct as a parameter and has either a ParamTags or a From annotation"
+            text "return NewRunnerWraps(r1, r2)\n})" => "return NewRunnerWraps(r1, r2)\n//	})\n//\n// From annotation cannot be used in a function that takes an [In] struct as a\n// parameter."
+        }
+    }
+    step "The existing fx.In subtest now names ParamTags in its title. It now expects the full error text with both annotation names." {
+        file "annotated_test.go" {
+            replace { "annotate a fx.In" } => { "annotate a fx.In with ParamTags" }
+            replace { "fx.In structs cannot be annotated" } => { "fx.In structs cannot be annotated with fx.ParamTags or fx.From" }
+        }
+    }
+    step "A new subtest applies fx.From to a constructor that takes an fx.In struct. It expects the invalid annotation function error with the new text." {
+        file "annotated_test.go" {
+            add { t.Run("annotate a fx.In with From", …) }
+        }
+    }
+}

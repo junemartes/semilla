@@ -1,0 +1,56 @@
+step "Stack traces now use source maps that a loaded file names in a pragma or embeds. Before, only test files, mapped from the Babel transform in memory, got corrected positions. This covers separately compiled files under test and third-party dependencies that ship their source maps." {
+    file "lib/babel.js" {
+        replace { require('source-map-support').install($options); } => { var sourceMapSupport = require('source-map-support'); sourceMapSupport.install($options); }
+        replace { return null; } => { return sourceMapSupport.retrieveSourceMap(source); }
+    }
+}
+
+step "The source map check for the test file gets its own test and fixture. The uncaught exception test now checks only for a failed run and the error message." {
+    step "The new fixture keeps the old code, where `foo` calls `bar` and `bar` throws. It runs from a `setImmediate` callback." {
+        add file "test/fixture/source-map-exception.js"
+        file "test/fixture/uncaught-exception.js" {
+            move { function foo() … } to file "test/fixture/source-map-exception.js"
+            move { function bar() … } to file "test/fixture/source-map-exception.js"
+        }
+    }
+    step "The uncaught exception fixture now throws the same error directly inside the `setImmediate` callback." {
+        file "test/fixture/uncaught-exception.js" {
+            replace { setImmediate(foo); } => { setImmediate(() => { throw new Error(`Can't catch me!`) }); }
+        }
+    }
+    step "The new CLI test expects a failure with the error message. It also expects `bar` at line 12 and `foo` at line 8 of the new fixture." {
+        file "test/cli.js" {
+            add { test('stack traces for exceptions are corrected using a source map', function (t) {
+                execCli('fixture/source-map-exception.js', function (err, stdout, stderr) {
+                    t.ok(err);
+                    t.true(/Can't catch me!/.test(stderr));
+                    $a
+                    $b
+                    t.end();
+                });
+            }); } {
+                move { t.match(stderr, /^.*?at.*?bar\b.*uncaught-exception.js:12.*$/m); } to $a {
+                    replace { /^.*?at.*?bar\b.*uncaught-exception.js:12.*$/m } => { /^.*?at.*?bar\b.*source-map-exception.js:12.*$/m }
+                }
+                move { t.match(stderr, /^.*?at.*?foo\b.*uncaught-exception.js:8.*$/m); } to $b {
+                    replace { /^.*?at.*?foo\b.*uncaught-exception.js:8.*$/m } => { /^.*?at.*?foo\b.*source-map-exception.js:8.*$/m }
+                }
+            }
+        }
+    }
+}
+
+step "A new CLI test covers a source map that is found through a pragma. A test fixture requires a precompiled module and calls it from `setImmediate`." {
+    step "The test expects a failure with the error message. Stack lines must show original lines 8 for `bar` and 4 for `foo`, not compiled lines 10 and 6." {
+        file "test/cli.js" {
+            add { test('stack traces for exceptions are corrected using a source map, found via a pragma', …); }
+        }
+    }
+    step "The module has a `sourceMappingURL` comment that names a map file on disk. The map embeds the original source, which has no `use strict` line and no semicolons after the calls." {
+        add file "test/fixture/source-with-source-map-pragma.js" unlike fn foo: "a separate precompiled module for the pragma test; the old foo moves to source-map-exception.js"
+        add file "test/fixture/source-with-source-map-pragma.map"
+    }
+    step "The test fixture that AVA runs loads this module, so the module itself does not go through the test file transform." {
+        add file "test/fixture/source-map-pragma-exception.js"
+    }
+}

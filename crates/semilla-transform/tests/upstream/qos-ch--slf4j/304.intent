@@ -1,0 +1,68 @@
+step "`findServiceProviders` now searches with the class loader of `LoggerFactory`, not the thread context class loader. A shared copy of SLF4J thus no longer finds providers that only a web application can see. With a `SecurityManager`, `ServiceLoader.load` now runs in `doPrivileged`, so that unprivileged callers can initialize `LoggerFactory`." {
+    file "slf4j-api/src/main/java/org/slf4j/LoggerFactory.java" {
+        in fn findServiceProviders {
+            replace { ServiceLoader<SLF4JServiceProvider> serviceLoader = ServiceLoader.load(SLF4JServiceProvider.class); } => {
+                final ClassLoader cl = LoggerFactory.class.getClassLoader();
+                final PrivilegedAction<ServiceLoader<SLF4JServiceProvider>> action = () -> ServiceLoader.load(SLF4JServiceProvider.class, cl);
+                final ServiceLoader<SLF4JServiceProvider> serviceLoader = System.getSecurityManager() != null
+                        ? AccessController.doPrivileged(action)
+                        : action.run();
+            }
+        }
+        add { import java.security.AccessController; }
+        add { import java.security.PrivilegedAction; }
+    }
+}
+
+step "A provider that fails in `iterator.next()` with `ServiceConfigurationError` or `AccessControlException` is now skipped. Before, the error left `findServiceProviders`. SLF4J reports a short warning with the exception message and continues with the next provider. Errors from `iterator.hasNext()` are still not caught." {
+    step "An explicit iterator replaces the `for` loop, so that a `try` can enclose each `next()` call." {
+        file "slf4j-api/src/main/java/org/slf4j/LoggerFactory.java" {
+            in fn findServiceProviders {
+                replace { for (SLF4JServiceProvider provider : serviceLoader) { providerList.add(provider); } } => {
+                    Iterator<SLF4JServiceProvider> iterator = serviceLoader.iterator();
+                    while (iterator.hasNext()) {
+                        try {
+                            providerList.add(iterator.next());
+                        } catch (ServiceConfigurationError | AccessControlException e) {
+                            // Short warning
+                            Util.report("A SLF4J service provider failed to instantiate:\n" + e.getMessage());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "These imports name the iterator and the two caught types." {
+        file "slf4j-api/src/main/java/org/slf4j/LoggerFactory.java" {
+            add { import java.security.AccessControlException; }
+            add { import java.util.Iterator; }
+            add { import java.util.ServiceConfigurationError; }
+        }
+    }
+}
+
+step "New tests check which providers `findServiceProviders` returns when a web application has its own class loader." {
+    step "`findServiceProviders` changes from private to package access, so that the tests can call it." {
+        file "slf4j-api/src/main/java/org/slf4j/LoggerFactory.java" {
+            in fn findServiceProviders {
+                remove { private }
+            }
+            add comment "// Package access for tests" before { private static List<SLF4JServiceProvider> findServiceProviders() { … } }
+        }
+    }
+    step "`testNotASubtype` expects only providers of the web application's `SLF4JServiceProvider` type. `testMemoryLeak` expects only providers that the class loader of `LoggerFactory` can access. Both assertions also pass for an empty list. No test calls `callFromUnprivilegedDomain`, so no new test covers the `SecurityManager` path." {
+        add file "slf4j-api/src/test/java/org/slf4j/LoggerFactoryTest.java"
+    }
+    step "This service file registers `NOP_FallbackServiceProvider` on the whole test class path of `slf4j-api`. Thus other tests there that initialize `LoggerFactory` can now find this provider. The `slf4j-api` test-jar takes test resources too, and `slf4j-simple`, `slf4j-jdk14` and `slf4j-reload4j` depend on it." {
+        add file "slf4j-api/src/test/resources/META-INF/services/org.slf4j.spi.SLF4JServiceProvider"
+    }
+    step "The web application class loader of the tests returns this file instead of its own service files. It names `SubstituteServiceProvider`." {
+        add file "slf4j-api/src/test/resources/org/slf4j/substituteServiceProvider.txt"
+    }
+}
+
+step "The import of `SubstituteServiceProvider` moves after the import of `SubstituteLogger`. The behavior does not change." {
+    file "slf4j-api/src/main/java/org/slf4j/LoggerFactory.java" {
+        move { import org.slf4j.helpers.SubstituteServiceProvider; } to after { import org.slf4j.helpers.SubstituteLogger; }
+    }
+}

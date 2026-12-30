@@ -1,0 +1,207 @@
+step "FIFO compaction no longer compares the seqnos of L0 files with the unflushed memtables. The title calls this a revert of 10777. An ingested file with seqnos newer than the earliest memtable seqno can now be compacted within L0. The later memtable flush can then produce L0 files with overlapping seqnos, which is the corruption that the old check prevented." {
+    step "The intra-L0 pick, used with `allow_compaction=true`, omits the seqno argument. `FindIntraL0Compaction` then uses its new default `kMaxSequenceNumber`, so it skips no file because of its seqno. Before, it skipped the newest files whose largest seqno was above the earliest memtable seqno." {
+        file "db/compaction/compaction_picker_fifo.cc" {
+            in fn FIFOCompactionPicker::PickSizeCompaction {
+                remove { const SequenceNumber earliest_mem_seqno }
+                replace { &comp_inputs, earliest_mem_seqno } => { &comp_inputs }
+            }
+        }
+        file "db/compaction/compaction_picker_fifo.h" {
+            replace { Compaction* PickSizeCompaction($..p, SequenceNumber earliest_mem_seqno); } => { Compaction* PickSizeCompaction($..p); }
+        }
+    }
+    step "The move to the warm tier, used with `age_for_warm > 0`, picks an old enough file whatever its largest seqno is. Before, it left out a file whose largest seqno was above the earliest memtable seqno. The age and total size limits stay." {
+        file "db/compaction/compaction_picker_fifo.cc" {
+            in fn FIFOCompactionPicker::PickCompactionToWarm {
+                remove { const SequenceNumber earliest_mem_seqno }
+                replace { prev_file != nullptr && prev_file->fd.largest_seqno <= earliest_mem_seqno } => { prev_file != nullptr }
+            }
+        }
+        file "db/compaction/compaction_picker_fifo.h" {
+            replace { Compaction* PickCompactionToWarm($..p, const SequenceNumber earliest_mem_seqno); } => { Compaction* PickCompactionToWarm($..p); }
+        }
+    }
+    step "The two sync points in `PickCompactionToWarm` go away. Only the removed FIFO consistency test used them." {
+        file "db/compaction/compaction_picker_fifo.cc" {
+            in fn FIFOCompactionPicker::PickCompactionToWarm {
+                remove { TEST_SYNC_POINT("PickCompactionToWarm"); }
+                remove { TEST_SYNC_POINT_CALLBACK("PickCompactionToWarm::BeforeGetCurrentTime", &_current_time); }
+            }
+        }
+    }
+    step "`FIFOCompactionPicker::PickCompaction` still receives the memtable seqno from the column family, but it now ignores the value. It passes no seqno to the size pick or to the warm pick." {
+        file "db/compaction/compaction_picker_fifo.cc" {
+            in fn FIFOCompactionPicker::PickCompaction {
+                replace { const SequenceNumber earliest_mem_seqno } => { SequenceNumber /*earliest_memtable_seqno*/ }
+                rewrite { log_buffer, earliest_mem_seqno } => { log_buffer }
+            }
+        }
+    }
+}
+
+step "`CompactRange` of the compaction pickers loses its `earliest_mem_seqno` parameter. Only the FIFO picker used the value, so a manual FIFO compaction can now also pick files with seqnos newer than the memtable. The base implementation already ignored it." {
+    step "`ColumnFamilyData::CompactRange` no longer computes the earliest seqno of the mutable and immutable memtables. `ColumnFamilyData::PickCompaction` still computes it for automatic compactions." {
+        file "db/column_family.cc" {
+            in fn ColumnFamilyData::CompactRange {
+                remove { SequenceNumber earliest_mem_seqno = …; }
+                replace { trim_ts, earliest_mem_seqno } => { trim_ts }
+            }
+        }
+    }
+    step "The base picker and the null picker drop the unused parameter. The comment that referred to it goes too." {
+        file "db/compaction/compaction_picker.cc" {
+            in fn CompactionPicker::CompactRange { remove { const SequenceNumber } }
+        }
+        file "db/compaction/compaction_picker.h" {
+            in class CompactionPicker {
+                replace { const std::string& trim_ts, const SequenceNumber earliest_mem_seqno } => { const std::string& trim_ts }
+                text "`earliest_mem_seqno`: see PickCompaction() API\n// Return" => "Return"
+            }
+            in class NullCompactionPicker {
+                in fn CompactRange { remove { const SequenceNumber } }
+            }
+        }
+    }
+    step "The FIFO override drops the parameter and calls `PickCompaction` with the default seqno. The removed comment said that this method excludes files whose seqnos may overlap the memtables. That is no longer true." {
+        file "db/compaction/compaction_picker_fifo.cc" {
+            in fn FIFOCompactionPicker::CompactRange {
+                remove { const SequenceNumber earliest_mem_seqno }
+                replace { &log_buffer, earliest_mem_seqno } => { &log_buffer }
+            }
+        }
+        file "db/compaction/compaction_picker_fifo.h" {
+            replace { const std::string& trim_ts, const SequenceNumber earliest_mem_seqno } => { const std::string& trim_ts }
+            comment "`earliest_mem_seqno`: see PickCompaction() API for more" => ""
+        }
+    }
+}
+
+step "`CompactFiles` with output level 0 no longer rejects an input file because of its seqnos. Before, a file whose largest seqno was above the earliest memtable seqno gave `Status::Aborted` with the text `has overlapping seqnos with earliest memtable seqnos`. This check applied to each compaction style, not only to FIFO. The other input checks stay." {
+    step "The check and its error go away. A file that a running compaction already uses still gives `Status::Aborted`." {
+        file "db/compaction/compaction_picker.cc" {
+            in fn CompactionPicker::SanitizeCompactionInputFilesForAllLevels {
+                remove { if (output_level == 0 && current_files[f].largest_seqno > earliest_mem_seqno) { … } }
+            }
+        }
+    }
+    step "The two sanitize functions lose the parameter that carried the seqno to the check." {
+        file "db/compaction/compaction_picker.cc" {
+            in fn CompactionPicker::SanitizeCompactionInputFilesForAllLevels {
+                remove { const SequenceNumber earliest_mem_seqno }
+            }
+            in fn CompactionPicker::SanitizeCompactionInputFiles {
+                remove { const SequenceNumber earliest_mem_seqno }
+                replace { output_level, earliest_mem_seqno } => { output_level }
+            }
+        }
+    }
+    step "The declarations of the two sanitize functions lose the seqno parameter. The header no longer lists the seqno overlap as a cause of a non-ok status." {
+        file "db/compaction/compaction_picker.h" {
+            in class CompactionPicker {
+                replace { Status SanitizeCompactionInputFiles($..p, const SequenceNumber earliest_mem_seqno) const; } => { Status SanitizeCompactionInputFiles($..p) const; }
+                replace { virtual Status SanitizeCompactionInputFilesForAllLevels($..p, const SequenceNumber earliest_mem_seqno) const; } => { virtual Status SanitizeCompactionInputFilesForAllLevels($..p) const; }
+                text "non-ok status with specific reason.\n//\n// Cases of returning non-ok status include but not limited to:\n// - When output_level == 0 and input_files contains sst files\n// of largest seqno greater than `earliest_mem_seqno`. This will\n// avoid creating a SST files in L0 newer than a unflushed memtable.\n// Such SST file can exist in the first place when it's ingested or\n// resulted from compaction involving files ingested." => "non-ok status with specific reason."
+            }
+        }
+    }
+    step "`CompactFilesImpl` no longer computes the earliest seqno of the memtables." {
+        file "db/db_impl/db_impl_compaction_flush.cc" {
+            in fn DBImpl::CompactFilesImpl {
+                remove { SequenceNumber earliest_mem_seqno = kMaxSequenceNumber; }
+                remove { if (cfd->mem() != nullptr) { … } }
+                remove { if (cfd->imm() != nullptr && cfd->imm()->current() != nullptr) { … } }
+            }
+        }
+    }
+    step "`CompactFilesImpl` passes only the input set, the metadata, and the output level to the sanitize function." {
+        file "db/db_impl/db_impl_compaction_flush.cc" {
+            in fn DBImpl::CompactFilesImpl {
+                replace { output_level, earliest_mem_seqno } => { output_level }
+            }
+        }
+    }
+}
+
+step "The seqno argument of `PickCompaction` and `FindIntraL0Compaction` becomes optional. Its default is `kMaxSequenceNumber`, which excludes no file. A caller that forgets the argument now compiles and silently gets no memtable check." {
+    step "The base `PickCompaction` and its FIFO, level, and universal overrides declare the default. The parameter is now named `earliest_memtable_seqno` in these headers." {
+        file "db/compaction/compaction_picker.h", "db/compaction/compaction_picker_fifo.h", "db/compaction/compaction_picker_level.h", "db/compaction/compaction_picker_universal.h" {
+            rewrite { LogBuffer* log_buffer, const SequenceNumber earliest_mem_seqno } => { LogBuffer* log_buffer, SequenceNumber earliest_memtable_seqno = kMaxSequenceNumber }
+        }
+    }
+    step "The header of `PickCompaction` no longer explains why the seqno is needed for a compaction to L0." {
+        file "db/compaction/compaction_picker.h" {
+            in class CompactionPicker {
+                text "\n//\n// `earliest_mem_seqno` is the earliest seqno of unflushed memtables.\n// It is needed to compare with compaction input SST files' largest seqnos\n// in order to exclude those of seqnos potentially overlap with memtables'\n// seqnos when doing compaction to L0. This will avoid creating a SST files in\n// L0 newer than a unflushed memtable. Such SST file can exist in the first\n// place when it's ingested or resulted from compaction involving files\n// ingested.\n//\n" => "\n"
+            }
+        }
+    }
+    step "`FindIntraL0Compaction` declares the default, and its header comment drops the parameter. Its code still applies the seqno limit when a caller passes one." {
+        file "db/compaction/compaction_picker.h" {
+            replace { CompactionInputFiles* comp_inputs, const SequenceNumber earliest_mem_seqno } => { CompactionInputFiles* comp_inputs, SequenceNumber earliest_mem_seqno = kMaxSequenceNumber }
+            text "\n// @param earliest_mem_seqno              See PickCompaction() API\n" => "\n"
+        }
+        file "db/compaction/compaction_picker.cc" {
+            in fn FindIntraL0Compaction { replace { const SequenceNumber earliest_mem_seqno } => { SequenceNumber earliest_mem_seqno } }
+        }
+    }
+    step "The level picker still passes the real memtable seqno to its intra-L0 pick, so its behavior stays. Its parameters and its member only lose `const`." {
+        file "db/compaction/compaction_picker_level.cc" {
+            rewrite { const SequenceNumber earliest_mem_seqno } => { SequenceNumber earliest_mem_seqno }
+            replace { const SequenceNumber earliest_mem_seqno_; } => { SequenceNumber earliest_mem_seqno_; }
+        }
+    }
+    step "The null picker and the universal picker still ignore the value. The parameter loses `const`, and the name in its comment changes." {
+        file "db/compaction/compaction_picker.h" {
+            in class NullCompactionPicker {
+                in fn PickCompaction {
+                    replace { const SequenceNumber } => { SequenceNumber }
+                    text "earliest_mem_seqno" => "earliest_memtable_seqno"
+                }
+            }
+        }
+        file "db/compaction/compaction_picker_universal.cc" {
+            in fn UniversalCompactionPicker::PickCompaction {
+                replace { const SequenceNumber } => { SequenceNumber }
+                text "earliest_mem_seqno" => "earliest_memtable_seqno"
+            }
+        }
+    }
+}
+
+step "The picker unit tests stop passing `kMaxSequenceNumber`. The `PickCompaction` calls get the same value from the new default. The one `CompactRange` call drops the argument because the parameter is gone. No assertion changes." {
+    file "db/compaction/compaction_picker_test.cc" {
+        rewrite { &log_buffer_, kMaxSequenceNumber } => { &log_buffer_ }
+        replace { "", kMaxSequenceNumber } => { "" }
+    }
+}
+
+step "The regression test for the FIFO seqno overlap goes away, with its fixture and its four parameters. It ingested two files while a memtable was unflushed. It then expected that L0 kept three files and that the flush succeeded. For `CompactFiles` it expected the `Aborted` status." {
+    file "db/db_compaction_test.cc" {
+        remove class DBCompactionTestFIFOCheckConsistencyWithParam
+        remove { INSTANTIATE_TEST_CASE_P(DBCompactionTestFIFOCheckConsistencyWithParam, …); }
+        remove { TEST_P(DBCompactionTestFIFOCheckConsistencyWithParam, FlushAfterIntraL0CompactionWithIngestedFile) { … } }
+    }
+}
+
+step "`db_stress` loses the flag `fifo_allow_compaction`, which was false by default. A FIFO stress run built from flags now keeps the option default `allow_compaction=false`, so it does not test the intra-L0 pick." {
+    step "The flag, its declaration, and the code that copied it to the options for FIFO go away." {
+        file "db_stress_tool/db_stress_common.h" { remove { DECLARE_bool(fifo_allow_compaction); } }
+        file "db_stress_tool/db_stress_gflags.cc" { remove { DEFINE_bool(fifo_allow_compaction, …); } }
+        file "db_stress_tool/db_stress_test_base.cc" {
+            in fn InitializeOptionsFromFlags {
+                remove { if (options.compaction_style == ROCKSDB_NAMESPACE::CompactionStyle::kCompactionStyleFIFO) { … } }
+            }
+        }
+    }
+    step "The crash test script no longer passes the flag. Before, it chose 0 or 1 at random." {
+        file "tools/db_crashtest.py" {
+            remove { "fifo_allow_compaction": lambda: random.randint(0, 1) }
+        }
+    }
+}
+
+step "The release notes no longer announce the fix for the FIFO corruption with overlapping seqnos." {
+    file "HISTORY.md" changed {
+        delete "* Fix FIFO compaction causing corruption of overlapping seqnos in L0 files due to ingesting files of overlapping seqnos with memtable's under `CompactionOptionsFIFO::allow_compaction=true` or `CompactionOptionsFIFO::age_for_warm>0` or `CompactRange()/CompactFiles()` is used. Before the fix, `force_consistency_checks=true` may catch the corruption before it's exposed to readers, in which case writes returning `Status::Corruption` would be expected.\n"
+    }
+}

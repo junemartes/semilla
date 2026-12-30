@@ -1,0 +1,125 @@
+step "A call of `cast<T>()` on a temporary `object` can now move the C++ value out of the Python instance. Before, it always copied, so a move-only return type of a Python override did not compile. `PYBIND11_OVERLOAD` is not edited, but it casts the temporary result of the call, so it gets this behavior." {
+    file "include/pybind11/pytypes.h" {
+        step "`object` now declares two `cast<T>()` overloads, one for lvalues and one for rvalues. They hide `handle::cast<T>()` for `object`." {
+            in class object {
+                add { template <typename T> T cast() const &; … template <typename T> T cast() &&; } after { object& operator=(object &&other) noexcept { … } } unlike fn cast: "two new ref-qualified overloads; handle::cast stays"
+            }
+        }
+    }
+    file "include/pybind11/cast.h" {
+        step "New traits select the rule for `T` at compile time. A move needs a non-const value type, a move constructor, and a `type_caster<T>` that gives `T&`. `move_always` is for types with no copy constructor, `move_if_unreferenced` for copyable ones, and `move_never` for all others." {
+            add { template <typename T, typename SFINAE = void> struct move_is_plain_type … template <typename T> using move_never = …; } before { NAMESPACE_END(detail) }
+        }
+        step "The free function `cast<T>` for a handle now takes it by const reference, not by value." {
+            replace { handle handle } => { const handle &handle }
+        }
+        step "The new public function `move<T>(object &&)` throws `cast_error` when the Python reference count is above 1. It also throws `cast_error` when the load fails. Else it move-constructs the result from the loaded value. The check does not test whether C++ code also owns or uses that C++ value." {
+            add fn move after { template <> inline void handle::cast() const { return; } }
+        }
+        step "The new `cast<T>(object &&)` overloads apply the selected rule. A move-only `T` always goes to `move<T>`, so a shared instance raises an error. A movable and copyable `T` is copied when the count is above 1, else moved. There is no exception for trivially copyable types, although the pull request text says so. All other types are copied as before." {
+            add { template <typename T> typename std::enable_if<detail::move_always<T>::value, T>::type cast(object &&object) { … } … template <typename T> typename std::enable_if<detail::move_never<T>::value, T>::type cast(object &&object) { … } } after { template <> inline void handle::cast() const { return; } }
+        }
+        step "`object::cast<T>()` on an lvalue copies as before, and on an rvalue it calls the new overloads. Both have a `void` specialization that does nothing." {
+            add { template <typename T> T object::cast() const & { … } … template <> inline void object::cast() && { return; } } after { template <> inline void handle::cast() const { return; } } unlike fn cast: "definitions of the new object::cast overloads; the handle versions stay"
+        }
+    }
+}
+
+step "The virtual function example now covers move-only and movable return values from Python overrides." {
+    file "example/example-virtual-functions.cpp" {
+        step "Four new classes before `runExampleVirt`, which does not change, test the two rules through virtual calls." {
+            step "`NonCopyable` is move-only and holds the product of its arguments. `Movable` is copyable and movable and holds their sum. `NCVirt` returns both from virtual functions, and `NCVirtTrampoline` forwards these calls to Python. The destructors and the copy and move constructors of `Movable` print lines." {
+                replace { int runExampleVirt(ExampleVirt *ex, int value) {
+                        return ex->run(value);
+                } } => { class NonCopyable {
+                public:
+                        NonCopyable(int a, int b) : value{new int(a*b)} {}
+                        NonCopyable(NonCopyable &&) = default;
+                        NonCopyable(const NonCopyable &) = delete;
+                        NonCopyable() = delete;
+                        void operator=(const NonCopyable &) = delete;
+                        void operator=(NonCopyable &&) = delete;
+                        std::string get_value() const {
+                                if (value) return std::to_string(*value); else return "(null)";
+                        }
+                        ~NonCopyable() { std::cout << "NonCopyable destructor @ " << this << "; value = " << get_value() << std::endl; }
+
+                private:
+                        std::unique_ptr<int> value;
+                };
+
+                // This is like the above, but is both copy and movable.  In effect this means it should get moved
+                // when it is not referenced elsewhere, but copied if it is still referenced.
+                class Movable {
+                public:
+                        Movable(int a, int b) : value{a+b} {}
+                        Movable(const Movable &m) { value = m.value; std::cout << "Movable @ " << this << " copy constructor" << std::endl; }
+                        Movable(Movable &&m) { value = std::move(m.value); std::cout << "Movable @ " << this << " move constructor" << std::endl; }
+                        int get_value() const { return value; }
+                        ~Movable() { std::cout << "Movable destructor @ " << this << "; value = " << get_value() << std::endl; }
+                private:
+                        int value;
+                };
+
+                class NCVirt {
+                public:
+                        virtual NonCopyable get_noncopyable(int a, int b) { return NonCopyable(a, b); }
+                        virtual Movable get_movable(int a, int b) = 0;
+
+                        void print_nc(int a, int b) { std::cout << get_noncopyable(a, b).get_value() << std::endl; }
+                        void print_movable(int a, int b) { std::cout << get_movable(a, b).get_value() << std::endl; }
+                };
+                class NCVirtTrampoline : public NCVirt {
+                        virtual NonCopyable get_noncopyable(int a, int b) {
+                                PYBIND11_OVERLOAD(NonCopyable, NCVirt, get_noncopyable, a, b);
+                        }
+                        virtual Movable get_movable(int a, int b) {
+                                PYBIND11_OVERLOAD_PURE(Movable, NCVirt, get_movable, a, b);
+                        }
+                };
+
+                int runExampleVirt(ExampleVirt *ex, int value) {
+                        return ex->run(value);
+                } }
+            }
+        }
+        step "The module now exposes `NonCopyable`, `Movable`, and `NCVirt` to Python. The `runExampleVirt` registration after them does not change." {
+            in fn init_ex_virtual_functions {
+                replace { m.def("runExampleVirt", &runExampleVirt); } => { py::class_<NonCopyable>(m, "NonCopyable")
+                                .def(py::init<int, int>())
+                                ;
+                        py::class_<Movable>(m, "Movable")
+                                .def(py::init<int, int>())
+                                ;
+                        py::class_<NCVirt, std::unique_ptr<NCVirt>, NCVirtTrampoline>(m, "NCVirt")
+                                .def(py::init<>())
+                                .def("get_noncopyable", &NCVirt::get_noncopyable)
+                                .def("get_movable", &NCVirt::get_movable)
+                                .def("print_nc", &NCVirt::print_nc)
+                                .def("print_movable", &NCVirt::print_movable)
+                                ;
+
+                        m.def("runExampleVirt", &runExampleVirt); }
+            }
+        }
+    }
+    file "example/example-virtual-functions.py" {
+        step "The script imports the three new classes." {
+            add { from example import NCVirt, NonCopyable, Movable }
+        }
+        step "`NCVirtExt` returns a `NonCopyable` with no other reference, so it is moved. It keeps a reference to its `Movable`, so that one is copied." {
+            add class NCVirtExt
+        }
+        step "`NCVirtExt2` keeps a reference to its `NonCopyable`, so the cast must fail. It returns a new `Movable`, which is moved." {
+            add class NCVirtExt2
+        }
+        step "The script calls both classes and prints the results. It expects a `RuntimeError` for the shared `NonCopyable`. It does not print the message, because the message differs between debug and release builds." {
+            add { ncv1 = NCVirtExt() … ncv2 = NCVirtExt2() … try: … }
+        }
+    }
+    step "The expected output adds the results 36, 9, and 14, the constructor and destructor lines, and the caught exception. The new lines contain hex addresses, which `run_test.py` replaces before it compares." {
+        file "example/example-virtual-functions.ref" changed {
+            insert "2^2 * 3^2 =\nNonCopyable destructor @ 0x1a6c3f0; value = (null)\n36\nNonCopyable destructor @ 0x7ffc6d1fbaa8; value = 36\n4 + 5 =\nMovable @ 0x7ffc6d1fbacc copy constructor\n9\nMovable destructor @ 0x7ffc6d1fbacc; value = 9\n7 + 7 =\nMovable @ 0x7ffc6d1fbacc move constructor\nMovable destructor @ 0x1a6c4d0; value = 14\n14\nMovable destructor @ 0x7ffc6d1fbacc; value = 14\nCaught expected exception\nNonCopyable destructor @ 0x29a64b0; value = 81\nMovable destructor @ 0x1a6c410; value = 9\n" after "Lucky = -4.25\n"
+        }
+    }
+}

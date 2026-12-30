@@ -1,0 +1,95 @@
+step "`DynArray` now counts and indexes elements with `size_t` instead of `int`. Before, growth computed `cap * 2` in `int`, which overflows for large text such as 1 GiB. The unchanged `CStrSize()` still returns `int`. For the message's test case, the unchanged `PrintString` writes only `INT_MAX` bytes of the text, so output is lost." {
+    file "tinyxml2.h" {
+        step "The initial size, the capacity and the element count are `size_t`. The `_pool` array size loses its cast." {
+            replace { int INITIAL_SIZE } => { size_t INITIAL_SIZE }
+            in class DynArray {
+                replace { int _allocated; } => { size_t _allocated; }
+                replace { int _size; } => { size_t _size; }
+                replace { T _pool[static_cast<size_t>(INITIAL_SIZE)]; } => { T _pool[INITIAL_SIZE]; }
+            }
+        }
+        step "`Size()` and `Capacity()` now return `size_t`, so a caller that stores the result in an `int` narrows it." {
+            in class DynArray {
+                replace { int Size() const } => { size_t Size() const }
+                replace { int Capacity() const } => { size_t Capacity() const }
+            }
+        }
+        step "`PushArr`, `PopArr`, `operator[]` and `SwapRemove` take `size_t`. A negative argument now converts to a huge value. The `>= 0` asserts are gone." {
+            in class DynArray {
+                replace { T* PushArr( int count ) } => { T* PushArr( size_t count ) }
+                remove { TIXMLASSERT( count >= 0 ); }
+                replace { void PopArr( int count ) } => { void PopArr( size_t count ) }
+                rewrite { T& operator[](int i) } => { T& operator[](size_t i) }
+                replace { void SwapRemove(int i) } => { void SwapRemove(size_t i) }
+                rewrite { TIXMLASSERT( i >= 0 && i < _size ); } => { TIXMLASSERT( i < _size ); }
+            }
+        }
+        step "`PushArr` now asserts that `_size + count` does not exceed `SIZE_MAX`, not `INT_MAX`. Release builds have no asserts, so they do not check this." {
+            in class DynArray {
+                replace { TIXMLASSERT( _size <= INT_MAX - count ); } => { TIXMLASSERT( _size <= SIZE_MAX - count ); }
+            }
+        }
+    }
+}
+
+step "`EnsureCapacity` now doubles the capacity in `size_t`, so on 64-bit platforms an array can grow far past `INT_MAX / 2`. The limit check is still only an assert, so release builds do not stop an overflow." {
+    file "tinyxml2.h" {
+        in fn EnsureCapacity {
+            step "It takes the requested capacity as `size_t`." {
+                replace { void EnsureCapacity( int cap ) } => { void EnsureCapacity( size_t cap ) }
+            }
+            step "The assert changes from `cap <= INT_MAX / 2` to `cap <= SIZE_MAX / 2 / sizeof(T)`. The new bound also covers the byte count of the doubled array." {
+                replace { TIXMLASSERT( cap <= INT_MAX / 2 ); } => { TIXMLASSERT( cap <= SIZE_MAX / 2 / sizeof(T)); }
+            }
+            step "The allocation and the `memcpy` use the `size_t` values without casts." {
+                replace { const int newAllocated = cap * 2; } => { const size_t newAllocated = cap * 2; }
+                replace { new T[static_cast<unsigned int>(newAllocated)] } => { new T[newAllocated] }
+                replace { sizeof(T)*static_cast<size_t>(_size) } => { sizeof(T) * _size }
+            }
+        }
+    }
+}
+
+step "The memory pools now use `size_t` for item sizes and counters. `Trace` still prints these values with `%d`, which does not match `size_t` and is undefined behavior." {
+    file "tinyxml2.h" {
+        step "The item size template parameter of `MemPoolT` and `CreateUnlinkedNode` is `size_t`." {
+            replace { template< int ITEM_SIZE > } => { template< size_t ITEM_SIZE > }
+            rewrite { int PoolElementSize } => { size_t PoolElementSize }
+        }
+        step "`ItemSize()`, `CurrentAllocs()` and `Untracked()` now return `size_t`." {
+            rewrite { virtual int ItemSize() const } => { virtual size_t ItemSize() const }
+            in class MemPoolT {
+                replace { int CurrentAllocs() const } => { size_t CurrentAllocs() const }
+                replace { int Untracked() const } => { size_t Untracked() const }
+            }
+        }
+        step "The four allocation counters and the loop index that links a new block are `size_t`." {
+            in class MemPoolT {
+                replace { int _currentAllocs; } => { size_t _currentAllocs; }
+                replace { int _nAllocs; } => { size_t _nAllocs; }
+                replace { int _maxAllocs; } => { size_t _maxAllocs; }
+                replace { int _nUntracked; } => { size_t _nUntracked; }
+                replace { int i = 0 } => { size_t i = 0 }
+            }
+        }
+    }
+}
+
+step "`MarkInUse` searches `_unlinked` with a `size_t` index, which matches the new type of `Size()`." {
+    file "tinyxml2.cpp" {
+        in fn MarkInUse { replace { int i = 0 } => { size_t i = 0 } }
+    }
+}
+
+step "Six files lose the executable bit, from mode 100755 to 100644. The pull request text does not mention this." {
+    step "The library sources and the test source are no longer executable." {
+        file "tinyxml2.h" mode
+        file "tinyxml2.cpp" mode
+        file "xmltest.cpp" mode
+    }
+    step "The three XML files in `resources` are no longer executable." {
+        file "resources/dream.xml" mode
+        file "resources/utf8test.xml" mode
+        file "resources/utf8testverify.xml" mode
+    }
+}

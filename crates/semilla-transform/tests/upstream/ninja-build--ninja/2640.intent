@@ -1,0 +1,100 @@
+step "DepsLogTest.MalformedDepsLog now selects its expected and corrupted integer bytes by the byte order of the host. Before, it used little-endian bytes on every host. Windows always takes the little-endian branch. A build stops with \"Unknown endianness.\" when neither branch condition is true." {
+    file "src/deps_log_test.cc" {
+        in fn TEST_F {
+            step "On a big-endian host, the header check now expects the version 4 as the bytes 00 00 00 04. A little-endian host still expects 04 00 00 00." {
+                wrap {
+                    ASSERT_EQ('\x04', original_contents[version_offset + 0]);
+                    …
+                    ASSERT_EQ('\x00', original_contents[version_offset + 3]);
+                } => {
+#if defined(_WIN32) || (defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+                    …
+#elif defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+                    ASSERT_EQ('\x00', original_contents[version_offset + 0]);
+                    ASSERT_EQ('\x00', original_contents[version_offset + 1]);
+                    ASSERT_EQ('\x00', original_contents[version_offset + 2]);
+                    ASSERT_EQ('\x04', original_contents[version_offset + 3]);
+#else
+#  error "Unknown endianness."
+#endif
+                }
+            }
+            step "The expected first record now starts with the size 12 in host byte order. Its checksum ~0 needs no branch, because all four bytes are ff." {
+                replace {
+                    static const uint8_t kFirstRecord[] = {
+                        // size field == 0x0000000c
+                        0x0c, 0x00, 0x00, 0x00,
+                        …
+                    };
+                } => {
+                    static const uint8_t kFirstRecord[] = {
+                        // size field == 0x0000000c
+#if defined(_WIN32) || (defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+                        0x0c, 0x00, 0x00, 0x00,
+#elif defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+                        0x00, 0x00, 0x00, 0x0c,
+#else
+#  error "Unknown endianness."
+#endif
+                        …
+                    };
+                }
+            }
+            step "The expected second record now has its size 12 and its checksum ~1 in host byte order. On a big-endian host, the checksum bytes are ff ff ff fe." {
+                replace {
+                    static const uint8_t kSecondRecord[] = {
+                        // size field == 0x0000000c
+                        0x0c, 0x00, 0x00, 0x00,
+                        // name field = 'foo.hh' + 2 bytes of padding.
+                        'f', 'o', 'o', '.', 'h', 'h', 0x00, 0x00,
+                        // checksum = ~1
+                        0xfe, 0xff, 0xff, 0xff,
+                    };
+                } => {
+                    static const uint8_t kSecondRecord[] = {
+                        // size field == 0x0000000c
+#if defined(_WIN32) || (defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+                        0x0c, 0x00, 0x00, 0x00,
+#elif defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+                        0x00, 0x00, 0x00, 0x0c,
+#else
+#  error "Unknown endianness."
+#endif
+                        // name field = 'foo.hh' + 2 bytes of padding.
+                        'f', 'o', 'o', '.', 'h', 'h', 0x00, 0x00,
+                        // checksum = ~1
+#if defined(_WIN32) || (defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+                        0xfe, 0xff, 0xff, 0xff,
+#elif defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+                        0xff, 0xff, 0xff, 0xfe,
+#else
+#  error "Unknown endianness."
+#endif
+                    };
+                }
+            }
+            step "The corrupted size of the first record is now 0xffffaa55 on both byte orders. Before, a big-endian host would read these bytes as 0x55aaffff. The test still expects \"premature end of file; recovering\". The unchanged next case sets only the first size byte to 01, which gives 0x0100000c on a big-endian host, not a size below 4." {
+                replace {
+                    bad_contents[first_offset + 0] = '\x55';
+                    bad_contents[first_offset + 1] = '\xaa';
+                    bad_contents[first_offset + 2] = '\xff';
+                    bad_contents[first_offset + 3] = '\xff';
+                } => {
+#if defined(_WIN32) || (defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+                    bad_contents[first_offset + 0] = '\x55';
+                    bad_contents[first_offset + 1] = '\xaa';
+                    bad_contents[first_offset + 2] = '\xff';
+                    bad_contents[first_offset + 3] = '\xff';
+#elif defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+                    bad_contents[first_offset + 0] = '\xff';
+                    bad_contents[first_offset + 1] = '\xff';
+                    bad_contents[first_offset + 2] = '\xaa';
+                    bad_contents[first_offset + 3] = '\x55';
+#else
+#  error "Unknown endianness."
+#endif
+                }
+            }
+        }
+    }
+}

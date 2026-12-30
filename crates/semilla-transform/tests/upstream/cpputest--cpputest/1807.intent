@@ -1,0 +1,18 @@
+step "Fix a clang build failure in the EventDispatcher example test when CppUTest macros are active before `<list>`. `EventDispatcher.h` includes `<list>`, so the test now includes it with the `realloc` and `new` macros removed." {
+    file "examples/AllTests/EventDispatcherTest.cpp" {
+        step "Include `EventDispatcher.h` first, before `TestHarness.h` and `MockSupport.h`. This order also applies when `CPPUTEST_USE_NEW_MACROS` is not set." {
+            move { #include "EventDispatcher.h" } to before { #include "CppUTest/TestHarness.h" }
+        }
+        step "When `CPPUTEST_USE_NEW_MACROS` is set, remove the `realloc` and `new` macros before that include. The file does not define `realloc` again, so later code in it gets no `realloc` leak tracking macro." {
+            add { #if CPPUTEST_USE_NEW_MACROS
+                #undef realloc
+                #undef new
+            #endif } before { #include "CppUTest/TestHarness.h" }
+        }
+        step "After `EventDispatcher.h`, include `MemoryLeakDetectorNewMacros.h` again under the same condition. This defines the `new` macro again for the rest of the test file." {
+            add { #if CPPUTEST_USE_NEW_MACROS
+                #include "CppUTest/MemoryLeakDetectorNewMacros.h"
+            #endif } before { #include "CppUTest/TestHarness.h" }
+        }
+    }
+}

@@ -1,0 +1,24 @@
+step "`resolve` no longer calls `resolveSubtypes` for a sealed class or interface whose schema annotation has a non-empty `oneOf`. Before, that call could add an unwanted `allOf` parent reference to subtypes, next to the declared `oneOf`." {
+    file "modules/swagger-core/src/main/java/io/swagger/v3/core/jackson/ModelResolver.java" {
+        step "The new flag is true when the Java class is sealed and the resolved `@Schema` lists `oneOf` classes. That annotation merges the type and context annotations, so a `oneOf` at the use site also counts." {
+            add { boolean isSealedWithSchemaOneOf = …; } before { if (!resolveSubtypes(…)) { … } }
+        }
+        step "With the flag, `resolve` clears the discriminator without calling `resolveSubtypes`, also when `@JsonSubTypes` declares the subtypes. So this path no longer strips inherited properties from subtypes, or resolves subtypes that `oneOf` omits. `resolveSubtypes` always returns false, so the discriminator was cleared before too. The old comment about calling it after `model.setProperties` goes away." {
+            replace {
+                /**
+                 * This must be done after model.setProperties so that the model's set
+                 * of properties is available to filter from any subtypes
+                 **/
+                if (!resolveSubtypes($..args)) { $..body }
+            } => {
+                if (isSealedWithSchemaOneOf) {
+                    model.setDiscriminator(null);
+                } else if (!resolveSubtypes($..args)) { $..body }
+            }
+        }
+    }
+}
+
+step "A new TestNG test resolves a sealed parent with `@Schema(oneOf)` over two final subclasses. It checks that the parent has two `oneOf` entries and that neither subclass schema has `allOf`." {
+    add file "modules/swagger-core/src/test/java/io/swagger/v3/core/resolving/SealedClassOneOfTest.java"
+}

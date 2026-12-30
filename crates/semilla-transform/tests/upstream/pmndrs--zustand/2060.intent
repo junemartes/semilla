@@ -1,0 +1,7 @@
+step "TypeScript callers can now omit `defaultEqualityFn` in both `createWithEqualityFn` forms, direct and curried. Before, the types required it, although the implementation already declared it optional. Without it, a bound hook call with no `equalityFn` passes `undefined` to `useStoreWithEqualityFn`. The runtime code does not change." {
+    file "src/traditional.ts" {
+        in type CreateWithEqualityFn {
+            rewrite { defaultEqualityFn: $type } => { defaultEqualityFn?: $type }
+        }
+    }
+}

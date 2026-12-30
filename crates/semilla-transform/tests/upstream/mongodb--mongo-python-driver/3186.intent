@@ -1,0 +1,23 @@
+step "For a `$maxKey` value that is not the integer 1, the `TypeError` message now contains the document. Before, the code passed the format string and the document as two arguments, so `%s` stayed unfilled." {
+    file "bson/json_util.py" {
+        in fn _parse_canonical_maxkey {
+            replace { raise TypeError("$maxKey value must be 1: %s", (doc,)) } => { raise TypeError(f"$maxKey value must be 1: {doc}") }
+        }
+    }
+}
+
+step "For a `$maxKey` document with extra fields, the `TypeError` message now names `$maxKey`. Before, it wrongly named `$minKey`." {
+    file "bson/json_util.py" {
+        in fn _parse_canonical_maxkey {
+            replace { raise TypeError(f"Bad $minKey, extra field(s): {doc}") } => { raise TypeError(f"Bad $maxKey, extra field(s): {doc}") }
+        }
+    }
+}
+
+step "The new test loads bad `$minKey` and `$maxKey` documents with `json_util.loads`. For each key, it expects a `TypeError` for the value 2 and for an extra field. It checks only the start of each message, not the document text." {
+    file "test/test_json_util.py" {
+        in class TestJsonUtil {
+            add fn test_minkey_maxkey_errors
+        }
+    }
+}

@@ -1,0 +1,11 @@
+step "`from` now uses the `past` form for a difference of exactly zero milliseconds, not the `future` form. In English, `moment(0).from(0)` changes from \"in a few seconds\" to \"a few seconds ago\". This also applies to `fromNow` when both times are the same millisecond. The committed `moment.min.js` still tests `< 0`." {
+    file "moment.js" {
+        replace { difference < 0 } => { difference <= 0 }
+    }
+}
+
+step "The French short name of February changes from `Fev` to `Fév`. The tests in `lang/test/fr.js` still expect `Fev`, so those expectations no longer match. The committed `lang/fr.min.js` also keeps `Fev`." {
+    file "lang/fr.js" {
+        text "Fev" => "Fév"
+    }
+}

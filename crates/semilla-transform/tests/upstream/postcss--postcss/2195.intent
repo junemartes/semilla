@@ -1,0 +1,46 @@
+step "The tokenizer now reads an unquoted `url(` as one `brackets` token when `url` ends a comma-joined word such as `,url`. Before, it compared the whole word, so `url(a.png),url(/b/*.png)` read `/*` as a comment and threw `Unclosed comment`." {
+    file "lib/tokenize.js" {
+        in fn nextToken {
+            step "The tokenizer keeps the popped word token, so it can read where that word ends. `prev` is still its text, or an empty string when there is no word." {
+                replace { prev = buffer.length ? buffer.pop()[1] : '' } => {
+                    let prevToken = buffer.length ? buffer.pop() : null
+                    prev = prevToken ? prevToken[1] : ''
+                }
+            }
+            step "`name` is the text after the last comma of `prev`, or all of `prev` when it has no comma." {
+                add { let name = prev.slice(prev.lastIndexOf(',') + 1) }
+            }
+            step "A name taken after a comma must end directly before `(`, so a space or a comment there prevents a url token. A word without a comma needs no such adjacency, as before." {
+                add { let adjacent = prev === name || prevToken[3] === pos - 1 }
+            }
+            step "The url test now checks `name` and `adjacent`. The existing exclusions for a quote or whitespace after `(` still apply. A `,url(` with no later unescaped `)` now raises `Unclosed bracket` in the tokenizer, unless errors or unclosed input are ignored." {
+                replace { prev.toLowerCase() === 'url' && } => { name.toLowerCase() === 'url' && adjacent && }
+            }
+        }
+    }
+}
+
+step "A new parser test checks that `url(a.png),url(/b/*.png)` parses and stays unchanged as the declaration value." {
+    file "test/parse.test.ts" {
+        add { test('parses an unquoted url after a comma', …) }
+    }
+}
+
+step "A new parser test checks that `foo,url (bar(baz);qux)` stays one declaration value. The space keeps `url (` a plain function, so its nested brackets and `;` are not cut at the first `)`." {
+    file "test/parse.test.ts" {
+        add { test('keeps a space-separated url after a comma as a function', …) }
+    }
+}
+
+step "A new tokenizer test checks that `,url(/*\\))` and `,URL(/*\\))` give a word and then one `brackets` token. The escaped `)` does not end that token." {
+    file "test/tokenize.test.js" {
+        add { test('tokenizes urls after a comma', …) }
+    }
+}
+
+step "Two new tokenizer tests check that a space or a comment between `,url` and `(` gives separate bracket and word tokens. Both inputs end with `(b(c))`." {
+    file "test/tokenize.test.js" {
+        add { test('does not tokenize a space-separated url after a comma as a url', …) }
+        add { test('does not tokenize a comment-separated url after a comma as a url', …) }
+    }
+}

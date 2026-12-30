@@ -1,0 +1,108 @@
+step "`remove_unused_docs_src` now treats all variants of a snippet as one snippet. When the docs include one variant, the command keeps every variant of it." {
+    file "scripts/docs.py" {
+        in fn remove_unused_docs_src {
+            step "A key is the path under `docs_src` with the variant suffix removed from each part. The suffix is an optional `_non_an` or `_an`, then an optional `_py` with digits, at the end of the part. Thus `tutorial001_an_py310` and `tutorial001_py314` share a key, but `tutorial001_extra` has its own." {
+                add { variant_suffix = re.compile(…) } before { used_package_dirs: set[Path] = set() }
+                add fn variant_key before { used_package_dirs: set[Path] = set() }
+                add { file_keys = { … } } before { used_package_dirs: set[Path] = set() }
+            }
+            step "A key is used when the docs text contains the path of at least one existing file with that key. An included path that does not exist on disk no longer keeps its counterpart." {
+                replace {
+                    # Collect all docs .md content referencing docs_src
+                    all_docs_content = ""
+                    for md_file in $files:
+                        all_docs_content += $text
+                } => {
+                    all_docs_content = "\n".join($text for md_file in $files)
+                }
+                add { used_files = { … } } before { used_package_dirs: set[Path] = set() }
+            }
+            step "The removal loop skips a file when its key is used. It still never unlinks an `__init__.py` file itself." {
+                replace { for py_file in sorted(docs_src_path.rglob("*.py")): $..body } => { for py_file, key in sorted(file_keys.items()): $..body }
+                replace {
+                    if $init:
+                        continue
+                    # Build the relative path as it appears in includes (e.g. docs_src/first_steps/tutorial001.py)
+                    rel_path = str(py_file)
+                    if rel_path in all_docs_content:
+                        continue
+                } => {
+                    if $init or key in used_files:
+                        continue
+                }
+            }
+            step "The search for an `_an` counterpart goes away. It did not pair `_non_an` files or different Python versions. For names with a version suffix, it could insert `_an` correctly only before `_py39` and `_py310`. It also took `_an` from the middle of a name, so `tutorial_another` became `tutorialother`." {
+                remove { counterpart_found = False … if not counterpart_found: … }
+                remove { if counterpart_found: continue }
+            }
+        }
+    }
+}
+
+step "When the docs include a file of a package example, the command keeps the whole package in all its variants." {
+    file "scripts/docs.py" {
+        in fn remove_unused_docs_src {
+            step "The package root is now the first directory whose key is `app` with optional digits, or starts with `tutorial` and digits. Before, the root was always the second level under `docs_src`. Thus a used package in a nested topic, such as `subcommands/nested/tutorial001`, no longer keeps its unused siblings. Directories with other names no longer count as packages." {
+                add fn package_key before { used_package_dirs: set[Path] = set() }
+            }
+            step "Any used file inside a package marks the package as used. This now includes `__init__.py` and files whose names start with `tutorial`, which the old loop skipped." {
+                replace {
+                    # Build a set of directory-based package roots (e.g. docs_src/bigger_applications/app_py39)
+                    # where at least one file is referenced in docs. All files in these directories
+                    # should be kept since they may be internally imported by the referenced files.
+                    used_package_dirs: set[Path] = set()
+                } => {
+                    # Keep entire referenced packages, including their variants and modules
+                    # imported by the referenced file, without keeping unrelated tutorial packages.
+                    used_package_dirs = {
+                        package for key in used_files if (package := package_key(key[:-1])) is not None
+                    }
+                }
+                remove { for py_file in docs_src_path.rglob("*.py"): … }
+            }
+            step "The removal loop keeps each file of a used package. The comparison uses keys, so a module that exists only in `app02_an_py310` stays when the docs include only `app02_py310/main.py`." {
+                replace {
+                    # If this file is inside a directory-based package where any sibling is
+                    # referenced, keep it (it's likely imported internally).
+                    parts = py_file.relative_to(docs_src_path).parts
+                    if len(parts) > 2:
+                        package_root = docs_src_path / parts[0] / parts[1]
+                        if package_root in used_package_dirs:
+                            continue
+                } => {
+                    if package_key(key[:-1]) in used_package_dirs:
+                        continue
+                }
+            }
+            step "The docstring now says that variants and supporting package files stay." {
+                doc fn remove_unused_docs_src
+            }
+        }
+    }
+}
+
+step "The directory cleanup now skips every directory inside a used package. Before, it deleted a subpackage that held only `__init__.py`, even when the docs used the package. Outside used packages, it still deletes empty and init-only directories." {
+    file "scripts/docs.py" {
+        in fn remove_unused_docs_src {
+            comment "Clean up directories that are empty" => "# Preserve init-only subpackages inside used packages, and clean up unused ones."
+            add { key = variant_key(dir_path.relative_to(docs_src_path)) }
+            add { if package_key(key) in used_package_dirs: continue }
+        }
+    }
+}
+
+step "New tests run `remove_unused_docs_src` in a temporary directory with one docs page that includes one file. They compare the `.py` files that remain with the exact expected set." {
+    step "Two helpers write the example files and the docs page with its `{* path *}` include." {
+        add file "tests/test_docs_cleanup.py"
+        file "tests/test_docs_cleanup.py" {
+            add fn create_files
+            add fn include_file
+        }
+    }
+    step "`test_keep_file_variants` includes the first or the second name of each group and expects all names of the group to stay. The groups mix `_an`, `_non_an`, and Python versions, and one group uses `tutorial_another`. `tutorial002.py` and `tutorial001_extra.py` must go. Each case runs in a flat topic and in a nested topic." {
+        file "tests/test_docs_cleanup.py" { add fn test_keep_file_variants }
+    }
+    step "`test_keep_entire_variant_packages` includes `main.py`, `users/items.py`, or `__init__.py` of one package variant. It expects every file of all variants to stay, including an init-only subpackage and a module that only one variant has. The directory of an unused sibling package must not exist after the run." {
+        file "tests/test_docs_cleanup.py" { add fn test_keep_entire_variant_packages }
+    }
+}

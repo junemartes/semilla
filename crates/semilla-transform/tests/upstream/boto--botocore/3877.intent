@@ -1,0 +1,168 @@
+step "Cache the parts of the User-Agent header that do not depend on the request. Before, each `to_string()` call built and sanitized every component again. Now a `UserAgentString` object keeps these parts across calls and requests, until a compared input changes. For the same inputs, the header has the same components in the same order." {
+    file "botocore/useragent.py" {
+        step "Move the default `modify_components` to a function of its own, `_default_modify_components`. `modify_components` still names it when the import of `botocore.customizations.useragent` fails. The separate name lets `to_string()` detect a customized function by identity." {
+            move { def modify_components(components): … } to after { class RawStringUserAgentComponent: … } {
+                rename modify_components => _default_modify_components
+                move comment "Default implementation that returns" to before { return components }
+            }
+            add { modify_components = _default_modify_components }
+        }
+        step "Add the cache entry and the places that store and reset it." {
+            step "`_render_components` joins the component strings with spaces and leaves out empty strings. It calls `to_string()` once for each component." {
+                add fn _render_components before { class UserAgentString: … }
+            }
+            step "`_StaticUserAgentParts` holds the compared input values and the text built from them. `legacy` is the full header when a `Config.user_agent` override applies, else `None`. `prefix` and `suffix` are the text before and after the features component." {
+                add class _StaticUserAgentParts before { class UserAgentString: … }
+            }
+            step "A new object starts with an empty cache. `with_client_config()` empties the cache of the copy, so the copy does not start with the entry of its parent." {
+                in fn __init__ in class UserAgentString {
+                    add { self._static_parts = None }
+                }
+                in fn with_client_config {
+                    add { cp._static_parts = None }
+                }
+            }
+        }
+        step "Split `to_string()` into a cached path and an uncached path." {
+            step "`to_string()` takes the uncached path only when `modify_components` is not the default function. On the cached path it returns `legacy` when that is set. Otherwise it builds the features component and puts it between `prefix` and `suffix`." {
+                doc fn to_string in class UserAgentString
+                in fn to_string in class UserAgentString {
+                    add {
+                        if modify_components is not _default_modify_components:
+                            …
+                        static_parts = self._get_static_parts()
+                        …
+                        features = […]
+                        …
+                        return ' '.join(part for part in parts if part)
+                    } after {
+                        """
+                        Build User-Agent header string from the object's properties.
+                        """
+                    }
+                }
+            }
+            step "The old body of `to_string()` becomes `_build_uncached_ua_string()`. A customized `modify_components` still receives every component on each call, in the old order." {
+                add {
+                    def _build_uncached_ua_string(self):
+                        """
+                        Build User-Agent header string without the cache.
+
+                        Used when ``modify_components`` is customized, so it receives every
+                        component on each call.
+                        """
+                        $..body
+                } {
+                    move {
+                        config_ua_override = None
+                        …
+                        return ' '.join([comp.to_string() for comp in components if comp.to_string()])
+                    } to $body {
+                        step "It gets the components around the features from `_build_static_components()`." {
+                            add { before_features, after_features = self._build_static_components() } before { components = [ … ] }
+                            add { *before_features } before { *self._build_feature_metadata() }
+                            add { *after_features } after { *self._build_feature_metadata() }
+                        }
+                        step "It calls `_get_config_ua_override()` in place of the inline lookup of the `Config.user_agent` override. An override still skips `modify_components`." {
+                            replace { config_ua_override = None } => { config_ua_override = self._get_config_ua_override() }
+                            remove { if self._client_config: … }
+                        }
+                    }
+                }
+            }
+            step "`_get_config_ua_override()` takes the lookup of the `Config.user_agent` override, which both paths use. `_supplied_user_agent` still wins when the config has that attribute, even if its value is `None`. Without a client config, the result is still `None`." {
+                add {
+                    def _get_config_ua_override(self):
+                        …
+                        if not self._client_config:
+                            return None
+                        $..lookup
+                } {
+                    move {
+                        if hasattr(self._client_config, '_supplied_user_agent'):
+                            …
+                        else:
+                            …
+                    } to $lookup {
+                        replace {
+                            if $c:
+                                config_ua_override = $a
+                            else:
+                                config_ua_override = $b
+                        } => {
+                            if $c:
+                                return $a
+                            return $b
+                        }
+                    }
+                }
+            }
+            step "The component list splits at the features component. `_build_static_components()` returns the SDK to execution environment components as one list. It returns the config, app ID, and extra components as a second list." {
+                add {
+                    def _build_static_components(self):
+                        …
+                        before_features = [$..head]
+                        after_features = [$..tail]
+                        return before_features, after_features
+                } {
+                    move { *self._build_sdk_metadata(), … *self._build_execution_env_metadata() } to $head
+                    move { *self._build_config_metadata(), … *self._build_extra() } to $tail
+                }
+            }
+        }
+        step "Rebuild the cached parts when a compared input changes." {
+            step "`_static_inputs()` returns the values to compare: the session name, version, and extra, plus values of the client config. With a `Config.user_agent` override, the config values are only the override and `user_agent_extra`. Otherwise they are `user_agent_extra`, `user_agent_appid`, and, if `retries` is set, the retry mode and `endpoint_discovery_enabled`. The platform, Python, execution environment, and CRT values are not compared, so a later change to those attributes no longer reaches a cached header." {
+                add fn _static_inputs
+            }
+            step "`_get_static_parts()` collects the inputs on each call and rebuilds the parts when there is no entry or an input differs. It uses no lock. If an input changes during the build, it returns the new parts for this call but does not store them." {
+                add fn _get_static_parts
+            }
+            step "`_build_static_parts()` fills `legacy` when an override exists and leaves `prefix` and `suffix` empty. Without an override, it renders the two component lists into `prefix` and `suffix`." {
+                add fn _build_static_parts
+            }
+        }
+    }
+}
+step "Test that the cache keeps the header correct when features, settings, or `modify_components` change." {
+    file "tests/unit/test_useragent.py" {
+        step "`unmodified_components` is now the default function of the module, not a local function with the same body. Tests that patch it in therefore take the cached path. The old local function would count as a customization." {
+            replace { def unmodified_components(components): return components } => { unmodified_components = botocore.useragent._default_modify_components }
+        }
+        step "Import the names that the new tests use." {
+            add { import threading }
+            replace { from botocore.context import $name } => { from botocore.context import (ClientContext, $name, start_as_current_context,) }
+            in use botocore.useragent { add { RawStringUserAgentComponent } }
+        }
+        step "Add two helpers. `_create_user_agent_string` builds an object with fixed platform values. `_split_feature_field` returns the `m/` values as a set, apart from the other fields, because the order of the features is not fixed." {
+            add fn _create_user_agent_string
+            add fn _split_feature_field
+        }
+        step "Register two more features between three calls. Each header must contain the features registered so far, and the other fields must stay equal. The cache entry must stay the same object, and each header must equal the uncached result." {
+            add fn test_cached_user_agent_reads_request_features_on_each_call
+        }
+        step "Set `_supplied_user_agent` after the first header, as client creation sets it after `with_client_config()`. The value `None` must give the standard header instead of the `Config.user_agent` text. A later custom value must replace the header again." {
+            add fn test_supplied_user_agent_set_after_with_client_config
+        }
+        step "Make a copy from a parent that already has a cache entry. The copy must start with no entry and show only its own app ID. The header of the parent must not change." {
+            add fn test_with_client_config_copy_builds_its_own_cache
+        }
+        step "Change one compared input after the first header, in seven cases. The cases include a change of the retry mode inside the same `retries` dict. The next header must contain the new field and equal the uncached result." {
+            add fn test_change_after_first_render_updates_user_agent
+        }
+        step "Patch in a custom `modify_components`. It must run on both calls and receive the current features, and the cache must stay empty. After the patch ends, the next call must fill the cache. A second test checks that the uncached path works without a client config." {
+            add fn test_custom_modify_components_bypasses_cache
+            add fn test_custom_modify_components_without_client_config
+        }
+        step "Eight threads share one object with an empty cache, and each registers a different feature in its own context. Each of the 200 headers per thread must contain only the client feature and the feature of that thread. All other fields must match." {
+            add fn test_concurrent_renders_use_their_own_request_features
+        }
+    }
+    step "Send two S3 requests with one client and change `user_agent_extra` and `user_agent_appid` on `client.meta.config` between them. The first header must not contain the new values. The second must contain the new app ID and end with the new extra." {
+        file "tests/functional/test_useragent.py" {
+            add fn test_user_agent_reflects_config_changes_between_requests
+        }
+    }
+}
+step "Announce the change in the release notes as an enhancement in the category `UserAgent`." {
+    add file ".changes/next-release/enhancement-UserAgent-8015.json"
+}

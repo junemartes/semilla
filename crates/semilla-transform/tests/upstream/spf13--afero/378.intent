@@ -1,0 +1,8 @@
+step "`File.ReadAt` in sftpfs now passes the buffer and offset to the open SFTP file and returns its count and error. Before, it read nothing and returned `0, nil` for each call. The `TODO` comment above the method goes away." {
+    file "sftpfs/file.go" {
+        in fn ReadAt {
+            replace { return 0, nil } => { return f.fd.ReadAt(b, off) }
+        }
+        doc fn ReadAt
+    }
+}

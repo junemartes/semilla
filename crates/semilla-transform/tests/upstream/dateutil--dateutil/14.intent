@@ -1,0 +1,23 @@
+step "Only `None` now means an omitted `bymonth` in `rrule()`. `bymonth=0`, which added no filter before, now rejects every date. With `YEARLY` and a weekday such as `FR(+1)`, `bymonth=0` now raises `ValueError` during iteration. An empty sequence is now stored as `()` and still filters nothing." {
+    file "dateutil/rrule.py" {
+        in fn __init__ in class rrule {
+            replace { not bymonth } => { bymonth is None }
+        }
+    }
+}
+
+step "Only `None` now means an omitted `byyearday` in `rrule()`. `byyearday=0`, which added no filter before, now rejects every date. Iteration then yields nothing but runs to year 9999, because `until` is checked only against matching dates. An empty sequence is now stored as `()` and still filters nothing." {
+    file "dateutil/rrule.py" {
+        in fn __init__ in class rrule {
+            replace { not byyearday } => { byyearday is None }
+        }
+    }
+}
+
+step "Only `None` now means an omitted `bymonthday` in `rrule()`. `bymonthday=0`, which added no filter before, now rejects every date. Iteration then yields nothing but runs to year 9999, even when `until` is set. An empty sequence gives two empty tuples, as before." {
+    file "dateutil/rrule.py" {
+        in fn __init__ in class rrule {
+            replace { not bymonthday } => { bymonthday is None }
+        }
+    }
+}

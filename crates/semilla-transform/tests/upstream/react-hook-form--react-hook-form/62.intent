@@ -1,0 +1,131 @@
+step "`useForm` no longer declares `UseFormFunctions<Data>` as its return type. TypeScript now infers the public types from the returned functions." {
+    step "The hook drops the return annotation. It returns `watch`, `setError`, `setValue` and `triggerValidation` without casts." {
+        file "src/index.ts" {
+            in fn useForm { remove { : UseFormFunctions<Data> } }
+            replace { watch: watch as WatchFunction<Data> } => { watch }
+            replace { setError: setError as SetErrorFunction<Data> } => { setError }
+            replace { setValue: setValue as SetValueFunction<Data> } => { setValue }
+            replace { triggerValidation: triggerValidation as ValidateFunction<Data> } => { triggerValidation }
+        }
+    }
+    step "`types.ts` removes the hand-written function types and `UseFormFunctions`. Callers lose the three `watch` overloads. `watch` now accepts any string name and returns `any`, because `FieldValue` is `any`. Its `defaultValue` now has the type `string | Partial<Data>`, not the type of the watched field." {
+        file "src/types.ts" {
+            remove type RegisterFunction
+            remove type WatchFunction
+            remove type SetValueFunction
+            remove type SetErrorFunction
+            remove type ValidateFunction
+            remove interface UseFormFunctions
+        }
+        file "src/index.ts" {
+            in use "./types" {
+                remove { UseFormFunctions }
+                remove { WatchFunction }
+                remove { SetValueFunction }
+                remove { SetErrorFunction }
+                remove { ValidateFunction }
+            }
+        }
+    }
+}
+
+step "The `name` of `setValue` and `setError` changes from `Extract<keyof Data, string>` to `Extract<Name, string>`. Callers saw plain `Name` in the removed public types." {
+    file "src/index.ts" {
+        in let setValue { replace { name: Extract<keyof Data, string> } => { name: Extract<Name, string> } }
+        in let setError { replace { name: Extract<keyof Data, string> } => { name: Extract<Name, string> } }
+    }
+}
+
+step "`triggerValidation` now types `value` as `Data[Name]` instead of `FieldValue`. Its `name` does not use `Name`, so the type does not tie `value` to that field." {
+    file "src/index.ts" {
+        in let triggerValidation { replace { value?: FieldValue } => { value?: Data[Name] } }
+    }
+}
+
+step "`handleSubmit` now declares precise types for its callback and event. Callers got `any` from the removed interface and now get `(e: React.SyntheticEvent) => Promise<void>`." {
+    step "`types.ts` exports `OnSubmit<Data>`, and `index.ts` imports it." {
+        file "src/types.ts" {
+            replace { type OnSubmit<Data extends DataType> = $t; } => { export type OnSubmit<Data extends DataType> = $t; }
+        }
+        file "src/index.ts" {
+            in use "./types" { add { OnSubmit } after { VoidFunction } }
+        }
+    }
+    step "The callback type changes from `(Object, e) => void` to `OnSubmit<Data>`, and the `Function` return annotation goes. The event parameter gets the type `React.SyntheticEvent`." {
+        file "src/index.ts" {
+            in let handleSubmit {
+                replace { (callback: (Object, e) => void): Function => $b } => { (callback: OnSubmit<Data>) => $b }
+                replace { async (e): Promise<void> => { $..c } } => { async (e: React.SyntheticEvent): Promise<void> => { $..c } }
+            }
+        }
+    }
+}
+
+step "`register` gets the parameter names of the removed `RegisterFunction` type. Its runtime behavior stays the same." {
+    step "`data` becomes `refOrValidateRule` and `rules` becomes `validateRule`. The first parameter type lists the same two types in the other order." {
+        file "src/index.ts" {
+            in fn register {
+                rename local data => refOrValidateRule
+                rename local rules => validateRule
+                replace { Ref | RegisterInput } => { RegisterInput | Ref }
+            }
+        }
+    }
+    step "The returned ref callback now types its argument as `Ref`. A new TODO comment asks if `React.Ref` can type it." {
+        file "src/index.ts" {
+            in fn register { replace { (ref): void => $b } => { (ref: Ref): void => $b } }
+            add comment "// TODO - can this be typed toward the React.Ref type?" before { function register … }
+        }
+    }
+}
+
+step "`getFieldsValues` and `getValues` no longer add `| {}` to their declared return type. The public type of `getValues` stays the same, because the removed interface already omitted `| {}`." {
+    file "src/logic/getFieldsValues.ts" {
+        in fn getFieldsValues { replace { : { [key: string]: FieldValue } | {} } => { : { [key: string]: FieldValue } } }
+    }
+    file "src/index.ts" {
+        in let getValues { replace { (): { [key: string]: FieldValue } | {} => $b } => { (): { [key: string]: FieldValue } => $b } }
+    }
+}
+
+step "`getFieldsValues` fixes the spelling of its parameter `filedName` to `fieldName`." {
+    file "src/logic/getFieldsValues.ts" {
+        rename local filedName => fieldName
+    }
+}
+
+step "These import moves in `index.ts` change order only, for the modules and the names in the braces." {
+    file "src/index.ts" {
+        step "The names from `react` get alphabetical order." {
+            replace { import { useRef, useState, useEffect } from 'react'; } => { import { useEffect, useRef, useState } from 'react'; }
+        }
+        step "Three `logic` imports move above `getFieldsValues`, and `shouldUpdateWithError` moves above `validateField`." {
+            move { import attachEventListeners … ; } to before { import getFieldsValues … ; }
+            move { import combineFieldValues … ; } to before { import getFieldsValues … ; }
+            move { import findRemovedFieldAndRemoveListener … ; } to before { import getFieldsValues … ; }
+            move { import shouldUpdateWithError … ; } to before { import validateField … ; }
+        }
+        step "The `utils` imports move below the `./types` import in alphabetical path order." {
+            move { import filterUndefinedErrors … ; } to before { import isCheckBoxInput … ; }
+            move { import isEmptyObject … ; } to after { import isCheckBoxInput … ; }
+            move { import isRadioInput from './utils/isRadioInput'; } to after { import isCheckBoxInput … ; }
+            move { import onDomRemove from './utils/onDomRemove'; } to after { import isCheckBoxInput … ; }
+            move { import modeChecker from './utils/validationModeChecker'; } to after { import isCheckBoxInput … ; }
+            move { import warnMissingRef … ; } to after { import isCheckBoxInput … ; }
+        }
+        step "The names inside the `./types` braces get a new order." {
+            in use "./types" {
+                move { DataType } to before { Field }
+                move { ErrorMessages } to before { Field }
+                move { FieldsObject } to before { Ref }
+                move { FieldValue } to before { Ref }
+                move { Props } to before { Ref }
+                move { RegisterInput } to after { Ref }
+            }
+        }
+    }
+}
+
+step "The project adds a VS Code setting that formats each file on save. Most of the other line changes in `index.ts` are Prettier line wraps with no effect on behavior." {
+    add file ".vscode/settings.json"
+}

@@ -1,0 +1,100 @@
+step "Add the public encoder parameter `BROTLI_PARAM_HASHER_OPT`, number 13, that selects hasher H59 in place of H58. The default is off, so an encoder that does not set it keeps its hasher." {
+    step "Declare the parameter after `BROTLI_PARAM_SIMD_HASHER`. Its comment calls H59 an optimized hasher, but this change gives H59 the same algorithm as H58." {
+        file "c/include/brotli/encode.h" {
+            add { BROTLI_PARAM_HASHER_OPT = 13 } after { BROTLI_PARAM_SIMD_HASHER = 12 }
+        }
+    }
+    step "Store the choice in the new field `hasher_opt`. `BrotliEncoderInitParams` sets it to `BROTLI_FALSE`." {
+        file "c/enc/params.h" {
+            in struct BrotliEncoderParams { add { BROTLI_BOOL hasher_opt; } }
+        }
+        file "c/enc/encode.c" {
+            in fn BrotliEncoderInitParams { add { params->hasher_opt = BROTLI_FALSE; } }
+        }
+    }
+    step "`BrotliEncoderSetParameter` accepts only 0 and 1 for the parameter. For any other value it returns `BROTLI_FALSE` and leaves the field as it was. Before, it rejected parameter 13 as unknown." {
+        file "c/enc/encode.c" {
+            in fn BrotliEncoderSetParameter { add { case BROTLI_PARAM_HASHER_OPT: … } }
+        }
+    }
+    step "Add the parameter to the manual page `encode.h.3`, with the text of the header comment." {
+        file "docs/encode.h.3" changed {
+            insert ".TP\n\\fB\\fIBROTLI_PARAM_HASHER_OPT \\fP\\fP\nEngage optimized hasher\\&. When enabled (1), engages H59 instead of H58\\&. \n" before ".SS \"enum \\fBBrotliEncoderSimdHasher\\fP\"\n\n.PP\n"
+        }
+    }
+}
+
+step "`ChooseHasher` selects type 59 in place of 58 when `hasher_opt` is set. Where the encoder does not choose H58, the option silently has no effect. Examples are builds without SIMD hashers, qualities outside 5 to 7, and windows of 16 bits or less. Large inputs that select H68 also ignore it." {
+    file "c/enc/quality.h" {
+        step "Make the choice only where the SIMD hasher is in use. When `ShouldUseSimdHasher` is false, the type is still 5, also with `hasher_opt` set." {
+            in fn ChooseHasher {
+                replace { 58 } => { (params->hasher_opt ? 59 : 58) }
+            }
+        }
+        step "List h59 in the hasher table for qualities 5, 6, and 7, with the bucket bits and source length of h58. The table does not say that h59 needs the new parameter." {
+            text "- q05: h68" => "- q05: h59 (longest_match_simd_opt), b14, l4\n   - q05: h68"
+            text "- q06: h68" => "- q06: h59 (longest_match_simd_opt), b14, l4\n   - q06: h68"
+            text "- q07: h68" => "- q07: h59 (longest_match_simd_opt), b15, l4\n   - q07: h68"
+        }
+    }
+}
+
+step "Define hasher H59 in builds that have SIMD hashers. H59 uses the same hash table code and the same search loop as H58, so the option does not change the compressed output." {
+    step "Instantiate `hash_longest_match_simd_inc.h` a second time, with the name H59." {
+        file "c/enc/hash.h" {
+            add {
+                #define HASHER() H59
+                #include "hash_longest_match_simd_inc.h"
+                #undef HASHER
+            } before {
+                #define HASHER() H68
+            }
+        }
+    }
+    step "Add 59 to `FOR_SIMPLE_HASHERS`. The hasher union and each `switch` made from this list, such as setup and allocation, now cover H59." {
+        file "c/enc/hash.h" {
+            replace { H(58) H(68) } => { H(58) H(59) H(68) }
+        }
+    }
+}
+
+step "Give H59 its own file for the search loop, `backward_references_inc_opt.h`. The file is an exact copy of `backward_references_inc.h`, so H59 finds the same references as H58." {
+    step "Copy `CreateBackwardReferences` with no edit. Later edits to one loop do not reach the other." {
+        file "c/enc/backward_references_inc.h" {
+            copy fn EXPORT_FN to EXPORT_FN in file "c/enc/backward_references_inc_opt.h" {
+                add comment "/* NOLINT(build/header_guard) */\n/* Copyright 2013 Google Inc. All Rights Reserved.\n\n   Distributed under MIT license.\n   See file LICENSE for detail or copy at https://opensource.org/licenses/MIT\n*/\n\n/* template parameters: EXPORT_FN, FN */" before { static BROTLI_NOINLINE void EXPORT_FN(CreateBackwardReferences)(…) { … } }
+            }
+        }
+        add file "c/enc/backward_references_inc_opt.h"
+    }
+    step "Build the loop for H59 two times: without and with compound dictionary support." {
+        file "c/enc/backward_references.c" {
+            rewrite {
+                #define HASHER() H68
+            } => {
+                #define HASHER() H59
+                /* NOLINTNEXTLINE(build/include) */
+                #include "backward_references_inc_opt.h"
+                #undef HASHER
+                #define HASHER() H68
+            }
+        }
+    }
+    step "`BrotliCreateBackwardReferences` calls the H59 loop for type 59 when a compound dictionary is attached. The `switch` for the other case gets type 59 from the hasher list." {
+        file "c/enc/backward_references.c" {
+            in fn BrotliCreateBackwardReferences {
+                replace {
+                    CASE_(58)
+                } => {
+                    CASE_(58)
+                    CASE_(59)
+                }
+            }
+        }
+    }
+    step "Add the new header to the file list of the Python extension in `setup.py`." {
+        file "setup.py" {
+            add { "c/enc/backward_references_inc_opt.h" }
+        }
+    }
+}

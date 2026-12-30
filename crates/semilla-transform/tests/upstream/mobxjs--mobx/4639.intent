@@ -1,0 +1,92 @@
+step "The 2022.3 `@computed` decorator no longer creates a `ComputedValue` for each decorated getter during construction. It stores a factory, and the first read or the first `getAtom` lookup creates the `ComputedValue`. An instance thus never allocates one for a getter that nobody uses. The `makeObservable` path through `defineComputedProperty_` still creates it eagerly." {
+    step "The initializer of the decorator now puts a factory into `adm.lazyComputedKeys_` under the getter name. Before, it put a finished `ComputedValue` into `adm.values_`. Each instance still pays for one `Map` and one closure per decorated getter." {
+        file "packages/mobx/src/types/computedannotation.ts" {
+            in fn decorate_20223_ {
+                step "The code that builds the options moves into the factory. The options keep the same getter, decorator options, and default debug name." {
+                    add comment "// Defer ComputedValue creation until first access — avoids allocating\n// ComputedValues for getters that are never read on a given instance.\n// The factory is materialised by ObservableObjectAdministration on demand." before { addInitializer(…) }
+                    wrap { const options = { … }; options.name ||= …; adm.values_.set(…) } => {
+                        ;(adm.lazyComputedKeys_ ??= new Map()).set(key, () => { … })
+                    }
+                }
+                step "The factory returns the `ComputedValue` and does not store it. The caller stores it in `values_`." {
+                    replace { adm.values_.set(key, $cv) } => { return $cv }
+                }
+                step "The context of the `ComputedValue` is still the instance. The initializer now captures it in `target`." {
+                    add { const target = this }
+                    replace { context: this } => { context: target }
+                }
+            }
+        }
+    }
+    step "`ObservableObjectAdministration` gets the map of factories and the method that uses it. The map stays `undefined` on an object with no 2022.3 `@computed` getter." {
+        file "packages/mobx/src/types/observableobject.ts" {
+            add { lazyComputedKeys_: undefined | Map<PropertyKey, () => ComputedValue<any>> }
+            step "`materializeLazyComputed_` removes the factory of the key, runs it, and stores the result in `values_`. It returns the new `ComputedValue`, or `undefined` when the key has no factory. It does not run the getter." {
+                add fn materializeLazyComputed_
+            }
+        }
+    }
+    step "A read creates the `ComputedValue` only when `values_` has no entry for the key, so an existing entry wins over a factory. This breaks an override if the base constructor reads a `@computed` getter that the subclass decorates again. The entry of the base class then stays, and later reads run the base getter. Before, the subclass initializer replaced that entry." {
+        file "packages/mobx/src/types/observableobject.ts" {
+            in fn getObservablePropValue_ {
+                move { $observable!.get() } => { observable!.get() } to let observable
+                replace { this.values_.get(key) } => { this.values_.get(key) ?? this.materializeLazyComputed_(key) }
+            }
+        }
+    }
+    step "`setObservablePropValue_` uses the same fallback, so a lazy key reaches the branch that calls `ComputedValue.set`. A normal assignment to a decorated getter does not come here, because the decorator replaces only the getter." {
+        file "packages/mobx/src/types/observableobject.ts" {
+            in fn setObservablePropValue_ {
+                replace { this.values_.get(key) } => { this.values_.get(key) ?? this.materializeLazyComputed_(key) }
+            }
+        }
+    }
+    step "`getAtom(object, property)` creates the `ComputedValue` of a lazy key before it reports a missing property. `observe(object, key, …)` thus still works before the first read of the getter. Without this fallback, `getAtom` would stop with error 27." {
+        file "packages/mobx/src/types/type-utils.ts" {
+            in fn getAtom {
+                move { $adm.values_ } => { adm.values_ } to let adm
+                replace { const observable = $r.get(property) } => { const observable = $r.get(property) ?? adm.materializeLazyComputed_(property) }
+            }
+        }
+    }
+    step "`isObservableProp` still returns `true` before the first read, because it also accepts a key that has only a factory. This check does not create the `ComputedValue`. `isComputedProp` did not get this check and still looks only in `values_`. It now returns `false` for a decorated getter until the `ComputedValue` exists, but before it returned `true`." {
+        file "packages/mobx/src/api/isobservable.ts" {
+            in fn _isObservable {
+                move { $adm.values_ } => { adm.values_ } to let adm
+                replace { return $r.has(property) } => { return $r.has(property) || !!adm.lazyComputedKeys_?.has(property) }
+            }
+        }
+    }
+}
+
+step "Two new tests cover the lazy decorator. They do not cover `isComputedProp` or a getter that a subclass overrides." {
+    file "packages/mobx/__tests__/decorators_20223/stage3-decorators.ts" {
+        step "The first test constructs an object with two `@computed` getters. `isObservableProp` is `true` for both while `values_` has neither. A read of `used` returns 9 and moves only that key from `lazyComputedKeys_` to `values_`. The getter `unused` never runs." {
+            in use "../../src/internal" { add { $$mobx } }
+            add { test("4616 - @computed decorator should be lazy", …) }
+        }
+        step "The second test calls `observe` on `total` before any read. A change of `price` from 3 to 4 must then give exactly one event with the value 8." {
+            add { test("4616 - observe on @computed before first read materialises it", …) }
+        }
+    }
+}
+
+step "A new benchmark measures the decorator on 50,000 instances with 10 `@computed` getters each. It reads one getter per instance. It only prints numbers, so a slower result does not make it fail." {
+    step "The script loads `dist/mobx.cjs.development.js`, so it needs a build first. After one warmup run, it prints three timed runs and their average. Each run measures construction heap, construction time, first-read time, and the time of five rounds of repeated reads. Without `--expose-gc`, `forceGc` does nothing." {
+        add file "packages/mobx/__tests__/perf/lazy-computed-decorator.ts"
+    }
+    step "A separate TypeScript configuration compiles only this script, with `experimentalDecorators` off and ES2022 as target. The output goes to `__tests__/perf/compiled`, which Git now ignores." {
+        add file "packages/mobx/__tests__/perf/tsconfig.decorator.json"
+        file "packages/mobx/.gitignore" changed { insert "\n__tests__/perf/compiled" at end }
+    }
+    step "The new script `perf-decorator` compiles the benchmark and runs it with `--expose-gc`. `test:performance` now also runs it, after the proxy and legacy benchmarks succeed." {
+        file "packages/mobx/package.json" changed {
+            insert "        \"perf-decorator\": \"tsc -p ./__tests__/perf/tsconfig.decorator.json && node --expose-gc ./__tests__/perf/compiled/lazy-computed-decorator.js\",\n" before "        \"test:performance\""
+            insert " && npm run perf-decorator" after "npm run perf -- proxy && npm run perf -- legacy"
+        }
+    }
+}
+
+step "The changeset announces a minor release of `mobx` with the lazy decorator. It claims about 50 % less construction heap and about 25 % less construction time on the benchmark shape. It names only the first read as the trigger, but `observe` before a read also creates the `ComputedValue`." {
+    add file ".changeset/lazy-computed-decorator.md"
+}

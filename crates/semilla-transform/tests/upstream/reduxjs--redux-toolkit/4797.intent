@@ -1,0 +1,26 @@
+step "Type the root-level infinite query hooks that the React module already creates at runtime. Before, the API type did not declare `use<Endpoint>InfiniteQuery`. Runtime behavior does not change." {
+    file "packages/toolkit/src/query/react/namedHooks.ts" {
+        step "Each infinite query endpoint gets a `use<Endpoint>InfiniteQuery` key, with the first letter of the endpoint name capitalized. Its type is `UseInfiniteQuery` for that endpoint definition. Other endpoint types get no such key." {
+            in use "@reduxjs/toolkit/query" { add { InfiniteQueryDefinition } }
+            in use "./buildHooks" { add { UseInfiniteQuery } }
+            add type InfiniteQueryHookNames
+        }
+        step "`HooksWithUniqueNames` now includes these keys, so the API object type of the React module exposes them." {
+            in type HooksWithUniqueNames {
+                replace { $queryHooks & MutationHookNames<Definitions> } => { $queryHooks & InfiniteQueryHookNames<Definitions> & MutationHookNames<Definitions> }
+            }
+        }
+    }
+}
+
+step "The type test now checks that `pokemonApi.useGetInfinitePokemonInfiniteQuery` is a function type. It does not check the parameters or the result of the hook." {
+    file "packages/toolkit/src/query/tests/infiniteQueries.test-d.ts" {
+        add { expectTypeOf(pokemonApi.useGetInfinitePokemonInfiniteQuery).toBeFunction() }
+    }
+}
+
+step "The `PokemonList` test component now calls the root-level `api.useGetInfinitePokemonInfiniteQuery`. Before, it called `useInfiniteQuery` on the `getInfinitePokemon` endpoint. The arguments stay the same." {
+    file "packages/toolkit/src/query/tests/buildHooks.test.tsx" {
+        replace { api.endpoints.getInfinitePokemon.useInfiniteQuery } => { api.useGetInfinitePokemonInfiniteQuery }
+    }
+}

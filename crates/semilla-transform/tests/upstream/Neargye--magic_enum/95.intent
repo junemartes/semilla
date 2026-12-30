@@ -1,0 +1,538 @@
+step "Accept non-ASCII bytes in enumerator names when `MAGIC_ENUM_ENABLE_NONASCII` is defined. Without the macro, `pretty_name` works as before: a name that ends in a non-ASCII character, such as `日本語`, becomes empty. The library then treats that enumerator as if it did not exist. A name with an ASCII end loses its start: `größe` becomes `e`." {
+    file "include/magic_enum.hpp" {
+        in fn pretty_name {
+            step "The backward scan for the start of the name no longer stops at a byte with the high bit set. The scan checks single bytes and does not validate UTF-8." {
+                replace { $ascii || (name[i - 1] == '_') } => {
+                    $ascii ||
+                    #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                    (name[i - 1] & 0x80) ||
+                    #endif
+                    (name[i - 1] == '_')
+                }
+            }
+            step "The check of the first character also accepts such a byte. Without this second change, a name that starts with a non-ASCII character would still be rejected as invalid." {
+                replace { $ascii || (name.front() == '_') } => {
+                    $ascii ||
+                    #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                    (name.front() & 0x80) ||
+                    #endif
+                    (name.front() == '_')
+                }
+            }
+        }
+    }
+}
+
+step "Tell users to define `MAGIC_ENUM_ENABLE_NONASCII` before they include `magic_enum.hpp`. The new text names no compiler or platform limit, although the CMake files of this change have one." {
+    file "doc/reference.md" changed {
+        insert "* To add support for non-ASCII enumeration identifier, use special macros:\n  ```cpp\n  #define MAGIC_ENUM_ENABLE_NONASCII\n  #include <magic_enum.hpp>\n  ```\n\n" before "## `enum_cast`\n\n```cpp"
+    }
+}
+
+step "Add the CMake option `MAGIC_ENUM_OPT_ENABLE_NONASCII`, which turns the feature on for the tests and one example. It is on by default when magic_enum is the top-level project, and off when a parent project includes it. The option does not define the macro on the `magic_enum` target, so a project that links the library must define it itself." {
+    step "Declare the option beside the other `MAGIC_ENUM_OPT_` options." {
+        file "CMakeLists.txt" changed {
+            insert "option(MAGIC_ENUM_OPT_ENABLE_NONASCII \"Enable support for non-ASCII enumeration identifier\" ${IS_TOPLEVEL_PROJECT})\n" before "option(MAGIC_ENUM_OPT_BUILD_EXAMPLES"
+        }
+    }
+    step "With the option on, all test targets get the macro on GCC 10 or later and on Clang. MSVC gets a CMake warning and no macro. An older GCC gets no macro and no message, so its tests silently skip the non-ASCII checks." {
+        file "test/CMakeLists.txt" changed {
+            insert "if(MAGIC_ENUM_OPT_ENABLE_NONASCII)\n    if(((CMAKE_CXX_COMPILER_ID MATCHES \"GNU\") AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 10.0) OR (CMAKE_CXX_COMPILER_ID MATCHES \"Clang\"))\n        set(OPTIONS ${OPTIONS} -DMAGIC_ENUM_ENABLE_NONASCII)\n    elseif((CMAKE_CXX_COMPILER_ID MATCHES \"MSVC\"))\n        message(WARNING \"Non-ASCII feature on Windows is not supported yet\")\n    endif()\nendif()\n\n" before "function(make_test"
+        }
+    }
+    step "The examples use the same compiler rule. Only a compiler that gets the macro builds `example_nonascii_name`. The three older examples compile without the macro, because their targets are created before `OPTIONS` changes." {
+        file "example/CMakeLists.txt" changed {
+            insert "if(MAGIC_ENUM_OPT_ENABLE_NONASCII)\n    if(((CMAKE_CXX_COMPILER_ID MATCHES \"GNU\") AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 10.0) OR (CMAKE_CXX_COMPILER_ID MATCHES \"Clang\"))\n        set(OPTIONS ${OPTIONS} -DMAGIC_ENUM_ENABLE_NONASCII)\n        make_example(example_nonascii_name)\n    elseif((CMAKE_CXX_COMPILER_ID MATCHES \"MSVC\"))\n        message(WARNING \"Non-ASCII feature on Windows is not supported yet\")\n    endif()\nendif()\n" at end
+        }
+    }
+}
+
+step "Remove the UTF-8 byte order mark from the start of the three `CMakeLists.txt` files. The first command in each file stays the same." {
+    file "CMakeLists.txt" changed { delete "\u{feff}" at start }
+    file "example/CMakeLists.txt" changed { delete "\u{feff}" at start }
+    file "test/CMakeLists.txt" changed { delete "\u{feff}" at start }
+}
+
+step "Add an example with Japanese, Korean, English, and emoji enumerators. It prints the four names from `enum_name`. It then prints `true` when `enum_cast<Language>(\"日本語\")` gives `Language::日本語`. The file does not define the macro itself and relies on the build to pass it." {
+    add file "example/example_nonascii_name.cpp"
+}
+
+step "Test the non-ASCII support for ordinary enums in `test.cpp`. Every new check compiles only when `MAGIC_ENUM_ENABLE_NONASCII` is defined." {
+    file "test/test.cpp" {
+        step "Add the enum `Language` with the values 10, 20, 30, and 40. Its enumerators are Japanese, Korean, English, and an emoji." {
+            add {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                enum class Language : int { … };
+                #endif
+            } before { enum number : unsigned long { … } }
+        }
+        step "`enum_cast` finds each enumerator by its UTF-8 name and by its integer. The unknown name `Französisch` and the integer 0 give no value." {
+            wrap { constexpr auto nt = enum_cast<number>("three"); } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto lang = enum_cast<Language>("日本語");
+                REQUIRE(enum_cast<Language&>("한국어").value() == Language::한국어);
+                REQUIRE(enum_cast<const Language>("English").value() == Language::English);
+                REQUIRE(lang.value() == Language::日本語);
+                REQUIRE(enum_cast<Language>("😃").value() == Language::😃);
+                REQUIRE_FALSE(enum_cast<Language>("Französisch").has_value());
+                #endif
+
+                …
+            }
+            wrap { constexpr auto nt = enum_cast<number>(300); } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto lang = enum_cast<Language>(10);
+                REQUIRE(enum_cast<Language&>(20).value() == Language::한국어);
+                REQUIRE(enum_cast<const Language>(30).value() == Language::English);
+                REQUIRE(lang.value() == Language::日本語);
+                REQUIRE(enum_cast<Language>(40).value() == Language::😃);
+                REQUIRE_FALSE(enum_cast<Language>(0).has_value());
+                #endif
+
+                …
+            }
+        }
+        step "`enum_integer` returns the declared values, and 0 for the value 0, which has no enumerator. `enum_index` returns 0 to 3 in value order, and no index for the value 0." {
+            wrap { constexpr auto nt = enum_integer(number::three); } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto lang = enum_integer(Language::日本語);
+                Language korean = Language::한국어;
+                REQUIRE(enum_integer<Language&>(korean) == 20);
+                REQUIRE(enum_integer<const Language>(Language::English) == 30);
+                REQUIRE(enum_integer(Language::😃) == 40);
+                REQUIRE(lang == 10);
+                REQUIRE(enum_integer(static_cast<Language>(0)) == 0);
+                #endif
+
+                …
+            }
+            wrap { constexpr auto nt = enum_index(number::three); } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto lang = enum_index<Language>(Language::日本語);
+                Language korean = Language::한국어;
+                REQUIRE(enum_index<Language&>(korean) == 1);
+                REQUIRE(enum_index<const Language>(Language::English).value() == 2);
+                REQUIRE(enum_index(Language::😃) == 3);
+                REQUIRE(lang.value() == 0);
+                REQUIRE_FALSE(enum_index(static_cast<Language>(0)).has_value());
+                #endif
+
+                …
+            }
+        }
+        step "`enum_contains` accepts enumerators as values, integers, and strings. It rejects the string `None` and the `Language` value 0. The negative check in the value section casts 0 to `Directions`, not to `Language`, so it repeats an existing check." {
+            wrap { constexpr auto nt = enum_contains(number::three); } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto lang = enum_contains(Language::日本語);
+                Language korean = Language::한국어;
+                REQUIRE(enum_contains<Language&>(korean));
+                REQUIRE(enum_contains<const Language>(Language::English));
+                REQUIRE(enum_contains(Language::😃));
+                REQUIRE(lang);
+                REQUIRE_FALSE(enum_contains(static_cast<Directions>(0)));
+                #endif
+
+                …
+            }
+            wrap { constexpr auto nt = enum_contains<number>(number::three); } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto lang = enum_integer(Language::日本語);
+                REQUIRE(enum_contains<Language&>(lang));
+                REQUIRE(enum_contains<const Language>(Language::한국어));
+                REQUIRE(enum_contains<Language>(Language::😃));
+                REQUIRE_FALSE(enum_contains<Language>(static_cast<Language>(0)));
+                #endif
+
+                …
+            }
+            wrap { constexpr auto nt = enum_contains<number>("three"); } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                auto lang = std::string{"日本語"};
+                REQUIRE(enum_contains<Language&>("한국어"));
+                REQUIRE(enum_contains<Language>("English"));
+                REQUIRE(enum_contains<const Language>(lang));
+                REQUIRE(enum_contains<Language>("😃"));
+                REQUIRE_FALSE(enum_contains<Language>("None"));
+                #endif
+
+                …
+            }
+        }
+        step "`enum_value` and `enum_values` give the four enumerators in value order. `enum_count` gives 4." {
+            wrap { constexpr auto nt = enum_value<number>(2); } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto lang = enum_value<Language>(3);
+                REQUIRE(enum_value<Language&>(0) == Language::日本語);
+                REQUIRE(enum_value<const Language>(1) == Language::한국어);
+                REQUIRE(enum_value<Language>(2) == Language::English);
+                REQUIRE(lang == Language::😃);
+                #endif
+
+                …
+            }
+            wrap { REQUIRE(s6 == std::array<MaxUsedAsInvalid, 2>{{MaxUsedAsInvalid::ONE, MaxUsedAsInvalid::TWO}}); } => {
+                …
+
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto& s7 = enum_values<const Language>();
+                REQUIRE(s7 == std::array<Language, 4>{{Language::日本語, Language::한국어, Language::English, Language::😃}});
+                #endif
+            }
+            add {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto s7 = enum_count<Language>();
+                …
+                #endif
+            } after { REQUIRE(s6 == 2); }
+        }
+        step "Both forms of `enum_name` return the complete UTF-8 name of each enumerator. The form with a function argument returns an empty name for the value 0." {
+            wrap {
+                constexpr number nt = number::three;
+                constexpr auto nt_name = enum_name(nt);
+            } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr Language lang = Language::日本語;
+                constexpr auto lang_name = enum_name(lang);
+                Language lk = Language::한국어;
+                REQUIRE(enum_name<Language&>(lk) == "한국어");
+                REQUIRE(enum_name<const Language>(Language::English) == "English");
+                REQUIRE(lang_name == "日本語");
+                REQUIRE(enum_name(Language::😃) == "😃");
+                REQUIRE(enum_name(static_cast<Language>(0)).empty());
+                #endif
+
+                …
+            }
+            wrap {
+                constexpr number nt = number::three;
+                constexpr auto nt_name = enum_name<nt>();
+            } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr Language lang = Language::日本語;
+                constexpr auto lang_name = enum_name<lang>();
+                REQUIRE(enum_name<Language::한국어>() == "한국어");
+                REQUIRE(enum_name<Language::English>() == "English");
+                REQUIRE(lang_name == "日本語");
+                REQUIRE(enum_name<Language::😃>() == "😃");
+                #endif
+
+                …
+            }
+        }
+        step "`enum_names` and `enum_entries` list all four names in value order. The stream operator prints the name of an enumerator, and `0` for the value 0. It does the same for a value in `std::optional`." {
+            add {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto& s5 = enum_names<const Language>();
+                …
+                #endif
+            } after { REQUIRE(s4 == std::array<std::string_view, 3>{{"one", "two", "three"}}); }
+            wrap { REQUIRE(s4 == std::array<std::pair<number, std::string_view>, 3>{{{number::one, "one"}, {number::two, "two"}, {number::three, "three"}}}); } => {
+                …
+
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto& s5 = enum_entries<const Language>();
+                REQUIRE(s5 == std::array<std::pair<Language, std::string_view>, 4>{{{Language::日本語, "日本語"}, {Language::한국어, "한국어"}, {Language::English, "English"}, {Language::😃, "😃"}}});
+                #endif
+            }
+            wrap { test_ostream(std::make_optional(number::one), "one"); } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                test_ostream(std::make_optional(Language::日本語), "日本語");
+                test_ostream(Language::한국어, "한국어");
+                test_ostream(Language::English, "English");
+                test_ostream(Language::😃, "😃");
+                test_ostream(static_cast<Language>(0), "0");
+                test_ostream(std::make_optional(static_cast<Language>(0)), "0");
+                #endif
+
+                …
+            }
+        }
+        step "Each bitwise operator on `Language` values gives the same integer as the operator on their integers. The two operands are 10 and 20, which share no bit." {
+            step "Check that `~` on the Japanese enumerator inverts the integer 10." {
+                add {
+                    #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                    REQUIRE(enum_integer(~Language::日本語) == ~enum_integer(Language::日本語));
+                    #endif
+                } before { REQUIRE(enum_integer(~number::one) == ~enum_integer(number::one)); }
+            }
+            step "Check the binary operators `|`, `&`, and `^` on the Japanese and Korean enumerators. Here `|` and `^` both give 30, and `&` gives 0." {
+                add {
+                    #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                    REQUIRE(enum_integer(Language::日本語 | Language::한국어) == …);
+                    #endif
+                } before { REQUIRE(enum_integer(number::one | number::two) == (enum_integer(number::one) | enum_integer(number::two))); }
+                add {
+                    #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                    REQUIRE(enum_integer(Language::日本語 & Language::한국어) == …);
+                    #endif
+                } before { REQUIRE(enum_integer(number::one & number::two) == (enum_integer(number::one) & enum_integer(number::two))); }
+                add {
+                    #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                    REQUIRE(enum_integer(Language::日本語 ^ Language::한국어) == …);
+                    #endif
+                } before { REQUIRE(enum_integer(number::one ^ number::two) == (enum_integer(number::one) ^ enum_integer(number::two))); }
+            }
+            step "Check that `|=`, `&=`, and `^=` store the same results, 30, 0, and 30, in a `Language` variable." {
+                add {
+                    #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                    Language x5 = Language::日本語;
+                    x5 |= Language::한국어;
+                    …
+                    #endif
+                } after { REQUIRE(enum_integer(x4) == (enum_integer(number::one) | enum_integer(number::two))); }
+                add {
+                    #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                    Language x5 = Language::日本語;
+                    x5 &= Language::한국어;
+                    …
+                    #endif
+                } after { REQUIRE(enum_integer(x4) == (enum_integer(number::one) & enum_integer(number::two))); }
+                add {
+                    #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                    Language x5 = Language::日本語;
+                    x5 ^= Language::한국어;
+                    …
+                    #endif
+                } after { REQUIRE(enum_integer(x4) == (enum_integer(number::one) ^ enum_integer(number::two))); }
+            }
+        }
+        step "`Language` is not an unscoped enum, and its type name is `Language`." {
+            add {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                REQUIRE_FALSE(is_unscoped_enum_v<Language>);
+                #endif
+            } before { REQUIRE(is_unscoped_enum_v<number>); }
+            add {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                REQUIRE(enum_type_name<const Language&>() == "Language");
+                #endif
+            } before { REQUIRE(enum_type_name<number>() == "number"); }
+        }
+        step "`Language` uses the default search range, which this test file sets to -120 through 120. The smallest value that the library finds is 10, and the largest is 40." {
+            add {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                REQUIRE(magic_enum::customize::enum_range<Language>::min == MAGIC_ENUM_RANGE_MIN);
+                …
+                #endif
+            } before { REQUIRE(magic_enum::customize::enum_range<number>::min == 100); }
+            add {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                REQUIRE(magic_enum::customize::enum_range<Language>::max == MAGIC_ENUM_RANGE_MAX);
+                …
+                #endif
+            } before { REQUIRE(magic_enum::customize::enum_range<number>::max == 300); }
+        }
+    }
+}
+
+step "Test the non-ASCII support for flag enums in `test_flags.cpp`. Every new check compiles only when `MAGIC_ENUM_ENABLE_NONASCII` is defined. No new check covers a combined name such as `日本語|한국어`." {
+    file "test/test_flags.cpp" {
+        step "Add a flag enum `Language` with the values `1 << 1` to `1 << 4`. Its enumerators are Japanese, Korean, English, and an emoji." {
+            add {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                enum class Language : int { … };
+                #endif
+            } before { enum number : unsigned long { … } }
+        }
+        step "The flags `enum_cast` finds each enumerator by its UTF-8 name and by its bit. The string `None` and the integer 0 give no value." {
+            wrap { constexpr auto nto = enum_cast<number>("three|one"); } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto lang = enum_cast<Language>("日本語");
+                REQUIRE(enum_cast<Language&>("한국어").value() == Language::한국어);
+                REQUIRE(enum_cast<const Language>("English").value() == Language::English);
+                REQUIRE(lang.value() == Language::日本語);
+                REQUIRE(enum_cast<Language>("😃").value() == Language::😃);
+                REQUIRE_FALSE(enum_cast<Language>("None").has_value());
+                #endif
+
+                …
+            }
+            wrap { constexpr auto nto = enum_cast<number>(2 | 8); } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto lang = enum_cast<Language>(1 << 1);
+                REQUIRE(enum_cast<Language&>(1 << 2).value() == Language::한국어);
+                REQUIRE(enum_cast<const Language>(1 << 3).value() == Language::English);
+                REQUIRE(lang.value() == Language::日本語);
+                REQUIRE(enum_cast<Language>(1 << 4).value() == Language::😃);
+                REQUIRE_FALSE(enum_cast<Language>(0).has_value());
+                #endif
+
+                …
+            }
+        }
+        step "The flags `enum_index` returns 0 to 3 in bit order, and no index for the value 0." {
+            wrap { constexpr auto nto = enum_index(number::three | number::one); } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto lang = enum_index<Language>(Language::日本語);
+                Language korean = Language::한국어;
+                REQUIRE(enum_index<Language&>(korean).value() == 1);
+                REQUIRE(enum_index<const Language>(Language::English).value() == 2);
+                REQUIRE(enum_index(Language::😃).value() == 3);
+                REQUIRE(lang.value() == 0);
+                REQUIRE_FALSE(enum_index(static_cast<Language>(0)).has_value());
+                #endif
+
+                …
+            }
+        }
+        step "The flags `enum_contains` accepts enumerators as values, integers, and strings. It rejects the value 0 and the string `None`. In the value section, the check of `日本語` calls `enum_index` and only tests that an index exists. The integer section passes 0 as a `Language` value, not as an integer." {
+            wrap { constexpr auto nto = enum_contains(number::three | number::one); } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto lang = enum_index<Language>(Language::日本語);
+                Language korean = Language::한국어;
+                REQUIRE(enum_contains<Language&>(korean));
+                REQUIRE(enum_contains<const Language>(Language::English));
+                REQUIRE(enum_contains(Language::😃));
+                REQUIRE(lang);
+                REQUIRE_FALSE(enum_contains(static_cast<Language>(0)));
+                #endif
+
+                …
+            }
+            wrap { constexpr auto nto = enum_contains<number>(8 | 2); } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto lang = enum_contains<Language&>(1 << 1);
+                REQUIRE(lang);
+                REQUIRE(enum_contains<const Language>(1 << 2));
+                REQUIRE(enum_contains<Language>(1 << 3));
+                REQUIRE(enum_contains<Language>(1 << 4));
+                REQUIRE_FALSE(enum_contains(static_cast<Language>(0)));
+                #endif
+
+                …
+            }
+            wrap { constexpr auto nto = enum_contains<number>("three|one"); } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                auto lang = std::string{"日本語"};
+                REQUIRE(enum_contains<Language&>("한국어"));
+                REQUIRE(enum_contains<Language>("English"));
+                REQUIRE(enum_contains<const Language>(lang));
+                REQUIRE(enum_contains<Language>("😃"));
+                REQUIRE_FALSE(enum_contains<Language>("None"));
+                #endif
+
+                …
+            }
+        }
+        step "The flags `enum_value` and `enum_values` give the four enumerators in bit order. `enum_count` gives 4." {
+            wrap { constexpr auto nt = enum_value<number>(2); } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto lang = enum_value<Language>(3);
+                REQUIRE(enum_value<Language&>(0) == Language::日本語);
+                REQUIRE(enum_value<const Language>(1) == Language::한국어);
+                REQUIRE(enum_value<Language>(2) == Language::English);
+                REQUIRE(lang == Language::😃);
+                #endif
+
+                …
+            }
+            wrap { REQUIRE(s4 == std::array<number, 4>{{number::one, number::two, number::three, number::four}}); } => {
+                …
+
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto& s5 = enum_values<const Language>();
+                REQUIRE(s5 == std::array<Language, 4>{{Language::日本語, Language::한국어, Language::English, Language::😃}});
+                #endif
+            }
+            add {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto s5 = enum_count<Language>();
+                …
+                #endif
+            } after { REQUIRE(s4 == 4); }
+        }
+        step "The flags `enum_name` returns the complete UTF-8 name of a single flag, and an empty name for the value 0. `enum_names` and `enum_entries` list the four names in bit order." {
+            wrap { constexpr number nto = number::three | number::one; } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr Language lang = Language::日本語;
+                auto lang_name = enum_name(lang);
+                Language lk = Language::한국어;
+                REQUIRE(enum_name<Language&>(lk) == "한국어");
+                REQUIRE(enum_name<const Language>(Language::English) == "English");
+                REQUIRE(lang_name == "日本語");
+                REQUIRE(enum_name(Language::😃) == "😃");
+                REQUIRE(enum_name(static_cast<Language>(0)).empty());
+                #endif
+
+                …
+            }
+            add {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto& s5 = enum_names<const Language>();
+                …
+                #endif
+            } after { REQUIRE(s4 == std::array<std::string_view, 4>{{"one", "two", "three", "four"}}); }
+            wrap { REQUIRE(s4 == std::array<std::pair<number, std::string_view>, 4>{{{number::one, "one"}, {number::two, "two"}, {number::three, "three"}, {number::four, "four"}}}); } => {
+                …
+
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                constexpr auto& s5 = enum_entries<const Language>();
+                REQUIRE(s5 == std::array<std::pair<Language, std::string_view>, 4>{{{Language::日本語, "日本語"}, {Language::한국어, "한국어"}, {Language::English, "English"}, {Language::😃, "😃"}}});
+                #endif
+            }
+        }
+        step "The flags stream operator prints the name of a single flag, and `0` for the value 0. It does the same for a value in `std::optional`." {
+            wrap { test_ostream(std::make_optional(number::one), "one"); } => {
+                #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                test_ostream(std::make_optional(Language::日本語), "日本語");
+                test_ostream(Language::한국어, "한국어");
+                test_ostream(Language::English, "English");
+                test_ostream(Language::😃, "😃");
+                test_ostream(static_cast<Language>(0), "0");
+                test_ostream(std::make_optional(static_cast<Language>(0)), "0");
+                #endif
+
+                …
+            }
+        }
+        step "The bitwise operators on two single `Language` flags match the operators on the integers 2 and 4. The checks compare integers only, not the names of the combined flags." {
+            step "The complement `~` of the Japanese flag equals the complement of 2." {
+                add {
+                    #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                    REQUIRE(enum_integer(~Language::日本語) == ~enum_integer(Language::日本語));
+                    #endif
+                } before { REQUIRE(enum_integer(~number::one) == ~enum_integer(number::one)); }
+            }
+            step "For the Japanese and Korean flags, `|` and `^` give 6. The result of `&` is 0, because the flags are different bits." {
+                add {
+                    #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                    REQUIRE(enum_integer(Language::日本語 | Language::한국어) == …);
+                    #endif
+                } before { REQUIRE(enum_integer(number::one | number::two) == (enum_integer(number::one) | enum_integer(number::two))); }
+                add {
+                    #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                    REQUIRE(enum_integer(Language::日本語 & Language::한국어) == …);
+                    #endif
+                } before { REQUIRE(enum_integer(number::one & number::two) == (enum_integer(number::one) & enum_integer(number::two))); }
+                add {
+                    #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                    REQUIRE(enum_integer(Language::日本語 ^ Language::한국어) == …);
+                    #endif
+                } before { REQUIRE(enum_integer(number::one ^ number::two) == (enum_integer(number::one) ^ enum_integer(number::two))); }
+            }
+            step "The assignment forms change a variable that starts as the Japanese flag. It becomes 6 after `|=` or `^=` with the Korean flag, and 0 after `&=`." {
+                add {
+                    #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                    Language x5 = Language::日本語;
+                    x5 |= Language::한국어;
+                    …
+                    #endif
+                } after { REQUIRE(enum_integer(x4) == (enum_integer(number::one) | enum_integer(number::two))); }
+                add {
+                    #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                    Language x5 = Language::日本語;
+                    x5 &= Language::한국어;
+                    …
+                    #endif
+                } after { REQUIRE(enum_integer(x4) == (enum_integer(number::one) & enum_integer(number::two))); }
+                add {
+                    #if defined(MAGIC_ENUM_ENABLE_NONASCII)
+                    Language x5 = Language::日本語;
+                    x5 ^= Language::한국어;
+                    …
+                    #endif
+                } after { REQUIRE(enum_integer(x4) == (enum_integer(number::one) ^ enum_integer(number::two))); }
+            }
+        }
+    }
+}

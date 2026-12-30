@@ -1,0 +1,12 @@
+step "The `no-octal` rule no longer reports the literal `0`, which it reported before as an octal literal. It now requires more than one character in the source text of the number. A longer literal that starts with `0` and has no lowercase `x`, such as `0.5`, is still reported." {
+    file "lib/rules/no-octal.js" {
+        replace { if ($start && node.raw.indexOf($x) < 0) { $..body } } => { if ($start && node.raw.length > 1 && node.raw.indexOf($x) < 0) { $..body } }
+    }
+}
+
+step "A new test verifies the source `a = 0;` with only the `no-octal` rule configured. It expects no messages." {
+    file "tests/lib/rules/no-octal.js" {
+        // The test keeps its rule settings in `config` and the result of `eslint.verify` in `messages`.
+        add { "when evaluating the literal 0": … }
+    }
+}

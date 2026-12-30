@@ -1,0 +1,44 @@
+step "A xar offset near UINT64_MAX no longer moves the reader back to the start of the archive. Before, the addition of the heap base wrapped around and could give position 0. xar_read_header reads the TOC when the position is 0, so the next call read it again and corrupted saved file entries." {
+    file "libarchive/archive_read_support_format_xar.c" {
+        in fn move_reading_point {
+            step "On the backward seek path, move_reading_point now returns ARCHIVE_FATAL with \"Too many bytes to skip\" for two cases. The sum of the offset and the heap base overflows 64 bits, or the sum is negative as int64_t. The check covers each TOC checksum, extended attribute, and file data offset that takes this path." {
+                add { if (archive_ckd_add_u64(…) || …) { … } } before { int64_t pos = …; }
+            }
+            step "The seek now uses the checked sum, which the function stores in offset." {
+                replace { xar->h_base + offset } => { offset }
+            }
+        }
+    }
+}
+
+step "A failed backward seek now returns the error code of __archive_read_seek. Before, only ARCHIVE_FAILED counted as an error. An ARCHIVE_FATAL result became the current position, and move_reading_point returned ARCHIVE_OK." {
+    file "libarchive/archive_read_support_format_xar.c" {
+        in fn move_reading_point {
+            step "The result variable gets the name r." {
+                rename local pos => r
+            }
+            step "Each result below ARCHIVE_OK now sets the \"Cannot seek\" error." {
+                replace { pos == ARCHIVE_FAILED } => { r < ARCHIVE_OK }
+            }
+            step "The function returns that result, so ARCHIVE_FATAL stays fatal and ARCHIVE_FAILED stays as before." {
+                replace { return (ARCHIVE_FAILED); } => { return ((int)r); }
+            }
+        }
+    }
+}
+
+step "A new test reads a reproducer archive with an extended attribute offset of 18446744073709551377. It checks that neither of the first two header reads returns ARCHIVE_OK." {
+    step "The test calls archive_read_next_header two times and requires a nonzero result from each call. It then requires ARCHIVE_OK from close and free. It skips when xar support returns ARCHIVE_WARN." {
+        file "libarchive/test/test_read_format_xar.c" {
+            add fn test_read_format_xar_invalid_seek_offset
+        }
+    }
+    step "The uuencoded reproducer archive is new." {
+        add file "libarchive/test/test_read_format_xar_invalid_seek_offset.xar.uu"
+    }
+    step "Makefile.am adds the archive to libarchive_test_EXTRA_DIST, so the source distribution includes it." {
+        file "Makefile.am" changed {
+            insert "\tlibarchive/test/test_read_format_xar_invalid_seek_offset.xar.uu \\\n" before "\tlibarchive/test/test_read_format_xar_large_mode.xar.uu"
+        }
+    }
+}

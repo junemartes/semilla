@@ -1,0 +1,333 @@
+step "`FastDateParser` splits the format string with a hand-written scanner instead of the regular expression `formatPattern`. The result is one list of strategies with their field widths, which replaces the single regular expression for the full date." {
+    file "src/main/java/org/apache/commons/lang3/time/FastDateParser.java" {
+        step "The parser keeps only the list `patterns` as derived state." {
+            step "The list replaces the compiled `parsePattern` and the `strategies` array." {
+                replace { private transient Pattern parsePattern; } => { private transient List<StrategyAndWidth> patterns; }
+                remove { private transient Strategy[] strategies; }
+                add { import java.util.ListIterator; }
+            }
+            step "The two fields that passed scan state to a strategy go away. The package-private accessor `getParsePattern()` goes too." {
+                remove { private transient String currentFormatField; }
+                remove { private transient Strategy nextStrategy; }
+                remove fn getParsePattern
+            }
+        }
+        step "`init` asks a `StrategyParser` for fields until it returns null. An empty format now gives an empty list. Before, the constructor failed on it." {
+            replace fn init
+            remove { private static final Pattern formatPattern = …; }
+        }
+        step "`StrategyAndWidth` pairs a strategy with the length of its field in the format. `getMaxWidth` returns that length only when this field and the next field are both numbers. In all other cases it returns 0, which means no limit." {
+            add comment "// helper classes to parse the format string\n//-----------------------------------------------------------------------" after { private void init(final Calendar definingCalendar) { … } }
+            add class StrategyAndWidth before { public String getPattern() { … } }
+        }
+        step "`StrategyParser` reads a run of one repeated letter as a field, and all text up to the next unquoted letter as one literal. Two quotes in sequence give one quote character. A quote that is still open at the end throws `IllegalArgumentException` with the text \"Unterminated quote\"." {
+            add class StrategyParser before { public String getPattern() { … } }
+            add fn isFormatLetter before { public String getPattern() { … } }
+        }
+        step "`getStrategy` takes the letter and the width of the field instead of its text. Its comment still names the old parameter `formatField`." {
+            step "Literals no longer reach this method. An unsupported letter throws `IllegalArgumentException` with \"Format 'x' not supported\", where x is the letter. Before, such a letter caused the same exception type with a different message." {
+                in fn getStrategy {
+                    remove { case '\'': … }
+                    replace {
+                        //$FALL-THROUGH$
+                        default: return new CopyQuotedStrategy(formatField);
+                    } => {
+                        default: throw new IllegalArgumentException("Format '"+f+"' not supported");
+                    }
+                }
+            }
+            step "The method selects the strategy by the letter `f`." {
+                in fn getStrategy {
+                    replace { final String formatField, } => { char f, int width, }
+                    replace { formatField.charAt(0) } => { f }
+                }
+            }
+            step "The choices for `M`, `y`, and `X` compare the width with the same limits as before." {
+                in fn getStrategy {
+                    replace { formatField.length()>=3 } => { width>=3 }
+                    replace { formatField.length()>2 ?LITERAL_YEAR_STRATEGY :ABBREVIATED_YEAR_STRATEGY } => { width>2 ?LITERAL_YEAR_STRATEGY :ABBREVIATED_YEAR_STRATEGY }
+                    replace { ISO8601TimeZoneStrategy.getStrategy(formatField.length()) } => { ISO8601TimeZoneStrategy.getStrategy(width) }
+                }
+            }
+        }
+    }
+}
+
+step "The format `ZZ` accepts fewer inputs. It now uses the strategy of `XXX`, which takes only `Z` and offsets with a colon such as `+01:00`. Before, `ZZ` also took `+01` and `+0100`." {
+    file "src/main/java/org/apache/commons/lang3/time/FastDateParser.java" {
+        in fn getStrategy {
+            replace { formatField.equals("ZZ") } => { width==2 }
+            replace { ISO_8601_STRATEGY } => { ISO8601TimeZoneStrategy.ISO_8601_3_STRATEGY }
+        }
+        remove { private static final Strategy ISO_8601_STRATEGY = …; }
+    }
+}
+
+step "Each strategy now parses its own field from the source at the current position. A field that does not match sets the error index and stops the parse. There is no backtracking between fields, which the single regular expression allowed." {
+    file "src/main/java/org/apache/commons/lang3/time/FastDateParser.java" {
+        step "`Strategy` declares the abstract method `parse`, which returns true on a match." {
+            step "The method replaces `addRegex`." {
+                in class Strategy {
+                    remove { abstract boolean addRegex(FastDateParser parser, StringBuilder regex); }
+                    add { abstract boolean parse(FastDateParser parser, Calendar calendar, String source, ParsePosition pos, int maxWidth); }
+                }
+            }
+            step "`isNextNumber` and `getFieldWidth` go away, because `parse` receives the maximum width as a parameter." {
+                remove fn isNextNumber
+                remove fn getFieldWidth
+            }
+        }
+        step "`PatternStrategy` is the new base class for text and time zone fields. It compiles one regular expression for its field and matches it at the current position. On a mismatch the error index is the start of the field." {
+            add class PatternStrategy unlike fn isNumber: "the new override returns false, as the default of Strategy does; the method of NumberStrategy returns true and stays"
+            step "`setCalendar` moves from `Strategy` to this class. It was an empty default method and is abstract now, so each subclass must implement it. Its comment goes away." {
+                move fn setCalendar in class Strategy to class PatternStrategy {
+                    replace { void setCalendar(final FastDateParser parser, final Calendar cal, final String value) { } } => { abstract void setCalendar(FastDateParser parser, Calendar cal, String value); }
+                    doc fn setCalendar
+                }
+            }
+        }
+        step "A literal must equal the source text character by character. The error index is the first character that differs, or the end of a source that is too short." {
+            step "`parse` compares the characters directly, so the escape of literals for a regular expression goes away." {
+                in class CopyQuotedStrategy {
+                    remove fn addRegex
+                    add fn parse
+                }
+                remove fn escapeRegex
+            }
+            step "The modifiers of `formatField` change their order, with no effect." {
+                in class CopyQuotedStrategy {
+                    replace { private final String formatField; } => { final private String formatField; }
+                }
+            }
+        }
+        step "A literal is never a number now, also when it starts with a digit. A number field directly before such a literal therefore takes all the digits that follow. With the format `HH'00'`, the input `1200` parsed before and fails now." {
+            in class CopyQuotedStrategy {
+                replace { char c= formatField.charAt(0); if(c=='\'') { c= formatField.charAt(1); } return Character.isDigit(c); } => { return false; }
+            }
+        }
+        step "A number field with no width limit skips white space before its digits, so `M/d/y` accepts ` 3/ 23/ 1961`. A number field with a limit skips nothing and takes at most that many digits. Before, it needed exactly that many. When no digit is found, the error index is the position where the digits must start." {
+            in class NumberStrategy {
+                remove fn addRegex
+                remove fn setCalendar unlike fn setCalendar: "a number field now sets the calendar at the end of its own parse method; the method of the text strategy is a different one that stays"
+                add fn parse
+            }
+        }
+        step "`modify` also receives the parser. The strategy for `y` and `yy` can then adjust the century in `modify` and needs no `setCalendar` of its own. The calculated values stay the same." {
+            rewrite { int modify(final int iValue) { $..b } } => { int modify(FastDateParser parser, final int iValue) { $..b } }
+            in class NumberStrategy { doc fn modify }
+            replace { void setCalendar(final FastDateParser parser, final Calendar cal, final String value) { int iValue= Integer.parseInt(value); if(iValue<100) { iValue= $adjusted; } cal.set(Calendar.YEAR, iValue); } } => { int modify(FastDateParser parser, final int iValue) { return iValue<100 ?$adjusted :iValue; } }
+        }
+        step "The ISO 8601 time zone strategy compiles its expression in the constructor. The accepted text for `X`, `XX`, and `XXX` stays the same." {
+            step "The class extends `PatternStrategy`, which stores the compiled pattern." {
+                replace { class ISO8601TimeZoneStrategy extends Strategy { $..b } } => { class ISO8601TimeZoneStrategy extends PatternStrategy { $..b } }
+                in class ISO8601TimeZoneStrategy { replace { this.pattern = pattern; } => { createPattern(pattern); } }
+            }
+            step "The text field `pattern` and `addRegex` have no more use." {
+                in class ISO8601TimeZoneStrategy {
+                    remove { private final String pattern; } keep comment
+                    remove fn addRegex
+                }
+            }
+        }
+    }
+}
+
+step "Text fields build their own expression from the display names of the locale, in a fixed order. Before, the order came from the iteration of a `HashMap`." {
+    file "src/main/java/org/apache/commons/lang3/time/FastDateParser.java" {
+        step "`ALTERNATIVES_ORDERING` sorts by calendar value first, and by name in reverse order for equal values. A long name thus comes before its own prefix when both have the same value. The comment promises longer names first, but the code does not do this for names with different values. A prefix with a lower value therefore matches first, and the longer name never matches." {
+            add { private static final Comparator<Map.Entry<String, Integer>> ALTERNATIVES_ORDERING = …; }
+            add { import java.util.Comparator; }
+        }
+        step "`appendDisplayNames` replaces `getDisplayNames`. It fills the map from lower-case name to value and appends each new name to the expression. It skips empty names, which could match any input before." {
+            step "The new function takes over the lookup of the display names." {
+                remove fn getDisplayNames
+                add fn appendDisplayNames
+            }
+            step "The function needs three new imports." {
+                add { import java.util.Map.Entry; }
+                add { import java.util.Set; }
+                add { import java.util.TreeSet; }
+            }
+        }
+        step "`CaseInsensitiveTextStrategy` compiles its expression once in the constructor. The match still ignores case." {
+            step "The class extends `PatternStrategy`, so it needs no `addRegex`. Its field `locale` is no longer private." {
+                replace { class CaseInsensitiveTextStrategy extends Strategy { $..b } } => { class CaseInsensitiveTextStrategy extends PatternStrategy { $..b } }
+                in class CaseInsensitiveTextStrategy {
+                    replace { private final Locale locale; } => { final Locale locale; }
+                    remove fn addRegex
+                }
+            }
+            step "The constructor passes the empty map and the expression to `appendDisplayNames`. It then replaces the last `|` with the closing bracket and compiles the result." {
+                in class CaseInsensitiveTextStrategy {
+                    replace { private final Map<String, Integer> lKeyValues; } => { private final Map<String, Integer> lKeyValues = new HashMap<String,Integer>(); } unlike { new HashMap<String,Integer>() }: "the initializer of the field creates the map now, and the assignment in the constructor goes away"
+                    remove { final Map<String, Integer> keyValues = …; this.lKeyValues= …; for(…) { … } }
+                    add {
+                        StringBuilder regex = new StringBuilder();
+                        $open
+                        appendDisplayNames(definingCalendar, locale, field, regex, lKeyValues);
+                        regex.setLength($end);
+                        regex.append(")");
+                        createPattern(regex);
+                    } {
+                        move { regex.append("((?iu)"); } to $open
+                        move { regex.length()-1 } to $end
+                    }
+                }
+            }
+        }
+        step "`setCalendar` no longer checks that the matched name is in the map. If the lower-case form of a match is missing there, the result is a `NullPointerException`. Before, it was an `IllegalArgumentException` that listed the names." {
+            in fn setCalendar in class CaseInsensitiveTextStrategy {
+                replace { final FastDateParser parser, final Calendar cal, final String value } => { FastDateParser parser, Calendar cal, String value }
+                remove { if(iVal == null) { … } }
+            }
+        }
+    }
+}
+
+step "`TimeZoneStrategy` compiles its expression once in the constructor. The handling of shared and unknown zone names changes." {
+    file "src/main/java/org/apache/commons/lang3/time/FastDateParser.java" {
+        step "The strategy extends `PatternStrategy` and compiles the expression that it kept in `validTimeZoneChars` before." {
+            step "The class needs no `validTimeZoneChars` and no `addRegex`." {
+                replace { class TimeZoneStrategy extends Strategy { $..b } } => { class TimeZoneStrategy extends PatternStrategy { $..b } }
+                in class TimeZoneStrategy {
+                    remove { private final String validTimeZoneChars; }
+                    remove fn addRegex
+                }
+            }
+            step "The end of the constructor calls `createPattern`." {
+                in class TimeZoneStrategy {
+                    replace { sb.append(')'); } => { sb.append(")"); }
+                    replace { validTimeZoneChars = sb.toString(); } => { createPattern(sb); }
+                }
+            }
+            step "The constructor gets a `Calendar` parameter that it does not use. The comment of the parameter is only `TODO`." {
+                in class TimeZoneStrategy {
+                    add { Calendar cal } before { final Locale locale }
+                    doc fn TimeZoneStrategy
+                }
+                replace { new TimeZoneStrategy(locale) } => { new TimeZoneStrategy(definingCalendar, locale) }
+            }
+        }
+        step "When several zones share one name, the last zone in the list now wins, because `put` replaces the earlier entry. Before, the first zone won. The expression still contains each name once." {
+            in class TimeZoneStrategy {
+                replace { zoneNames[i].toLowerCase(locale) } => { zoneNames[i] }
+                replace { if (!tzNames.containsKey(zoneName)){ tzNames.put(zoneName, tz); $s:stmt } } => { if (tzNames.put(zoneName.toLowerCase(locale), tz) == null) { $s } }
+            }
+        }
+        step "`setCalendar` no longer throws `IllegalArgumentException` for a matched name that is not in the map. It passes null to `cal.setTimeZone` in that case." {
+            in class TimeZoneStrategy {
+                remove { if(tz==null) { … } }
+            }
+        }
+    }
+}
+
+step "`FastDateParser` gets a public method `parse(String, ParsePosition, Calendar)`, and a failed parse now reports where it failed. The `DateParser` interface and `FastDateFormat` do not get the new method." {
+    file "src/main/java/org/apache/commons/lang3/time/FastDateParser.java" {
+        step "The new method runs each strategy in turn and writes the fields into the calendar of the caller. The caller thus chooses the leniency. It returns false at the first field that fails, and the calendar keeps the fields that were set before." {
+            add { public boolean parse(final String source, final ParsePosition pos, final Calendar calendar) { … } } after { public Date parse(final String source, final ParsePosition pos) { … } }
+        }
+        step "`parse(String, ParsePosition)` creates a cleared calendar and calls the new method. It still returns null on a failure, but the index can stay after the last field that matched. Before, a failed match left the index unchanged and set no error index." {
+            step "The match of the full regular expression at the start goes away." {
+                remove { final int offset= pos.getIndex(); }
+                remove { final Matcher matcher= parsePattern.matcher(source.substring(offset)); }
+                remove { if(!matcher.lookingAt()) { return null; } }
+            }
+            step "The call of the new method replaces the loop over the matched groups." {
+                remove { for(int i=0; i<strategies.length;) { … } }
+                remove { pos.setIndex(offset+matcher.end()); }
+                replace { return cal.getTime(); } => { return parse(source, pos, cal) ?cal.getTime() :null; }
+            }
+        }
+        step "The method comment now says that the error index is the position before the failed field. For a literal, the code sets the index of the character that differs." {
+            text "succeeeds.\n     * However, unlike the method {@link java.text.SimpleDateFormat#parse(String, ParsePosition)}\n     * it is not able to set the error Index - i.e. {@link ParsePosition#getErrorIndex()} -  if the parse fails." => "succeeds.\n     * However, it sets the error index to the position before the failed field unlike \n     * the method {@link java.text.SimpleDateFormat#parse(String, ParsePosition)} which sets \n     * the error index to after the failed field."
+        }
+        step "`parse(String)` throws a `ParseException` with the real error index instead of 0. The message no longer shows the regular expression. The message for the Japanese imperial locale keeps an opening quote before the source, with no closing quote." {
+            replace { final Date date= parse(source, new ParsePosition(0)); } => { ParsePosition pp = new ParsePosition(0); final Date date= parse(source, pp); }
+            replace { throw new ParseException("(The " +locale + " locale does not support dates before 1868 AD)\n" + "Unparseable date: \""+source+"\" does not match "+parsePattern.pattern(), 0); } => { throw new ParseException("(The " +locale + " locale does not support dates before 1868 AD)\n" + "Unparseable date: \""+source, pp.getErrorIndex()); }
+            replace { throw new ParseException("Unparseable date: \""+source+"\" does not match "+parsePattern.pattern(), 0); } => { throw new ParseException("Unparseable date: "+source, pp.getErrorIndex()); }
+        }
+    }
+}
+
+step "Leniency is no longer a property of `FastDateParser`. The protected constructor with the `lenient` parameter goes away, and a strict caller passes its own calendar." {
+    file "src/main/java/org/apache/commons/lang3/time/FastDateParser.java" {
+        step "The constructor with `centuryStart` now does the work itself. Its comment still describes the removed parameter `lenient`. The comment also gives 3.5 as its first version, where the removed constructor with this signature gave 3.3." {
+            remove { protected FastDateParser(final String pattern, final TimeZone timeZone, final Locale locale, final Date centuryStart) { … } } unlike fn FastDateParser: "this constructor only forwarded; the longer constructor takes over its signature, and the short constructor existed before"
+            remove { final boolean lenient }
+            replace { this(pattern, timeZone, locale, null, true); } => { this(pattern, timeZone, locale, null); }
+        }
+        step "The field `lenient` goes away. The two `parse` methods with no calendar parameter always use a lenient calendar." {
+            remove { private final boolean lenient; }
+            remove { this.lenient = lenient; }
+            remove { cal.setLenient(lenient); }
+        }
+    }
+    file "src/main/java/org/apache/commons/lang3/time/DateUtils.java" {
+        in fn parseDateWithLeniency {
+            step "`parseDate` and `parseDateStrictly` create one calendar with the requested leniency and clear it before each pattern. `clear()` does not reset the time zone. A zone that a failed pattern has parsed therefore stays in effect for the next patterns." {
+                step "One calendar serves all patterns." {
+                    add { final Calendar calendar = Calendar.getInstance(tz, lcl); }
+                    add { calendar.setLenient(lenient); }
+                    add { calendar.clear(); } before { try { … } catch(IllegalArgumentException iae) { } }
+                }
+                step "The parser gets no leniency." {
+                    replace { new FastDateParser(parsePattern, tz, lcl, null, lenient) } => { new FastDateParser(parsePattern, tz, lcl) }
+                }
+            }
+            step "A pattern counts only when the parse succeeds and consumes the full text. An empty text with a pattern such as `yyyy` now causes a `ParseException`. Before, the method returned null, because the index 0 was equal to the length." {
+                replace { Date date = fdp.parse(str, pos); if ($atEnd) { return date; } } => { if (fdp.parse(str, pos, calendar) && $atEnd) { return calendar.getTime(); } }
+            }
+            step "The position goes back to 0 after each failed pattern, also when a strict calendar throws `IllegalArgumentException`. Before, that exception skipped the reset, and the next pattern started at the wrong index." {
+                move { pos.setIndex(0); } to after { try { … } catch(IllegalArgumentException iae) { } }
+                replace { catch(IllegalArgumentException iae) { } } => {
+                    catch(IllegalArgumentException ignore) {
+                        // leniency is preventing calendar from being set
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The new class `FastDateParser_MoreOrLessTest` checks the position after good and bad input. Leading text, a wrong separator, a short input, a bad zone name, and a bad day name each give null and an exact error index. White space before numbers is accepted. Extra text after the date is left unread." {
+    add file "src/test/java/org/apache/commons/lang3/time/FastDateParser_MoreOrLessTest.java"
+}
+
+step "`FastDateParserSDFTest` now requires that `FastDateParser` sets an error index on bad input. Before, the test checked the index only when it was set, and then required the index of `SimpleDateFormat`." {
+    file "src/test/java/org/apache/commons/lang3/time/FastDateParserSDFTest.java" {
+        step "The index may be at most 4 less than the one of `SimpleDateFormat`. There is no limit when it is greater. The test no longer checks that the position index stays 0 after a failure." {
+            replace { final int endIndex = fdfP.getIndex(); if (endIndex != -0) { fail("Expected FDF parse to fail, but got " + fdfP); } } => { assertNotEquals("Test data error: expected FDF parse to fail, but got " + actualTime, -1, fdferrorIndex); }
+            replace { if (fdferrorIndex != -1) { assertEquals("FDF error index should match SDF index (if it is set)", sdfP.getErrorIndex(), fdferrorIndex); } } => { assertTrue("FDF error index ("+ fdferrorIndex + ") should approxiamate SDF index (" + sdferrorIndex + ")", sdferrorIndex - fdferrorIndex <= 4); }
+        }
+        step "The variable `sdferrorIndex` holds the index of `SimpleDateFormat` for both checks. The wildcard import becomes four explicit imports." {
+            add { final int sdferrorIndex = sdfP.getErrorIndex(); }
+            replace { assertEquals("Expected SDF error index -1 ", -1, sdfP.getErrorIndex()); } => { assertEquals("Expected SDF error index -1 ", -1, sdferrorIndex); }
+            replace { import static org.junit.Assert.*; } => {
+                import static org.junit.Assert.assertEquals;
+                import static org.junit.Assert.assertNotEquals;
+                import static org.junit.Assert.assertTrue;
+                import static org.junit.Assert.fail;
+            }
+        }
+    }
+}
+
+step "`FastDateParserTest` gets one more locale test and stops using the removed accessor." {
+    file "src/test/java/org/apache/commons/lang3/time/FastDateParserTest.java" {
+        step "`testJpLocales` compares the parser with `SimpleDateFormat` for a date BC in the long format. In spite of its name, it uses the Chinese locale `zh`." {
+            add fn testJpLocales
+            add { import org.apache.commons.lang3.LocaleUtils; }
+        }
+        step "The failure message of `testSdfAndFdp` no longer shows the regular expression, because `getParsePattern()` is gone." {
+            replace { "Expected FDF failure, but got " + dfdp + " for ["+format+","+date+"] using "+((FastDateParser)fdp).getParsePattern() } => { "Expected FDF failure, but got " + dfdp + " for ["+format+","+date+"]" }
+        }
+    }
+}
+
+step "`testParseSync` measures the parse time with a format that has no time zone field. The two `SystemDefaults` imports change places." {
+    file "src/test/java/org/apache/commons/lang3/time/FastDateFormatTest.java" {
+        replace { "yyyy-MM-dd'T'HH:mm:ss.SSS Z" } => { "yyyy-MM-dd'T'HH:mm:ss.SSS" }
+        move { import org.apache.commons.lang3.test.SystemDefaultsSwitch; } to after { import org.apache.commons.lang3.test.SystemDefaults; }
+    }
+}

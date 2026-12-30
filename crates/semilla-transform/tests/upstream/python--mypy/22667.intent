@@ -1,0 +1,41 @@
+step "Stubtest now checks a runtime `type` alias against its `__value__`. Before, it compared the alias object itself with the stub target, so matching aliases got errors." {
+    file "mypy/stubtest.py" {
+        step "`_TYPE_ALIAS_TYPES` holds `TypeAliasType` from `typing`, when it exists, and from `typing_extensions`. The two can be distinct classes. A duplicate class occurs only once." {
+            add { _TYPE_ALIAS_TYPES: Final = … }
+        }
+        step "`verify_typealias` replaces such a runtime object with its `__value__` before all type checks. If the lazy evaluation raises an `Exception`, it reports nothing. It unwraps only once, so a `__value__` that is itself a `type` alias stays wrapped." {
+            in fn verify_typealias {
+                add { if isinstance(runtime, _TYPE_ALIAS_TYPES): … }
+            }
+        }
+    }
+    file "mypy/test/teststubtest.py" {
+        step "On Python 3.12+, new `test_type_alias` cases expect no error for matching `type` aliases, also with `type` in the stub. An unresolvable `__value__` gives no error. A union or tuple stub with runtime value `int` still gives an error." {
+            in fn test_type_alias {
+                add { if sys.version_info >= (3, 12): … }
+            }
+        }
+    }
+}
+
+step "Stubtest now accepts a runtime `Literal` when each member of the stub union is a literal type. Before, it reported \"is not a Union\", because mypy reads `Literal[\"a\", \"b\"]` as a union." {
+    file "mypy/stubtest.py" {
+        step "The new branch does not compare the literal values. A stub union with a non-literal member does not match it. This includes `None`, so a runtime `Literal[\"a\", None]` still gets the error. A stub alias of a single-value `Literal` is no union, so it still gets \"is not a recognised type alias\"." {
+            in fn verify_typealias {
+                add { if runtime_origin in (typing.Literal, typing_extensions.Literal) and all(…): … }
+            }
+        }
+    }
+    file "mypy/test/teststubtest.py" {
+        step "New cases expect no error for a multi-value `Literal`, a union of two `Literal`s, and `Literal[...] | None`. The last one has a runtime `Union`, so the old code also accepted it. A `Literal` stub against `int`, and `Literal[\"a\"] | int` against `Literal[\"a\"]`, expect errors." {
+            in fn test_type_alias {
+                add { yield Case(stub="""
+            from typing import Literal
+            LitMulti = Literal["a", "b"]
+            LitUnion = Literal["a"] | Literal["b"]
+            LitOptional = Literal["a", "b"] | None
+            """, …) … yield Case(stub='LitMixed = Literal["a"] | int', …) }
+            }
+        }
+    }
+}

@@ -1,0 +1,130 @@
+step "A short revision of 5 to 39 hex characters now makes the Dulwich clone fetch objects only for `HEAD`, branches and tags. Anyone can open a pull request on a public GitHub repository and so add a commit with a matching prefix." {
+    step "`_fetch_remote_refs` gets the keyword option `only_branches_and_tags`, off by default. When it is on, objects of other refs, such as `refs/pull/*`, are not requested. When it is off, all refs are requested as before." {
+        file "src/poetry/vcs/git/backend.py" {
+            add { from collections.abc import Mapping }
+            in fn _fetch_remote_refs {
+                add { *, only_branches_and_tags: bool = False }
+                add fn determine_wants
+                replace { determine_wants=local.object_store.determine_wants_all } => { determine_wants=determine_wants }
+            }
+            doc fn _fetch_remote_refs
+        }
+    }
+    step "`_clone` turns the option on when the revision is short. All other requests still fetch all refs. A `revision` that names a branch or tag but looks like a short hash also turns it on." {
+        file "src/poetry/vcs/git/backend.py" {
+            in fn _clone {
+                replace { remote_refs = cls._fetch_remote_refs(url=url, local=local) } => {
+                    # Everyone can add commits to a public GitHub repository by opening a pull
+                    # request. Do not fetch them if we have to search for a commit by its prefix.
+                    remote_refs = cls._fetch_remote_refs(
+                        url=url, local=local, only_branches_and_tags=refspec.is_sha_short
+                    )
+                }
+            }
+        }
+    }
+}
+
+step "`_normalise` now resolves a short revision only from the fetched objects, and rejects an ambiguous prefix. Before, it took the first match, and it checked the targets of all remote refs first." {
+    step "The search no longer reads the remote ref targets, which can name pull request commits. It collects each local object with the prefix that is not a blob or a tree. An annotated tag object therefore also counts as a match." {
+        file "src/poetry/vcs/git/backend.py" {
+            in fn _normalise {
+                replace {
+                    # revision is a short sha, resolve to full sha
+                    short_sha = self.revision.encode("utf-8")
+                } => {
+                    # revision is a short sha, resolve to full sha
+                    # (only branches and tags have been fetched, see Git._clone)
+                    matches = [
+                        sha.decode("utf-8")
+                        for sha in repo.object_store.iter_prefix(self.revision.encode("utf-8"))
+                        if repo.object_store[sha].type_name not in {b"blob", b"tree"}
+                    ]
+                }
+                remove { for sha in remote_refs.refs.values(): … }
+            }
+        }
+    }
+    step "Two or more matches now raise `PoetryRuntimeError`, which lists them sorted and asks for the full hash. One match becomes the revision. With no match the short revision stays, and the clone fails as a missing ref." {
+        file "src/poetry/vcs/git/backend.py" {
+            in fn _normalise {
+                replace {
+                    # no heads with such SHA, let's check all objects
+                    for sha in repo.object_store.iter_prefix(short_sha):
+                        self.revision = sha.decode("utf-8")
+                        return
+                } => {
+                    if len(matches) > 1:
+                        raise PoetryRuntimeError.create(
+                            reason=(
+                                f"<error>The abbreviated revision '{self.revision}' is"
+                                " ambiguous, use the full commit hash instead.</>"
+                            ),
+                            info=["Matching revisions:\n- " + "\n- ".join(sorted(matches))],
+                        )
+                    if matches:
+                        self.revision = matches[0]
+                }
+            }
+        }
+    }
+}
+
+step "For a short revision, `clone` now deletes an existing clone whose `HEAD` does not start with it, then clones again. That copy can hold commits from other refs. A clone with a matching `HEAD` and valid submodules is still reused without a fetch or an ambiguity check." {
+    file "src/poetry/vcs/git/backend.py" {
+        in fn clone {
+            replace {
+                if not is_revision_sha(revision=current_sha):
+                    $..a
+                elif $c:
+                    $..b
+            } => {
+                if not is_revision_sha(revision=current_sha):
+                    $..a
+                elif $c:
+                    $..b
+                elif refspec.is_sha_short:
+                    # the local copy may contain commits that are neither part of
+                    # a branch nor a tag, do not search for a short sha in there
+                    remove_directory(target, force=True)
+            }
+        }
+    }
+}
+
+step "New tests clone a real temporary repository with short revisions." {
+    step "The helper creates two children of the init commit whose ids share the first 5 characters. It stores both in the repository and returns their ids." {
+        file "tests/vcs/git/test_backend.py" {
+            add { import itertools }
+            add fn create_commits_with_same_prefix
+        }
+    }
+    step "A branch tip, a branch ancestor, a tag or an annotated tag must win over a pull request commit with the same prefix. Each case runs with a fresh target and with an existing clone that already holds the pull request commit." {
+        file "tests/vcs/git/test_backend.py" {
+            add fn test_clone_short_sha_ignores_pull_request_with_same_prefix
+        }
+    }
+    step "A prefix of a commit that only a pull request ref holds must fail with `verify ref exists on remote`." {
+        file "tests/vcs/git/test_backend.py" {
+            add fn test_clone_short_sha_only_in_pull_request_fails
+        }
+    }
+    step "Two clones with the same short revision must call `_fetch_remote_refs` only once." {
+        file "tests/vcs/git/test_backend.py" {
+            add fn test_clone_short_sha_reuses_matching_clone
+        }
+    }
+    step "A prefix that two branch commits share must fail with `is ambiguous`. The error text must contain both full ids." {
+        file "tests/vcs/git/test_backend.py" {
+            add fn test_clone_ambiguous_short_sha_fails
+        }
+    }
+}
+
+step "The dependency specification page now uses a full commit hash in its examples. A new note recommends the full hash and says when an abbreviated one resolves." {
+    file "docs/dependency-specification.md" changed {
+        replace "38eb5d3b" => "38eb5d3b49d628785a470e2e773fc5ac82e3c8e4" after "flask.git@"
+        replace "38eb5d3b" => "38eb5d3b49d628785a470e2e773fc5ac82e3c8e4" after "rev = \""
+        insert "{{% note %}}\nUse the full commit hash if you want to get a specific revision. An abbreviated commit hash\nis only resolved if it is unique and if the commit is part of a branch or tag.\n{{% /note %}}\n\n" before "It's possible to add a package that is located in a subdirectory"
+    }
+}

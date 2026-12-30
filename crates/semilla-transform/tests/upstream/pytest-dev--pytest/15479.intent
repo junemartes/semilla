@@ -1,0 +1,92 @@
+step "A `pytest.skip()` during the teardown of a test now issues a deprecation warning. The test has already run at that point, so pytest reports it as both passed and skipped. A warnings filter that turns the warning into an error changes that report." {
+    step "Add the public category `pytest.PytestRemovedIn11Warning`, a subclass of `PytestDeprecationWarning`. The pull request text names `PytestRemovedIn10Warning`, but the code issues the new category. A filter for `PytestRemovedIn10Warning` does not match it." {
+        file "src/_pytest/warning_types.py" { add class PytestRemovedIn11Warning }
+        file "src/pytest/__init__.py" {
+            add { from _pytest.warning_types import PytestRemovedIn11Warning }
+            add { "PytestRemovedIn11Warning" } after { "PytestRemovedIn10Warning" }
+        }
+    }
+    step "Define the warning text. It tells the user to skip during setup or in the test, and it links to the new section of the deprecations page. It announces an error for `a future version` and does not name pytest 11." {
+        file "src/_pytest/deprecated.py" {
+            add { from _pytest.warning_types import PytestRemovedIn11Warning }
+            add const SKIP_DURING_TEARDOWN
+        }
+    }
+    step "Move the two teardown calls and their error handling, unchanged, into `_teardown_and_finalize_parametrized`. The hook can then catch the final exception of both calls in one place. An error in both calls still gives one `BaseExceptionGroup`." {
+        file "src/_pytest/runner.py" {
+            in fn pytest_runtest_teardown {
+                move {
+                    try:
+                        item.session._setupstate.teardown_exact(nextitem)
+                    except Exit:
+                        …
+                    except TEST_OUTCOME as teardown_error:
+                        …
+                    item.session._fixturemanager._finalize_parametrized_fixtures(item, nextitem)
+                } => {
+                    _teardown_and_finalize_parametrized(item, nextitem)
+                } to fn _teardown_and_finalize_parametrized
+            }
+        }
+    }
+    step "Warn when teardown raises `Skipped`, or an exception group that contains only `Skipped`. A group that also holds a different exception gives no warning. After the warning, the hook raises the original exception again, so the reported outcome stays the same." {
+        file "src/_pytest/runner.py" {
+            step "If a filter turns the warning into an error, the hook raises the warning instead of the skip. Pytest then reports a teardown error with the traceback of the caught exception. For a single skip, this traceback ends at the skip call. For a group, it is the traceback of the group and not of a skip." {
+                in fn pytest_runtest_teardown {
+                    replace {
+                        try:
+                            $..body
+                        finally:
+                            $..cleanup
+                    } => {
+                        try:
+                            $..body
+                        except (Skipped, BaseExceptionGroup) as e:
+                            if isinstance(e, Skipped) or e.split(Skipped)[1] is None:
+                                try:
+                                    _warn_skip_during_teardown(e)
+                                except PytestRemovedIn11Warning as w:
+                                    # The warning was turned into an error by a warnings filter:
+                                    # report it where the skip was raised, instead of the skip.
+                                    raise w.with_traceback(e.__traceback__) from None
+                            raise
+                        finally:
+                            $..cleanup
+                    }
+                }
+                add { from _pytest.warning_types import PytestRemovedIn11Warning }
+            }
+            step "`_warn_skip_during_teardown` issues one warning for each teardown, also for a group of skips. The location is the last visible traceback frame of the skip, or of the first skip in a group. If a fixture hides its frame with `__tracebackhide__`, the warning points at a visible caller frame. A group whose first skip was never raised now causes an `AssertionError`." {
+                add fn _warn_skip_during_teardown
+                add { import warnings }
+                add { from _pytest.deprecated import SKIP_DURING_TEARDOWN }
+            }
+        }
+    }
+}
+step "Run pytest on small test files to check when the warning appears and what outcome is reported. A skip in a fixture teardown, in `teardown_function`, or in the finalizer of a parametrized module fixture stays skipped and gives one warning. The test for a fixture with `__tracebackhide__` checks that the warning appears, but not its location." {
+    step "Two skips in one teardown give one warning, also when one comes from the finalizer of a parametrized fixture. With the `error` filter, a teardown skip gives one passed test and one error at the skip line. Skips in setup or call, and a skip together with a `RuntimeError`, give no warning." {
+        file "testing/deprecated_test.py" { add class TestSkipDuringTeardownDeprecated }
+    }
+}
+step "Document the deprecation for users." {
+    step "The `pytest.skip` docstring no longer lists teardown as a place to call it. It now says that a call during teardown is deprecated and does not skip the test." {
+        file "src/_pytest/outcomes.py" { doc class _Skip }
+    }
+    step "The deprecations page gets the section `skip-during-teardown`, the link target of the warning. It says that pytest 11 will report a skip during teardown as an error. It tells users to skip before the `yield` or in the test instead." {
+        file "doc/en/deprecations.rst" changed {
+            insert ".. _skip-during-teardown:\n\nSkipping a test during teardown\n~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n\n.. deprecated:: 10.0\n\nCalling :func:`pytest.skip` during teardown, for example after the ``yield``\nof a fixture or in ``teardown_function``, is deprecated.\n\nBy the time teardown runs, the test has already been executed, so a skip\nthere does not mean the test was skipped: the test is reported as both passed\nand skipped. It issues a :class:`~pytest.PytestRemovedIn11Warning`, and in\npytest 11 a skip during teardown will be reported as an error.\n\n.. code-block:: python\n\n    @pytest.fixture\n    def resource():\n        yield\n        # Deprecated\n        pytest.skip(\"resource not available\")\n\nSkip during setup (before the ``yield``) or in the test itself instead, where\nthe skip prevents the test from running.\n\n\n" before ".. _toml-numeric-strings:\n"
+        }
+    }
+    step "The API reference lists the new warning class." {
+        file "doc/en/reference/reference.rst" changed {
+            insert ".. autoclass:: pytest.PytestRemovedIn11Warning\n  :show-inheritance:\n\n" before ".. autoclass:: pytest.PytestUnknownMarkWarning\n"
+        }
+    }
+    step "The changelog announces the deprecation, the new warning class, and the changed `pytest.skip` docstring." {
+        add file "changelog/15289.deprecation.rst"
+    }
+}
+step "Add Pranjali Tembhurnikar to the list of authors." {
+    file "AUTHORS" changed { insert "Pranjali Tembhurnikar\n" after "Praneeth Kodumagulla\n" }
+}

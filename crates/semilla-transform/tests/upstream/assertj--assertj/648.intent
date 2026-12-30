@@ -1,0 +1,53 @@
+step "The Javadoc of four comparison methods in `ComparableAssert` gets an example with passing and failing assertions. The examples use `char` and `BigInteger` values. Only documentation changes." {
+    file "src/main/java/org/assertj/core/api/ComparableAssert.java" {
+        step "The `isLessThan` and `isLessThanOrEqualTo` examples show that an equal value fails the strict check and passes the other one." {
+            doc fn isLessThan
+            doc fn isLessThanOrEqualTo
+        }
+        step "The first failing `isGreaterThan` example is wrong. It repeats `assertThat('b').isGreaterThan('a')` from the passing examples, so that assertion succeeds." {
+            doc fn isGreaterThan
+        }
+        step "The `isGreaterThanOrEqualTo` example passes with a greater or an equal value and fails with a smaller value." {
+            doc fn isGreaterThanOrEqualTo
+        }
+    }
+}
+
+step "The zero and sign examples in `NumberAssert` pass literal values to `assertThat` instead of declared local variables. The documented behavior of the methods stays the same." {
+    file "src/main/java/org/assertj/core/api/NumberAssert.java" {
+        step "The `isZero` and `isNotZero` examples use `0` and `0.0` as zero values. The `double` zero replaces the earlier `long` zero." {
+            doc fn isZero
+            doc fn isNotZero
+        }
+        step "The `isPositive` and `isNegative` examples now also show a passing `double` value. The failing values are still zero and a value of the opposite sign." {
+            doc fn isPositive
+            doc fn isNegative
+        }
+        step "The `isNotNegative` and `isNotPositive` examples add a failing `double` value, `-3.124` and `3.124`. Zero still passes both checks." {
+            doc fn isNotNegative
+            doc fn isNotPositive
+        }
+    }
+}
+
+step "The `isStrictlyBetween` example now calls `isStrictlyBetween` instead of the inclusive `isBetween`. With `isBetween`, the calls with bounds `12, 14` and `10, 12` succeed, although the example said they fail." {
+    file "src/main/java/org/assertj/core/api/NumberAssert.java" {
+        doc fn isStrictlyBetween
+    }
+}
+
+step "The examples of both `isCloseTo` overloads pass `double` literals instead of `new Double(...)`. The percentage example also passes `int` values such as `20` to `withinPercentage` instead of `20d`." {
+    file "src/main/java/org/assertj/core/api/NumberAssert.java" {
+        step "The offset overload example passes `8.0` as the expected value." {
+            text "new Double(8.0)" => "8.0"
+        }
+        step "The percentage overload example passes `10.0` as the expected value." {
+            text "new Double(10.0)" => "10.0"
+        }
+        step "Its `withinPercentage` calls pass `int` values, which select the `Integer` overload instead of the `Double` one." {
+            text "withinPercentage(20d)" => "withinPercentage(20)"
+            text "withinPercentage(10d)" => "withinPercentage(10)"
+            text "withinPercentage(5d)" => "withinPercentage(5)"
+        }
+    }
+}

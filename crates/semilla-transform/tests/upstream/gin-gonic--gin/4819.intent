@@ -1,0 +1,21 @@
+step "`getValue` now empties the `skippedNodes` stack on entry, to fix a slice bounds panic (issue #4818). With `HandleMethodNotAllowed`, one request searches several method trees with one stack. Before, leftover entries could push it past its `engine.maxSections` capacity and panic. A rollback could also pop a stale node of another tree." {
+    file "tree.go" {
+        in fn getValue {
+            add { *skippedNodes = (*skippedNodes)[:0] }
+        }
+    }
+}
+
+step "Three new tests send requests with `HandleMethodNotAllowed` enabled." {
+    file "routes_test.go" {
+        step "This test sends POST `/b/clients/42` to a set of overlapping parameter routes and expects 404. Its comment says that this case reproduces the panic of issue #4818." {
+            add fn TestIssue4818_skippedNodesOverflow_Panic
+        }
+        step "This test sends PATCH `/b/clients/42/g` to the same routes and expects 405. GET and POST register that path. The test checks only that the `Allow` header is not empty, not which methods it lists." {
+            add fn TestIssue4818_MethodNotAllowedStillWorks
+        }
+        step "This test registers two parameter routes for nine methods and sends POST to the GET-only `/only-get`. It expects 405. Only the GET tree adds a stack entry for this path, so the test cannot reach the overflow." {
+            add fn TestIssue4818_MethodNotAllowedManyTrees
+        }
+    }
+}

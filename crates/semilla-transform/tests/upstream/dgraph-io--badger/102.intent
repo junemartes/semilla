@@ -1,0 +1,160 @@
+step "`OpenTable` now closes the file it gets on most of its error paths. It ignores the error of that close. A `readIndex` error still returns without a close, although the new doc comment says that `OpenTable` takes ownership of `fd` on entry." {
+    file "table/table.go" {
+        step "The doc comment now states that `OpenTable` takes ownership of `fd`. It also states that a `DecrRef` of the returned table can delete the file." {
+            text "and opens it." => "and opens it.  Takes ownership of fd upon function\nentry.  Returns a table with one reference count on it (decrementing which may delete the file!\n-- consider t.Close() instead)."
+        }
+        in fn OpenTable {
+            step "A failed `Stat` or a file name that does not parse now closes `fd` before the return." {
+                replace {
+                    fileInfo, err := fd.Stat()
+                    if err != nil { return nil, y.Wrap(err) }
+                } => {
+                    fileInfo, err := fd.Stat()
+                    if err != nil {
+                        // It's OK to ignore fd.Close() errs in this function because we have only read
+                        // from the file.
+                        _ = fd.Close()
+                        return nil, y.Wrap(err)
+                    }
+                }
+                in stmt { if !ok } { add { _ = fd.Close() } before { return nil, errors.Errorf(…); } }
+            }
+            step "The invalid filename error now prints the base name from `Stat`, not `fd.Name()`. The parse reads the same base name as before, now through `filename`." {
+                add { filename := fileInfo.Name() } before { id, ok := ParseFileID(…); }
+                replace { ParseFileID(fileInfo.Name()) } => { ParseFileID(filename) }
+                replace { fd.Name() } => { filename }
+            }
+            step "A failed memory map or `LoadToRAM` now closes `fd` and returns a nil table. Before, it returned the table together with the error." {
+                replace { return t, y.Wrapf(err, "Unable to map file") } => {
+                    _ = fd.Close()
+                    return nil, y.Wrapf(err, "Unable to map file")
+                }
+                replace { return t, y.Wrap(err) } => {
+                    _ = fd.Close()
+                    return nil, y.Wrap(err)
+                } unlike { return nil , y . Wrap }: "the return for a failed Stat stays; this one replaces the return of the table after a failed LoadToRAM"
+            }
+        }
+    }
+}
+
+step "`flushMemtable` now defers `tbl.DecrRef()` only after `OpenTable` succeeds. Before, a nil table caused a panic when the function returned. A table that came with an error lost its only reference, which deletes the file." {
+    file "kv.go" {
+        in fn flushMemtable {
+            move { defer tbl.DecrRef() } to before { s.lc.addLevel0Table(tbl); }
+        }
+    }
+}
+
+step "`newLevelsController` now closes the tables that it opened when it fails later. It uses `Close`, not `DecrRef`, so the table files stay on disk." {
+    file "levels.go" {
+        step "The new `closeAllUnmodifiedTables` closes each table in the per-level lists and ignores each error." {
+            add fn closeAllUnmodifiedTables
+        }
+        in fn newLevelsController {
+            step "A failure of `OpenSyncedFile` in the load loop now closes the tables that earlier iterations opened." {
+                add { closeAllUnmodifiedTables(tables) } before { return nil, errors.Wrapf(err, "Opening file: %q", fname); }
+            }
+            step "A table that does not open now also closes the earlier tables. Its error now names the file path, where it formatted the `*os.File` value before." {
+                replace { return nil, errors.Wrapf(err, "Opening table: %v", fd) } => {
+                    closeAllUnmodifiedTables(tables)
+                    return nil, errors.Wrapf(err, "Opening table: %q", fname)
+                }
+            }
+            step "A failed level validation or compact log init now closes the tables of the levels with `cleanupLevels`. It ignores the close error and returns the original error." {
+                add { _ = s.cleanupLevels() } before { return nil, errors.Wrap(err, "Level validation"); }
+                add { _ = s.cleanupLevels() } before { return nil, errors.Wrap(err, "Compaction Log"); }
+            }
+        }
+    }
+}
+
+step "Remove a commented-out debug call from `newLevelsController`." {
+    file "levels.go" {
+        comment "s.debugPrintMore()" => ""
+    }
+}
+
+step "`levelsController.close` now closes all levels and the compact log, also after a level fails. Before, the first level error returned at once and left the compact log open." {
+    file "levels.go" {
+        in fn levelsController.close {
+            step "The level loop moves into the new `cleanupLevels`. The loop no longer returns at a failed level. It keeps the first error, without the `levelsController.Close` wrap, and continues. A level still stops at its first table that fails to close." {
+                move {
+                    for _, l := range s.levels {
+                        if err := l.close(); err != nil {
+                            return errors.Wrap(err, "levelsController.Close")
+                        }
+                    }
+                } => { cleanupErr := s.cleanupLevels(); } to fn cleanupLevels {
+                    add { var firstErr error } before { for … { … } }
+                    replace {
+                        if err := l.close(); err != nil {
+                            return errors.Wrap(err, "levelsController.Close")
+                        }
+                    } => {
+                        if err := l.close(); err != nil && firstErr == nil {
+                            firstErr = err
+                        }
+                    }
+                    add { return firstErr } after { for … { … } }
+                }
+            }
+            step "`close` now always closes the compact log. A level error replaces the log error. `close` wraps the error that remains with `levelsController.Close`, also a log error." {
+                move { s.clog.close() } => { err } to let err before { return s.clog.close(); }
+                add {
+                    if cleanupErr != nil {
+                        err = cleanupErr
+                    }
+                } before { return s.clog.close(); }
+                replace { return s.clog.close() } => { return errors.Wrap(err, "levelsController.Close") } unlike { return errors . Wrap ( err … ) }: "the old wrap inside the level loop is gone; this return now wraps the one error that remains"
+            }
+        }
+    }
+}
+
+step "A failed compaction now waits for all table builders and releases the tables that they opened. Before, it returned at the first error and released none." {
+    file "levels.go" {
+        in fn compactBuildTables {
+            step "The wait loop now receives one result for each builder and keeps the first error." {
+                add { var firstErr error } before { for x := 0; x < i; x++ { … } }
+                replace {
+                    if err := <-che; err != nil {
+                        return nil, func() error { return errors.Wrapf(err, "While running compaction for: %+v", c) }
+                    }
+                } => {
+                    if err := <-che; err != nil && firstErr == nil {
+                        firstErr = err
+                    }
+                }
+            }
+            step "On an error, `DecrRef` deletes the file of each table that is not nil. A builder whose write or `OpenTable` fails leaves no table, so this loop does not delete its file." {
+                add { if firstErr != nil { … } } before { out := newTables[:i]; }
+            }
+        }
+    }
+}
+
+step "`compactBuildTables` now asserts that each builder is not empty, instead of skipping an empty one. The new comment says that the outer loop condition guarantees one `Add`. A `MaxTableSize` below the size estimate of an empty builder breaks this, and the assert ends the process. Before, this case also ended the process, at a later assert." {
+    file "levels.go" {
+        in fn compactBuildTables {
+            replace {
+                if builder.Empty() {
+                    builder.Close()
+                    continue
+                }
+            } => {
+                // It was true that it.Valid() at least once in the loop above, which means we
+                // called Add() at least once, and builder is not Empty().
+                y.AssertTrue(!builder.Empty())
+            }
+        }
+    }
+}
+
+step "`TestOverlappingKeyRangeError` now fails at once if the second `OpenTable` returns an error." {
+    file "compact_log_test.go" {
+        in fn TestOverlappingKeyRangeError {
+            add { require.NoError(t, err) } before { defer t2.DecrRef(); }
+        }
+    }
+}

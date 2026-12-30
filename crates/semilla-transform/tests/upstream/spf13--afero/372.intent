@@ -1,0 +1,56 @@
+step "IOFS.ReadDir now sorts by name the entries from a file that implements fs.ReadDirFile, as the io/fs spec defines. Before, it returned them in the order that the file gave. An error from that read now gives nil entries and an *fs.PathError for \"readdir\". An error that already is an *fs.PathError passes unchanged." {
+    file "iofs.go" {
+        in fn ReadDir {
+            replace { return rdf.$read(-1) } => {
+                items, err := rdf.$read(-1)
+                if err != nil {
+                    return nil, iofs.wrapError("readdir", name, err)
+                }
+                sort.Slice(items, func(i, j int) bool { return items[i].Name() < items[j].Name() })
+                return items, nil
+            }
+        }
+    }
+}
+
+step "TestIOFSNativeDirEntryWhenPossible now checks that IOFS.ReadDir returns the entries in name order." {
+    file "iofs_test.go" {
+        step "The test now creates test0.txt to test9.txt in random order. Before, it created test1.txt and test2.txt in that order." {
+            add { "math/rand" } after { "io/fs" }
+            in fn TestIOFSNativeDirEntryWhenPossible {
+                add { const numFiles = 10 … rand.Shuffle(…) } before { for i := 1; … { … } }
+                replace { for i := 1; i <= 2; i++ { $..b } } => { for _, i := range fileNumbers { $..b } }
+            }
+        }
+        step "The assertion helper now expects 10 entries. When ordered is true, entry i must have the name test<i>.txt." {
+            in fn TestIOFSNativeDirEntryWhenPossible {
+                add { ordered bool } after { entries []fs.DirEntry }
+                replace { len(entries) != 2 } => { len(entries) != numFiles }
+                replace { t.Fatalf("expected 2, got %d", len(entries)) } => { t.Fatalf("expected %d, got %d", numFiles, len(entries)) }
+                replace { _, entry := range entries } => { i, entry := range entries }
+                add { if ordered && … { … } } after { if _, ok := entry.(dirEntry); ok { … } }
+            }
+        }
+        step "The direct ReadDir(-1) call on the directory file passes false, so its order is not checked." {
+            in fn TestIOFSNativeDirEntryWhenPossible {
+                replace { assertDirEntries(dirEntries) } => { assertDirEntries(dirEntries, false) }
+            }
+        }
+        step "A new call to iofs.ReadDir must succeed and passes true, so its order is checked." {
+            in fn TestIOFSNativeDirEntryWhenPossible {
+                add { dirEntries, err = iofs.ReadDir("dir1/dir2") … assertDirEntries(dirEntries, true) } after { iofs := NewIOFS(osfs) }
+            }
+        }
+        step "The WalkDir part of the test now expects 10 files instead of 2." {
+            in fn TestIOFSNativeDirEntryWhenPossible {
+                replace { if fileCount != 2 { t.Fatalf("expected 2, got %d", fileCount) } } => { if fileCount != numFiles { t.Fatalf("expected %d, got %d", numFiles, fileCount) } }
+            }
+        }
+    }
+}
+
+step "The package variable rand in ioutil.go is now randNum, with the same behavior. The test file of the same package now imports math/rand, and Go does not allow both names." {
+    file "ioutil.go" {
+        rename rand => randNum
+    }
+}

@@ -1,0 +1,62 @@
+step "pip-tools gets its own `-h`/`--help` option, because `click`'s built-in help indents the epilog. The new option can print usage examples with no extra indentation after the normal help." {
+    step "`help_option(epilog=...)` prints the normal help on stdout. It then prints an empty line and the formatted epilog, and exits. With no epilog, it prints only the help. It does nothing during resilient parsing, such as shell completion." {
+        file "piptools/scripts/options.py" {
+            add fn help_option
+        }
+    }
+    step "The new type variable `_FC` types the decorator, so it accepts a function or a `click.Command` and returns the same type." {
+        file "piptools/scripts/options.py" {
+            add const _FC
+        }
+    }
+    step "The public tuple `help_option_names` goes away from the `options` module. The new option declares `-h` and `--help` itself. Usage errors of both commands no longer show the `Try ... for help.` line." {
+        file "piptools/scripts/options.py" {
+            remove const help_option_names
+        }
+    }
+}
+step "`pip-compile -h` and `pip-compile --help` now end with an `Examples:` section." {
+    step "The text shows a default compile, a full upgrade, an upgrade of two packages, hashes and an extra. The first `\\b` marker stops `click` from rewrapping the lines. In both new epilogs, the later `\\b` markers reach the output as backspace characters." {
+        file "piptools/scripts/compile.py" {
+            add const COMPILE_EPILOG
+        }
+    }
+    step "The command no longer passes `help_option_names` to `click`. The new decorator stands above the other options, so the option list now shows `-h, --help` first instead of last." {
+        file "piptools/scripts/compile.py" {
+            in fn cli {
+                remove { context_settings={"help_option_names": options.help_option_names} }
+                add { @options.help_option(epilog=COMPILE_EPILOG) } after { @click.pass_context }
+            }
+        }
+    }
+}
+step "`pip-sync -h` and `pip-sync --help` now end with an `Examples:` section." {
+    step "The text shows a default sync, a sync with two requirements files, `--dry-run` and `--ask`." {
+        file "piptools/scripts/sync.py" {
+            add const SYNC_EPILOG
+        }
+    }
+    step "`pip-sync` also drops its `help_option_names` setting and takes `SYNC_EPILOG` through the new decorator. Its option list now starts with `-h, --help`, which was last before." {
+        file "piptools/scripts/sync.py" {
+            in fn cli {
+                remove { context_settings={"help_option_names": options.help_option_names} }
+                add { @options.help_option(epilog=SYNC_EPILOG) } before { @options.version }
+            }
+        }
+    }
+}
+step "New tests check the help output of both commands. They do not check the text of any example or the position of the help option." {
+    step "For `pip-compile`, `-h` and `--help` must exit with 0, start with `Usage:` and give equal output. The `-h` output must hold an unindented `Examples:` line." {
+        file "tests/test_cli_compile.py" {
+            add fn test_compile_help_opt_supports_short_and_long_flag
+            add fn test_compile_help_opt_shows_examples_section
+        }
+    }
+    step "For `pip-sync`, the tests make the same checks of the exit code, `Usage:`, equal output and the unindented `Examples:` line." {
+        file "tests/test_cli_sync.py" {
+            add fn test_sync_help_opt_supports_short_and_long_flag            add fn test_sync_help_opt_shows_examples_section        }
+    }
+}
+step "A release note announces the usage examples in the `--help` output of `pip-compile` and `pip-sync`." {
+    add file "changelog.d/1142.feature.md"
+}

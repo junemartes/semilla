@@ -1,0 +1,11 @@
+step "Rename the internal method `Cheerio.prototype.make` to `_make`, because it is private and the underscore shows this. Each internal caller now uses `_make`, so these methods keep their behavior. No alias stays: outside code that calls `.make()` on a Cheerio object no longer works." {
+    file "lib/cheerio.js", "lib/api/attributes.js", "lib/api/manipulation.js", "lib/api/traversing.js" {
+        rename field make => _make
+    }
+}
+
+step "Mark `_make` with `@api private` in its comment to document that it is for internal use only." {
+    file "lib/cheerio.js" {
+        text "Make a cheerio object" => "Make a cheerio object\n *\n * @api private"
+    }
+}

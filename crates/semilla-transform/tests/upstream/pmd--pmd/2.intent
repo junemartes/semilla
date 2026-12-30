@@ -1,0 +1,59 @@
+step "`PMD.main` no longer calls `System.exit` by default. It stores the status of `run` in a system property and returns, so a test can call it in its own JVM. A command-line run for which `run` returns 1 now ends with process exit code 0, unless the new environment variable is set." {
+    file "pmd/src/main/java/net/sourceforge/pmd/PMD.java" {
+        step "Two public constants name the switch, `net.sourceforge.pmd.cli.noExit`, and the property that receives the status, `net.sourceforge.pmd.cli.status`." {
+            add field NO_EXIT_AFTER_RUN
+            add field STATUS_CODE_PROPERTY
+        }
+        step "`main` still calls `run(args)` once. It passes the result to `System.exit` only when `isExitAfterRunSet()` is true. Otherwise it passes the result to `setStatusCode`." {
+            in fn main {
+                wrap { System.exit(run(args)); } => {
+                    if ( isExitAfterRunSet() )
+                        …
+                    else
+                        setStatusCode(run(args));
+                }
+            }
+        }
+        step "`isExitAfterRunSet` returns true when the environment variable `net.sourceforge.pmd.cli.noExit` exists, with any value. This is the reverse of the name: setting `noExit` makes `main` exit. The method does not read the system property of the same name." {
+            add fn isExitAfterRunSet
+        }
+        step "`setStatusCode` writes the status as a decimal string to the system property `net.sourceforge.pmd.cli.status`." {
+            add fn setStatusCode
+        }
+    }
+}
+
+step "`FileUtil.findPatternInFile` tells a caller if a regular expression matches some line of a file. The CLI tests use it to search the redirected output." {
+    step "The method returns true at the first line where `Matcher.find` succeeds, and false when no line matches. A pattern that matches the empty string returns true for every readable file, because `FileIterable` adds an empty last line. A missing file causes an `IllegalStateException`." {
+        file "pmd/src/main/java/net/sourceforge/pmd/util/FileUtil.java" {
+            add { import java.util.regex.Matcher; }
+            add { import java.util.regex.Pattern; }
+            add fn findPatternInFile
+        }
+    }
+    step "The new class `FileIterable` reads a file line by line in a `for` loop. At the end of the file, `next()` returns one extra empty string before `hasNext()` becomes false. All iterators of one instance share one reader, so a second loop does not start again at line 1. Only `finalize` closes the reader." {
+        add file "pmd/src/main/java/net/sourceforge/pmd/util/FileIterable.java"
+    }
+}
+
+step "Whitespace changes in two existing files do not change behavior." {
+    step "`FileUtil.java` goes from CRLF to LF line ends, so the diff shows each of its old lines as changed. The code and the words of the three old Javadoc comments stay the same." {
+        file "pmd/src/main/java/net/sourceforge/pmd/util/FileUtil.java" {
+            doc class FileUtil
+            doc fn getFileNameWithoutExtension
+            doc fn collectFiles
+        }
+    }
+    step "The empty line in the Javadoc of `PMD.main` loses its space at the end. The words stay the same." {
+        file "pmd/src/main/java/net/sourceforge/pmd/PMD.java" { doc fn main }
+    }
+}
+
+step "The new class `CLITest` runs `PMD.main` on `src/main/resources` with the rule sets `java-basic,java-design`. Each active test fails when `main` throws an exception or when the stored status is above 0. The tests redirect `System.out` and `System.err` to files and never restore them." {
+    step "`minimalArgs` runs the `xml` renderer, and `usingDebug` runs the `text` renderer with `-debug`. `changeJavaVersion` passes `-version java 1.5 -debug` and expects `Using Java version: Java 1.5` in the output. `@Ignore` disables `useEcmaScript`, with a FIXME to make the CLI take EcmaScript into account. That test expects `EcmaScript 3`, but PMD spells the language `Ecmascript`." {
+        file "pmd/src/test/java/net/sourceforge/pmd/cli/CLITest.java" { add class CLITest }
+    }
+    step "`setUp` sets `noExit` as a system property, which `main` does not read. The tests keep their JVM only when the environment variable is absent. `setUp` fails when `target/cli-tests` exists and is not empty. The output files go beside that directory, as `target/cli-tests<name>.txt`, because the path has no `/` before the name." {
+        add file "pmd/src/test/java/net/sourceforge/pmd/cli/CLITest.java"
+    }
+}

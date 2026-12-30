@@ -1,0 +1,16 @@
+step "The `noConflict - node only` test now takes the script constructor from `process.binding('evals').NodeScript`, not from `.Script`. The pull request says that changes in Node broke this test. The assertions of the test stay the same." {
+    file "test/test-async.js" {
+        replace { process.binding('evals').Script } => { process.binding('evals').NodeScript }
+    }
+}
+
+step "Two `forEachLimit` tests now delay the callback for item `x` by `x*25` ms, not `x*5` ms. The delays of items 0 to 9 are now 25 ms apart, and the longest grows from 45 ms to 225 ms. Each test still expects the items to complete in array order. The pull request text does not give a reason for this change." {
+    file "test/test-async.js" {
+        in stmt { exports['forEachLimit limit exceeds size'] } {
+            replace { x*5 } => { x*25 }
+        }
+        in stmt { exports['forEachLimit limit equal size'] } {
+            replace { x*5 } => { x*25 }
+        }
+    }
+}

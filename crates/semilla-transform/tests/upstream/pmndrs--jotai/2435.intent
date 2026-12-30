@@ -1,0 +1,54 @@
+step "Breaking: `selectAtom` no longer resolves promises. A promise value from `anAtom` now goes to `selector` as it is." {
+    step "Before, a promise value or a promise previous slice made the atom return a promise. A promise slice thus kept later slices as promises, even for plain values. Now the atom passes `value` and `prev` directly to `selectValue`." {
+        file "src/vanilla/utils/selectAtom.ts" {
+            in fn selectAtom {
+                remove { if (value instanceof Promise || prev instanceof Promise) { … } }
+                replace { value as Awaited<Value> } => { value }
+            }
+        }
+    }
+    step "The types now match: `selector` takes `Value` instead of `Awaited<Value>`. For a promise atom, TypeScript callers now get the promise itself in `selector`." {
+        file "src/vanilla/utils/selectAtom.ts" {
+            rewrite { Awaited<Value> } => { Value }
+        }
+    }
+    step "The public return type is now always `Atom<Slice>`. Before, it was `Atom<Promise<Slice>>` for a promise `Value`. The internal atom type also drops `Promise<Slice>`." {
+        file "src/vanilla/utils/selectAtom.ts" {
+            replace { Atom<Value extends Promise<unknown> ? Promise<Slice> : Slice> } => { Atom<Slice> }
+            replace { Atom<Slice | Promise<Slice> | typeof EMPTY> } => { Atom<Slice | typeof EMPTY> }
+        }
+    }
+}
+
+step "Rename the `equalityFn` parameters from `a` and `b` to `prevSlice` and `slice` in the implementation signature. The public overload keeps `a` and `b`." {
+    file "src/vanilla/utils/selectAtom.ts" {
+        in fn selectAtom {
+            rename local a => prevSlice
+            rename local b => slice
+        }
+    }
+}
+
+step "Remove the tests of the old promise behavior. The diff adds no test for promise input or for use with `unwrap`." {
+    step "Remove the runtime test that selected a field from an async atom and checked each update under `Suspense`." {
+        file "tests/react/vanilla-utils/selectAtom.test.tsx" {
+            remove { it('selectAtom works with async atom', …) }
+        }
+    }
+    step "Remove the runtime test that checked a custom `equalityFn` on an async atom. It expected the old slice after a change that `equalityFn` ignores." {
+        file "tests/react/vanilla-utils/selectAtom.test.tsx" {
+            remove { it('equality function works even if suspend', …) }
+        }
+    }
+    step "Drop the `Suspense` and `useAtom` imports, which only the removed tests used." {
+        file "tests/react/vanilla-utils/selectAtom.test.tsx" {
+            in use "react" { remove { Suspense } }
+            in use "jotai/react" { remove { useAtom } }
+        }
+    }
+    step "Remove the type checks that expected `Atom<Promise<number>>` for a promise atom. Also remove `Atom<number | Promise<number>>` for a maybe-promise atom." {
+        file "tests/vanilla/utils/types.test.tsx" {
+            remove { const asyncAtom = … typeof maybeAsyncSelectedAtom>>(true) }
+        }
+    }
+}

@@ -1,0 +1,7 @@
+step "Make the 484 swizzle functions of `GLM_GTX_vec_swizzle`, from `xx` to `wwww`, available to device code in CUDA and HIP builds. Before, `GLM_INLINE` gave them no `__device__` attribute, so they were host functions only. Now they are `__device__ __host__` by default." {
+    step "`GLM_FUNC_QUALIFIER` expands to `GLM_CUDA_FUNC_DEF GLM_INLINE`, so each function keeps its inline specifier. In CUDA and HIP builds, `GLM_CUDA_FORCE_DEVICE_FUNC` now makes these functions device-only. `GLM_CUDA_FORCE_HOST_FUNC` keeps them host-only. For other compilers `GLM_CUDA_FUNC_DEF` is empty, so the preprocessed code stays the same." {
+        file "glm/gtx/vec_swizzle.hpp" {
+            rewrite { GLM_INLINE } => { GLM_FUNC_QUALIFIER }
+        }
+    }
+}

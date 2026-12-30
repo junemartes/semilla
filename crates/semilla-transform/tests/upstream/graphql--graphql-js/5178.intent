@@ -1,0 +1,24 @@
+step "Field collection for overlapping-field validation now groups fields by response name with `AccumulatorMap`. Each group still holds its fields in encounter order. Fragment spreads still go into a plain array." {
+    file "src/validation/rules/OverlappingFieldsCanBeMergedRule.ts" {
+        step "`collectFields` now creates an `AccumulatorMap` instead of a plain `Map`. The rule imports this existing internal `Map` subclass." {
+            wrap { import { inspect } from '../../jsutils/inspect.ts'; } => { import { AccumulatorMap } from '../../jsutils/AccumulatorMap.ts'; … }
+            replace { const groupedFieldSet: GroupedFieldSet = new Map(); } => { const groupedFieldSet = new AccumulatorMap<string, FieldDetails>(); }
+        }
+        step "The result field and the `collectFieldsImpl` parameter now require an `AccumulatorMap`. The local alias `GroupedFieldSet` for the plain `Map` type goes away." {
+            remove type GroupedFieldSet
+            in interface CollectFieldsResult {
+                replace { GroupedFieldSet } => { AccumulatorMap<string, FieldDetails> }
+            }
+            in fn collectFieldsImpl {
+                replace { GroupedFieldSet } => { AccumulatorMap<string, FieldDetails> }
+            }
+        }
+        step "`collectFieldsImpl` no longer creates and fills each array by hand. `add` starts a new array for the first field of a response name and appends each later field." {
+            in fn collectFieldsImpl {
+                remove { let fieldDetailsList = groupedFieldSet.get(responseName); }
+                remove { if (fieldDetailsList == null) { … } }
+                replace { fieldDetailsList.push($details) } => { groupedFieldSet.add(responseName, $details) }
+            }
+        }
+    }
+}

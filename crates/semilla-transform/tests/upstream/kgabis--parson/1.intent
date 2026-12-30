@@ -1,0 +1,73 @@
+step "The public enum gets the typedef name `JSON_value_t`. Code can now use the type without the `enum` keyword. The tag `json_value_type` no longer exists, so caller code that uses `enum json_value_type` no longer compiles. The constants keep their values." {
+    file "parson.h" {
+        replace { enum json_value_type { $..v }; } => { typedef enum JSON_value_t { $..v } JSON_value_t; }
+        replace { enum json_value_type json_value_get_type } => { JSON_value_t json_value_get_type }
+    }
+    file "parson.c" {
+        in fn json_value_get_type { replace { enum json_value_type } => { JSON_value_t } }
+    }
+}
+step "`parson.h` now compiles when a source file includes it before all other headers." {
+    step "`parson.h` includes `<stddef.h>` for `size_t`, which its array functions use. The include is inside the `extern \"C\"` block for C++." {
+        file "parson.h" { add { #include <stddef.h> } }
+    }
+    step "`parson.c` includes `parson.h` before the system headers, so its build fails if the header needs one of them. It drops its own `<stddef.h>` and gets `size_t` through `parson.h`." {
+        file "parson.c" {
+            replace {
+                #include <stdio.h>
+                #include <stdlib.h>
+                #include <string.h>
+                #include <ctype.h>
+                #include <stddef.h>
+                #include "parson.h"
+            } => {
+                #include "parson.h"
+                #include <stdio.h>
+                #include <stdlib.h>
+                #include <string.h>
+                #include <ctype.h>
+            }
+        }
+    }
+    step "`tests.c` also includes `parson.h` before the system headers." {
+        file "tests.c" {
+            replace {
+                #include <stdio.h>
+                #include <stdlib.h>
+                #include <string.h>
+                #include "parson.h"
+            } => {
+                #include "parson.h"
+                #include <stdio.h>
+                #include <stdlib.h>
+                #include <string.h>
+            }
+        }
+    }
+}
+step "`parson.h` drops three separate forward declarations of the object, array and value structs. The `typedef struct` lines that stay declare the same struct tags, so the public types stay opaque." {
+    step "The section comment moves down to the first `typedef` line, so it stays above the type declarations." {
+        file "parson.h" { move comment "Data structures" to before { typedef struct json_object_t JSON_Object; } }
+    }
+    step "The three `struct name;` lines go away." {
+        file "parson.h" {
+            remove { struct json_object_t; } keep comment
+            remove { struct json_array_t; }
+            remove { struct json_value_t; }
+        }
+    }
+}
+step "The private types in `parson.c` become `typedef` declarations. Each one adds a type name equal to its tag. Their members keep the same types and order. The change also aligns columns in `parson.c` and `parson.h` and removes trailing whitespace and tabs in `parson.c`." {
+    step "The value union and the value struct get `typedef` names. The members of the value struct now use `JSON_value_t` and `json_value_value` without `enum` or `union`. The new name `json_value_t` differs only in letter case from the public enum type `JSON_value_t`." {
+        file "parson.c" {
+            replace { union json_value_value { $..a; }; } => { typedef union json_value_value { $..a; } json_value_value; }
+            replace { struct json_value_t { enum json_value_type type; union json_value_value value; }; } => { typedef struct json_value_t { JSON_value_t type; json_value_value value; } json_value_t; }
+        }
+    }
+    step "The object struct and the array struct get `typedef` names. Their bodies do not change." {
+        file "parson.c" {
+            replace { struct json_object_t { $..b; }; } => { typedef struct json_object_t { $..b; } json_object_t; }
+            replace { struct json_array_t { $..c; }; } => { typedef struct json_array_t { $..c; } json_array_t; }
+        }
+    }
+}

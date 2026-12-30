@@ -1,0 +1,124 @@
+step "Add `ASTHelpers.hasClassName(@Nullable Symbol, ClassName, VisitorState)`. It returns true only for a `ClassSymbol` whose `flatName()` equals the binary name of the `ClassName`. It returns false for null and for each other kind of symbol." {
+    file "check_api/src/main/java/com/google/errorprone/util/ASTHelpers.java" {
+        add fn hasClassName before { public static boolean isBoxedPrimitiveType(@Nullable Type type, …) { … } }
+    }
+}
+
+step "The new test `hasClassName_topLevelNestedNullAndNonClass` compiles a class `pkg.Outer` with a nested class `Inner` and a method. It expects true for `pkg.Outer`, and for `Inner` written as `pkg.Outer.Inner` or `pkg.Outer$Inner`. It expects false for a wrong name, a package symbol, null, and a method symbol." {
+    file "check_api/src/test/java/com/google/errorprone/util/ASTHelpersTest.java" {
+        add fn hasClassName_topLevelNestedNullAndNonClass
+    }
+}
+
+step "Matchers that already required a `ClassSymbol` or a non-null symbol now call the helper. The helper does that check itself." {
+    step "`AnnotationType` drops its explicit null check, so a null symbol still gives no match. A non-null symbol that is not a `ClassSymbol` now never matches." {
+        file "check_api/src/main/java/com/google/errorprone/matchers/AnnotationType.java" {
+            add { import static com.google.errorprone.util.ASTHelpers.hasClassName; }
+            replace {
+                if (sym == null) {
+                    return false;
+                }
+                return sym.flatName().equals(annotationClass.binaryName(state));
+            } => {
+                return hasClassName(sym, annotationClass, state);
+            }
+        }
+    }
+    step "`methodWithClassAndName` and the constructor matcher in `Matchers` pass the enclosing element to the helper. Their results stay the same." {
+        file "check_api/src/main/java/com/google/errorprone/matchers/Matchers.java" {
+            replace { methodTree.getName().contentEquals(methodName) && getSymbol(methodTree).getEnclosingElement() instanceof ClassSymbol owner && owner.flatName().equals(className.binaryName(state)) }
+                => { methodTree.getName().contentEquals(methodName) && ASTHelpers.hasClassName(getSymbol(methodTree).getEnclosingElement(), className, state) }
+            replace { symbol.isConstructor() && symbol.getEnclosingElement() instanceof ClassSymbol owner && owner.flatName().equals(className.binaryName(state)) }
+                => { symbol.isConstructor() && ASTHelpers.hasClassName(symbol.getEnclosingElement(), className, state) }
+        }
+    }
+    step "The instance field and static field matchers in `FieldMatchers` pass `sym.owner` to the helper. Their results stay the same, and the `ClassSymbol` import goes away." {
+        file "check_api/src/main/java/com/google/errorprone/matchers/field/FieldMatchers.java" {
+            add { import static com.google.errorprone.util.ASTHelpers.hasClassName; }
+            remove { import com.sun.tools.javac.code.Symbol.ClassSymbol; }
+            replace { !sym.isStatic() && sym.owner instanceof ClassSymbol owner && owner.flatName().equals(className.binaryName(state)) }
+                => { !sym.isStatic() && hasClassName(sym.owner, className, state) }
+            replace { sym.isStatic() && sym.owner instanceof ClassSymbol owner && owner.flatName().equals(className.binaryName(state)) }
+                => { sym.isStatic() && hasClassName(sym.owner, className, state) }
+        }
+    }
+}
+
+step "Checks that skipped a null symbol before now leave that test to the helper. A null symbol still does not match." {
+    step "`DefaultCharset.shouldUseGuava` passes the symbol of each import directly to the helper, without the `continue` for null." {
+        file "core/src/main/java/com/google/errorprone/bugpatterns/DefaultCharset.java" {
+            replace {
+                Symbol sym = ASTHelpers.getSymbol(importTree.getQualifiedIdentifier());
+                if (sym == null) {
+                    continue;
+                }
+                if (sym.flatName().equals(GUAVA_FILES.binaryName(state))) {
+                    return true;
+                }
+            } => {
+                if (ASTHelpers.hasClassName(
+                        ASTHelpers.getSymbol(importTree.getQualifiedIdentifier()), GUAVA_FILES, state)) {
+                    return true;
+                }
+            }
+        }
+    }
+    step "`ImmutableRefactoring` finds the `Immutable` import with the helper instead of a local variable with a null check. The unused `Symbol` import goes away." {
+        file "core/src/main/java/com/google/errorprone/bugpatterns/threadsafety/ImmutableRefactoring.java" {
+            replace {
+                i -> {
+                    Symbol s = ASTHelpers.getSymbol(i.getQualifiedIdentifier());
+                    return s != null && s.flatName().equals(IMMUTABLE.binaryName(state));
+                }
+            } => {
+                i -> ASTHelpers.hasClassName(
+                        ASTHelpers.getSymbol(i.getQualifiedIdentifier()), IMMUTABLE, state)
+            }
+            remove { import com.sun.tools.javac.code.Symbol; }
+        }
+    }
+}
+
+step "Two checks called `flatName()` on a `getSymbol` result with no null check. With a null symbol they threw a `NullPointerException` before, and now the comparison is false." {
+    step "`UnnecessaryAnonymousClass` tests each annotation of the variable for `SPY` with the helper." {
+        file "core/src/main/java/com/google/errorprone/bugpatterns/UnnecessaryAnonymousClass.java" {
+            add { import static com.google.errorprone.util.ASTHelpers.hasClassName; }
+            replace { getSymbol(at).flatName().equals(SPY.binaryName(state)) } => { hasClassName(getSymbol(at), SPY, state) }
+        }
+    }
+    step "`EmptySetMultibindingContributions` tests each annotation of the enclosing class for the Dagger `MODULE` with the helper." {
+        file "core/src/main/java/com/google/errorprone/bugpatterns/inject/dagger/EmptySetMultibindingContributions.java" {
+            replace { ASTHelpers.getSymbol(annotation.getAnnotationType()).flatName().equals(MODULE.binaryName(state)) }
+                => { ASTHelpers.hasClassName(ASTHelpers.getSymbol(annotation.getAnnotationType()), MODULE, state) }
+        }
+    }
+}
+
+step "Other checks replace a direct `flatName()` comparison with the helper. The helper also returns false for a symbol that is null or not a `ClassSymbol`. Some comparisons with a stored binary name stay unchanged, for example in `SuggestedFixes`." {
+    step "`ChainedAssertionLosesContext` tests the owner of the `assertThat` method for `PROTO_TRUTH` with the helper." {
+        file "core/src/main/java/com/google/errorprone/bugpatterns/ChainedAssertionLosesContext.java" {
+            add { import static com.google.errorprone.util.ASTHelpers.hasClassName; }
+            replace { assertThatSymbol.owner.flatName().equals(PROTO_TRUTH.binaryName(state)) }
+                => { hasClassName(assertThatSymbol.owner, PROTO_TRUTH, state) }
+        }
+    }
+    step "`DirectInvocationOnMock` finds the Mockito `@Mock` annotation of a symbol with the helper." {
+        file "core/src/main/java/com/google/errorprone/bugpatterns/DirectInvocationOnMock.java" {
+            add { import static com.google.errorprone.util.ASTHelpers.hasClassName; }
+            replace { am.type.tsym.flatName().equals(ORG_MOCKITO_MOCK.binaryName(state)) }
+                => { hasClassName(am.type.tsym, ORG_MOCKITO_MOCK, state) }
+        }
+    }
+    step "`JdkObsolete` tests the owner of the constructor for `STRING_BUFFER` with the helper." {
+        file "core/src/main/java/com/google/errorprone/bugpatterns/JdkObsolete.java" {
+            add { import static com.google.errorprone.util.ASTHelpers.hasClassName; }
+            replace { owner.flatName().equals(STRING_BUFFER.binaryName(state)) } => { hasClassName(owner, STRING_BUFFER, state) }
+        }
+    }
+    step "`NullArgumentForNonNullParameter.hasDirectAnnotation` tests each annotation element with the helper." {
+        file "core/src/main/java/com/google/errorprone/bugpatterns/nullness/NullArgumentForNonNullParameter.java" {
+            add { import static com.google.errorprone.util.ASTHelpers.hasClassName; }
+            replace { asElement(a).flatName().equals(name.binaryName(state)) } => { hasClassName(asElement(a), name, state) }
+        }
+    }
+}

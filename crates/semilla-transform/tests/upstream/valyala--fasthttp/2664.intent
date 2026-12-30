@@ -1,0 +1,255 @@
+step "Mark each trailer that a request receives, so that later code can tell it from a trailer that local code set. The mark does not change what `PeekTrailer`, `PeekAllTrailer`, and `TrailerHeader` return." {
+    step "`RequestHeader` gets its own `ReadTrailer`, which hides the shared `header.ReadTrailer`. After a successful read, it marks only the entries that this read added. Local values from before the read stay unmarked. Responses still use the shared method, so their trailers never get the mark." {
+        file "args.go" {
+            replace {
+                type argsKV struct {
+                    $..fields
+                }
+            } => {
+                type argsKV struct {
+                    $..fields;
+                    receivedTrailer bool // Parsed request trailers stay out of the header section.
+                }
+            }
+        }
+        file "header.go" { add fn RequestHeader.ReadTrailer }
+    }
+    step "A copy of the entries keeps the mark, so a request header from `CopyTo` hides the same trailers." {
+        file "args.go" { in fn copyArgs { add { dstKV.receivedTrailer = srcKV.receivedTrailer } } }
+    }
+    step "Each write of an entry clears the mark, because the entry slots are reused. `Set` on a received trailer name replaces the value and makes it local. `Add` appends a local value and leaves the received one marked." {
+        file "args.go" {
+            in fn setArg { add { kv.receivedTrailer = false } }
+            in fn appendArgNormalized { add { kv.receivedTrailer = false } }
+            in fn appendArg { add { kv.receivedTrailer = false } }
+        }
+    }
+}
+
+step "The header getters of a request no longer return a received trailer. Before, they used the trailer section when the header section had no value. A client could thus supply `Remote-User` in a chunked trailer after a proxy deleted that header. Callers that need a received trailer must now use `PeekTrailer` or `PeekAllTrailer`." {
+    step "`Peek`, `PeekBytes`, `PeekCanonical`, `UserAgent`, `Referer`, and `HasAcceptEncoding` now skip marked entries in their fallback. They still return a trailer value that local code set. Response getters share this lookup, but their entries have no mark, so their results stay the same." {
+        file "header.go" {
+            add fn peekHeaderTrailer
+            rewrite { peekArgBytes(h.trailerH, $k) } => { h.peekHeaderTrailer($k) } except in fn PeekTrailer
+        }
+    }
+    step "`RequestHeader.PeekAll` returns the header values and then only the local trailer values. Before, it also appended the received ones, even when the header was present. `ResponseHeader.PeekAll` still returns both sections." {
+        file "header.go" {
+            add fn RequestHeader.appendLocalTrailers
+            in fn RequestHeader.peekAll {
+                rewrite { h.mulHeader = peekAllArgBytesToDst(h.mulHeader, h.trailerH, key) } => { h.appendLocalTrailers(key) }
+            }
+        }
+    }
+    step "The public docs state the new rule and name the trailer getters to use." {
+        step "The docs of `Peek`, `PeekBytes`, and `PeekAll` say that they do not return received trailers. The doc of `Peek` adds that a local trailer value is still a fallback." {
+            file "header.go" {
+                in fn RequestHeader.Peek { text "Peek returns header value for the given key.\n" => "Peek returns header value for the given key.\n\nPeek never returns received request trailers. Use PeekTrailer for those.\nIf the header is absent, Peek still returns a locally set trailer value.\n" }
+                in fn RequestHeader.PeekBytes { text "PeekBytes returns header value for the given key.\n" => "PeekBytes returns header value for the given key.\n\nLike Peek, it does not return received trailers.\n" }
+                in fn RequestHeader.PeekAll { text "PeekAll returns all header value for the given key.\n" => "PeekAll returns all header value for the given key.\n\nLike Peek, it does not return received trailers; use PeekAllTrailer for\nthem.\n" }
+            }
+        }
+        step "The docs of `UserAgent`, `Referer`, and `HasAcceptEncodingBytes` exclude a received trailer." {
+            file "header.go" {
+                in fn RequestHeader.UserAgent { text "UserAgent returns User-Agent header value." => "UserAgent returns User-Agent header value.\n\nA received User-Agent trailer is not returned; use PeekTrailer for it." }
+                in fn RequestHeader.Referer { text "Referer returns Referer header value." => "Referer returns Referer header value.\n\nA received Referer trailer is not returned; use PeekTrailer for it." }
+                in fn RequestHeader.HasAcceptEncodingBytes { text "the given Accept-Encoding value." => "the given Accept-Encoding value. A received trailer is not consulted." }
+            }
+        }
+        step "The doc of `PeekTrailer` drops the contrast with `Peek`. Its behavior does not change." {
+            file "header.go" {
+                in fn PeekTrailer { text "Unlike Peek, it only searches the trailer section, so an ordinary header\nwith the same name is not returned. Received trailers are available after\nthe chunked body has been read." => "It only searches the trailer section, so an ordinary header with the same\nname is not returned. Received trailers are available after the chunked\nbody has been read." }
+            }
+        }
+    }
+}
+
+step "When local code drops a `Trailer` announcement, the received request values under it are discarded. Before, they moved into the header section, where the getters would return them. Local request values and all response values still move there." {
+    step "`Del(\"Trailer\")` drops the whole announcement. It moves only the unmarked entries to the header section and then empties the trailer section." {
+        file "header.go" {
+            in fn unannounceTrailers {
+                add { if h.trailerH[i].receivedTrailer { continue } }
+            }
+            doc fn unannounceTrailers
+        }
+    }
+    step "`SetTrailer` with a list that omits a name drops that name. `moveArgs` now moves only its unmarked values, and still deletes all its values from the trailer section." {
+        file "header.go" {
+            in fn moveArgs { replace { bytes.Equal(src[i].key, key) } => { !src[i].receivedTrailer && bytes.Equal(src[i].key, key) } }
+            text "moveArgs moves every value stored under key from src to dst, keeping order." => "moveArgs moves values under key in order. Dropping an announcement\ndiscards received request trailers instead of promoting them to headers."
+            text "announced set. Names it drops return to the\nheader section, names it keeps stay put, names it adds take their values\nalong." => "announced set. Local values of dropped names return\nto the header section, names it keeps stay put, names it adds take their values\nalong."
+        }
+    }
+    step "`User-Agent` has its own storage field. In both cases above, `restoreTrailer` now fills an empty field from the first local value and skips the received ones." {
+        file "header.go" {
+            in fn restoreTrailer { replace { bytes.Equal(h.trailerH[i].key, d.key) } => { !h.trailerH[i].receivedTrailer && bytes.Equal(h.trailerH[i].key, d.key) } }
+            doc fn restoreTrailer
+        }
+    }
+    step "The comment in `dropRedirectBodyHeaders` now says that `Del` would move only local trailer values. The redirect code does not change." {
+        file "header.go" {
+            in fn dropRedirectBodyHeaders { text "would move trailer values" => "would move local trailer values" }
+        }
+    }
+}
+
+step "Tests that read a trailer of a request through `Peek` now read it through `PeekTrailer`. The expected trailer values stay the same." {
+    step "The redirect test, the body stream fuzz test, and the streaming server test read the received trailer with `PeekTrailer`." {
+        file "client_test.go" {
+            in fn TestClientRedirectDropsBodyHeaders { replace { ctx.Request.Header.Peek("X-Sum") } => { ctx.Request.Header.PeekTrailer("X-Sum") } }
+        }
+        file "fuzz_http_test.go" {
+            in fn FuzzBodyStream { replace { req.Header.Peek("X-Fuzz-Trailer") } => { req.Header.PeekTrailer("X-Fuzz-Trailer") } }
+        }
+        file "streaming_test.go" { replace { ctx.Request.Header.Peek(k) } => { ctx.Request.Header.PeekTrailer(k) } }
+    }
+    step "The tests in `http_test.go` do the same for streamed and buffered request bodies. `testSetRequestBodyStreamChunked` reads the local trailers of the sent request `req`, not those of the parsed `req1`." {
+        file "http_test.go" {
+            in fn testRequestBodyStreamWithTrailer { replace { req2.Header.Peek(k) } => { req2.Header.PeekTrailer(k) } }
+            in fn TestRequestBufferedBodyWithTrailer { replace { req2.Header.Peek("Foo") } => { req2.Header.PeekTrailer("Foo") } }
+            in fn testSetRequestBodyStreamChunked { replace { req.Header.Peek(k) } => { req.Header.PeekTrailer(k) } }
+        }
+    }
+    step "The adaptor tests check `X-Checksum` and `X-Final` with `PeekTrailer` on requests that come from `net/http`." {
+        file "fasthttpadaptor/request_test.go" {
+            rewrite { $r.Header.Peek($k) } => { $r.Header.PeekTrailer($k) } where $k in { "X-Checksum", "X-Final" }
+        }
+    }
+    step "The helper `verifyTrailer` in `header_test.go` calls `PeekTrailer`, so its `peeker` interface now requires that method." {
+        file "header_test.go" {
+            in interface peeker { replace { Peek(key string) []byte } => { PeekTrailer(key string) []byte } }
+            in fn verifyTrailer { replace { h.Peek(k) } => { h.PeekTrailer(k) } }
+        }
+    }
+    step "Two tests with trailers that have no announcement read the value, and name the getter in the failure text, as `PeekTrailer`." {
+        file "header_test.go" {
+            in fn TestTrailerSectionDedupesBeyondIndexThreshold {
+                replace { if got := string(req.Header.Peek(names[0])); got != "v" { t.Fatalf("Peek(%s) = %q, want v", names[0], got) } } => { if got := string(req.Header.PeekTrailer(names[0])); got != "v" { t.Fatalf("PeekTrailer(%s) = %q, want v", names[0], got) } }
+            }
+            in fn TestReadTrailerRecordsUnannouncedKeys {
+                replace { if got := string(h.Peek("X-Late")); got != "v" { t.Fatalf("Peek(X-Late) = %q, want v", got) } } => { if got := string(h.PeekTrailer("X-Late")); got != "v" { t.Fatalf("PeekTrailer(X-Late) = %q, want v", got) } }
+            }
+        }
+    }
+}
+
+step "Existing tests now expect the request getters to hide received trailers. Before, they expected the getters to return them, also after a dropped announcement." {
+    step "`TestTrailerSectionProvenance` sends `X-Mixed` in both sections. `PeekAll` must return only the upfront value, not `[upfront late]`. The trailer `X-Late` is now read with `PeekTrailer`." {
+        file "header_test.go" {
+            in fn TestTrailerSectionProvenance {
+                replace { if got := h.PeekAll("X-Mixed"); len(got) != 2 || string(got[0]) != "upfront" || string(got[1]) != "late" { t.Fatalf("PeekAll(X-Mixed) = %q, want [upfront late]", got) } } => { if got := h.PeekAll("X-Mixed"); len(got) != 1 || string(got[0]) != "upfront" { t.Fatalf("PeekAll(X-Mixed) = %q, want [upfront]", got) } }
+                replace { if got := string(h.Peek("X-Late")); got != "v" { t.Fatalf("Peek(X-Late) = %q, want v", got) } } => { if got := string(h.PeekTrailer("X-Late")); got != "v" { t.Fatalf("PeekTrailer(X-Late) = %q, want v", got) } }
+            }
+        }
+    }
+    step "`TestTrailerPeekPrefersEmptyUpfrontValue` sends an empty `X-E` header and the trailer `late`. `PeekAll` must return only the one empty value." {
+        file "header_test.go" {
+            in fn TestTrailerPeekPrefersEmptyUpfrontValue {
+                replace { if got := req.Header.PeekAll("X-E"); len(got) != 2 || string(got[1]) != "late" { t.Fatalf("PeekAll(X-E) = %q, want both sections", got) } } => { if got := req.Header.PeekAll("X-E"); len(got) != 1 || len(got[0]) != 0 { t.Fatalf("PeekAll(X-E) = %q, want only the empty upfront value", got) } }
+            }
+        }
+    }
+    step "Three tests send `User-Agent` as a trailer." {
+        step "`TestTrailerSpecialHeaderReceivedOnlyAsTrailer` sends it only as a trailer. `UserAgent` and `Peek` must be empty, and `PeekTrailer` must return `late`. The unchanged comment above the test still says that the accessor falls back to the trailer." {
+            file "header_test.go" {
+                in fn TestTrailerSpecialHeaderReceivedOnlyAsTrailer {
+                    replace {
+                        if string(h.UserAgent()) != "late" || string(h.Peek(HeaderUserAgent)) != "late" {
+                            t.Fatalf("UserAgent() = %q, Peek = %q, want the trailer value", h.UserAgent(), h.Peek(HeaderUserAgent))
+                        }
+                    } => {
+                        if len(h.UserAgent()) != 0 || len(h.Peek(HeaderUserAgent)) != 0 || string(h.PeekTrailer(HeaderUserAgent)) != "late" {
+                            t.Fatalf("UserAgent() = %q, Peek = %q, PeekTrailer = %q, want only the trailer getter to see it",
+                                h.UserAgent(), h.Peek(HeaderUserAgent), h.PeekTrailer(HeaderUserAgent))
+                        }
+                    }
+                }
+            }
+        }
+        step "`TestTrailerSpecialHeaderPeekAllBothSections` sends it in both sections. `PeekAll` must return only `upfront`. A new check expects only `late` from `PeekAllTrailer`." {
+            file "header_test.go" {
+                in fn TestTrailerSpecialHeaderPeekAllBothSections {
+                    replace { if got := req.Header.PeekAll(HeaderUserAgent); len(got) != 2 || string(got[0]) != "upfront" || string(got[1]) != "late" { t.Fatalf("PeekAll(User-Agent) = %q, want [upfront late]", got) } } => { if got := req.Header.PeekAll(HeaderUserAgent); len(got) != 1 || string(got[0]) != "upfront" { t.Fatalf("PeekAll(User-Agent) = %q, want [upfront]", got) } }
+                    add { if got := req.Header.PeekAllTrailer(HeaderUserAgent); … { … } } unlike { len ( got ) ! = }: "a new check of PeekAllTrailer; the removed check of a different test called PeekAll"
+                }
+            }
+        }
+        step "`TestTrailerSpecialHeaderEmptyUpfrontValue` runs with no upfront `User-Agent` and with an empty one. In both cases `UserAgent`, `Peek`, and `PeekAll` must return nothing, and `PeekTrailer` must return `late`." {
+            file "header_test.go" {
+                in fn TestTrailerSpecialHeaderEmptyUpfrontValue {
+                    replace {
+                        want := "late"
+                        if upfront != "" {
+                            want = ""
+                        }
+                        if got := string(req.Header.UserAgent()); got != want || string(req.Header.Peek(HeaderUserAgent)) != want {
+                            t.Fatalf("upfront %q: UserAgent() = %q, Peek = %q, want %q", upfront, got, req.Header.Peek(HeaderUserAgent), want)
+                        }
+                        if got := req.Header.PeekAll(HeaderUserAgent); len(got) != 1 || string(got[0]) != "late" {
+                            t.Fatalf("upfront %q: PeekAll = %q, want [late]", upfront, got)
+                        }
+                    } => {
+                        // Request getters read the header section only.
+                        if got := req.Header.UserAgent(); len(got) != 0 || len(req.Header.Peek(HeaderUserAgent)) != 0 {
+                            t.Fatalf("upfront %q: UserAgent() = %q, Peek = %q, want empty", upfront, got, req.Header.Peek(HeaderUserAgent))
+                        }
+                        if got := req.Header.PeekAll(HeaderUserAgent); len(got) != 0 {
+                            t.Fatalf("upfront %q: PeekAll = %q, want none", upfront, got)
+                        }
+                        if got := string(req.Header.PeekTrailer(HeaderUserAgent)); got != "late" {
+                            t.Fatalf("upfront %q: PeekTrailer = %q, want late", upfront, got)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "`TestUnannounceKeepsRepeatedSpecialTrailers` now receives `wire1` and `wire2` and then adds `ua1` and `ua2` locally. After `SetTrailer(\"X-Other\")`, the unchanged checks must find exactly `ua1` and `ua2` in `PeekAll`." {
+        file "header_test.go" {
+            in fn TestUnannounceKeepsRepeatedSpecialTrailers {
+                text "User-Agent: ua1\\r\\nUser-Agent: ua2\\r\\n\\r\\n" => "User-Agent: wire1\\r\\nUser-Agent: wire2\\r\\n\\r\\n"
+                add { req.Header.Add(HeaderUserAgent, "ua1") … req.Header.Add(HeaderUserAgent, "ua2") }
+            }
+            text "Dropping the announcement of a special header received several times in\nthe trailer section keeps every value: the first returns to its storage,\nthe rest become ordinary headers." => "Dropping an announcement restores repeated response and local request\nvalues, discarding received request trailers."
+        }
+    }
+    step "`TestHeaderPeekTrailer` now expects `[upfront]` from `PeekAll` for its request case. The response case still expects `[upfront one two]`." {
+        file "header_trailer_test.go" {
+            in fn TestHeaderPeekTrailer {
+                replace {
+                    values := tc.header.PeekAll("X-Mixed")
+                    if len(values) != 3 || string(values[0]) != "upfront" ||
+                        string(values[1]) != "one" || string(values[2]) != "two" {
+                        t.Fatalf("PeekAll(X-Mixed) = %q, want [upfront one two]", values)
+                    }
+                } => {
+                    // A request's PeekAll reads the header section only; a
+                    // response's also returns its trailers.
+                    want := []string{"upfront", "one", "two"}
+                    if tc.name == "request" {
+                        want = want[:1]
+                    }
+                    var values []string
+                    for _, v := range tc.header.PeekAll("X-Mixed") {
+                        values = append(values, string(v))
+                    }
+                    if !reflect.DeepEqual(values, want) {
+                        t.Fatalf("PeekAll(X-Mixed) = %q, want %q", values, want)
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "New tests cover the attack, the reuse of a request, and entries of both origins under one name." {
+    step "`TestRequestTrailerDoesNotFillHeaderGetters` sends four trailers to a server, with and without an announcement. The header getters must not see them, but `PeekTrailer(\"Remote-User\")` must return `admin`. `Peek(\"Remote-User\")` must also return nil on a copy and after `Del(\"Trailer\")`." {
+        file "header_trailer_test.go" { add fn TestRequestTrailerDoesNotFillHeaderGetters }
+    }
+    step "`TestRequestTrailerReceivedReset` receives the trailer `X-T`, resets the request, and sets `X-T` locally under an announcement. `Peek` must return `local`." {
+        file "header_trailer_test.go" { add fn TestRequestTrailerReceivedReset }
+    }
+    step "`TestRequestMixedTrailerValues` applies `Add` and `Set` to names that already have a received value. The header getters must return only the local values. This must also hold on a copy and after the announcement is dropped or replaced." {
+        file "header_trailer_test.go" { add fn TestRequestMixedTrailerValues unlike { got : = h . PeekAll }: "a new test; TestTrailerSectionProvenance keeps its own PeekAll check" }
+    }
+}

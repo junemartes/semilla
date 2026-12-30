@@ -1,0 +1,23 @@
+step "The reporter now prints a string with invalid UTF-8 as a double-quoted literal with escapes, not as a backquoted raw literal. The rune check missed them because each invalid byte decodes as the printable U+FFFD. `formatString` now also requires `utf8.ValidString` for the raw form. A diff of a long single-line string now also quotes a chunk that splits a multi-byte rune." {
+    file "cmp/report_reflect.go" {
+        add { "unicode/utf8" } after { "unicode" }
+        in fn formatString {
+            replace { if $a < 0 { $..b } } => { if utf8.ValidString(s) && $a < 0 { $..b } }
+        }
+    }
+}
+
+step "A new reporter test compares a `MyString` that holds the bytes of a UTF-16 surrogate with no `y` value. It expects a difference." {
+    step "The new first case of `reporterTests` passes `\"\\xed\\xa0\\x80\"`, which is not valid UTF-8." {
+        file "cmp/compare_test.go" {
+            in fn reporterTests {
+                add { {label: "/InvalidUTF8", …} }
+            }
+        }
+    }
+    step "The golden output for `TestDiff//InvalidUTF8` expects the value as a quoted string with `\\x` escapes." {
+        file "cmp/testdata/diffs" changed {
+            insert "<<< TestDiff//InvalidUTF8\n  interface{}(\n- \tcmp_test.MyString(\"\\xed\\xa0\\x80\"),\n  )\n>>> TestDiff//InvalidUTF8\n" before "<<< TestDiff/Reporter\n"
+        }
+    }
+}

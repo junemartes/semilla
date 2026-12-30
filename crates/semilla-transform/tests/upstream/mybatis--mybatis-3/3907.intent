@@ -1,0 +1,28 @@
+step "In static SQL, a null bean property now goes to the type handler of its declared type when the mapping has no handler. Before, `setParameters` skipped this lookup for null and used `ObjectTypeHandler`. Thus a custom handler could not write its own value for null. A handler that keeps `BaseTypeHandler.setParameter` still calls `setNull` with the same JDBC type." {
+    step "The lookup condition no longer tests the value. If the lookup finds no handler or throws, null still goes to `ObjectTypeHandler`. The same is true for mapper arguments in a `ParamMap`: with a `ParamNameResolver`, this branch records only the declared type, not a handler. Dynamic SQL also keeps the old result, because its mappings already hold the value and never reach this condition." {
+        file "src/main/java/org/apache/ibatis/scripting/defaults/DefaultParameterHandler.java" {
+            in fn setParameters {
+                replace { typeHandler == null && value != null } => { typeHandler == null }
+            }
+        }
+    }
+}
+
+step "A new test package checks null conversion on insert and on select against an in-memory HSQLDB database. The insert passes a bean to static SQL, so no new test covers null in a `ParamMap` or in dynamic SQL. The message names a test in `DefaultParameterHandlerTest`, but this change does not contain it." {
+    step "`shouldConvertNullOnInsert` inserts a worker with no blood type and expects 99 in the column. Before the change, the column stayed null. `shouldConvertNullOnSelect` reads a null column and expects `BloodType.UNKNOWN`. That test does not depend on the changed condition." {
+        add file "src/test/java/org/apache/ibatis/submitted/null_conversion_type_handler/NullConversionTypeHanddlerTest.java"
+    }
+    step "`BloodTypeHandler` implements `TypeHandler` directly, so its own `setParameter` receives null. It writes null as `UNKNOWN` (99) and reads SQL NULL as `UNKNOWN`. `BloodType.of` returns null for a number that no constant has." {
+        add file "src/test/java/org/apache/ibatis/submitted/null_conversion_type_handler/BloodTypeHandler.java"
+        add file "src/test/java/org/apache/ibatis/submitted/null_conversion_type_handler/BloodType.java"
+    }
+    step "`WorkerMapper.insert` takes a `Worker` bean, and its SQL names no `typeHandler` and no `jdbcType`. The mapping thus has no handler, and `setParameters` must find one. `selectBloodTypeValue` returns the column as an `Integer`, so the insert test sees the stored number." {
+        add file "src/test/java/org/apache/ibatis/submitted/null_conversion_type_handler/Worker.java"
+        add file "src/test/java/org/apache/ibatis/submitted/null_conversion_type_handler/WorkerMapper.java"
+    }
+    step "The configuration registers `BloodTypeHandler` for all mappers. It sets `mapUnderscoreToCamelCase`, so the column `blood_type` fills `bloodType`. The script creates the `worker` table with one row, whose `blood_type` is null. `WorkerMapper.xml` contains no statements, because the SQL is in annotations." {
+        add file "src/test/resources/org/apache/ibatis/submitted/null_conversion_type_handler/mybatis-config.xml"
+        add file "src/test/resources/org/apache/ibatis/submitted/null_conversion_type_handler/CreateDB.sql"
+        add file "src/test/resources/org/apache/ibatis/submitted/null_conversion_type_handler/WorkerMapper.xml"
+    }
+}

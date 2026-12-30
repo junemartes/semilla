@@ -1,0 +1,56 @@
+step "`ini_parse_file()` now returns -3 when the stream has its error indicator set after parsing. Before, a read error looked like end of file, so a partly read file could return 0." {
+    step "`ferror(file)` overrides the parser result, including a parse error line number or the -2 memory error. The handler still receives each pair read before the failure. `ini_parse()` calls this function, so it can also return -3. An error indicator that was set before the call also gives -3." {
+        file "ini.c" {
+            in fn ini_parse_file {
+                replace { return ini_parse_stream($..args); } => {
+                    int error = ini_parse_stream($..args);
+                    return ferror(file) ? -3 : error;
+                }
+            }
+        }
+    }
+    step "The header comment of `ini_parse()` now lists -3 as the file read error." {
+        file "ini.h" {
+            text "-1 on file open error, or -2 on memory allocation\nerror (only when INI_USE_STACK is zero)." => "-1 on file open error, -2 on memory allocation error\n(only when INI_USE_STACK is zero), or -3 on file read error."
+        }
+    }
+}
+
+step "`INIReader` can now report -3, because its filename constructor calls `ini_parse()`." {
+    step "`ParseErrorMessage()` returns \"unable to read file\" for -3. Without this case, the message would be \"unknown error -3\"." {
+        file "cpp/INIReader.cpp" {
+            in fn INIReader::ParseErrorMessage {
+                add { case -3: return "unable to read file"; }
+            }
+        }
+    }
+    step "The comment of `ParseError()` now lists -3 as the file read error." {
+        file "cpp/INIReader.h" {
+            text "-1 on file open error, or -2 if there was a\nmemory allocation error." => "-1 on file open error, -2 if there was a\nmemory allocation error, or -3 on file read error."
+        }
+    }
+}
+
+step "A new test covers a read that fails at once on a write-only stream. It does not cover a failure after some lines were read." {
+    step "The test opens `unittest_file_error.tmp` for writing and passes it to `ini_parse_file()`. It prints the result and the error indicator, then removes the file. On Windows it sets stdout to binary mode." {
+        add file "tests/unittest_file_error.c"
+    }
+    step "The expected output is `e=-3` with `ferror=1`." {
+        add file "tests/baseline_file_error.txt"
+    }
+    step "Meson builds the test with no extra defines as `test_file_error`. It compares the output with the expected file." {
+        file "tests/meson.build" changed {
+            replace "'-DINI_INITIAL_ALLOC=12'] }\n" => "'-DINI_INITIAL_ALLOC=12'] },\n  'file_error': { 'src': 'unittest_file_error.c', 'args': [] }\n"
+        }
+    }
+    step "The shell script builds and runs the test, writes the output to `baseline_file_error.txt`, and removes the binary." {
+        file "tests/unittest.sh" changed {
+            insert "\n$CC ../ini.c unittest_file_error.c -o unittest_file_error\n./unittest_file_error > baseline_file_error.txt\nrm -f unittest_file_error\n" at end
+        }
+    }
+    step "The Windows batch script runs the test with `tcc` and writes the output to the same file." {
+        file "tests/unittest.bat" changed {
+            insert "@call tcc ..\\ini.c -I..\\ -run unittest_file_error.c > baseline_file_error.txt\n" at end
+        }
+    }
+}

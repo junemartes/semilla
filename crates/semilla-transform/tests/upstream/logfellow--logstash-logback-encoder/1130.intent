@@ -1,0 +1,35 @@
+step "A `maxLength` shorter than `...` plus the line separator no longer makes `convert` throw `StringIndexOutOfBoundsException`. For a trace over the limit, the result is now the first `maxLength` characters of that suffix." {
+    file "src/main/java/net/logstash/logback/stacktrace/ShortenedThrowableConverter.java" {
+        in fn convert {
+            step "The cut position before the suffix is now at least 0, not negative." {
+                replace { builder.setLength($a - $b - $c); } => { builder.setLength(Math.max(0, $a - $b - $c)); }
+            }
+            step "After the suffix is appended, a second cut limits the result to `maxLength`. This shortens the suffix itself when the limit cannot hold it." {
+                add { builder.setLength(this.maxLength); } after { builder.append(ELLIPSIS).append(getLineSeparator()); }
+            }
+        }
+    }
+}
+
+step "`setLineSeparator` now stores an empty string when the parser returns `null`, which it does for a `null` or empty input. Before, untruncated traces contained the text `null`, and truncation threw `NullPointerException`. `getLineSeparator` now returns `\"\"` for these inputs." {
+    file "src/main/java/net/logstash/logback/stacktrace/ShortenedThrowableConverter.java" {
+        in fn setLineSeparator {
+            replace { this.lineSeparator = $keep1; } => {
+                String parsedSeparator = $keep1;
+                this.lineSeparator = parsedSeparator == null ? "" : parsedSeparator;
+            }
+        }
+    }
+}
+
+step "A new test checks short limits with Unix, Windows, `[newline]` and empty separators. For each `maxLength` from 1 to the suffix length, the output must equal that many first characters of `...` plus the separator." {
+    file "src/test/java/net/logstash/logback/stacktrace/ShortenedThrowableConverterTest.java" {
+        add fn testMaxLengthShorterThanTruncationSuffix
+    }
+}
+
+step "A new test checks untruncated traces with a `null` and an empty separator. Each output must equal the output with separator `|` after all `|` characters are removed." {
+    file "src/test/java/net/logstash/logback/stacktrace/ShortenedThrowableConverterTest.java" {
+        add fn testEmptyLineSeparator
+    }
+}

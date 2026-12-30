@@ -1,0 +1,55 @@
+step "An event now reaches the window of its document. Before, the propagation path of dispatchEvent stopped at the topmost ancestor node. The window joins the path only when that node is a document with _parentWindow set. jsdom sets it lazily, for example on the first read of parentWindow or defaultView." {
+    file "lib/jsdom/level2/events.js" {
+        step "The ancestor walk in dispatchEvent collects the same nodes as before. It now also keeps the topmost node in target, which is the event target itself when that has no parent." {
+            remove { var nextTarget = null; }
+            replace { nextTarget = this._parentNode; while (nextTarget) { targetList.push(nextTarget); nextTarget = nextTarget._parentNode; } } => {
+                var target = this,
+                    targetParent = target._parentNode;
+                while (targetParent) {
+                    targetList.push(targetParent);
+                    target = targetParent;
+                    targetParent = target._parentNode;
+                }
+            }
+        }
+        step "When the topmost node has a _parentWindow, that window goes last in the list. Its capture listeners run first, also for events that do not bubble. Its bubble listeners run last, only for bubbling events. Its on-type handler, such as onfoo, does not run for events from nodes." {
+            add { targetParent = target._parentWindow; if (targetParent) { … } } after { while (nextTarget) { … } }
+        }
+    }
+}
+
+step "The hc_staff test fixture now gives its document a window, so the event tests can listen on it." {
+    file "test/level2/events/files/hc_staff.xml.js" {
+        replace { var sys = require("sys"), dom = $d; } => { var sys = require("sys"), dom = $d, createWindow = require("../../../../lib/jsdom/browser/index").createWindow; }
+        add { doc._parentWindow = createWindow(dom); }
+    }
+}
+
+step "The event tests now check the window in the propagation path. No test adds a capture listener on the window." {
+    file "test/level2/events.js" {
+        step "The shared setup stores the document's window as this.win." {
+            add { this.win = doc._parentWindow; }
+        }
+        step "Two bubble tests now add a bubble listener on the window and expect one more bubbled event." {
+            step "The test for all non-capturing listeners on the path now expects 2 bubbled events instead of 1." {
+                replace { this.plist.addEventListener("foo", this.monitor.handleEvent, false); … test.equal(this.monitor.bubbledEvents.length, 1, 'should have 1 bubbled event'); } => { this.win.addEventListener("foo", this.monitor.handleEvent, false); this.plist.addEventListener("foo", this.monitor.handleEvent, false); … test.equal(this.monitor.bubbledEvents.length, 2, 'should have 2 bubbled events'); }
+            }
+            step "The test for listeners between target and document now expects 1 bubbled event instead of 0. That event comes from the window." {
+                replace { this.title.addEventListener("foo", this.monitor.handleEvent, false); … test.equal(this.monitor.bubbledEvents.length, 0, 'should not have any bubbled events'); } => { this.win.addEventListener("foo", this.monitor.handleEvent, false); this.title.addEventListener("foo", this.monitor.handleEvent, false); … test.equal(this.monitor.bubbledEvents.length, 1, 'should have 1 bubbled event'); } unlike { test . equal ( this . … ) }: "a different test gets its own new count; no assertion moves between tests"
+            }
+        }
+        step "Three more tests add a bubble listener on the window and keep their expected counts. They now check that the window listener does not run." {
+            step "The event in this test does not bubble." {
+                replace { this.body.addEventListener("foo", this.monitor.handleEvent, true); … this.event.initEvent("foo",false,false); } => { this.win.addEventListener("foo", this.monitor.handleEvent, false); this.body.addEventListener("foo", this.monitor.handleEvent, true); … this.event.initEvent("foo",false,false); }
+            }
+            step "In these two tests, a listener on plist stops propagation, during capture in one and during bubbling in the other." {
+                add { this.win.addEventListener("foo", this.monitor.handleEvent, false); } before { this.plist.addEventListener("foo", this._handleEvent('stopPropagation'), true); }
+                add { this.win.addEventListener("foo", this.monitor.handleEvent, false); } before { this.body.addEventListener("foo", this.monitor.handleEvent, false); }
+            }
+        }
+    }
+}
+
+step "The spelling \"recieve\" becomes \"receive\" in test comments and assertion messages. No expected value changes here." {
+    file "test/level2/events.js" { text "recieve" => "receive" }
+}

@@ -1,0 +1,24 @@
+step "`CountCharacters` now returns 0, not -1, for an empty string, so `main` prints 0 for empty input. A null string now returns 0 instead of throwing a NullPointerException from `str.isEmpty()`. The new `str == \"\"` test compares references, not text. An empty string that it misses skips the loop and also returns 0." {
+    file "Misc/CountChar.java" {
+        in fn CountCharacters {
+            replace {
+                if(str.isEmpty() || str == null)
+                    return -1;
+            } => {
+                if(str == "" || str == null) //Exceptions
+                {
+                    return 0;
+                }
+            }
+        }
+    }
+}
+
+step "Add braces around the body of the `for` loop and the body of its inner `if`. The count of non-whitespace characters stays the same." {
+    file "Misc/CountChar.java" {
+        in fn CountCharacters {
+            wrap { if (!Character.isWhitespace(str.charAt(i))) … } => { { … } }
+            wrap { count++; } => { { … } }
+        }
+    }
+}

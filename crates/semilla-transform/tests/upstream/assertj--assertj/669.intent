@@ -1,0 +1,18 @@
+step "Seven Javadoc `@since` tags that named only 2.5.0 now read `2.5.0 / 3.5.0`. A reader could otherwise think that 3.0.0 already has these methods, because 3.0.0 is greater than 2.5.0. Only comments change, so runtime behavior stays the same." {
+    step "In `AbstractIterableAssert`, the tags of `first()` and `element(int)` change. Each of these two lines also loses its trailing space." {
+        file "src/main/java/org/assertj/core/api/AbstractIterableAssert.java" {
+            in fn first { text "@since 2.5.0 \n" => "@since 2.5.0 / 3.5.0\n" }
+            in fn element { text "@since 2.5.0 \n" => "@since 2.5.0 / 3.5.0\n" }
+        }
+    }
+    step "The tag of `last()` in the same class changes and keeps its trailing space." {
+        file "src/main/java/org/assertj/core/api/AbstractIterableAssert.java" {
+            in fn last { text "@since 2.5.0" => "@since 2.5.0 / 3.5.0" }
+        }
+    }
+    step "The other four tags belong to `useRepresentation` and `useDefaultRepresentation` of `Assertions`, and to `isBetween` and `isStrictlyBetween` of `ComparableAssert`." {
+        file "src/main/java/org/assertj/core/api/Assertions.java", "src/main/java/org/assertj/core/api/ComparableAssert.java" {
+            text "@since 2.5.0" => "@since 2.5.0 / 3.5.0"
+        }
+    }
+}

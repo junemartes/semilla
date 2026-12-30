@@ -1,0 +1,5 @@
+step "The new test records that `ServletUtils.normalizePath` keeps `foobar` and `foo+bar`, and encodes a space as `%20`. It expects `foo%-bar` to give `foo%25-bar`, because the invalid escape stays as text. A TODO marks as buggy that `foo%+bar` gives `foo%0Bar` and `foo%-0bar` gives `foo%00bar`. The decoder accepts these signed values through `Integer.parseInt`, and this change does not fix it." {
+    file "extensions/servlet/test/com/google/inject/servlet/ServletUtilsTest.java" {
+        add fn testNormalizePath
+    }
+}

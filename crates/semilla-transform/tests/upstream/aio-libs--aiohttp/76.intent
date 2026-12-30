@@ -1,0 +1,99 @@
+step "`ProxyConnector`, not `ClientRequest`, now puts the scheme and host into the request path for a proxy. The new path uses `req.host`, which has no port, so a non-default port of the URL is lost. The old proxy path kept that port." {
+    step "`request()` no longer tests the connector type. It no longer passes `using_proxy` to the request class." {
+        file "aiohttp/client.py" {
+            in fn request {
+                remove { using_proxy = isinstance(connector, aiohttp.ProxyConnector) }
+                remove { using_proxy=using_proxy }
+            }
+        }
+    }
+    step "`ClientRequest` removes the `using_proxy` argument and attribute. A caller that still passes `using_proxy` now gets a `TypeError`." {
+        file "aiohttp/client.py" {
+            in fn __init__ in class ClientRequest {
+                remove { using_proxy=False }
+                remove { self.using_proxy = using_proxy }
+            }
+        }
+    }
+    step "`update_path()` now always builds a path with no scheme and no host. It keeps the quoted path, the query and the fragment." {
+        file "aiohttp/client.py" {
+            in fn update_path {
+                remove { if not self.using_proxy: … }
+                replace { (scheme, netloc, $p, $q, $f) } => { ('', '', $p, $q, $f) }
+            }
+        }
+    }
+    step "After the TCP connection to the proxy succeeds, the connector rewrites `req.path` to `scheme://host/path`, also for HTTPS. A reused pooled connection skips `_create_connection()`, so that request keeps the short path." {
+        file "aiohttp/connector.py" {
+            in fn _create_connection in class ProxyConnector {
+                add { req.path = '{scheme}://{host}{path}'.format(scheme=req.scheme, host=req.host, path=req.path) }
+            }
+        }
+    }
+    step "The test of the `using_proxy` path is removed with the argument." {
+        file "tests/test_client.py" {
+            remove fn test_path_with_proxy
+        }
+    }
+}
+
+step "Proxy URL credentials now go out as `PROXY-AUTHORIZATION`, also for plain HTTP, which sent none before.The connector moves the header on the proxy request and copies it to the target request. For HTTPS, the target request goes through the tunnel, so the destination server receives the proxy credentials. A reused pooled connection gets no header." {
+    file "aiohttp/connector.py" {
+        in fn _create_connection in class ProxyConnector {
+            add { if proxy_req.auth: … }
+        }
+    }
+}
+
+step "The internal proxy request now uses the event loop of the connector. Before, `ClientRequest` got no loop." {
+    file "aiohttp/connector.py" {
+        in fn _create_connection in class ProxyConnector {
+            add { loop=self._loop } after { headers={'Host': req.host} }
+        }
+    }
+}
+
+step "`errors.__all__` now lists `HttpProxyError`, so callers can use `aiohttp.HttpProxyError`. The connector already raised it when the proxy answered `CONNECT` with a status other than 200." {
+    file "aiohttp/errors.py" {
+        add { 'HttpProxyError' } after { 'ProxyConnectionError' }
+    }
+}
+
+step "New tests cover `ProxyConnector` with a mocked event loop or mocked methods, so they need no real proxy." {
+    file "tests/test_connector.py" {
+        in class ProxyConnectorTests {
+            step "The `_fake_coroutine()` helper makes a mock act as a coroutine. The coroutine returns the given value, or raises it when it is an exception." {
+                add fn _fake_coroutine
+            }
+            step "`test_ctor` now uses the public name `aiohttp.ProxyConnector`. It still expects an `AssertionError` for an `https` proxy URL." {
+                in fn test_ctor {
+                    replace { aiohttp.connector.ProxyConnector } => { aiohttp.ProxyConnector }
+                }
+            }
+            step "`test_connect` checks that an HTTP request gets the full URL as its path and no TLS step. It checks the arguments of the proxy request, including the loop. The proxy request is a mock, so the auth branch also runs with mock values." {
+                add fn test_connect
+            }
+            step "`test_proxy_connection_error` expects `ProxyConnectionError` when host resolution raises `OSError`. The path and headers of the request stay unchanged." {
+                add fn test_proxy_connection_error
+            }
+            step "`test_auth` checks that both requests end with `PROXY-AUTHORIZATION` and without `AUTHORIZATION`. It uses only an HTTP target, so it does not cover the HTTPS tunnel." {
+                add fn test_auth
+            }
+            step "`test_auth__not_modifying_request` checks that a failed proxy connection leaves the headers of both requests unchanged. The path of the target request also stays `/`." {
+                add fn test_auth__not_modifying_request
+            }
+            step "`test_https_connect` mocks a 200 answer to `CONNECT`. It checks the method, the `host:443` path, the pause of the transport and the socket lookup." {
+                add fn test_https_connect
+            }
+            step "`test_https_connect_runtime_error` expects a `RuntimeError` when the transport exposes no socket." {
+                add fn test_https_connect_runtime_error
+            }
+            step "`test_https_connect_http_proxy_error` expects `HttpProxyError` with status 400 and reason `bad request`." {
+                add fn test_https_connect_http_proxy_error
+            }
+            step "`test_https_connect_resp_start_error` expects that an `OSError` from reading the `CONNECT` answer reaches the caller unwrapped." {
+                add fn test_https_connect_resp_start_error
+            }
+        }
+    }
+}

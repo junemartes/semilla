@@ -1,0 +1,77 @@
+step "Both zstd option parsers now detect overflow with `ERANGE`, the code that `strtoimax()` and `strtoumax()` report. Before, they checked `EOVERFLOW`, so this check missed an overflow." {
+    step "`string_to_number()` now fails on overflow and sets the number to 0. An oversized `compression-level`, `threads` or `long` value now gets the `invalid` error. Before, a later range check rejected it." {
+        file "libarchive/archive_write_add_filter_zstd.c" {
+            in fn string_to_number { replace { errno == EOVERFLOW } => { errno == ERANGE } }
+        }
+    }
+    step "`string_to_size()` now rejects a number too large for `uintmax_t`. Before, with 64-bit `size_t`, a frame size option accepted such a number without a suffix and stored the maximum." {
+        file "libarchive/archive_write_add_filter_zstd.c" {
+            in fn string_to_size { replace { errno == EOVERFLOW } => { errno == ERANGE } }
+        }
+    }
+    step "The test now expects `ARCHIVE_FAILED` for `max-frame-in` values 2^64 and 99999999999999999999." {
+        file "libarchive/test/test_write_filter_zstd.c" {
+            add {
+                /* values that overflow must be rejected */
+                assertEqualIntA(a, ARCHIVE_FAILED,
+                    archive_write_set_filter_option(a, NULL, "max-frame-in", "18446744073709551616"));
+                assertEqualIntA(a, ARCHIVE_FAILED,
+                    archive_write_set_filter_option(a, NULL, "max-frame-in", "99999999999999999999"));
+            } after { assertEqualIntA(a, ARCHIVE_OK, archive_write_set_filter_option(a, NULL, "max-frame-in", "1GB")); }
+        }
+    }
+}
+
+step "Both zstd parsers now clear `errno` before the conversion, so an earlier call cannot affect the overflow check. Before, a leftover `EOVERFLOW` made them reject valid values." {
+    step "`string_to_number()` and `string_to_size()` set `errno` to 0. With the new check, this stops a leftover `ERANGE` from rejecting a valid value." {
+        file "libarchive/archive_write_add_filter_zstd.c" {
+            in fn string_to_number { add { errno = 0; } }
+            in fn string_to_size { add { errno = 0; } }
+        }
+    }
+    step "The test sets `errno` to `EOVERFLOW` and expects `compression-level` 9 and `max-frame-in` 1M to succeed. It also adds a `compression-level` 9 call before that setting. These assertions use no leftover `ERANGE`, so they would also pass without the two `errno = 0` lines." {
+        file "libarchive/test/test_write_filter_zstd.c" {
+            add {
+                assertEqualIntA(a, ARCHIVE_OK,
+                    archive_write_set_filter_option(a, NULL, "compression-level", "9"));
+                /* An errno value left over from an earlier call must not
+                 * make a valid value fail. */
+                errno = EOVERFLOW;
+            } after { assertEqualIntA(a, ARCHIVE_FAILED, archive_write_set_filter_option(a, NULL, "compression-level", "25")); }
+            add {
+                errno = EOVERFLOW;
+                assertEqualIntA(a, ARCHIVE_OK,
+                    archive_write_set_filter_option(a, NULL, "max-frame-in", "1M"));
+            } before { assertEqualIntA(a, ARCHIVE_FAILED, archive_write_set_filter_option(a, NULL, "max-frame-out", "")); }
+        }
+    }
+}
+
+step "The zstd `long` option now checks the range on the full `intmax_t` value and narrows it to `int` only afterwards. Before, the cast came first, so 4294967319 (2^32 + 23) was accepted as 23." {
+    step "All three range checks drop the `(int)` cast. They cover the library bounds, the fallback when the bounds query fails, and builds without that query." {
+        file "libarchive/archive_write_add_filter_zstd.c" {
+            in fn archive_compressor_zstd_options {
+                rewrite { ((int)long_distance) < 10 } => { long_distance < 10 }
+                rewrite { (int)long_distance > max_distance } => { long_distance > max_distance }
+                replace { (int)long_distance < bounds.lowerBound } => { long_distance < bounds.lowerBound }
+                replace { (int)long_distance > bounds.upperBound } => { long_distance > bounds.upperBound }
+            }
+        }
+    }
+    step "The test now expects `ARCHIVE_FAILED` for `long` values 4294967319 and 99999999999999999999. The old code already rejected the second one, because its clamped value casts to -1." {
+        file "libarchive/test/test_write_filter_zstd.c" {
+            add {
+                assertEqualIntA(a, ARCHIVE_FAILED,
+                    archive_write_set_filter_option(a, NULL, "long", "4294967319"));
+                assertEqualIntA(a, ARCHIVE_FAILED,
+                    archive_write_set_filter_option(a, NULL, "long", "99999999999999999999"));
+            } after { assertEqualIntA(a, ARCHIVE_FAILED, archive_write_set_filter_option(a, NULL, "long", "-1")); }
+        }
+    }
+}
+
+step "The 7zip writer's copy of `string_to_number()` now checks `ERANGE` instead of `EOVERFLOW`. An oversized `threads` value still returns `ARCHIVE_WARN`, because the later range check already rejected it." {
+    file "libarchive/archive_write_set_format_7zip.c" {
+        in fn string_to_number { replace { errno == EOVERFLOW } => { errno == ERANGE } }
+    }
+}

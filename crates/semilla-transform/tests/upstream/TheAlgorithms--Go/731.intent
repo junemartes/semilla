@@ -1,0 +1,21 @@
+step "Add the package `circularqueue`: a generic first-in, first-out queue with a fixed capacity, stored in one slice. `NewCircularQueue` returns a nil queue and an error for a size of 0 or less. `Enqueue` on a full queue returns the error `queue is full` and overwrites nothing. `Dequeue` and `Peek` on an empty queue return the zero value of `T` and the error `queue is empty`." {
+    step "The fields `front` and `rear` hold the indexes of the first and the last item, and both are -1 when the queue is empty. An index that passes the end of the slice wraps to 0, so `Enqueue` uses freed slots again. `Dequeue` does not clear the slot, so the slice references the removed item until a later `Enqueue` overwrites it. `Size` returns the fixed capacity, not the number of stored items." {
+        add file "structure/circularqueue/circularqueuearray.go"
+    }
+}
+
+step "Add tests and benchmarks for the new queue." {
+    step "The new test file is in the package `circularqueue` and imports only `testing`." {
+        add file "structure/circularqueue/circularqueue_test.go"
+    }
+    step "The subtests check item order, `IsFull`, `IsEmpty`, `Size`, and the errors for capacity -3 and a sixth item in a queue of five. Only `Size Check` wraps an index, when it adds an item after two removals from the full queue. `Circularity` adds five items to a queue of capacity 10, so its indexes never wrap. No subtest covers capacity 0, or `Dequeue` and `Peek` on an empty queue." {
+        file "structure/circularqueue/circularqueue_test.go" {
+            add fn TestCircularQueue
+        }
+    }
+    step "The benchmarks measure `Enqueue`, `Dequeue`, and `Peek` on a queue of capacity 1000. The `Enqueue` and `Dequeue` benchmarks report errors when `b.N` is more than 1000, because the queue is then full or empty. The `Peek` benchmark removes nothing, so it has no such limit." {
+        file "structure/circularqueue/circularqueue_test.go" {
+            add fn BenchmarkCircularQueue
+        }
+    }
+}

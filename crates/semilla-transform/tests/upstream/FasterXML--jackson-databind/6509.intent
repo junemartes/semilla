@@ -1,0 +1,27 @@
+step "Test `@JsonMerge` properties of a POJO with a property-based creator, nested in values of the same type. When the creator property `id` comes last, the deserializer buffers the merge properties until it can build the POJO. The nested nodes are then read from that buffer. When `id` comes first, the merge properties need no buffer, contrary to the Javadoc of the test class." {
+    step "`creatorPropertyFirst` and `creatorPropertyLast` read the same three-level tree and expect the same result. Input tags follow the default tag, so an empty input list leaves only the default tag. `Settings` fields absent from the input keep their defaults. `deepNesting` reads 200 levels in both orders and checks the id, tags, settings, and child count of each level." {
+        add file "src/test/java/com/fasterxml/jackson/databind/deser/merge/NestedCreatorMergeTest.java"
+    }
+}
+
+step "Test nested values whose subtype Jackson deduces from the property names (`Id.DEDUCTION`). The deserializer buffers properties until one subtype remains. In these inputs the nested objects are inside that buffer, so they are read from buffered content." {
+    step "`sharedPropertyFirst` and `sharedPropertyLast` put `name`, which both subtypes have, before or after the property that decides the subtype. Both expect the same `Group` and `Leaf` objects. In `nestedDefaultImpl`, a nested object with only the shared property `parts` becomes the `defaultImpl` class `DefaultShape`. `nestedCaseInsensitive` enables `ACCEPT_CASE_INSENSITIVE_PROPERTIES` and expects names such as `CHILDREN` and `Data` to select the subtype." {
+        add file "src/test/java/com/fasterxml/jackson/databind/jsontype/NestedDeductionTest.java"
+    }
+}
+
+step "Test nested polymorphic values inside an outer object whose type id is its last property. The deserializer buffers the outer properties until it finds the type id, so all nested values are read from the buffer. The existing `NestedPolymorphicReBufferingTest` always puts the type id last. These tests add nested values that follow the type id of a buffered object, and nested values with no type id." {
+    step "In `typeIdAtVaryingPositions`, the children of `g2` follow its type id. They are read through a parser sequence: the properties buffered so far, then the rest of the parent buffer." {
+        step "`missingTypeIdUsesDefaultImpl` uses a visible `EXISTING_PROPERTY` type id. A nested object without `kind` becomes the default `VGroup`, and its `kind` stays null. In `missingTypeIdResolvedToNull`, a problem handler returns `Void`, so the list element becomes null. The test expects one handler call, because the children of that element, which also lack a type id, must be skipped." {
+            add file "src/test/java/com/fasterxml/jackson/databind/jsontype/NestedTypeIdLastTest.java"
+        }
+    }
+}
+
+step "Test nested values whose type id is a sibling property (`As.EXTERNAL_PROPERTY`). Jackson buffers such an object value in both orders, also when the type id comes first. The existing `NestedPolymorphicReBufferingTest` covers only a type id after the value. The `false` run of `deepNesting` covers that order again, although the pull request text says that such duplicates were left out." {
+    step "`typeIdFirst` and `typeIdMixed` expect the same `Holder` tree, and a null `value` stays null. `deepNesting` and `deepNestingWithCreator` read 100 levels, with the group type ids before or after the value." {
+        step "`creatorTypeIdFirstAndLast` checks that the creator receives both the type id and the value, also for a null value. In `typeIdAlsoPropertyLast`, the type id is also a public field. The test expects a type id after the value to set that field and to select the subtype." {
+            add file "src/test/java/com/fasterxml/jackson/databind/jsontype/ext/NestedExternalTypeIdTest.java"
+        }
+    }
+}

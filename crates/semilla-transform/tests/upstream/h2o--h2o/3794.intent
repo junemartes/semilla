@@ -1,0 +1,7 @@
+step "For a TCP or QUIC `listen` without `host`, the wildcard address lookup no longer sets `AI_ADDRCONFIG`. Before, a family with no non-loopback address at startup could get no socket, such as IPv4 before DHCP completed. Now a `socket` call probes IPv4 and IPv6, where only `EAFNOSUPPORT` or `EPROTONOSUPPORT` marks a family as unsupported. If exactly one family is supported, the lookup asks only for that family." {
+    file "src/main.c" {
+        in fn resolve_address {
+            add { if (hostname == NULL) { … } }
+        }
+    }
+}

@@ -1,0 +1,13 @@
+step "A `set` tag value with no `=` now makes tag parsing return the `set should be in the form key=value` error. Before, such a value, including `set:\"\"`, caused an index-out-of-range panic. The old length check never matched, because this `strings.SplitN` call returns at least one part. Values with an empty side, such as `=v` or `k=`, are still accepted." {
+    file "tag.go" {
+        in fn hydrateTag {
+            replace { len(parts) == 0 } => { len(parts) != 2 }
+        }
+    }
+}
+
+step "The new test `TestTagSetWithoutValueErrors` passes a flag tagged `set:\"novalue\"` to `kong.New`. It expects exactly the error `<anonymous struct>.Flag: set should be in the form key=value but got \"novalue\"`." {
+    file "tag_test.go" {
+        add fn TestTagSetWithoutValueErrors
+    }
+}

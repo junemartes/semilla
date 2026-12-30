@@ -1,0 +1,7 @@
+step "`FieldByIndexes` now replaces a nil map field with an empty map, so `Get` and `Select` keep data that a value-receiver `Scan` writes into it. Before, such a `Scan` got a nil map and the struct field stayed nil. A mapped map field can now be empty instead of nil, for example when `Scan` ignores a NULL column. `FieldMap`, `FieldByName` and `FieldsByName` now panic when they reach a nil map in a non-addressable struct." {
+    file "reflectx/reflect.go" {
+        in fn FieldByIndexes {
+            add { if v.Kind() == reflect.Map && v.IsNil() { v.Set(reflect.MakeMap(v.Type())) } }
+        }
+    }
+}

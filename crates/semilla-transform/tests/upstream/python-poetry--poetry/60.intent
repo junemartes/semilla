@@ -1,0 +1,10 @@
+step "The installer now runs pip with the Python interpreter that runs `get-poetry.py`. Before, both pip calls ran the `python` command that the system found by name." {
+    file "get-poetry.py" {
+        step "The new class attribute `Installer.CURRENT_PYTHON` holds the value of `sys.executable`." {
+            in class Installer { add { CURRENT_PYTHON = sys.executable } }
+        }
+        step "The dependency download and the install of the repacked wheel both start pip through `CURRENT_PYTHON`. Their pip arguments stay the same." {
+            rewrite { 'python' } => { self.CURRENT_PYTHON }
+        }
+    }
+}

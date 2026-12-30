@@ -1,0 +1,37 @@
+step "ini_rstrip() no longer calls strlen() to find the end of the string. The caller now passes that position in a new end parameter. The stripped characters stay the same when end points to the string's NUL terminator." {
+    step "ini_rstrip() walks back from end instead of from a local pointer that strlen() set. The loop still stops at s and at the first character that is not whitespace." {
+        file "ini.c" {
+            in fn ini_rstrip {
+                add { char* end }
+                remove { char* p = s + strlen(s); }
+                rename local p => end
+            }
+        }
+    }
+    step "The comment now requires end to point to the NUL terminator of the string." {
+        file "ini.c" {
+            comment "Strip whitespace chars off end" => "/* Strip whitespace chars off end of given string, in place. end must be a\n   pointer to the NUL terminator at the end of the string. Return s. */"
+        }
+    }
+    step "The first strip of each line passes line + offset, where offset is the length that ini_parse_stream() already measured. A skipped BOM does not move this end position." {
+        file "ini.c" {
+            add { line + offset }
+        }
+    }
+    step "Three calls on start pass end, which points to a NUL at that moment. In a continuation line, it is the end of the text before any inline comment. In a name line, it is the former separator, inline comment, or line end." {
+        file "ini.c" {
+            rewrite { ini_rstrip(start) } => { ini_rstrip(start, end) }
+        }
+    }
+    step "The strip of value passes end. With INI_ALLOW_INLINE_COMMENTS, end is the NUL that terminates value. Without it, end still points to the separator before value, which breaks the rule in the comment. The loop then does nothing, and the earlier strip of the whole line already removed trailing whitespace." {
+        file "ini.c" {
+            replace { ini_rstrip(value) } => { ini_rstrip(value, end) }
+        }
+    }
+}
+
+step "With inline comments allowed, the parser now writes NUL at end without a test of *end first. This applies to continuation lines and to values. When there is no comment, it writes NUL over the existing terminator, so the string does not change." {
+    file "ini.c" {
+        rewrite { if (*end) *end = '\0'; } => { *end = '\0'; }
+    }
+}

@@ -1,0 +1,261 @@
+step "A cancellation of a request behind `requestInterceptor()` now reaches the handler at once before a transport takes over. The handler gets one error. Before, a request whose callback never settled stayed pending after `window.stop()`, because only the request's signal was aborted." {
+    step "`createSignalHandler()` now listens for the abort until a transport supplies its controller. An abort in that time calls `onResponseError` synchronously with the signal's reason." {
+        file "lib/jsdom/browser/resources/request-interceptor.js" {
+            in fn createSignalHandler {
+                add fn onPendingAbort after { const undiciController = …; }
+                add { signal.addEventListener("abort", onPendingAbort, { once: true }); } before { const wrappedHandler = …; }
+            }
+            doc fn createSignalHandler
+        }
+    }
+    step "When a transport supplies its controller, the wrapped handler stores it and removes the listener. If the request was canceled before that, it aborts the late controller with the signal's reason and does not store it. Before, a pass-through request that was stopped while connecting continued." {
+        file "lib/jsdom/browser/resources/request-interceptor.js" {
+            in fn createSignalHandler {
+                wrap { innerUndiciController = controller; } => {
+                    if (signal.aborted) {
+                        controller.abort(signal.reason);
+                    } else {
+                        …
+                        signal.removeEventListener("abort", onPendingAbort);
+                    }
+                }
+            }
+        }
+    }
+    step "The wrapped `onResponseError` drops an error that arrives after a cancellation with no stored controller, because the listener already reported it. It forwards each other error. It also removes the listener, so an abort after a failure reports no second error." {
+        file "lib/jsdom/browser/resources/request-interceptor.js" {
+            in fn onResponseError {
+                rewrite { ...args } => { error }
+                wrap { handler.onResponseError?.(undiciController, ...args); } => {
+                    signal.removeEventListener("abort", onPendingAbort);
+                    // If canceled before handoff, the abort listener has already reported the error.
+                    if (innerUndiciController !== null || !signal.aborted) {
+                        …
+                    }
+                }
+            }
+        }
+    }
+    step "Only the first `abort()` call has an effect. The transport now receives `signal.reason`, so `abort()` with no argument passes the default `AbortError` instead of `undefined`." {
+        file "lib/jsdom/browser/resources/request-interceptor.js" {
+            in fn createSignalHandler {
+                add { if (signal.aborted) { return; } } before { abortController.abort(reason); }
+                replace { innerUndiciController?.abort(reason) } => { innerUndiciController?.abort(signal.reason) }
+            }
+        }
+    }
+    step "The function reads the signal through a local `signal`. The `aborted` and `reason` getters return the same values as before." {
+        file "lib/jsdom/browser/resources/request-interceptor.js" {
+            in fn createSignalHandler {
+                add { const { signal } = abortController; }
+                replace { return abortController.signal.aborted; } => { return signal.aborted; }
+                replace { return abortController.signal.reason; } => { return signal.reason; }
+            }
+        }
+    }
+    step "New API tests call `window.stop()` while the callback or the connection is still pending. They check the errors that the interceptor reports." {
+        file "test/api/resources-interceptors.js" {
+            step "A callback that never settles must still give an error equal to `signal.reason` after `window.stop()`. A callback that returns `fetch(request)` must give exactly one such error, although the fetch also rejects." {
+                add { it("should report cancellation when stopped while an interceptor remains pending", …); }
+                add { it("should report cancellation once when a fetch-backed interceptor rejects", …); }
+            }
+            step "A pass-through request that is stopped at the server's `connection` event must not reach the server's request handler. The script must not run, and the handler must get one `AbortError`." {
+                add { it("should cancel a pass-through request stopped while connecting", …); }
+            }
+            step "The helper `recordResponseErrors()` makes an interceptor that appends each `onResponseError` error to an array and forwards it." {
+                add fn recordResponseErrors after { describe("API: resources interceptors option", …); }
+            }
+        }
+    }
+}
+
+step "The interceptor now does its work in an async function `intercept()`, which checks for cancellation before and after the user callback. `dispatch` still returns `true`." {
+    step "`intercept()` now holds the code from the `onRequestStart` call to the handling of the callback's result. A throw from `onRequestStart` or `new Request()` now goes to `onResponseError`. Before, it left `dispatch` as a synchronous exception. An error after cancellation is ignored." {
+        file "lib/jsdom/browser/resources/request-interceptor.js" {
+            in const exports {
+                wrap {
+                    handler.onRequestStart?.(undiciController, {});
+                    …
+                    new Promise(…).then(…).catch(…);
+                } => {
+                    async function intercept() {
+                        …
+                    }
+                    intercept().catch(error => {
+                        if (!signal.aborted) {
+                            wrappedHandler.onResponseError(undiciController, error);
+                        }
+                    });
+                }
+                step "If `onRequestStart` cancels the request, `intercept()` returns before it builds the `Request` or calls the callback." {
+                    add { if (signal.aborted) { return; } } after { handler.onRequestStart?.(undiciController, {}); }
+                }
+                step "If the request is canceled when the callback's promise resolves, `intercept()` returns. It first cancels the body of a late `Response` with the signal's reason. Before, that response was sent to the handler. An invalid late return value no longer causes a `TypeError`." {
+                    replace {
+                        new Promise(resolve => {
+                            resolve($call);
+                        }).then(response => { $..body }).catch(error => {
+                            handler.onResponseError?.(undiciController, error);
+                        });
+                    } => {
+                        const response = await $call;
+                        if (signal.aborted) {
+                            if (response instanceof Response && response.body !== null) {
+                                await response.body.cancel(signal.reason);
+                            }
+                            return;
+                        }
+                        $..body
+                    }
+                }
+                step "Without cancellation the three results stay the same: a `Response` is sent, `undefined` passes through, and any other value causes the `TypeError`. The pass-through branch needs no abort check of its own now." {
+                    replace {
+                        if (response !== undefined) { $..fail } else if (!abortController.signal.aborted) { $..pass }
+                    } => {
+                        if (response === undefined) { $..pass } else { $..fail }
+                    }
+                    comment "Send synthetic response without" => ""
+                    comment "Pass through to real request" => ""
+                }
+                step "The `Request` still gets the same signal, now through the local name." {
+                    replace { signal: abortController.signal } => { signal }
+                    comment "Build Request object with our signal" => ""
+                }
+            }
+        }
+    }
+    step "The comment above `onRequestStart` now gives the reason for its place: the handler can cancel before the callback or a transport starts." {
+        file "lib/jsdom/browser/resources/request-interceptor.js" {
+            replace {
+                // Call onRequestStart immediately to wire into the abort chain.
+                handler.onRequestStart?.($..args);
+            } => {
+                // Expose cancellation before invoking the callback or starting a transport.
+                handler.onRequestStart?.($..args);
+            }
+        }
+    }
+    step "The code reads `options.opaque` inside `intercept()`, after the first cancellation check. A local `signal` names the signal of the controller." {
+        file "lib/jsdom/browser/resources/request-interceptor.js" {
+            in const exports {
+                move { const { element = null, url } = options.opaque || {}; } to before { const requestInit = …; }
+                add { const { signal } = abortController; }
+                comment "Create undici controller and wrapped handler" => ""
+                comment "Return true to indicate" => ""
+            }
+        }
+    }
+    step "New API tests check the result of the callback after a cancellation, the skipped callback, and a cancellation after a failure." {
+        file "test/api/resources-interceptors.js" {
+            step "A `Response` that arrives after `window.stop()` must have its body canceled with `signal.reason` and never read. If the body's `cancel()` throws, the handler must still get only the first error." {
+                add { it("should cancel a response returned after stopping without reading its body", …); }
+                add { it("should not report a second error when canceling a late response rejects", …); }
+            }
+            step "When an earlier interceptor calls `window.stop()` before it dispatches, the callback must not run." {
+                add { it("should skip the callback when an earlier interceptor stops the request", …); }
+            }
+            step "Two tests make `JSDOM.fromURL()` fail, through a rejected callback or a destroyed dispatcher. An `abort()` after the failure must not report a second error." {
+                add { for (const failure of ["the callback rejects", "the dispatcher is destroyed"]) { … } }
+            }
+        }
+    }
+    step "The documentation of `requestInterceptor()` now explains why it creates its own controller and when it hands over to the transport. The example now puts `interceptors` under `resources`, where the `JSDOM` option is." {
+        file "lib/jsdom/browser/resources/request-interceptor.js" {
+            doc const exports
+        }
+    }
+}
+
+step "`sendStreamResponse()` now turns an exception from `onRequestStart`, `onResponseStart`, or `onResponseData` into one `onResponseError` call, and it destroys the stream with that error. This applies to synthetic responses and to `data:` and `file:` URLs." {
+    file "lib/jsdom/browser/resources/stream-handler.js" {
+        step "The new `onError()` replaces the inline `error` listener. It reports at once, because the `cancel()` of a synthetic body can stay pending and delay the stream's own `error` event. It ignores later stream errors, and it still reports nothing after the stream has ended." {
+            in fn sendStreamResponse {
+                add fn onError
+                replace {
+                    err => {
+                        if (!stream.readableEnded) {
+                            handler.onResponseError?.(controller, err);
+                        }
+                    }
+                } => { onError }
+            }
+        }
+        step "An exception from `onResponseData` goes to `onError()`. Before, it left the stream's `data` listener." {
+            in fn sendStreamResponse {
+                wrap { handler.onResponseData?.(controller, chunk); } => {
+                    try {
+                        …
+                    } catch (error) {
+                        onError(error);
+                    }
+                }
+            }
+        }
+        step "An exception from `onRequestStart` or `onResponseStart` also goes to `onError()`. Before, it went to the caller of `sendStreamResponse()`, and the stream was not destroyed." {
+            in fn sendStreamResponse {
+                wrap {
+                    handler.onRequestStart?.(controller, context);
+                    …
+                    handler.onResponseStart?.(controller, status, headers, statusText);
+                } => {
+                    try {
+                        …
+                    } catch (error) {
+                        onError(error);
+                    }
+                }
+            }
+        }
+    }
+    step "New API tests make response handlers fail while a synthetic body is open." {
+        file "test/api/resources-interceptors.js" {
+            step "Undici's `dump` interceptor rejects a body above `maxSize`, with and without a `Content-Length` header. `JSDOM.fromURL()` must reject with that error while the body's `cancel()` is still pending." {
+                add { describe("pending body cleanup", …); }
+            }
+            step "When `onResponseStart` or `onResponseData` throws, the body must be canceled with the thrown error. The handler must get one error and no end." {
+                add { for (const hook of ["onResponseStart", "onResponseData"]) { … } }
+            }
+            step "The test file imports `beforeEach`, `afterEach`, and `setImmediate` as `nextTurn`. The new tests use `nextTurn()` to let pending rejections run before they count errors." {
+                replace { const { describe, it } = $r; } => { const { describe, it, beforeEach, afterEach } = $r; }
+                replace { const delay = require("node:timers/promises").setTimeout; } => { const { setTimeout: delay, setImmediate: nextTurn } = require("node:timers/promises"); }
+            }
+        }
+    }
+}
+
+step "New web platform tests check `window.stop()` with a pending script. The test server now serves the shared files that they need." {
+    step "After `child.stop()` cancels a pending ordered script in an iframe, a new ordered script must load and run. The stopped script must not run." {
+        add file "test/web-platform-tests/to-upstream/html/browsers/browsing-the-web/navigating-across-documents/stop-pending-script-new-script.html"
+        add file "test/web-platform-tests/to-upstream/html/browsers/browsing-the-web/navigating-across-documents/resources/stop-pending-script.js"
+    }
+    step "The second test stops an iframe while a blocking, `async`, or `defer` script waits for an endless response. The server must see the request close, and neither the child window nor the iframe may fire `load`." {
+        add file "test/web-platform-tests/to-upstream/html/browsers/browsing-the-web/navigating-across-documents/stop-pending-script-no-load.html"
+        add file "test/web-platform-tests/to-upstream/html/browsers/browsing-the-web/navigating-across-documents/resources/stop-pending-script.sub.html"
+    }
+    step "jsdom does not pass the second test. The expectations mark all its variants as `fail`, because `window.stop()` still fires `load` on the stopped window and iframe." {
+        file "test/web-platform-tests/to-upstream-expectations.yaml" changed {
+            insert "html/browsers/browsing-the-web/navigating-across-documents/stop-pending-script-no-load.html?*: [fail, window.stop() incorrectly fires load on the stopped window and iframe]\n" before "html/semantics/document-metadata/the-style-element/no-browsing-context-import.html"
+        }
+    }
+    step "Two new aliases map `/fetch/api/resources/` and `/html/browsers/browsing-the-web/resources/` to the upstream `tests/` tree. The tests load `infinite-slow-response.py`, `stash-take.py`, and `helpers.js` from there." {
+        file "test/web-platform-tests/tuwpt-config.json" changed {
+            insert ",\n    {\n      \"url-path\": \"/fetch/api/resources/\",\n      \"local-dir\": \"../tests/fetch/api/resources/\"\n    },\n    {\n      \"url-path\": \"/html/browsers/browsing-the-web/resources/\",\n      \"local-dir\": \"../tests/html/browsers/browsing-the-web/resources/\"\n    }" after "\"local-dir\": \"../tests/css/support/\"\n    }"
+        }
+    }
+}
+
+step "The proxy of `verify-tuwpts-in-browser.js` now ends its request to the test server when the browser's response closes. Before, a canceled browser request left the server request open." {
+    file "scripts/verify-tuwpts-in-browser.js" {
+        step "`proxyToWPT()` takes the browser's response `res` as a second parameter and destroys the server request on its `close` event. The promise callback is now `resolveResponse`, because `res` had that name." {
+            replace { function proxyToWPT(req) { $..body } } => { function proxyToWPT(req, res) { $..body } }
+            in fn proxyToWPT {
+                rename res => resolveResponse
+                add { res.on("close", () => proxyReq.destroy()); }
+            }
+            replace { proxyToWPT(req) } => { proxyToWPT(req, res) }
+        }
+        step "When the proxy fails after the browser's response is destroyed, the handler returns. It logs no error and sends no 502 response." {
+            add { if (res.destroyed) { return; } } before { console.error(`  Proxy error for ${url.pathname}: ${e.message}`); }
+        }
+    }
+}

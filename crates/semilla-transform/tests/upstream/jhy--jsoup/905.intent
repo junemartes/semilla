@@ -1,0 +1,527 @@
+step "CharacterReader reads its input in chunks of at most 32,768 characters from a Reader. Before, it copied the full input string into one array. A read error during the parse now surfaces as the new UncheckedIOException." {
+    step "UncheckedIOException wraps an IOException, and ioException() returns it. The class extends Error, so a caller that catches IOException or Exception does not catch it." {
+        add file "src/main/java/org/jsoup/UncheckedIOException.java"
+    }
+    file "src/main/java/org/jsoup/parser/CharacterReader.java" {
+        step "The fields now describe a buffer and a position in it. readerPos counts the characters before the buffer, so pos() still returns the position in the full input." {
+            step "The old fields get buffer names. The buffer replaces the array of the full input, and its length and position are no longer those of the full input." {
+                rewrite { input } => { charBuf } except in fn CharacterReader
+                rewrite { pos } => { bufPos } except in fn pos
+                step "Each check against the end and each count of the remaining characters uses the buffer length." {
+                    rewrite { $a < length } => { $a < bufLength }
+                    rewrite { $a >= length } => { $a >= bufLength }
+                    replace { last <= length } => { last <= bufLength }
+                    step "The stored end positions change too." {
+                        rewrite { length - $p } => { bufLength - $p }
+                        rewrite { final int remaining = length; } => { final int remaining = bufLength; }
+                        replace { $p = length; } => { $p = bufLength; }
+                    }
+                }
+            }
+            step "The mark and the limit for cached strings get new names. The limit stays 12 characters." {
+                in fn mark { replace { mark = $p; } => { bufMark = $p; } }
+                in fn rewindToMark { replace { $p = mark; } => { $p = bufMark; } }
+                rename maxCacheLen => maxStringCacheLen
+            }
+            step "The length changes with each chunk, so it is no longer final. The two positions lose their explicit start value of 0, which is also the Java default." {
+                replace { private final int length; } => { private int bufLength; }
+                replace { private int pos = 0; } => { private int bufPos; }
+                replace { private int mark = 0; } => { private int bufMark; }
+            }
+            step "The new fields hold the source reader, the refill position, and the offset of the buffer. The refill limit is 24,576 characters, which is 75 % of the maximum buffer." {
+                add { private static final int maxBufferLen = 1024 * 32; } after { private static final int maxCacheLen = 12; }
+                add { private static final int readAheadLimit = (int) (maxBufferLen * 0.75); } after { private static final int maxCacheLen = 12; }
+                add { private final Reader reader; } after { private final char[] input; }
+                step "bufSplitPoint is the position at which the next refill occurs. readerPos is the offset of the buffer in the input." {
+                    add { private int bufSplitPoint; } after { private final int length; }
+                    add { private int readerPos; } after { private int pos = 0; }
+                    in fn pos { replace { return pos; } => { return readerPos + bufPos; } }
+                }
+            }
+        }
+        step "Two new public constructors take a Reader. A Reader without mark support causes an IllegalArgumentException. The String constructor wraps its text in a StringReader, so a null string now causes a NullPointerException instead of an IllegalArgumentException." {
+            replace { this.input = input.toCharArray(); this.length = this.input.length; } => { this(new StringReader(input), input.length()); }
+            add { public CharacterReader(Reader input, int sz) { $check Validate.isTrue(input.markSupported()); … } } before { public CharacterReader(String input) { … } } { move { Validate.notNull(input); } to $check }
+            add { public CharacterReader(Reader input) { … } } before { public CharacterReader(String input) { … } }
+        }
+        step "bufferUp() loads the next chunk when the position reaches the split point. A refill also sets the mark to the start of the new chunk, so a later rewindToMark() can return to a wrong place. A read at the end of the input sets the buffer length to -1." {
+            add fn bufferUp
+        }
+        step "Most read and match methods call bufferUp() first. isEmpty(), matches(char), matchesLetter(), and matchesDigit() do not, so they can report the end of a chunk as the end of the input." {
+            step "current() and consume() refill the buffer and then use isEmpty() for the end check." {
+                rewrite { pos >= length ? EOF : $c } => { isEmpty() ? EOF : $c }
+                in fn current { add { bufferUp(); } before { return …; } }
+                in fn consume { add { bufferUp(); } before { char val = …; } }
+            }
+            step "The two searches look only in the current chunk. A target after the chunk gives -1. consumeTo() then returns the rest of the chunk, and containsIgnoreCase() returns false. Thus a long title or textarea element can end too early." {
+                replace { for (int i = $p; $e; i++) { if (c == $x) $r:stmt } } => { bufferUp(); for (int i = $p; $e; i++) { if (c == $x) $r } }
+                replace { int nextIndexOf(CharSequence seq) { $..b } } => { int nextIndexOf(CharSequence seq) { bufferUp(); $..b } }
+            }
+            step "The consume methods refill first and then stop at the end of the chunk at the latest. Thus one long run of text can come back in more than one part. The tokenizer drops one character of a tag name that a chunk end splits." {
+                step "consumeToAny(), consumeToAnySorted(), consumeData(), and consumeTagName() refill before they store their start position." {
+                    rewrite { final int start = $p; } => { bufferUp(); final int start = $p; }
+                }
+                step "The readers of letters, digits, and hexadecimal digits do the same." {
+                    rewrite { int start = $p; } => { bufferUp(); int start = $p; }
+                }
+                step "consumeToEnd() now reads to the end of the chunk, not of the input. When no input is left after a non-empty text, consumeToEnd() throws a StringIndexOutOfBoundsException, where it returned an empty string before." {
+                    in fn consumeToEnd { add { bufferUp(); } before { String data = …; } }
+                }
+            }
+            step "The match methods refill before they compare. matchesAny() refills only after its isEmpty() check, so it returns false at the end of a chunk." {
+                replace { boolean matches(String seq) { $..b } } => { boolean matches(String seq) { bufferUp(); $..b } }
+                in fn matchesIgnoreCase { add { bufferUp(); } before { int scanLength = …; } }
+                step "The last three methods get the same call." {
+                    in fn matchesAny { add { bufferUp(); } before { char c = …; } }
+                    in fn matchesAnySorted { add { bufferUp(); } before { return …; } }
+                    in fn matchConsume { add { bufferUp(); } before { if (matches(seq)) … } }
+                }
+            }
+        }
+        step "cacheString() and rangeEquals() become static and take the buffer as a parameter. The cache rule and the results stay the same." {
+            step "cacheString() also takes the cache as a parameter. Each call passes the two fields." {
+                rewrite { cacheString($a, $b) } => { cacheString(charBuf, stringCache, $a, $b) }
+                in fn cacheString {
+                    step "The method becomes static with two more parameters." {
+                        add { static }
+                        add { final char[] charBuf }
+                        add { final String[] stringCache }
+                    }
+                    step "The parameters replace the two local copies of the fields." {
+                        remove { final char[] val = input; }
+                        remove { final String[] cache = stringCache; }
+                        step "The uses of the local copies follow." {
+                            rename val => charBuf
+                            rename cache => stringCache
+                            replace { rangeEquals(start, count, cached) } => { rangeEquals(charBuf, start, count, cached) }
+                        }
+                    }
+                }
+            }
+            step "rangeEquals() compares against the buffer that the caller passes. An instance overload with the old parameters stays for the tests." {
+                in fn rangeEquals {
+                    step "The method becomes static, and the new parameter replaces the local copy of the field." {
+                        add { static }
+                        add { final char[] charBuf }
+                        step "The local copy and its name go away." {
+                            remove { char one[] = input; }
+                            rename one => charBuf
+                        }
+                    }
+                }
+                add { boolean rangeEquals(final int start, final int count, final String cached) { … } }
+            }
+        }
+        step "consumeAsString() had no caller. It goes away." {
+            remove fn consumeAsString
+        }
+        step "The class imports the reader types and the new exception." {
+            add { import org.jsoup.UncheckedIOException; }
+            add { import java.io.IOException; }
+            step "The two reader types come from java.io." {
+                add { import java.io.Reader; }
+                add { import java.io.StringReader; }
+            }
+        }
+    }
+    file "src/test/java/org/jsoup/parser/CharacterReaderTest.java" {
+        step "The tests check that isEmpty() is true after consumeToEnd() and after a match of the full text. They use short strings, so they do not cover a refill in the middle of a text." {
+            add { assertTrue(r.isEmpty()); } after { assertFalse(r.matches("ne")); }
+            add fn empty
+        }
+    }
+}
+
+step "The tree builders and the parser take a Reader, so a document can be parsed while it loads. The String entry points stay and wrap their text in a StringReader. A null string now causes a NullPointerException there, not the IllegalArgumentException of initialiseParse()." {
+    step "TreeBuilder.parse() and the protected initialiseParse() take a Reader in place of a String. A subclass that overrides initialiseParse() with a String must change. The message for null input still says \"String input\"." {
+        file "src/main/java/org/jsoup/parser/TreeBuilder.java" {
+            in fn initialiseParse { replace { String input } => { Reader input } }
+            in fn parse { replace { String input } => { Reader input } }
+            add { import java.io.Reader; }
+        }
+    }
+    step "HtmlTreeBuilder follows the new signature. Its fragment parser still takes a String and wraps it." {
+        file "src/main/java/org/jsoup/parser/HtmlTreeBuilder.java" {
+            in fn initialiseParse { replace { String input } => { Reader input } }
+            in fn parseFragment { replace { initialiseParse(inputFragment, …) } => { initialiseParse(new StringReader(inputFragment), …) } }
+            step "It imports the two reader types." {
+                add { import java.io.Reader; }
+                add { import java.io.StringReader; }
+            }
+        }
+    }
+    step "XmlTreeBuilder gets a parse() method for a Reader beside the one for a String. Its fragment parser wraps the String." {
+        file "src/main/java/org/jsoup/parser/XmlTreeBuilder.java" {
+            in fn initialiseParse { replace { String input } => { Reader input } }
+            in fn parseFragment { replace { initialiseParse(inputFragment, …) } => { initialiseParse(new StringReader(inputFragment), …) } }
+            step "The Reader method is a copy of the String method with a new parameter type. The String method now passes a StringReader. Both use the same settings." {
+                copy { Document parse(String input, String baseUri) { … } } to before { Document parse(String input, String baseUri) { … } } { replace { String input } => { Reader input } }
+                replace { return parse(input, …); } => { return parse(new StringReader(input), …); }
+            }
+            step "It imports the two reader types." {
+                add { import java.io.Reader; }
+                add { import java.io.StringReader; }
+            }
+        }
+    }
+    step "Parser gets a public parseInput() method for a Reader. The Reader must support mark(), because CharacterReader rejects other readers." {
+        file "src/main/java/org/jsoup/parser/Parser.java" {
+            copy { public Document parseInput(String html, String baseUri) { … } } {
+                replace { String html } => { Reader inputHtml }
+                replace { treeBuilder.parse(html, $..r) } => { treeBuilder.parse(inputHtml, $..r) }
+            }
+            rewrite { treeBuilder.parse(html, $..r) } => { treeBuilder.parse(new StringReader(html), $..r) }
+            step "It imports the two reader types." {
+                add { import java.io.Reader; }
+                add { import java.io.StringReader; }
+            }
+        }
+    }
+}
+
+step "The new ConstrainableInputStream is a buffered stream with a size limit and an interrupt check. A maxSize of 0 means no limit. An interrupted thread gets -1 from one read, and this read clears the interrupt flag." {
+    step "The limit is not exact. A read that starts before the limit can go past it. A reset() does not restore the count, so bytes that are read again count twice." {
+        add file "src/main/java/org/jsoup/internal/ConstrainableInputStream.java"
+    }
+}
+
+step "DataUtil parses files and streams while it reads them. Before, it loaded all bytes into a buffer first." {
+    file "src/main/java/org/jsoup/helper/DataUtil.java" {
+        step "The three load() methods pass their stream to parseInputStream(). That method closes the stream after a successful parse, although the docs of load() still tell the caller to close it. A file stream stays open when the parse fails." {
+            step "The file version opens a FileInputStream." {
+                replace { ByteBuffer byteData = readFileToByteBuffer(in); return parseByteData(byteData, charsetName, baseUri, Parser.htmlParser()); } => { return parseInputStream(new FileInputStream(in), charsetName, baseUri, Parser.htmlParser()); }
+            }
+            step "The two stream versions pass the stream of the caller." {
+                replace { ByteBuffer byteData = readToByteBuffer(in); return parseByteData(byteData, charsetName, baseUri, Parser.htmlParser()); } => { return parseInputStream(in, charsetName, baseUri, Parser.htmlParser()); }
+                replace { ByteBuffer byteData = readToByteBuffer(in); return parseByteData(byteData, charsetName, baseUri, parser); } => { return parseInputStream(in, charsetName, baseUri, parser); }
+            }
+        }
+        step "parseByteData() becomes parseInputStream(). It looks for a BOM or a charset declaration in the first 5,119 bytes only. It then parses the stream from the start, unless these bytes already gave the full document." {
+            step "The method takes a stream and can throw an IOException. The old comment about the byte buffer goes away." {
+                rename fn parseByteData => parseInputStream
+                replace { static Document $n(ByteBuffer byteData, $..p) { $..b } } => { static Document $n(InputStream input, $..p) throws IOException { $..b } }
+                comment "reads bytes first into a buffer" => ""
+            }
+            in fn parseByteData {
+                step "A null stream gives an empty document. A stream that is not a ConstrainableInputStream gets one around it, with no size limit." {
+                    add { if (input == null) return new Document(baseUri); }
+                    add { if (!(input instanceof ConstrainableInputStream)) input = new ConstrainableInputStream(input, bufferSize, 0); }
+                }
+                step "The method reads the first bytes, tests for one more byte, and resets the stream. fullyRead is true when these bytes are the full input." {
+                    add { boolean fullyRead = false; }
+                    add { input.mark(firstReadBufferSize); … input.reset(); }
+                }
+                step "A BOM still overrides each other charset. The stream now skips the bytes of a UTF-8 BOM." {
+                    replace { charsetName = detectCharsetFromBom(byteData, charsetName); } => { BomCharset bomCharset = detectCharsetFromBom(firstBytes, charsetName); if (bomCharset != null) { charsetName = bomCharset.charset; input.skip(bomCharset.offset); } }
+                }
+                step "With no known charset, the first bytes are parsed as UTF-8 to find a meta tag or an XML declaration. A declaration after these bytes is no longer found, and the document is then read as UTF-8." {
+                    remove { String docData; }
+                    replace {
+                        // look for <meta http-equiv="Content-Type" content="text/html;charset=gb2312"> or HTML5 <meta charset="gb2312">
+                        docData = $cs.decode(byteData).toString();
+                        $parse
+                        Elements metaElements = $m;
+                    } => {
+                        String docData = $cs.decode(firstBytes).toString();
+                        $parse
+
+                        // look for <meta http-equiv="Content-Type" content="text/html;charset=gb2312"> or HTML5 <meta charset="gb2312">
+                        Elements metaElements = $m;
+                    }
+                }
+                step "The checks on the meta tags and the XML declaration lose their braces. Their logic stays the same." {
+                    replace { if (meta.hasAttr("http-equiv")) { $s:stmt } } => { if (meta.hasAttr("http-equiv")) $s }
+                    replace { if (foundCharset == null && meta.hasAttr("charset")) { $s:stmt } } => { if (foundCharset == null && meta.hasAttr("charset")) $s }
+                    step "The other two checks change in the same way." {
+                        replace { if (foundCharset != null) { $s:stmt } } => { if (foundCharset != null) $s }
+                        replace { if (prolog.name().equals("xml")) { $s:stmt } } => { if (prolog.name().equals("xml")) $s }
+                    }
+                }
+                step "The first document is the result only when it holds the full input and its charset is UTF-8. In each other case the method discards it and parses the stream." {
+                    replace { if ($c) { $..b byteData.rewind(); docData = Charset.forName(foundCharset).decode(byteData).toString(); doc = null; } } => { if ($c) { $..b doc = null; } else if (!fullyRead) { doc = null; } }
+                }
+                step "The second parse decodes the stream while it reads, with UTF-8 as the default. An unsupported charset name from the caller now causes an UnsupportedEncodingException, which is an IOException. The method closes the stream only when no error occurs." {
+                    remove { docData = Charset.forName(charsetName).decode(byteData).toString(); }
+                    replace { doc = parser.parseInput(docData, baseUri); $set; } => { if (charsetName == null) charsetName = defaultCharset; BufferedReader reader = new BufferedReader(new InputStreamReader(input, charsetName), bufferSize); doc = parser.parseInput(reader, baseUri); $set; }
+                    add { input.close(); }
+                }
+            }
+        }
+        step "detectCharsetFromBom() returns a BomCharset with the charset and the number of bytes to skip. It returns null when there is no BOM. Before, it returned the charset of the caller and moved the buffer position itself." {
+            in fn detectCharsetFromBom {
+                step "The result type changes, and the parameters become final." {
+                    replace { String detectCharsetFromBom(ByteBuffer byteData, String charsetName) } => { BomCharset detectCharsetFromBom(final ByteBuffer byteData, final String charsetName) }
+                    replace { return charsetName; } => { return null; }
+                }
+                step "Only UTF-8 has an offset, of 3 bytes. The decoders of UTF-16 and UTF-32 read the BOM themselves." {
+                    replace { charsetName = "UTF-32"; } => { return new BomCharset("UTF-32", 0); }
+                    replace { charsetName = "UTF-16"; } => { return new BomCharset("UTF-16", 0); }
+                    replace { {
+                        charsetName = "UTF-8"; // in all Javas
+                        byteData.position(3); // 16 and 32 decoders consume the BOM to determine be/le; utf-8 should be consumed here
+                    } } => { {
+                        return new BomCharset("UTF-8", 3); // in all Javas
+                        // 16 and 32 decoders consume the BOM to determine be/le; utf-8 should be consumed here
+                    } }
+                }
+            }
+            add class BomCharset
+        }
+        step "readToByteBuffer() stops as soon as it has maxSize bytes. Before, it read once more when a read filled the limit exactly." {
+            replace { read > remaining } => { read >= remaining }
+            step "The method no longer checks for an interrupt itself. Only a ConstrainableInputStream now ends the read on an interrupt, but the docs still promise it for each stream." {
+                replace { while (!Thread.interrupted()) { $..b } } => { while (true) { $..b } }
+            }
+            step "Its two local buffers become final." {
+                replace { byte[] buffer = new byte[capped && maxSize < bufferSize ? maxSize : bufferSize]; } => { final byte[] buffer = new byte[capped && maxSize < bufferSize ? maxSize : bufferSize]; }
+                replace { ByteArrayOutputStream outStream = new ByteArrayOutputStream(capped ? maxSize : bufferSize); } => { final ByteArrayOutputStream outStream = new ByteArrayOutputStream(capped ? maxSize : bufferSize); }
+            }
+        }
+        step "The shared buffer size changes from 60,000 to 32,768 bytes. The constant becomes package-private so that HttpConnection can use it. The first read has its own size of 5,120 bytes." {
+            replace { private static final int bufferSize = 60000; } => { static final int bufferSize = 1024 * 32; }
+            add { private static final int firstReadBufferSize = 1024 * 5; }
+        }
+        step "The class imports the stream types that it now uses." {
+            add { import org.jsoup.internal.ConstrainableInputStream; }
+            add { import java.io.BufferedReader; }
+            step "These two open the file and decode the bytes." {
+                add { import java.io.FileInputStream; }
+                add { import java.io.InputStreamReader; }
+            }
+        }
+    }
+    file "src/test/java/org/jsoup/helper/DataUtilTest.java" {
+        step "The tests of the parse method call parseInputStream() with a stream. Their expected texts and charsets stay the same. Each input is shorter than the first read, so they do not test a late charset declaration." {
+            step "Two new helpers make a stream from a string, in UTF-8 or in a given charset." {
+                add { private InputStream stream(String data) { … } }
+                add { private InputStream stream(String data, String charset) { … } }
+            }
+            step "The two BOM tests pass a UTF-8 stream and can throw an IOException." {
+                step "The first test passes UTF-8 as the charset." {
+                    in fn discardsSpuriousByteOrderMark {
+                        add { throws IOException }
+                        remove { ByteBuffer buffer = …; }
+                        replace { DataUtil.parseByteData(buffer, …) } => { DataUtil.parseInputStream(stream(html), …) }
+                    }
+                }
+                step "The second test passes no charset." {
+                    in fn discardsSpuriousByteOrderMarkWhenNoCharsetSet {
+                        add { throws IOException }
+                        remove { ByteBuffer buffer = …; }
+                        replace { DataUtil.parseByteData(buffer, …) } => { DataUtil.parseInputStream(stream(html), …) }
+                    }
+                }
+            }
+            step "The test of an invalid meta charset loses its try block. An exception now fails the test directly." {
+                in fn wrongMetaCharsetFallback {
+                    add { throws IOException }
+                    replace { try { final byte[] input = $h.getBytes("UTF-8"); final ByteBuffer inBuffer = ByteBuffer.wrap(input); Document doc = DataUtil.parseByteData(inBuffer, $..a); $..r } catch (UnsupportedEncodingException ex) { fail(ex.getMessage()); } } => { String html = $h; Document doc = DataUtil.parseInputStream(stream(html), $..a); $..r }
+                }
+            }
+            step "The two tests with more than one meta tag encode their text through the new helper." {
+                step "The first test uses euc-kr." {
+                    in fn secondMetaElementWithContentTypeContainsCharsetParameter {
+                        replace { ByteBuffer inBuffer = ByteBuffer.wrap(($h).getBytes("euc-kr")); } => { String html = $h; }
+                        replace { DataUtil.parseByteData(inBuffer, …) } => { DataUtil.parseInputStream(stream(html, "euc-kr"), …) }
+                    }
+                }
+                step "The second test uses iso-8859-1." {
+                    in fn firstMetaElementWithCharsetShouldBeUsedForDecoding {
+                        replace { ByteBuffer inBuffer = ByteBuffer.wrap(($h).getBytes("iso-8859-1")); } => { String html = $h; }
+                        replace { DataUtil.parseByteData(inBuffer, …) } => { DataUtil.parseInputStream(stream(html, "iso-8859-1"), …) }
+                    }
+                }
+            }
+            step "The imports name each class and drop the buffer types." {
+                step "The three java.io imports move below the org imports." {
+                    move { import java.io.File; } to after { import org.junit.Test; }
+                    move { import java.io.IOException; } to after { import java.io.File; }
+                    move { import java.io.UnsupportedEncodingException; } to after { import java.io.IOException; }
+                }
+                step "The stream and charset types replace the buffer types." {
+                    add { import java.io.ByteArrayInputStream; }
+                    add { import java.io.InputStream; }
+                    step "The buffer import goes away, and StandardCharsets replaces Charset." {
+                        remove { import java.nio.ByteBuffer; }
+                        replace { import java.nio.charset.Charset; } => { import java.nio.charset.StandardCharsets; }
+                    }
+                }
+                replace { import static org.junit.Assert.*; } => { import static org.junit.Assert.assertEquals; import static org.junit.Assert.assertNotSame; import static org.junit.Assert.assertTrue; import static org.junit.Assert.fail; }
+            }
+        }
+    }
+}
+
+step "An HTTP response no longer reads its body in execute(). parse() reads it from the connection as it arrives, and body() or bodyAsBytes() reads it into a buffer." {
+    file "src/main/java/org/jsoup/helper/HttpConnection.java" {
+        in class Response {
+            step "execute() keeps the open stream in the response, with the size limit of the request and support for gzip. Errors and timeouts while the body loads now occur in the later read, not in execute()." {
+                add { private InputStream bodyStream; }
+                replace { InputStream bodyStream = null; try { bodyStream = $e; if ($g) bodyStream = new GZIPInputStream(bodyStream); res.byteData = DataUtil.readToByteBuffer(bodyStream, $max); } finally { if (bodyStream != null) bodyStream.close(); } } => { res.bodyStream = null; res.bodyStream = $e; if ($g) res.bodyStream = new GZIPInputStream(res.bodyStream); res.bodyStream = new ConstrainableInputStream(res.bodyStream, DataUtil.bufferSize, $max); }
+                step "execute() now disconnects only after an IOException, which it throws again. Before, it always disconnected. For a successful response, only a parse() from this stream closes it." {
+                    replace { try { conn.connect(); $..a } finally { $..b } } => { try { conn.connect(); $..a } catch (IOException e) { $..b throw e; } }
+                }
+            }
+            step "parse() works one time on the stream. A second parse() throws an IllegalArgumentException, unless the response has a byte buffer. An empty response has one from the start, and body() or bodyAsBytes() makes one. Before, a repeated parse() was always possible." {
+                add { private boolean inputStreamRead = false; }
+                in fn parse {
+                    step "With a filled buffer, parse() reads from these bytes and can run again." {
+                        add { if (byteData != null) { … } }
+                        add { Validate.isFalse(inputStreamRead, "Input stream already read and parsed, cannot re-read."); }
+                    }
+                    step "The size limit is not exact for a parse from the connection, because ConstrainableInputStream counts the first bytes twice and can also read past the limit. A read error after the first bytes is an UncheckedIOException, not an IOException. A limit below the size of the first read can give an empty document." {
+                        replace { DataUtil.parseByteData(byteData, …) } => { DataUtil.parseInputStream(bodyStream, …) }
+                        remove { byteData.rewind(); }
+                        add { inputStreamRead = true; }
+                    }
+                }
+            }
+            step "body() and bodyAsBytes() load the bytes on the first call, up to the size limit. They do not close the stream. After a parse() from the stream they throw an IllegalArgumentException. A read error becomes an UncheckedIOException, because the two methods declare no IOException." {
+                in fn body {
+                    move { Validate.isTrue(executed, "Request must be executed (with .execute(), .get(), or .post() before getting response body"); } => { prepareByteData(); } to fn prepareByteData {
+                        add { if (byteData == null) { … } }
+                    }
+                }
+                in fn bodyAsBytes { replace { Validate.isTrue(executed, "Request must be executed (with .execute(), .get(), or .post() before getting response body"); } => { prepareByteData(); } }
+            }
+        }
+        step "Each wildcard import becomes a list of the used classes. The list also names the new stream and exception types." {
+            replace { import org.jsoup.*; } => { import org.jsoup.Connection; import org.jsoup.HttpStatusException; import org.jsoup.UncheckedIOException; import org.jsoup.UnsupportedMimeTypeException; import org.jsoup.internal.ConstrainableInputStream; }
+            replace { import javax.net.ssl.*; } => { import javax.net.ssl.HostnameVerifier; import javax.net.ssl.HttpsURLConnection; import javax.net.ssl.SSLContext; import javax.net.ssl.SSLSession; import javax.net.ssl.SSLSocketFactory; import javax.net.ssl.TrustManager; import javax.net.ssl.X509TrustManager; }
+            step "The packages of the standard library change in the same way." {
+                replace { import java.io.*; } => { import java.io.BufferedWriter; import java.io.ByteArrayInputStream; import java.io.IOException; import java.io.InputStream; import java.io.OutputStream; import java.io.OutputStreamWriter; import java.io.UnsupportedEncodingException; }
+                replace { import java.net.*; } => { import java.net.HttpURLConnection; import java.net.InetSocketAddress; import java.net.MalformedURLException; import java.net.Proxy; import java.net.URI; import java.net.URL; import java.net.URLEncoder; }
+                replace { import java.util.*; } => { import java.util.ArrayList; import java.util.Collection; import java.util.LinkedHashMap; import java.util.List; import java.util.Map; }
+            }
+        }
+    }
+    file "src/test/java/org/jsoup/integration/UrlConnectTest.java" {
+        step "The network tests follow the new read rules. The class has @Ignore, so these tests do not run by default." {
+            step "maxBodySize() no longer checks the length of body(). The text of the document with a limit of 50 KB is now 47,200 characters long, not 49,165." {
+                in fn maxBodySize {
+                    remove { int actualString = 280735; }
+                    remove { assertEquals(actualString, defaultRes.body().length()); … assertEquals(actualString, unlimitedRes.body().length()); }
+                    replace { 49165 } => { 47200 }
+                }
+            }
+            step "canSpecifyResponseCharset() looks for the euro or replacement character in the parsed text. A call of body() after parse() would now fail." {
+                in fn canSpecifyResponseCharset {
+                    replace { res1.body() } => { doc1.text() }
+                    replace { res2.body() } => { doc2.text() }
+                    replace { res3.body() } => { doc3.text() }
+                }
+            }
+            step "The interrupt test covers body() with a timeout of 15 seconds and an interrupt after 7 seconds. Before, these were 10 and 5 seconds. A new test does the same for parse()." {
+                rename fn canInterruptRead => canInterruptBodyStringRead
+                step "The old test gets its new times and a comment that the interrupt is not immediate." {
+                    in fn canInterruptRead {
+                        replace { 10 * 1000 } => { 15 * 1000 }
+                        replace { 1000 * 5 } => { 1000 * 7 }
+                        add comment "// todo - implement in interruptable channels, so it's immediate" before { final String[] body = …; }
+                    }
+                }
+                step "The new test is a copy that expects some text from an interrupted parse()." {
+                    copy fn canInterruptRead to canInterruptDocumentRead {
+                        replace { 10 * 1000 } => { 15 * 1000 }
+                        replace { 1000 * 5 } => { 1000 * 7 }
+                        replace { res.body() } => { res.parse().text() }
+                        add comment "// todo - implement in interruptable channels, so it's immediate" before { final String[] body = …; }
+                    }
+                }
+            }
+            step "Three new tests cover the order of the calls. body() after parse() and a second parse() must throw an IllegalArgumentException. body(), bodyAsBytes(), and then parse() must work." {
+                add fn bodyAfterParseThrowsValidationError
+                add fn bodyAndBytesAvailableBeforeParse
+                add fn parseParseThrowsValidates
+            }
+            step "One redirect test expects an https address in place of http. A comment proposes a local test server." {
+                in fn inWildUtfRedirect2 { text "http://saudi.souq.com" => "https://saudi.souq.com" }
+                add comment "// todo: rebuild these into a local Jetty test server, so not reliant on the vagaries of the internet." before { public class UrlConnectTest }
+            }
+        }
+    }
+}
+
+step "encodeUrl() replaces each space in a URL with %20 before it makes a URI. Before, a space made the URI invalid, and the method returned the URL without any encoding. This applies to request URLs given as a string and to redirects." {
+    file "src/main/java/org/jsoup/helper/HttpConnection.java" {
+        step "The URL version becomes package-private for the new unit test." {
+            replace { private static URL encodeUrl(URL u) } => { static URL encodeUrl(URL u) }
+            replace { final URI uri = new URI(u.toExternalForm()); } => {
+                String urlS = u.toExternalForm(); // URL external form may have spaces which is illegal in new URL() (odd asymmetry)
+                urlS = urlS.replaceAll(" ", "%20");
+                final URI uri = new URI(urlS);
+            }
+        }
+    }
+    step "A unit test checks that a space in a query becomes %20. A network test checks the final address after redirects with an escaped and an unescaped space." {
+        file "src/test/java/org/jsoup/helper/HttpConnectionTest.java" { add fn encodeUrl }
+        file "src/test/java/org/jsoup/integration/UrlConnectTest.java" { add fn handlesEscapesInRedirecct }
+    }
+    step "The imports of the unit test name each class and get a new order." {
+        file "src/test/java/org/jsoup/helper/HttpConnectionTest.java" {
+            move { import org.jsoup.Connection; } to before { import org.jsoup.MultiLocaleRule; }
+            move { import java.net.URL; } to after { import java.net.MalformedURLException; }
+            step "The two wildcard imports become lists of the used names." {
+                move { import java.util.*; } to after { import java.net.URL; } { replace { import java.util.*; } => { import java.util.ArrayList; import java.util.Collection; import java.util.Collections; import java.util.HashMap; import java.util.List; import java.util.Map; } }
+                move { import static org.junit.Assert.*; } to after { import java.util.*; } { replace { import static org.junit.Assert.*; } => { import static org.junit.Assert.assertEquals; import static org.junit.Assert.assertFalse; import static org.junit.Assert.assertTrue; } }
+            }
+        }
+    }
+}
+
+step "Entities reads its data files through a BufferedReader and the chunked CharacterReader. The parse of each line stays the same." {
+    file "src/main/java/org/jsoup/nodes/Entities.java" {
+        step "The load loop leaves its try block. A read error is now an UncheckedIOException, not an IllegalStateException with the file name." {
+            in fn load {
+                replace { try { ByteBuffer bytes = DataUtil.readToByteBuffer(stream, 0); String contents = Charset.forName("ascii").decode(bytes).toString(); CharacterReader reader = new CharacterReader(contents); $w:stmt } catch (IOException err) { throw new IllegalStateException("Error reading resource " + file); } } => { BufferedReader input = new BufferedReader(new InputStreamReader(stream, ASCII)); CharacterReader reader = new CharacterReader(input); $w }
+            }
+            add { private static final Charset ASCII = Charset.forName("ascii"); }
+        }
+        step "After the loop, a new check compares the number of loaded entities with the expected size. A file with too few entities now causes an IllegalArgumentException." {
+            in fn load { add { Validate.isTrue(i == size, "Unexpected count of entities loaded for " + file); } }
+        }
+        step "The imports follow these changes." {
+            remove { import org.jsoup.helper.DataUtil; }
+            add { import org.jsoup.helper.Validate; }
+            step "The reader types replace the byte buffer." {
+                add { import java.io.BufferedReader; }
+                add { import java.io.InputStreamReader; }
+                remove { import java.nio.ByteBuffer; }
+            }
+        }
+    }
+}
+
+step "Four regular expressions get a simpler form and match the same text. The charset pattern and the two :nth patterns use a character class in place of an alternation. The attribute name pattern loses a {1}." {
+    file "src/main/java/org/jsoup/helper/DataUtil.java" {
+        replace { "(?i)\\bcharset=\\s*(?:\"|')?([^\\s,;\"']*)" } => { "(?i)\\bcharset=\\s*(?:[\"'])?([^\\s,;\"']*)" }
+    }
+    file "src/main/java/org/jsoup/helper/W3CDom.java" {
+        replace { "[a-zA-Z_:]{1}[-a-zA-Z0-9_:.]*" } => { "[a-zA-Z_:][-a-zA-Z0-9_:.]*" }
+    }
+    step "The capture groups of the :nth patterns keep their numbers." {
+        file "src/main/java/org/jsoup/select/QueryParser.java" {
+            replace { "((\\+|-)?(\\d+)?)n(\\s*(\\+|-)?\\s*\\d+)?" } => { "(([+-])?(\\d+)?)n(\\s*([+-])?\\s*\\d+)?" }
+            replace { "(\\+|-)?(\\d+)" } => { "([+-])?(\\d+)" }
+        }
+    }
+}
+
+step "A comment asks why readData() also stops at a null character. The code does not change." {
+    file "src/main/java/org/jsoup/parser/TokeniserState.java" {
+        in fn readData { add comment "// todo - why hunt for null here? Just consumeTo'<'?" after { String data = r.consumeToAny('<', nullChar); } }
+    }
+}
+
+step "The change log announces that content from a URL or a file is parsed while it loads. It names lower memory use for large files as the benefit and links issue 904." {
+    file "CHANGES" changed {
+        insert "  * When loading content from a URL or a file, the content is now parsed as it streams in from the network or disk,\n    rather than being fully buffered before parsing. This substantially reduces memory consumption & large garbage\n    objects when loading large files.\n    <https://github.com/jhy/jsoup/issues/904>\n\n" before "  * Bugfix: if a document was was redecoded after character set detection"
+    }
+}
+
+step "The Travis build no longer sets the trusty distribution and no longer runs on openjdk8. It still runs on openjdk7, oraclejdk7, and oraclejdk8." {
+    file ".travis.yml" changed {
+        delete "dist: trusty\n\n"
+        delete "    - openjdk8\n"
+    }
+}

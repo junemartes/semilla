@@ -1,0 +1,46 @@
+step "The spec file now also loads `Test` from mocha. The new `addTest` and `total` specs create tests with it." {
+    file "test/suite.js" {
+        replace { var mocha = $m, Suite = $s; } => { var mocha = $m, Suite = $s, Test = mocha.Test; }
+    }
+}
+
+step "New specs cover the `timeout` and `bail` accessors of `Suite`. The library code does not change." {
+    step "Without an argument, `timeout()` must return the default 2000. After `timeout(5000)`, the returned object must report 5000. No assertion checks that this object is the same Suite." {
+        file "test/suite.js" { add { describe('timeout', …); } }
+    }
+    step "The setup sets `_bail` to true, so `bail()` must return true. After `bail(false)`, the returned object must report false. No assertion checks that this object is the same Suite." {
+        file "test/suite.js" { add { describe('bail', …); } }
+    }
+}
+
+step "New specs check that each of the four hook methods stores one hook in its own array. The hook must have the matching title and the passed function. The specs do not check the parent, the timeout, or the emitted event of the hook." {
+    step "`beforeAll(fn)` must add a hook titled `\"before all\" hook` to `_beforeAll`." {
+        file "test/suite.js" { add { describe('beforeAll', …); } }
+    }
+    step "`afterAll(fn)` must add a hook titled `\"after all\" hook` to `_afterAll`." {
+        file "test/suite.js" { add { describe('afterAll', …); } }
+    }
+    step "`beforeEach(fn)` must add a hook titled `\"before each\" hook` to `_beforeEach`." {
+        file "test/suite.js" { add { describe('beforeEach', …); } }
+    }
+    step "`afterEach(fn)` must add a hook titled `\"after each\" hook` to `_afterEach`." {
+        file "test/suite.js" { add { describe('afterEach', …); } }
+    }
+}
+
+step "New specs check what `addSuite` and `addTest` do with a child. The parent suite has a timeout of 4002 before the child is added." {
+    step "The child suite must get the parent and the timeout 4002. It must be the only entry in `suites`. The spec does not check that `addSuite` copies the bail value." {
+        file "test/suite.js" { add { describe('addSuite', …); } }
+    }
+    step "The test must get the parent and the timeout 4002. It must be the only entry in `tests`. The spec gives this test the title `Suite to Add`." {
+        file "test/suite.js" { add { describe('addTest', …); } }
+    }
+}
+
+step "New specs check `fullTitle()`. A suite without a parent must return `A Suite`. A suite added to `I am a parent` must return `I am a parent A Suite`." {
+    file "test/suite.js" { add { describe('fullTitle', …); } }
+}
+
+step "New specs check `total()`. An empty suite must return 0. A suite with two direct tests must return 2. No case has a child suite, so the recursive count stays untested." {
+    file "test/suite.js" { add { describe('total', …); } }
+}

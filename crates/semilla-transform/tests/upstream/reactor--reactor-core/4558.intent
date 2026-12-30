@@ -1,0 +1,8 @@
+step "jcstress runs RequestAndProduceStressTest2 again, after its annotation was commented out as flaky. The test races 200 single-element requests against the outer and inner producers of switchMap without prefetch. It accepts only 200 received elements with no pending request, completed or not. The PR text says #3700 fixed the cause, a race in ColdTestPublisher." {
+    file "reactor-core/src/jcstress/java/reactor/core/publisher/FluxSwitchMapStressTest.java" {
+        in class RequestAndProduceStressTest2 {
+            comment "Ignore, flaky test" => ""
+            add { @JCStressTest }
+        }
+    }
+}

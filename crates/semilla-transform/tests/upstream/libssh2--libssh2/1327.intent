@@ -1,0 +1,32 @@
+step "A KEX preference list from libssh2_session_method_pref() now always starts with ext-info-c and kex-strict-c-v00@openssh.com. The client thus keeps announcing these extensions when the caller sets its own list. The two names survive the filter of unsupported methods, so LIBSSH2_METHOD_KEX no longer returns LIBSSH2_ERROR_METHOD_NOT_SUPPORTED when no caller method is supported. Other method types get the same list as before." {
+    file "src/kex.c" {
+        in fn libssh2_session_method_pref {
+            step "The fixed prefix holds the two extension names and ends with a comma. The names thus come first in the stored KEX preferences. A server that lists either name can get it selected before any caller method. That entry has a NULL exchange_keys pointer, which _libssh2_kex_exchange() calls without a check." {
+                add { const char *kex_extensions = "ext-info-c,kex-strict-c-v00@openssh.com,"; }
+                add { size_t kex_extensions_len = strlen(kex_extensions); }
+            }
+            step "For LIBSSH2_METHOD_KEX, a temporary string puts the prefix before the caller list, which then replaces prefs. A failed allocation returns LIBSSH2_ERROR_ALLOC. The code does not remove a name that the caller also lists. An empty caller list now succeeds and stores the prefix with its trailing comma." {
+                add { char *tmpprefs = NULL; }
+                add {
+                    tmpprefs = LIBSSH2_ALLOC(session, kex_extensions_len + prefs_len + 1);
+                    if(!tmpprefs) {
+                        return _libssh2_error(session, LIBSSH2_ERROR_ALLOC,
+                                              "Error allocated space for kex method"
+                                              " preferences");
+                    }
+                    memcpy(tmpprefs, kex_extensions, kex_extensions_len);
+                    memcpy(tmpprefs + kex_extensions_len, prefs, prefs_len + 1);
+                    prefs = tmpprefs;
+                    prefs_len = strlen(prefs);
+                } after { mlist = (const LIBSSH2_COMMON_METHOD **)libssh2_kex_methods; }
+            }
+            step "The function frees the temporary string when the second allocation fails, and also after the filter loop." {
+                add { if(tmpprefs) { LIBSSH2_FREE(session, tmpprefs); } } before {
+                    return _libssh2_error(session, LIBSSH2_ERROR_ALLOC,
+                                          "Error allocated space for method preferences");
+                }
+                add { if(tmpprefs) { LIBSSH2_FREE(session, tmpprefs); } } before { if(!*newprefs) { … } }
+            }
+        }
+    }
+}

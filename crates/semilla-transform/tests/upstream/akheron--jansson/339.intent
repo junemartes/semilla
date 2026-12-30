@@ -1,0 +1,85 @@
+step "json_pack() now accepts `*` after an `s`, `o` or `O` value inside an object or array. A NULL argument then omits that member or element instead of failing the whole call. The syntax is `s*`, not the `{s?s}` of the pull request text. A `*` after `s#`, `s%` or `s+` still fails." {
+    file "src/pack_unpack.c" {
+        step "In an object, a value that fails to pack before `*` is skipped with its key, and packing continues. The code does not test why it failed, so invalid UTF-8 with `s*` also drops the member. A skipped `s*` leaves its error text in the error struct, although the call succeeds. That text also hides the text of a later error." {
+            in fn pack_object {
+                in stmt { if(!value) } {
+                    add { if(strchr("soO", token(s)) && s->next_token.token == '*') { next_token(s); next_token(s); continue; } } before { goto error; }
+                }
+            }
+        }
+        step "After a member is stored, the object loop also consumes the `*`, so a non-NULL value works with it." {
+            in fn pack_object {
+                add { if(strchr("soO", token(s)) && s->next_token.token == '*') next_token(s); } after { if(json_object_set_new_nocheck(…)) { … } if(ours) jsonp_free(key); }
+            }
+        }
+        step "In an array, a value that fails to pack before `*` is skipped, and packing continues. As in an object, invalid UTF-8 with `s*` also drops the element. A skipped `s*` leaves its error text, such as `NULL string argument`, after success." {
+            in fn pack_array {
+                replace { if(!value) goto error; } => {
+                    if(!value) {
+                        if(strchr("soO", token(s)) && s->next_token.token == '*') {
+                            next_token(s);
+                            next_token(s);
+                            continue;
+                        }
+
+                        goto error;
+                    }
+                }
+            }
+        }
+        step "After an element is appended, the array loop also consumes the `*`, so a non-NULL value works with it." {
+            in fn pack_array {
+                add { if(strchr("soO", token(s)) && s->next_token.token == '*') next_token(s); }
+            }
+        }
+    }
+}
+
+step "New API tests cover NULL arguments for optional members and elements. They do not pass a non-NULL value with `*`, and they do not check the error struct." {
+    file "test/suites/api/test_pack.c" {
+        step "For objects, `{s:s,s:o,s:O}` with NULL values and `{s:**}` must fail. `{s:s*,s:o*,s:O*}` with NULL values must give an empty object." {
+            in fn run_tests {
+                add {
+                    value = json_pack("{s:s,s:o,s:O}", "a", NULL, "b", NULL, "c", NULL);
+                    if(value)
+                        fail("json_pack object optional incorrectly succeeded");
+                    value = json_pack("{s:**}", "a", NULL);
+                    if(value)
+                        fail("json_pack object optional invalid incorrectly succeeded");
+                    value = json_pack("{s:s*,s:o*,s:O*}", "a", NULL, "b", NULL, "c", NULL);
+                    if(!json_is_object(value) || json_object_size(value) != 0)
+                        fail("json_pack object optional failed");
+                    json_decref(value);
+                }
+            }
+        }
+        step "For arrays, `[s,o,O]` with NULL values and `[**]` must fail. `[s*,o*,O*]` with NULL values must give an empty array." {
+            in fn run_tests {
+                add {
+                    value = json_pack("[s,o,O]", NULL, NULL, NULL);
+                    if(value)
+                        fail("json_pack array optional incorrectly succeeded");
+                    value = json_pack("[**]", NULL);
+                    if(value)
+                        fail("json_pack array optional invalid incorrectly succeeded");
+                    value = json_pack("[s*,o*,O*]", NULL, NULL, NULL);
+                    if(!json_is_array(value) || json_array_size(value) != 0)
+                        fail("json_pack array optional failed");
+                    json_decref(value);
+                }
+            }
+        }
+    }
+}
+
+step "The API reference documents `s*`, `o*` and `O*` as new in version 2.11. They work only inside an object or array, and an object also drops the key." {
+    file "doc/apiref.rst" changed {
+        insert "``s*`` (string) [const char \\*]\n    Like ``s``, but if the argument is *NULL*, do not output any value.\n    This format can only be used inside an object or an array. If used\n    inside an object, the corresponding key is additionally suppressed\n    when the value is omitted. See below for an example.\n\n    .. versionadded:: 2.11\n\n" before "``s#`` (string) [const char \\*, int]"
+        insert "``o*``, ``O*`` (any value) [json_t \\*]\n    Like ``o`` and ``O``, respectively, but if the argument is\n    *NULL*, do not output any value. This format can only be used\n    inside an object or an array. If used inside an object, the\n    corresponding key is additionally suppressed. See below for an\n    example.\n\n    .. versionadded:: 2.11\n\n" before "``[fmt]`` (array)\n    Build"
+        insert "  /* Create an empty object or array when optional members are missing */\n  json_pack(\"{s:s*,s:o*,s:O*}\", \"foo\", NULL, \"bar\", NULL, \"baz\", NULL);\n  json_pack(\"[s*,o*,O*]\", NULL, NULL, NULL);\n\n" before "\n.. _apiref-unpack:"
+    }
+}
+
+step "The reference for `o?` and `O?` now says they act like `o` and `O`. Before, it wrongly named `O?` as the base format." {
+    file "doc/apiref.rst" changed "Like ``o`` and ``O?``, respectively" => "Like ``o`` and ``O``, respectively"
+}

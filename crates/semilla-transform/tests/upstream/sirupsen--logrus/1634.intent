@@ -1,0 +1,27 @@
+step "`TextFormatter` now quotes strings and byte slices in one new function, `appendQuoted`. It can write the quoted text straight into the spare capacity of the output buffer. The formatted output stays the same. The change adds no test and no benchmark, although the pull request text mentions both." {
+    file "text_formatter.go" {
+        step "The quote code of `appendString` moves to the new function `appendQuoted`. `appendString` calls it for each non-empty value that it quotes." {
+            move { var tmp [128]byte
+                b.Write(strconv.AppendQuote(tmp[:0], s)) } => { appendQuoted(b, s) } to fn appendQuoted {
+                step "`appendQuoted` uses the spare capacity of `b` only when it is at least 128 bytes and at least `len(s)+2`. Otherwise it uses the 128-byte stack array, as before. Before, a quoted result longer than 128 bytes needed a second buffer." {
+                    replace { b.Write(strconv.AppendQuote(tmp[:0], s)) } => {
+                        dst := tmp[:0]
+                        if b.Available() >= len(tmp) && b.Available() >= len(s)+2 {
+                            dst = b.AvailableBuffer()
+                        }
+                        b.Write(strconv.AppendQuote(dst, s))
+                    }
+                }
+                step "A new comment says why the stack array stays. It also says that escapes can make the result longer than the space. `AppendQuote` then grows a new slice, and `b.Write` copies it into `b`. In this case, the new code can allocate more bytes than before." {
+                    add comment "// Keep the stack scratch space for small buffers. Escaping can still\n// expand the result beyond the available space." before { var tmp [128]byte }
+                }
+            }
+        }
+        step "`appendBytes` now calls `appendQuoted` with `string(bs)` instead of its own copy of the quote code. So byte slices get the same buffer reuse as strings." {
+            in fn appendBytes {
+                replace { var tmp [128]byte
+                    b.Write(strconv.AppendQuote(tmp[:0], string(bs))) } => { appendQuoted(b, string(bs)) }
+            }
+        }
+    }
+}

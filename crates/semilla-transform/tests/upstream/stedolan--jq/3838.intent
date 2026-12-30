@@ -1,0 +1,22 @@
+step "On Windows, strftime/1 and strflocaltime/1 now format in UTF-16 and return UTF-8 text. Before, the C library worked in the ANSI code page of the locale, so localized names became U+FFFD. With a double-byte code page, non-ASCII text in the format could also fail with \"result too long\"." {
+    step "On WIN32 builds, the new my_strftime() converts the format to UTF-16, calls wcsftime(), then converts the output to UTF-8. It returns 0 if a conversion or wcsftime() fails, or if the UTF-8 output needs max_size bytes or more. The callers report each 0 as \"result too long\". Builds without WIN32 define my_strftime as strftime, so their formatting does not change." {
+        file "src/builtin.c" {
+            add {
+                #ifdef WIN32
+                …
+                #define my_strftime strftime
+                #endif
+            } before { static jv f_strftime(jq_state *jq, jv a, jv b) { if (jv_get_kind(a) == JV_KIND_NUMBER) { … } … } }
+        }
+    }
+    step "Both filters now call my_strftime, but the NetBSD path of strftime/1 still calls strftime_z(). The limit stays strlen(fmt) + 100 bytes, where fmt has one added leading space. On Windows the limit now counts UTF-8 bytes. Thus long localized output that returned garbled text before can now fail." {
+        file "src/builtin.c" {
+            rewrite { strftime($..args) } => { my_strftime($..args) }
+        }
+    }
+    step "A new test puts non-ASCII text in a strftime format and in a strflocaltime format. It expects that text unchanged in both outputs, also an emoji outside the Basic Multilingual Plane. The test does not check localized names." {
+        file "tests/jq.test" changed {
+            insert "# Non-ASCII text in the format must survive the C library's code page\n# on Windows (it failed with \"result too long\" under code page 932)\n[strftime(\"%Y年%m月%d日 ✓\"), strflocaltime(\"%H時%M分 📅\")]\n[2015,5,30,15,19,2,2,180]\n[\"2015年06月30日 ✓\",\"15時19分 📅\"]\n\n" before "strftime(\"%Y-%m-%dT%H:%M:%SZ\")\n[2024,2,15]"
+        }
+    }
+}

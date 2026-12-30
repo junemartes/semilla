@@ -1,0 +1,19 @@
+step "The paginator lint test no longer fails when the pagination config does not list some top-level output members. Before, each such member had to be in an allow list, else the test raised `AssertionError`. The pull request says this check applies only to the AWS CLI, which has these tests in its v1 code." {
+    file "tests/functional/test_paginator_config.py" {
+        remove const KNOWN_EXTRA_OUTPUT_KEYS
+        in fn _validate_output_keys_match {
+            remove { for member in list(output_members): … }
+            remove { if output_members: … }
+        }
+    }
+}
+
+step "The lint test no longer fails when a `result_key` that resolves to an integer belongs to an operation outside an allow list. Before, only DynamoDB `Query` and `Scan` could have such a key, which paginators sum across pages. The removed check also walked each dotted `result_key` through the output shape, so a path with a missing member now passes if it compiles. The pull request says the integer check applies only to the AWS CLI." {
+    file "tests/functional/test_paginator_config.py" {
+        remove const KNOWN_PAGINATORS_WITH_INTEGER_OUTPUTS
+        remove fn _validate_new_numeric_keys
+        in fn test_lint_pagination_configs {
+            remove { _validate_new_numeric_keys(operation_name, page_config, service_model) }
+        }
+    }
+}

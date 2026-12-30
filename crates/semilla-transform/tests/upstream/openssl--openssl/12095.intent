@@ -1,0 +1,437 @@
+step "Add two shared helpers for key and parameter generation. Each one warns before generation when RAND_status() returns 0, because generation may then take a long time. A failed generation exits through app_bail_out(), so the caller's cleanup code does not run." {
+    step "app_keygen() prints a progress line when verbose is set and alg is not NULL. The line names the bit count only when bits is above zero. A result of zero or less from EVP_PKEY_keygen() is fatal, and the message names a NULL alg \"asymmetric\"." {
+        file "apps/lib/apps.c" {
+            add fn app_keygen
+            add { #include <openssl/rand.h> }
+        }
+    }
+    step "app_paramgen() has no progress line. A result of zero or less from EVP_PKEY_paramgen() is fatal. A NULL alg appears as \"asymmetric\" in the error message." {
+        file "apps/lib/apps.c" {
+            add fn app_paramgen
+        }
+    }
+    step "The header declares both helpers for the apps." {
+        file "apps/include/apps.h" {
+            add { EVP_PKEY *app_keygen(EVP_PKEY_CTX *ctx, const char *alg, int bits, int verbose); }
+            add { EVP_PKEY *app_paramgen(EVP_PKEY_CTX *ctx, const char *alg); }
+        }
+    }
+}
+
+step "app_bail_out() now names its exit status EXIT_FAILURE instead of 1." {
+    file "apps/lib/apps.c" {
+        in fn app_bail_out { replace { exit(1); } => { exit(EXIT_FAILURE); } }
+    }
+}
+
+step "dhparam and dsaparam now generate parameters through app_paramgen(). Users get the entropy warning and the new error text. A negative result from EVP_PKEY_paramgen() is now also a failure in dhparam." {
+    step "dhparam passes DH or DSA as the algorithm name. A failure exits at once with \"Generating ... key parameters failed\"." {
+        file "apps/dhparam.c" {
+            replace {
+                if (!EVP_PKEY_paramgen(ctx, &tmppkey)) {
+                    BIO_printf(bio_err, "Error, %s generation failed\n", alg);
+                    goto end;
+                }
+            } => {
+                tmppkey = app_paramgen(ctx, alg);
+            }
+        }
+    }
+    step "dsaparam passes \"DSA\". The old error text said that key generation failed, also for parameters." {
+        file "apps/dsaparam.c" {
+            replace {
+                if (EVP_PKEY_paramgen(ctx, &params) <= 0) {
+                    BIO_printf(bio_err, "Error, DSA key generation failed\n");
+                    goto end;
+                }
+            } => {
+                params = app_paramgen(ctx, "DSA");
+            }
+        }
+    }
+}
+
+step "dsaparam, gendsa and genrsa now generate keys through app_keygen(). Users get the entropy warning, and a failure exits at once with \"Error generating ... key\"." {
+    step "With -verbose, dsaparam -genkey now prints a progress line. The line has a bit count only when the numbits argument is above zero. A negative result from EVP_PKEY_keygen() is now also a failure." {
+        file "apps/dsaparam.c" {
+            replace {
+                if (!EVP_PKEY_keygen(ctx, &pkey)) {
+                    BIO_printf(bio_err, "Error, unable to generate key\n");
+                    goto end;
+                }
+            } => {
+                pkey = app_keygen(ctx, "DSA", numbits, verbose);
+            }
+        }
+    }
+    step "gendsa now prints \"Generating DSA key with N bits\" with -verbose." {
+        file "apps/gendsa.c" {
+            replace {
+                if (verbose)
+                    BIO_printf(bio_err, "Generating DSA key, %d bits\n", nbits);
+                if (EVP_PKEY_keygen(ctx, &pkey) <= 0) {
+                    BIO_printf(bio_err, "unable to generate key\n");
+                    goto end;
+                }
+            } => {
+                pkey = app_keygen(ctx, "DSA", nbits, verbose);
+            }
+        }
+    }
+    step "The genrsa -verbose line is now \"Generating RSA key with N bits\" and no longer shows the number of primes. A negative result from EVP_PKEY_keygen() is now also a failure." {
+        file "apps/genrsa.c" {
+            replace {
+                if (verbose)
+                    BIO_printf(bio_err, "Generating RSA private key, %d bit long modulus (%d primes)\n",
+                               num, primes);
+                if (!EVP_PKEY_keygen(ctx, &pkey)) {
+                    BIO_printf(bio_err, "Error generating RSA key\n");
+                    goto end;
+                }
+            } => {
+                pkey = app_keygen(ctx, "RSA", num, verbose);
+            }
+        }
+    }
+}
+
+step "genpkey generates keys and parameters through the helpers. genpkey_main() now also prints the OpenSSL error queue at end when ret is not 0." {
+    step "genpkey passes the -algorithm name, which is NULL with only -paramfile. Key generation is not verbose. A generation failure exits at once." {
+        file "apps/genpkey.c" {
+            replace {
+                if (do_param) {
+                    if (EVP_PKEY_paramgen(ctx, &pkey) <= 0) {
+                        BIO_puts(bio_err, "Error generating parameters\n");
+                        ERR_print_errors(bio_err);
+                        goto end;
+                    }
+                } else {
+                    if (EVP_PKEY_keygen(ctx, &pkey) <= 0) {
+                        BIO_puts(bio_err, "Error generating key\n");
+                        ERR_print_errors(bio_err);
+                        goto end;
+                    }
+                }
+            } => {
+                pkey = do_param ? app_paramgen(ctx, algname)
+                                : app_keygen(ctx, algname, 0, 0 /* not verbose */);
+            }
+        }
+    }
+    step "The write and print errors lose their own ERR_print_errors() calls. The end label prints the queue when ret is not 0." {
+        file "apps/genpkey.c" {
+            in fn genpkey_main {
+                in stmt { if (rv <= 0) { BIO_puts(bio_err, "Error writing key\n"); … } } {
+                    remove { ERR_print_errors(bio_err); }
+                }
+                in stmt { if (text) } {
+                    remove { ERR_print_errors(bio_err); }
+                }
+                add { if (ret != 0) ERR_print_errors(bio_err); } after { sk_OPENSSL_STRING_free(keyopt); }
+            }
+        }
+    }
+}
+
+step "req generates its key through app_keygen(). The progress line now appears only with -verbose." {
+    step "The old line \"Generating a ... private key\" always appeared. The new line gives the key type and, when positive, the key length. A generation failure now exits at once with the program name and key type." {
+        file "apps/req.c" {
+            remove { BIO_printf(bio_err, "Generating a %s private key\n", keyalgstr); }
+            replace {
+                if (EVP_PKEY_keygen(genctx, &pkey) <= 0) {
+                    BIO_puts(bio_err, "Error generating key\n");
+                    goto end;
+                }
+            } => {
+                pkey = app_keygen(genctx, keyalgstr, newkey_len, verbose);
+            }
+        }
+    }
+    step "The message for a too short key is now one line with new wording." {
+        file "apps/req.c" {
+            replace {
+                BIO_printf(bio_err, "Private key length is too short,\n");
+                BIO_printf(bio_err, "it needs to be at least %d bits, not %ld.\n",
+                           MIN_KEY_LENGTH, newkey_len);
+            } => {
+                BIO_printf(bio_err, "Private key length too short, needs to be at least %d bits, not %ld.\n",
+                           MIN_KEY_LENGTH, newkey_len);
+            }
+        }
+    }
+}
+
+step "req drops some immediate error queue prints. The existing end label still prints the queue when req fails. When req succeeds, these error details no longer appear." {
+    step "A failed open of the extra OID file still prints its message only with -verbose. The queued details are no longer printed there." {
+        file "apps/req.c" {
+            in fn req_main {
+                replace {
+                    if (verbose) {
+                        BIO_printf(bio_err, $..a);
+                        ERR_print_errors(bio_err);
+                    }
+                } => {
+                    if (verbose)
+                        BIO_printf(bio_err, $..a);
+                }
+            }
+        }
+    }
+    step "A failed self-signature verification does not stop req. So a run that then succeeds shows the failure message without OpenSSL details." {
+        file "apps/req.c" {
+            in fn req_main {
+                replace {
+                    if (i < 0) {
+                        goto end;
+                    } else if (i == 0) {
+                        BIO_printf(bio_err, $..f);
+                        ERR_print_errors(bio_err);
+                    } else { /* i > 0 */
+                        BIO_printf(bio_err, $..ok);
+                    }
+                } => {
+                    if (i < 0)
+                        goto end;
+                    if (i == 0)
+                        BIO_printf(bio_err, $..f);
+                    else /* i > 0 */
+                        BIO_printf(bio_err, $..ok);
+                }
+            }
+        }
+    }
+    step "A failure to add an attribute leaves the printing to the end label of req_main()." {
+        file "apps/req.c" {
+            in fn add_attribute_object { remove { ERR_print_errors(bio_err); } }
+        }
+    }
+}
+
+step "dgst generates a MAC key through app_keygen() and drops its local mac_end cleanup path." {
+    step "A failed init_gen_str() now jumps straight to end. It leaves mac_ctx NULL, so the skipped free loses nothing." {
+        file "apps/dgst.c" {
+            in fn dgst_main {
+                remove { int r = 0; }
+                in stmt { if (!init_gen_str(&mac_ctx, …)) } {
+                    replace { goto mac_end; } => { goto end; }
+                }
+            }
+        }
+    }
+    step "A bad -macopt value frees mac_ctx, prints the MAC parameter error and jumps to end. The error queue is printed there." {
+        file "apps/dgst.c" {
+            in fn dgst_main {
+                replace {
+                    BIO_printf(bio_err,
+                               "MAC parameter error \"%s\"\n", macopt);
+                    ERR_print_errors(bio_err);
+                    goto mac_end;
+                } => {
+                    EVP_PKEY_CTX_free(mac_ctx);
+                    BIO_printf(bio_err, "MAC parameter error \"%s\"\n", macopt);
+                    goto end;
+                }
+            }
+        }
+    }
+    step "A key generation failure now exits the program with \"Error generating ... key\" and the MAC name. The call is not verbose, because the code comment says verbose output would break the gost-engine external tests." {
+        file "apps/dgst.c" {
+            in fn dgst_main {
+                replace {
+                    if (EVP_PKEY_keygen(mac_ctx, &sigkey) <= 0) {
+                        BIO_puts(bio_err, "Error generating key\n");
+                        ERR_print_errors(bio_err);
+                        goto mac_end;
+                    }
+                    r = 1;
+                 mac_end:
+                    EVP_PKEY_CTX_free(mac_ctx);
+                    if (r == 0)
+                        goto end;
+                } => {
+                    sigkey = app_keygen(mac_ctx, mac_name, 0, 0 /* not verbose */);
+                    /* Verbose output would make external-tests gost-engine fail */
+                    EVP_PKEY_CTX_free(mac_ctx);
+                }
+            }
+        }
+    }
+}
+
+step "dgst_main() and do_fp() drop their separate error queue prints. dgst_main() now prints the queue at end when the exit status is not success." {
+    step "The new check covers each failure that reaches end, also usage errors." {
+        file "apps/dgst.c" {
+            in fn dgst_main {
+                replace {
+                 end:
+                    OPENSSL_clear_free(buf, BUFSIZE);
+                } => {
+                 end:
+                    if (ret != EXIT_SUCCESS)
+                        ERR_print_errors(bio_err);
+                    OPENSSL_clear_free(buf, BUFSIZE);
+                }
+            }
+        }
+    }
+    step "The setup, context, digest and signature file errors lose their own queue prints." {
+        file "apps/dgst.c" {
+            in fn dgst_main {
+                replace {
+                    if ((in == NULL) || (bmd == NULL)) {
+                        ERR_print_errors(bio_err);
+                        goto end;
+                    }
+                } => {
+                    if (in == NULL || bmd == NULL)
+                        goto end;
+                }
+                rewrite { BIO_printf(bio_err, "Error getting context\n"); ERR_print_errors(bio_err); } => { BIO_printf(bio_err, "Error getting context\n"); }
+                replace { BIO_printf(bio_err, "Error setting context\n"); ERR_print_errors(bio_err); } => { BIO_printf(bio_err, "Error setting context\n"); }
+                replace { BIO_printf(bio_err, "Error setting digest\n"); ERR_print_errors(bio_err); } => { BIO_printf(bio_err, "Error setting digest\n"); }
+                replace { BIO_printf(bio_err, "Error opening signature file %s\n", sigfile); ERR_print_errors(bio_err); } => { BIO_printf(bio_err, "Error opening signature file %s\n", sigfile); }
+                replace { BIO_printf(bio_err, "Error reading signature file %s\n", sigfile); ERR_print_errors(bio_err); } => { BIO_printf(bio_err, "Error reading signature file %s\n", sigfile); }
+            }
+        }
+    }
+    step "do_fp() no longer prints the queue itself. Its queued errors appear when dgst_main() reaches end." {
+        file "apps/dgst.c" {
+            in fn do_fp {
+                replace { BIO_printf(bio_err, "Error Digesting Data\n"); ERR_print_errors(bio_err); } => { BIO_printf(bio_err, "Error Digesting Data\n"); }
+                replace {
+                    if ((int)len < 0) {
+                        ERR_print_errors(bio_err);
+                        goto end;
+                    }
+                } => {
+                    if ((int)len < 0)
+                        goto end;
+                }
+            }
+        }
+    }
+}
+
+step "dgst now uses EXIT_SUCCESS and EXIT_FAILURE as its exit status values. A run over several files exits with EXIT_FAILURE after any failed file." {
+    step "Before, each file that did not open added 1 to the status. A later do_fp() failure replaced that count with 1. Now both failures set EXIT_FAILURE, and the loop continues." {
+        file "apps/dgst.c" {
+            in fn dgst_main {
+                in stmt { for (i = 0; i < argc; i++) } { remove { int r; } }
+                replace { ret++; } => { ret = EXIT_FAILURE; }
+                replace {
+                    r = do_fp($..a);
+                } => {
+                    if (do_fp($..a))
+                        ret = EXIT_FAILURE;
+                }
+                remove { if (r) ret = r; }
+            }
+        }
+    }
+    step "The initial status and each success status in dgst_main() and do_fp() use the named constants. The values stay 1 and 0." {
+        file "apps/dgst.c" {
+            in fn dgst_main {
+                replace { int i, ret = 1, $..v; } => { int i, ret = EXIT_FAILURE, $..v; }
+                rewrite { ret = 0; } => { ret = EXIT_SUCCESS; }
+            }
+            in fn do_fp {
+                replace { int i, backslash = 0, ret = 1; } => { int i, backslash = 0, ret = EXIT_FAILURE; }
+                rewrite { ret = 0; } => { ret = EXIT_SUCCESS; }
+            }
+        }
+    }
+}
+
+step "The change also cleans up code style, with no change in behavior." {
+    step "dgst declares macopt and sigopt inside their loops. It renames the init result r to res, and writes two tests as explicit comparisons." {
+        file "apps/dgst.c" {
+            in fn dgst_main {
+                remove { char *macopt; }
+                replace { macopt = sk_OPENSSL_STRING_value(macopts, i); } => { char *macopt = sk_OPENSSL_STRING_value(macopts, i); }
+                remove { char *sigopt; }
+                replace { sigopt = sk_OPENSSL_STRING_value(sigopts, i); } => { char *sigopt = sk_OPENSSL_STRING_value(sigopts, i); }
+                replace { EVP_PKEY_CTX *pctx = NULL; int r; } => { EVP_PKEY_CTX *pctx = NULL; int res; }
+                replace { r = EVP_DigestVerifyInit($..v); } => { res = EVP_DigestVerifyInit($..v); }
+                replace { r = EVP_DigestSignInit($..s); } => { res = EVP_DigestSignInit($..s); }
+                replace { !r } => { res == 0 }
+                replace { !out_bin } => { out_bin == 0 }
+            }
+        }
+    }
+    step "req joins the oid_bio declaration with its value and drops braces around one statement." {
+        file "apps/req.c" {
+            in fn req_main {
+                replace { BIO *oid_bio; oid_bio = BIO_new_file(p, "r"); } => { BIO *oid_bio = BIO_new_file(p, "r"); }
+                replace {
+                    if (!NCONF_get_number(req_conf, section, BITS, &newkey_len)) {
+                        newkey_len = DEFAULT_KEY_LENGTH;
+                    }
+                } => {
+                    if (!NCONF_get_number(req_conf, section, BITS, &newkey_len))
+                        newkey_len = DEFAULT_KEY_LENGTH;
+                }
+            }
+        }
+    }
+    step "dsaparam gets a second include of apps.h. The file already included this header, so the new line is redundant." {
+        file "apps/dsaparam.c" {
+            add { #include "apps.h" } after { #include <stdlib.h> }
+        }
+    }
+}
+
+step "dgst changes some of its error and result messages." {
+    step "The conflict message writes \"signing key\" in lower case. A bad -sigopt value is now reported as \"Signature parameter error\"." {
+        file "apps/dgst.c" {
+            text "MAC and Signing key" => "MAC and signing key"
+            in fn dgst_main {
+                replace {
+                    BIO_printf(bio_err, "parameter error \"%s\"\n", sigopt);
+                    ERR_print_errors(bio_err);
+                } => {
+                    BIO_printf(bio_err, "Signature parameter error \"%s\"\n",
+                               sigopt);
+                }
+            }
+        }
+    }
+    step "do_fp() changes the case of the read and verify messages. A script that matches \"Verification Failure\" exactly no longer matches." {
+        file "apps/dgst.c" {
+            in fn do_fp {
+                replace { BIO_printf(bio_err, "Read Error in %s\n", file); ERR_print_errors(bio_err); } => { BIO_printf(bio_err, "Read error in %s\n", file); }
+                text "Verification Failure" => "Verification failure"
+                replace { BIO_printf(bio_err, "Error Verifying Data\n"); ERR_print_errors(bio_err); } => { BIO_printf(bio_err, "Error verifying data\n"); }
+            }
+        }
+    }
+    step "A failed length query in do_fp() now says \"Error getting maximum length of signed data\". A failed signature says \"Error signing data\"." {
+        file "apps/dgst.c" {
+            in fn do_fp {
+                replace {
+                    if (!EVP_DigestSignFinal(ctx, NULL, &tmplen)) {
+                        BIO_printf(bio_err, "Error Signing Data\n");
+                        ERR_print_errors(bio_err);
+                        goto end;
+                    }
+                } => {
+                    if (!EVP_DigestSignFinal(ctx, NULL, &tmplen)) {
+                        BIO_printf(bio_err, "Error getting maximum length of signed data\n");
+                        goto end;
+                    }
+                }
+                replace {
+                    if (!EVP_DigestSignFinal(ctx, buf, &len)) {
+                        BIO_printf(bio_err, "Error Signing Data\n");
+                        ERR_print_errors(bio_err);
+                        goto end;
+                    }
+                } => {
+                    if (!EVP_DigestSignFinal(ctx, buf, &len)) {
+                        BIO_printf(bio_err, "Error signing data\n");
+                        goto end;
+                    }
+                }
+            }
+        }
+    }
+}

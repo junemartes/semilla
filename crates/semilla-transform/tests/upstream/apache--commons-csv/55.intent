@@ -1,0 +1,14 @@
+step "The class comment of `PerformanceTest` gave the wrong test name in its Maven command. The command now says `-Dtest=PerformanceTest` instead of `-Dtest=PeformanceTest`." {
+    file "src/test/java/org/apache/commons/csv/perf/PerformanceTest.java" {
+        text "PeformanceTest" => "PerformanceTest"
+    }
+}
+
+step "`testReadBigFile` now declares `count` once, before the loop, and drops a dead assignment. Each iteration still sets `count` from `readAll` before it prints the value." {
+    file "src/test/java/org/apache/commons/csv/perf/PerformanceTest.java" {
+        in fn testReadBigFile {
+            move { long count; } to before { for (…; …; …) { … } }
+            remove { count = 0; }
+        }
+    }
+}

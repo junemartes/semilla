@@ -1,0 +1,181 @@
+step "`Error.Error()` now appends the SQLSTATE code in parentheses, as in `pq: syntax error at end of input (42601)`. When `Code` is empty, the text stays `pq: ` plus the message. Code that compares the full error string of a server error no longer matches. The receiver `err` is now `e`." {
+    file "error.go" {
+        in fn Error {
+            add { if e.Code != "" { … } } before { return "pq: " + err.Message }
+            rename local err => e
+        }
+    }
+}
+
+step "The new method `Error.ErrorWithDetail()` returns a multiline text with the message, the code, the Detail, the Hint, and the error position. The first label is always `ERROR:`, whatever the `Severity` is. `Error()` does not include these details." {
+    step "`ErrorWithDetail` leaves out an empty code, Detail, or Hint. It writes `CONTEXT` only when the error has both a query and a numeric `Position`. The context shows the error line, up to two lines before it, and a `^` line. This form ends with a newline, and the form without context does not." {
+        file "error.go" {
+            add fn ErrorWithDetail
+            add { "strconv" }
+            add { "strings" }
+        }
+    }
+    step "`posToLine` changes the 1-based character position into a line and a column, and it counts runes, not bytes. For a position more than one character past the end of the query, it returns column 0. `ErrorWithDetail` then panics in `strings.Repeat`, unless the expansion of tabs makes the last line longer." {
+        file "error.go" {
+            add fn posToLine
+            add { "unicode/utf8" }
+        }
+    }
+    step "`expandTab` replaces tabs with spaces up to the next multiple of 8 columns. The reported column still counts a tab as one character. The `^` moves right by the growth of the whole line, so a tab after the error position can put it too far right." {
+        file "error.go" { add fn expandTab }
+    }
+}
+
+step "An `Error` now keeps the text of the query that failed, because `ErrorWithDetail` needs it to show the position. Errors from some paths still have no query, and their detail text has no `CONTEXT`." {
+    step "The new private field `query` holds the text. `parseError` takes it as a new second parameter." {
+        file "error.go" {
+            in struct Error { add { query string } after { Routine string } }
+            in fn parseError {
+                add { q string }
+                replace { new(Error) } => { &Error{query: q} }
+            }
+        }
+    }
+    step "The simple query protocol and the start of a `COPY` pass their query text to `parseError`. These functions return the server error and do not panic with it." {
+        file "conn.go" {
+            in fn simpleExec { replace { parseError(r) } => { parseError(r, q) } }
+            in fn simpleQuery { replace { parseError(r) } => { parseError(r, q) } }
+        }
+        file "copy.go" {
+            in fn prepareCopyIn { replace { parseError(r) } => { parseError(r, q) } }
+        }
+    }
+    step "All other callers pass an empty query. Notices, startup errors, `rows.Next`, `COPY` data, and the listener connection therefore give no `CONTEXT`. The same is true for an error that `readExecuteResponse` returns to `conn.Exec` with binary parameters. The signature of that function is now on one line, with the same parameters and results." {
+        file "conn.go" {
+            rewrite { parseError($r) } => { parseError($r, "") } except in fn simpleExec, in fn simpleQuery
+        }
+        file "copy.go" {
+            rewrite { parseError($r) } => { parseError($r, "") } except in fn prepareCopyIn
+        }
+        file "notify.go" {
+            rewrite { parseError($r) } => { parseError($r, "") }
+        }
+    }
+    step "`errRecover` takes an optional query and stores it in a recovered `*Error` when the text is not empty. This adds the query to errors that the extended protocol raises as a panic." {
+        file "error.go" {
+            in fn errRecover {
+                add { query ...string }
+                add { if len(query) > 0 && query[0] != "" { … } }
+                rename local e => r
+            }
+        }
+    }
+    step "`simpleQuery`, `Prepare`, `query`, and `Exec` of the connection pass their query text to `errRecover`. The methods of a prepared `stmt` do not, so an error from the execution of a statement that the caller prepared has no `CONTEXT`." {
+        step "`Prepare` adds the query to an error that the server gives when it parses or describes the statement. In `simpleQuery`, the server error already has the query from `parseError`." {
+            file "conn.go" {
+                in fn simpleQuery { replace { cn.errRecover(&err) } => { cn.errRecover(&err, q) } }
+                in fn Prepare { replace { cn.errRecover(&err) } => { cn.errRecover(&err, q) } }
+            }
+        }
+        step "`query` and `Exec` add the query to a recovered error when the call has arguments. Without arguments, both use the simple query protocol." {
+            file "conn.go" {
+                in fn conn.query { replace { cn.errRecover(&err) } => { cn.errRecover(&err, query) } }
+                in fn conn.Exec { replace { cn.errRecover(&err) } => { cn.errRecover(&err, query) } }
+            }
+        }
+    }
+}
+
+step "The documentation of the error API is extended, and the receiver of the `Error` methods gets a new name. These edits do not change behavior." {
+    step "The comment of `Error` shows an example of each of the two message forms. Each exported field now has a comment that says what the server puts in it." {
+        file "error.go" {
+            text "communicating with the server.\n" => "communicating with the server.\n//\n// The [Error] method only returns the error message and error code:\n//\n//\tpq: invalid input syntax for type json (22P02)\n//\n// The [ErrorWithDetail] method also includes the error Detail, Hint, and\n// location context (if any):\n//\n//\tERROR:   invalid input syntax for type json (22P02)\n//\tDETAIL:  Token \"asd\" is invalid.\n//\tCONTEXT: line 5, column 8:\n//\n//\t 3 | 'def',\n//\t 4 | 123,\n//\t 5 | 'foo', 'asd'::jsonb\n//\t            ^\n"
+        }
+        step "`Severity`, `Code`, and `Message` are always present, and the new comments say so." {
+            file "error.go" { in struct Error {
+                add comment "// [Efatal], [Epanic], [Ewarning], [Enotice], [Edebug], [Einfo], or [Elog].\n// Always present." before { Severity string }
+                doc field Code
+                add comment "// Primary human-readable error message. This should be accurate but terse\n// (typically one line). Always present." before { Message string }
+            } }
+        }
+        step "`Detail` and `Hint` are optional and can have more than one line. A `Hint` is advice, and a `Detail` is a fact." {
+            file "error.go" { in struct Error {
+                add comment "// Optional secondary error message carrying more detail about the problem.\n// Might run to multiple lines." before { Detail string }
+                add comment "// Optional suggestion what to do about the problem. This is intended to\n// differ from Detail in that it offers advice (potentially inappropriate)\n// rather than hard facts. Might run to multiple lines." before { Hint string }
+            } }
+        }
+        step "`Position` is a 1-based index in characters into the query of the client. `InternalPosition` is the same for a command that the server generated, and `InternalQuery` holds that command." {
+            file "error.go" { in struct Error {
+                add comment "// error position as an index into the original query string, as decimal\n// ASCII integer. The first character has index 1, and positions are\n// measured in characters not bytes." before { Position string }
+                add comment "// This is defined the same as the Position field, but it is used when the\n// cursor position refers to an internally generated command rather than the\n// one submitted by the client. The InternalQuery field will always appear\n// when this field appears." before { InternalPosition }
+                add comment "// Text of a failed internally-generated command. This could be, for\n// example, an SQL query issued by a PL/pgSQL function." before { InternalQuery }
+            } }
+        }
+        step "`Where` is the call stack of procedural functions and generated queries, with the most recent entry first. `Schema` and `Table` name the object of the error, if any." {
+            file "error.go" { in struct Error {
+                add comment "// An indication of the context in which the error occurred. Presently this\n// includes a call stack traceback of active procedural language functions\n// and internally-generated queries. The trace is one entry per line, most\n// recent first." before { Where string }
+                add comment "// If the error was associated with a specific database object, the name of\n// the schema containing that object, if any." before { Schema string }
+                add comment "// If the error was associated with a specific table, the name of the table.\n// (Refer to the schema name field for the name of the table's schema.)" before { Table string }
+            } }
+        }
+        step "`Column`, `DataTypeName`, and `Constraint` name the object of the error, if any. Their comments say which other fields identify its table, domain, or schema." {
+            file "error.go" { in struct Error {
+                add comment "// If the error was associated with a specific table column, the name of the\n// column. (Refer to the schema and table name fields to identify the\n// table.)" before { Column string }
+                add comment "// If the error was associated with a specific data type, the name of the\n// data type. (Refer to the schema name field for the name of the data\n// type's schema.)" before { DataTypeName }
+                add comment "// If the error was associated with a specific constraint, the name of the\n// constraint. Refer to fields listed above for the associated table or\n// domain. (For this purpose, indexes are treated as constraints, even if\n// they weren't created with constraint syntax.)" before { Constraint string }
+            } }
+        }
+        step "`File`, `Line`, and `Routine` give the place in the source code that reported the error." {
+            file "error.go" { in struct Error {
+                doc field File
+                doc field Line
+                doc field Routine
+            } }
+        }
+    }
+    step "`Get` and the interface `PGError` now have a `Deprecated:` paragraph that points to the `Error` type. Both stay in the package and work as before." {
+        file "error.go" {
+            text "interface. New code should use the fields\nof the Error struct directly." => "interface.\n//\n// Deprecated: new code should use the fields of the Error struct directly."
+            text "versions of pq. It is provided\nonly to support legacy code. New code should use the Error type." => "versions of pq.\n//\n// Deprecated: use the Error type. This is never used."
+        }
+    }
+    step "The receiver `err` becomes `e` in `Fatal`, `SQLState`, and `Get`. The results stay the same." {
+        file "error.go" {
+            in fn Fatal { rename local err => e }
+            in fn SQLState { rename local err => e }
+            in fn Get { rename local err => e }
+        }
+    }
+}
+
+step "The tests of the error text are in the new file `error_test.go`." {
+    step "`TestError` runs 10 SQL inputs that fail on a real server with `db.Exec` and no arguments. It compares the full text of `Error()` and `ErrorWithDetail()`. The cases include a tab before the error, characters of more than one byte, and an error on line 12. No case uses query arguments or a prepared statement." {
+        file "error_test.go" { add fn TestError }
+        add file "error_test.go"
+    }
+    step "`TestErrorSQLState` moves from `go18_test.go` and still expects the state `40001`. It passes an empty query to `parseError`. An inline interface replaces the type `errWithSQLState`." {
+        file "go18_test.go" {
+            move { func TestErrorSQLState(t *testing.T) { … } } to file "error_test.go" {
+                replace { parseError(&r) } => { parseError(&r, "") }
+                replace { var sqlErr errWithSQLState } => { var sqlErr interface{ $..method } } {
+                    file "go18_test.go" { in interface errWithSQLState { move { SQLState() string } to $method } }
+                }
+            }
+            remove interface errWithSQLState
+        }
+    }
+}
+
+step "The string helpers of the internal package `pqtest` are now in the new file `ztest.go`. Its header says that the code is a copy from `github.com/arp242/zstd`." {
+    step "`ErrorContains` moves there from `pqtest.go` with no change." {
+        file "internal/pqtest/pqtest.go" changed {
+            move "\n// ErrorContains checks if the error message in have contains the text in\n// want.\n//\n// This is safe when have is nil. Use an empty string for want if you want to\n// test that err is nil.\nfunc ErrorContains(have error, want string) bool {\n\tif have == nil {\n\t\treturn want == \"\"\n\t}\n\tif want == \"\" {\n\t\treturn false\n\t}\n\treturn strings.Contains(have.Error(), want)\n}\n" to "internal/pqtest/ztest.go"
+        }
+    }
+    step "The new `NormalizeIndent` lets `TestError` indent its multiline strings. It counts the tabs at the start of the first line that is not empty. It removes up to that number of tabs from each line, also tabs that are not at the start. Then it trims white space at both ends of the text." {
+        add file "internal/pqtest/ztest.go"
+    }
+}
+
+step "The changelog announces the two changes for the next release and links them to pull request 1219." {
+    file "CHANGELOG.md" changed {
+        insert "- The `pq.Error.ErrorWithDetail()` method prints a more detailed multiline\n  message, with the Detail, Hint, and error position (if any) ([#1219]):\n\n      ERROR:   syntax error at or near \")\" (42601)\n      CONTEXT: line 12, column 1:\n\n           10 |     name           varchar,\n           11 |     version        varchar,\n           12 | );\n                ^\n\n" after "interface ([#1125])\n\n"
+        insert "- The `pq.Error.Error()` message now includes the SQLSTATE error code ([#1219]):\n\n      pq: syntax error at end of input (42601)\n\n" after "on Windows ([#1214]).\n\n"
+        insert "[#1219]: https://github.com/lib/pq/pull/1219\n" after "https://github.com/lib/pq/pull/1214\n"
+    }
+}

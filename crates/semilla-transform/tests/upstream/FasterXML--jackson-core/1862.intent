@@ -1,0 +1,115 @@
+step "With ALLOW_RS_CONTROL_CHAR, Record Separator (RS) directly after a root-level number now counts as the separating white space. Before, blocking parsers reported missing root white space for input such as 1<RS>2. With the feature disabled, they still report an error." {
+    file "src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java", "src/main/java/tools/jackson/core/json/UTF8StreamJsonParser.java" {
+        in fn _verifyRootSpace {
+            add { if (_isAllowedCtrlCharRS(ch)) { return; } }
+        }
+    }
+    file "src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java" {
+        in fn _verifyRootSpace {
+            add { if (_isAllowedCtrlCharRS(ch)) { return; } }
+        }
+    }
+}
+
+step "The Reader-based and InputStream-based parsers now accept enabled RS in the remaining white-space loops. This includes white space after a comma, around a colon and after a comment. It also includes white space that continues past the end of the input buffer, which broke long RS-delimited streams before." {
+    step "In ReaderBasedJsonParser, the loops for colon, comma, after-comma and continued white space now skip RS like TAB." {
+        file "src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java" {
+            rewrite { i != INT_TAB } => { i != INT_TAB && !_isAllowedCtrlCharRS(i) } except in fn _skipWSOrEnd, in fn _skipCComment, in fn _skipLine
+        }
+    }
+    step "In UTF8StreamJsonParser, the general, colon and continued white-space loops now skip RS like TAB." {
+        file "src/main/java/tools/jackson/core/json/UTF8StreamJsonParser.java" {
+            rewrite { i != INT_TAB } => { i != INT_TAB && !_isAllowedCtrlCharRS(i) } except in fn _skipWSOrEnd
+        }
+    }
+}
+
+step "UTF8DataInputJsonParser now accepts enabled RS in all white space that it skips. Before, its white-space skipping rejected RS after a comma, around a colon and after a comment." {
+    file "src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java" {
+        step "The byte helper loses its allowRS parameter, so only the feature setting decides if RS is white space." {
+            in fn _skipWSByte {
+                remove { boolean allowRS }
+                replace { !(allowRS && _isAllowedCtrlCharRS(i)) } => { !_isAllowedCtrlCharRS(i) }
+            }
+        }
+        step "All callers stop passing the flag. The orEnd flag of white-space skipping now only controls how end-of-input is handled, and its Javadoc says so." {
+            replace { _skipWSByte(i, orEnd) } => { _skipWSByte(i) }
+            rewrite { _skipWSByte(i, false) } => { _skipWSByte(i) }
+            doc fn _skipWS
+        }
+    }
+}
+
+step "Enabled RS is now accepted inside block comments and line comments by all parsers, including the non-blocking one. Before, it was reported as an illegal character there. RS does not end a line comment, so a record that follows on the same line stays part of the comment." {
+    step "The Reader-based parser skips RS in both comment loops." {
+        file "src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java" {
+            in fn _skipCComment { replace { i != INT_TAB } => { i != INT_TAB && !_isAllowedCtrlCharRS(i) } }
+            in fn _skipLine { replace { i != INT_TAB } => { i != INT_TAB && !_isAllowedCtrlCharRS(i) } }
+        }
+    }
+    step "The InputStream and DataInput parsers no longer report enabled RS as an invalid character in either comment type." {
+        file "src/main/java/tools/jackson/core/json/UTF8StreamJsonParser.java" {
+            in fn _skipCComment {
+                wrap { _reportInvalidChar(i); } => { if (!_isAllowedCtrlCharRS(i)) { … } }
+            }
+        }
+        file "src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java" {
+            in fn _skipCComment {
+                wrap { _reportInvalidChar(i); } => { if (!_isAllowedCtrlCharRS(i)) { … } }
+            }
+        }
+        file "src/main/java/tools/jackson/core/json/UTF8StreamJsonParser.java", "src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java" {
+            in fn _skipLine {
+                rewrite { code < 0 } => { code < 0 && !_isAllowedCtrlCharRS(i) }
+            }
+        }
+    }
+    step "The non-blocking parser already accepted RS between tokens. Its two comment loops now accept it too." {
+        file "src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java" {
+            rewrite { ch != INT_TAB } => { ch != INT_TAB && !_isAllowedCtrlCharRS(ch) } except in fn _skipWS
+        }
+    }
+}
+
+step "ControlCharBetweenTokens1795Test no longer expects rejection in the positions that are now valid." {
+    file "src/test/java/tools/jackson/core/unittest/read/ControlCharBetweenTokens1795Test.java" {
+        step "The removed tests expected an error for RS after a root number, after a comment and after a comma." {
+            remove fn recordSeparatorRejectedAfterRootNumberOrComment
+            remove fn recordSeparatorRejectedInsideValue
+        }
+        step "The comment on the remaining root-value test now refers to NonStandardAllowRSTest for other positions." {
+            comment "Like the other parsers" => "// Record Separator, if enabled, is accepted between root values (for more,\n// see NonStandardAllowRSTest)"
+        }
+    }
+}
+
+step "NonStandardAllowRSTest now checks RS in white space and comments, both with the feature enabled and disabled." {
+    file "src/test/java/tools/jackson/core/unittest/read/NonStandardAllowRSTest.java" {
+        step "The documents put RS around structural characters, after root numbers, in and after comments, and between root objects. One factory enables RS and both comment types; the other disables only RS." {
+            add { private final static String[] RS_IN_WS_DOCS … ; }
+            add { private final JsonFactory RS_COMMENTS_F … ; } unlike { JsonFactory . builder ( ) . }: "a new shared factory with YAML comments too; the removed test used a local one to expect errors"
+            add { private final JsonFactory COMMENTS_F … ; }
+        }
+        step "With RS enabled, each parser mode must return the same tokens as the Reader parser gets with spaces instead of RS. The test repeats this with 9000 spaces before each RS. The non-blocking parser is fed 1, 3 or all bytes at a time." {
+            add fn recordSeparatorAllowedInAnyWhitespace
+        }
+        step "With RS disabled, each document must fail with CTRL-CHAR code 30, in every parser mode and in the non-blocking parser. Each run stops at the first RS, so later positions are not checked separately." {
+            add fn recordSeparatorRejectedInAnyWhitespaceIfDisabled
+        }
+        step "Two helpers join the type and text of each token into one string, for blocking and non-blocking parsing." {
+            add fn _tokens unlike { JsonParser p = createParser ( f … ) }: "a new helper that collects tokens; it shares only the usual parser setup with the removed test"
+            add fn _asyncTokens
+            add { import tools.jackson.core.unittest.async.AsyncTestBase; }
+            add { import tools.jackson.core.unittest.testutil.AsyncReaderWrapper; }
+        }
+    }
+}
+
+step "The release notes announce #1862 for 3.4.0 and credit the contributor." {
+    file "release-notes/VERSION" changed {
+        insert "#1862: `JsonReadFeature.ALLOW_RS_CONTROL_CHAR` not honored in all white space\n  positions (within Arrays/Objects, in/after comments, past input buffer boundary)\n (contributed by @ubeddulla)\n" before "\n3.3.1 (not yet released)"
+    }
+    file "release-notes/CREDITS" changed {
+        insert " * Contributed #1862: `JsonReadFeature.ALLOW_RS_CONTROL_CHAR` not honored in all white space\n   positions (within Arrays/Objects, in/after comments, past input buffer boundary)\n  (3.4.0)\n" before "\n@vera-rubin\n * Contributed #1813"
+    }
+}

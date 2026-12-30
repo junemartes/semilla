@@ -1,0 +1,8 @@
+step "Add a `teamcity` reporter that prints TeamCity service messages with `console.log`. It does not escape titles or error messages, so a `'` or a line break in them can corrupt a message. It keeps no `stats`, so with `--growl` the `end` handler in `bin/mocha` throws a `TypeError`." {
+    step "The new module exports the `Teamcity` constructor, and `--reporter teamcity` loads it by file name. `reporters/index.js` does not export it. The `--reporters` list does not name it." {
+        add file "lib/reporters/teamcity.js"
+    }
+    step "The suite `mocha.suite` spans the run, and each completed test gets `testStarted` and `testFinished` with its duration in milliseconds. A failure prints `testFailed` with `err.message`. Bug: the `pending` handler reads the undefined `err`, so a pending test throws instead of printing `testIgnored`. The run then ends with a failure on an earlier test or hook, or the process crashes." {
+        file "lib/reporters/teamcity.js" { add fn Teamcity }
+    }
+}

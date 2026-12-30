@@ -1,0 +1,115 @@
+step "Paused workers now block on a condition variable and no longer spin on `yield`, which used much CPU. This change also lets `Stop` deadlock on a paused pool." {
+    step "The pool gets a condition variable and a mutex for the pause wait." {
+        file "include/cpr/threadpool.h" {
+            in class ThreadPool {
+                add { std::condition_variable status_wait_cond{}; std::mutex status_wait_mutex{}; } after { std::atomic<Status> status; }
+            }
+        }
+    }
+    step "Before each task fetch, a worker now sleeps while the status is `PAUSE`. A worker that already waits for a task can still take one after `Pause`, as before." {
+        file "cpr/threadpool.cpp" {
+            in fn ThreadPool::CreateThread {
+                replace { while (status == PAUSE) { std::this_thread::yield(); } } => { {
+                    std::unique_lock status_lock(status_wait_mutex);
+                    status_wait_cond.wait(status_lock, [this]() { return status != Status::PAUSE; });
+                } }
+            }
+        }
+    }
+    step "`Resume` now holds the mutex while it changes `PAUSE` to `RUNNING`, so a worker cannot miss the change. It then wakes all paused workers." {
+        file "cpr/threadpool.cpp" {
+            in fn ThreadPool::Resume {
+                add { const std::unique_lock status_lock(status_wait_mutex); } before { if (…) { … } }
+                add { status_wait_cond.notify_all(); }
+            }
+        }
+    }
+    step "`Stop` now holds the same mutex during `join` and wakes paused workers after it sets `STOP`. Bug: a paused worker must lock the mutex again to leave its wait. So `Stop` or the destructor never returns when a worker is in the pause wait. A running worker that reaches this lock during `Stop` also makes `join` hang." {
+        file "cpr/threadpool.cpp" {
+            in fn ThreadPool::Stop {
+                add { const std::unique_lock status_lock(status_wait_mutex); }
+                add { status_wait_cond.notify_all(); }
+            }
+        }
+    }
+}
+
+step "The default maximum idle time drops from 60000 ms to 250 ms. Idle workers above the minimum now exit much sooner. The remaining idle workers wake every 250 ms. This also applies to the default of `GlobalThreadPool`." {
+    file "include/cpr/threadpool.h" {
+        replace { CPR_DEFAULT_THREAD_POOL_MAX_IDLE_TIME{60000} } => { CPR_DEFAULT_THREAD_POOL_MAX_IDLE_TIME{250} }
+    }
+}
+
+step "The initial values of the status and the thread counters move from the constructor to the member declarations. The values stay `STOP`, 0 and 0." {
+    step "The constructor no longer initializes these three members." {
+        file "cpr/threadpool.cpp" {
+            in fn ThreadPool::ThreadPool {
+                remove { status(STOP) }
+                remove { cur_thread_num(0) }
+                remove { idle_thread_num(0) }
+            }
+        }
+    }
+    step "The member declarations now set the same values." {
+        file "include/cpr/threadpool.h" {
+            in class ThreadPool {
+                replace { std::atomic<Status> status; } => { std::atomic<Status> status{Status::STOP}; }
+                replace { std::atomic<size_t> cur_thread_num; std::atomic<size_t> idle_thread_num; } => { std::atomic<size_t> cur_thread_num{0}; std::atomic<size_t> idle_thread_num{0}; }
+            }
+        }
+    }
+}
+
+step "The other private containers and synchronization members get empty `{}` initializers. Their initial state stays the same." {
+    file "include/cpr/threadpool.h" {
+        in class ThreadPool {
+            step "The thread list and its mutex get `{}`." {
+                replace { std::list<ThreadData> threads; } => { std::list<ThreadData> threads{}; }
+                replace { std::mutex thread_mutex; } => { std::mutex thread_mutex{}; }
+            }
+            step "The task queue, its mutex and its condition variable get `{}`." {
+                replace { std::queue<Task> tasks; } => { std::queue<Task> tasks{}; }
+                replace { std::mutex task_mutex; } => { std::mutex task_mutex{}; }
+                replace { std::condition_variable task_cond; } => { std::condition_variable task_cond{}; }
+            }
+        }
+    }
+}
+
+step "`ThreadPool` now deletes its copy and move operations explicitly. The class could not be copied or moved before, because its mutex and atomic members prevent it." {
+    file "include/cpr/threadpool.h" {
+        in class ThreadPool {
+            step "The copy constructor and the move constructor are deleted." {
+                add { ThreadPool(const ThreadPool& other) = delete; }
+                add { ThreadPool(ThreadPool&& old) = delete; }
+            }
+            step "The copy assignment and the move assignment are deleted." {
+                add { ThreadPool& operator=(const ThreadPool& other) = delete; }
+                add { ThreadPool& operator=(ThreadPool&& old) = delete; }
+            }
+        }
+    }
+}
+
+step "`threadpool.cpp` now includes `<cstddef>`." {
+    file "cpr/threadpool.cpp" {
+        add { #include <cstddef> }
+    }
+}
+
+step "A new `threadpool` test target adds four tests, but the `DISABLED_` prefix skips all of them. The pull request says that they get stuck in the `task_cond.wait_for` call." {
+    step "Two tests submit 100 counter increments, with at most 1 or 10 threads, and expect a count of 100. Two more repeat 100 rounds of `Pause`, 20 submits, `Resume` and `Wait`, and check the count. The test named `SingleThread` also allows 10 threads." {
+        add file "test/threadpool_tests.cpp"
+    }
+    step "The test build registers the new target." {
+        file "test/CMakeLists.txt" changed {
+            insert "add_cpr_test(threadpool)\n" after "add_cpr_test(multiasync)\n"
+        }
+    }
+}
+
+step "The clang-tidy configuration turns off the checks `llvmlibc-inline-function-decl` and `altera-struct-pack-align`." {
+    file ".clang-tidy" changed {
+        replace "-cppcoreguidelines-avoid-do-while\n" => "-cppcoreguidelines-avoid-do-while,\n-llvmlibc-inline-function-decl,\n-altera-struct-pack-align\n"
+    }
+}

@@ -1,0 +1,88 @@
+step "The color constants now hold complete ANSI escape sequences instead of numeric color codes. They move from the text formatter to level.go. The sequences keep the color numbers 31, 33, 36 and 37." {
+    step "The four names get an `ansi` prefix. `blue` becomes `ansiCyan` because its value 36 is cyan. `gray` becomes `ansiWhite`." {
+        rename red => ansiRed
+        rename yellow => ansiYellow
+        rename blue => ansiCyan
+        rename gray => ansiWhite
+    }
+    step "The constant block moves to level.go. Each integer becomes a string with the escape prefix. A new `ansiReset` constant holds the sequence that resets the attributes." {
+        file "text_formatter.go" {
+            move { const ( … ) } to file "level.go" after { import ( … ) } {
+                replace {
+                    red = 31
+                    yellow = 33
+                    blue = 36
+                    gray = 37
+                } => {
+                    ansiReset  = "\x1b[0m"  // reset attributes
+                    ansiRed    = "\x1b[31m" // red
+                    ansiYellow = "\x1b[33m" // yellow
+                    ansiCyan   = "\x1b[36m" // cyan
+                    ansiWhite  = "\x1b[37m"
+                }
+                add comment "// white (light gray)" after { gray = 37 }
+            }
+        }
+    }
+}
+
+step "`colorize` concatenates the escape sequence, the text and the reset sequence. The output bytes for each level stay the same." {
+    file "level.go" {
+        step "The color variable is now a string that starts as cyan. This replaces the `default` case, so an unknown level still prints in cyan." {
+            in fn colorize {
+                replace { var color int } => { color := ansiCyan }
+                remove { default: color = blue }
+            }
+        }
+        step "The result no longer converts a number with `strconv.Itoa`, so the `strconv` import goes away." {
+            in fn colorize {
+                replace { return "\x1b[" + strconv.Itoa(color) + "m" + s + "\x1b[0m" } => { return color + s + ansiReset }
+            }
+            remove { "strconv" }
+        }
+    }
+}
+
+step "The package no longer declares the `unknownLevel` sentinel after `TraceLevel`. The values of the real levels stay the same." {
+    step "The unexported constant and its comment go away." {
+        file "logrus.go" {
+            remove { unknownLevel }
+        }
+    }
+    step "The level prefix cache now takes its unknown level as one above the highest value in `AllLevels`. A caller can change `AllLevels`. If its highest value is below `TraceLevel` at the first call, levels outside `AllLevels` print with a real level's label and color." {
+        file "level.go" {
+            in var levelPrefixOnce {
+                add { var maxLevel Level }
+                add { if lvl > maxLevel { maxLevel = lvl } }
+                add { unknownLevel := maxLevel + 1 }
+            }
+        }
+    }
+    step "`colorize` drops its case for the sentinel. An unknown level keeps the initial cyan." {
+        file "level.go" {
+            in fn colorize {
+                remove { case unknownLevel: color = blue }
+            }
+        }
+    }
+    step "`String` and `MarshalText` drop their cases for the sentinel. Their `default` cases still return \"unknown\" and the \"not a valid logrus level\" error." {
+        file "logrus.go" {
+            in fn String {
+                remove { case unknownLevel: return "unknown" }
+            }
+            in fn MarshalText {
+                remove { case unknownLevel: return nil, fmt.Errorf("not a valid logrus level %d", level) }
+            }
+        }
+    }
+}
+
+step "`WriterLevel` now sets `entry.Print` as the initial print function. A level that no case names still writes with `entry.Print`, so the behavior stays the same." {
+    file "writer.go" {
+        in fn WriterLevel {
+            replace { var printFunc func(args ...any) } => { printFunc := entry.Print }
+            remove { case unknownLevel: printFunc = entry.Print }
+            remove { default: printFunc = entry.Print }
+        }
+    }
+}

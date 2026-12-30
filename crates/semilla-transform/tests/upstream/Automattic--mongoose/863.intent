@@ -1,0 +1,39 @@
+step "When `update` has nothing to send, its callback now gets `0` as the affected count. Before, it got only `null`, so the count was `undefined`. A call with no callback throws a `TypeError` on this path, as before. Inputs that strict mode empties now reach this path, so such calls now throw too." {
+    file "lib/query.js" {
+        replace { callback(null); } => { callback(null, 0); }
+    }
+}
+
+step "`update` now sends nothing when no path is left to write, for example when strict mode drops each path. Before, one top-level key in the input was enough to send the command. The callback then gets `0`." {
+    step "`_castUpdate` no longer counts each input key as a key to write. It now combines the results of `_walkUpdatePath` for all operators. It returns a falsy value when all results are false, and `update` then skips the database. For a non-empty input, that value is the number `0`." {
+        file "lib/query.js" {
+            remove { hasKeys = true; }
+            replace { $call; } => { hasKeys |= $call; } where $call == { this._walkUpdatePath(val, op) }
+        }
+    }
+    step "`_walkUpdatePath` now reports if it kept a path. A plain value that strict mode does not drop counts. An object on an array path also counts for `$push`, `$pushAll`, `$addToSet` and `$set`. The doc comment now describes this return value." {
+        file "lib/query.js" {
+            replace { i = keys.length } => { i = keys.length, hasKeys = false }
+            add { hasKeys = true; } before { if ('$each' in val) { … } else { … } }
+            add { hasKeys = true; } before { obj[key] = this._castUpdateVal(schema, val, op, key); }
+            add { return hasKeys; } after { while (i--) { key = keys[i]; … } }
+            text "path prefix (internal only)\n" => "path prefix (internal only)\n@return {Bool} true if this path has keys to update\n"
+        }
+    }
+    step "For any other plain object, the result of the recursive call counts. So an empty object as a value counts as nothing. An update such as `{ $set: { m: {} } }` on a `Mixed` path `m` is now skipped, although it asks to store `{}`." {
+        file "lib/query.js" {
+            replace { $call; } => { hasKeys |= $call; } where $call == { this._walkUpdatePath(val, op, prefix + key) }
+        }
+    }
+}
+
+step "The two strict schema tests now expect that an update with only an unknown path does nothing." {
+    file "test/model.update.test.js" {
+        step "The `_castUpdate` test now compares the whole result for `{ ignore: true }` with `false`. Before, it expected an empty `$set`. The real result is the number `0`, so the assertion depends on a loose comparison." {
+            replace { Object.keys(doc.$$set).length.should.equal(0); } => { should.eql(false, doc) }
+        }
+        step "The `Model.update` test now expects `0` affected documents for `{ ignore: true }`. Before, it expected `1`." {
+            replace { affected.should.equal(1); } => { affected.should.equal(0); }
+        }
+    }
+}

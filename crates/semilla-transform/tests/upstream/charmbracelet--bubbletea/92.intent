@@ -1,0 +1,134 @@
+step "Esc now quits eight more examples that already quit on ctrl+c or q. Before this change, these examples did not quit on Esc." {
+    step "Countdown and spinners add `esc` to their ctrl+c and q case." {
+        file "examples/countdown/main.go", "examples/spinners/main.go" {
+            in fn Update { rewrite { "ctrl+c", "q" } => { "ctrl+c", "q", "esc" } }
+        }
+    }
+    step "Glamour and progress add `esc` to their q and ctrl+c case." {
+        file "examples/glamour/main.go", "examples/progress/main.go" {
+            in fn Update { rewrite { "q", "ctrl+c" } => { "q", "ctrl+c", "esc" } }
+        }
+    }
+    step "The mouse and pager examples add an `esc` comparison to their `if` condition." {
+        file "examples/mouse/main.go" {
+            in fn Update { replace { if s := msg.String(); $c { $..b } } => { if s := msg.String(); $c || s == "esc" { $..b } } }
+        }
+        file "examples/pager/main.go" {
+            in fn Update { replace { if k := msg.String(); $c { $..b } } => { if k := msg.String(); $c || k == "esc" { $..b } } }
+        }
+    }
+    step "The result example handles Esc like q and ctrl+c, so Esc closes the choice channel before it quits." {
+        file "examples/result/main.go" {
+            in fn Update { replace { case "ctrl+c", "q": } => { case "ctrl+c", "q", "esc": } }
+        }
+    }
+    step "The textinputs example adds Esc beside ctrl+c. It still does not quit on q." {
+        file "examples/textinputs/main.go" {
+            in fn Update { replace { case "ctrl+c": } => { case "ctrl+c", "esc": } }
+        }
+    }
+}
+
+step "The paginator example now quits on q, Esc, or ctrl+c. Before this change, only q quit it." {
+    file "examples/paginator/main.go" {
+        in fn Update { replace { case "q": } => { case "q", "esc", "ctrl+c": } }
+    }
+}
+
+step "Chains of `fallthrough` cases become one case with a list of keys. The same keys still quit each example." {
+    step "Fullscreen, http, and spinner each list their three key strings in one case." {
+        file "examples/fullscreen/main.go" {
+            in fn Update {
+                replace { case "ctrl+c": fallthrough; case "esc": fallthrough; case "q": $..b } => { case "q", "esc", "ctrl+c": $..b }
+            }
+        }
+        file "examples/http/main.go" {
+            in fn Update {
+                replace { case "esc": fallthrough; case "ctrl+c": fallthrough; case "q": $..b } => { case "q", "ctrl+c", "esc": $..b }
+            }
+        }
+        file "examples/spinner/main.go" {
+            in fn Update {
+                replace { case "q": fallthrough; case "esc": fallthrough; case "ctrl+c": $..b } => { case "q", "esc", "ctrl+c": $..b }
+            }
+        }
+    }
+    step "Textinput lists the Enter, ctrl+c, and Esc key types in one case." {
+        file "examples/textinput/main.go" {
+            in fn Update {
+                replace { case tea.KeyCtrlC: fallthrough; case tea.KeyEsc: fallthrough; case tea.KeyEnter: $..b } => { case tea.KeyEnter, tea.KeyCtrlC, tea.KeyEsc: $..b }
+            }
+        }
+    }
+}
+
+step "The quit case moves to a new position in its switch. The new order does not change which case a message matches." {
+    step "In countdown, the `tea.KeyMsg` case moves above the `tickMsg` case." {
+        file "examples/countdown/main.go" {
+            in fn Update { move { case tea.KeyMsg: … } to before { case tickMsg: … } }
+        }
+    }
+    step "In spinners, the quit keys case becomes the first case of the key switch." {
+        file "examples/spinners/main.go" {
+            in fn Update { move { case "ctrl+c", "q": … } to before { case "h", "left": … } }
+        }
+    }
+}
+
+step "The fullscreen example now enters the alternate screen through a command from `Init`. The program still leaves the alternate screen when it quits." {
+    step "`main` no longer calls `EnterAltScreen` before `Start`, and it drops the comment about the automatic exit. It now checks the `Start` error inside the `if` statement." {
+        file "examples/fullscreen/main.go" {
+            in fn main {
+                replace {
+                    p := $n
+                    // Bubble Tea will automatically exit the alternate screen buffer.
+                    p.EnterAltScreen()
+                    err := p.Start()
+                    if err != nil { $..b }
+                } => {
+                    if err := $n.Start(); err != nil { $..b }
+                }
+            }
+        }
+    }
+    step "`Init` batches the first tick with `tea.EnterAltScreen`, so the program enters the alternate screen after it starts." {
+        file "examples/fullscreen/main.go" {
+            in fn Init { replace { return $t } => { return tea.Batch($t, tea.EnterAltScreen) } }
+        }
+    }
+}
+
+step "The paginator dots use numbered terminal colors instead of hex colors, for light and dark backgrounds." {
+    file "examples/paginator/main.go" {
+        replace { Light: "#847A85", Dark: "#979797" } => { Light: "235", Dark: "252" }
+        replace { Light: "#C2B8C2", Dark: "#4D4D4D" } => { Light: "250", Dark: "238" }
+    }
+}
+
+step "`main` moves to the end of the file in the spinner and result examples. Its code stays the same." {
+    file "examples/spinner/main.go" { move { func main() { … } } to after { func (m model) View() string { … } } }
+    file "examples/result/main.go" { move { func main() { … } } to after { func (m model) View() string { … } } }
+}
+
+step "The result example drops an unused function and simplifies one declaration." {
+    file "examples/result/main.go" {
+        remove fn initialModel
+        replace { var ( choices = $v ) } => { var choices = $v }
+    }
+}
+
+step "Comments in three examples change, with no effect on the code." {
+    step "The pipe example rewrites its header comment. The new text no longer says that the example reads one key to exit, and it spells `illustating` wrong." {
+        file "examples/pipe/main.go" {
+            comment "An example of how to pipe" => "// An example illustating how to pipe in data to a Bubble Tea application.\n// Moreso, this serves as proof that Bubble Tea will automatically listen for\n// keystrokes when input is not a TTY, such as when data is piped or redirected\n// in."
+        }
+    }
+    step "The pager example removes the comment that said Ctrl+c exits." {
+        file "examples/pager/main.go" { comment "Ctrl+c exits" => "" }
+    }
+    step "The simple example now says why it logs to a file: you cannot really log to stdout." {
+        file "examples/simple/main.go" {
+            text "debugging. Not required." => "debugging since you can't really log to stdout.\nNot required."
+        }
+    }
+}

@@ -1,0 +1,54 @@
+step "Execute no longer creates the default help command when the root has no subcommands. A custom help command from SetHelpCommand is still added in that case. Without a custom one, the error message of such a root still suggests `help`, which is now an unknown command. If that root is also not runnable, its default help now has no usage section." {
+    file "command.go" {
+        in fn initHelp {
+            add { if !c.HasSubCommands() { return } }
+        }
+    }
+}
+
+step "The default usage template now prints the `help [command]` hint only when the shown command has subcommands. Before, it always printed the hint. This also removes the hint from the help of subcommands that have no children." {
+    file "command.go" {
+        in fn UsageTemplate {
+            text "{{end}}\nUse " => "{{end}}{{ if .HasSubCommands }}\nUse "
+            text "about that command.\n" => "about that command.\n{{end}}"
+        }
+    }
+}
+
+step "ResetCommands now also clears the stored help command, including a custom one from SetHelpCommand. Without this, a reused command keeps its old help command, and the next Execute adds it even with no other subcommands." {
+    file "command.go" {
+        in fn ResetCommands {
+            add { c.helpCommand = nil }
+        }
+    }
+}
+
+step "A new test checks the help output of a runnable root that has no subcommands." {
+    file "cobra_test.go" {
+        step "simpleTester is a copy of fullTester that adds no subcommands before it calls Execute." {
+            copy fn fullTester to simpleTester {
+                remove { cmdEcho.AddCommand(cmdTimes) }
+                remove { c.AddCommand(cmdPrint, cmdEcho) }
+            }
+        }
+        step "rootOnlySetupTest passes the runnable root from initializeWithRootCmd to simpleTester." {
+            copy fn fullSetupTest to rootOnlySetupTest {
+                replace { fullTester } => { simpleTester }
+            }
+        }
+        step "checkResultOmits fails the test when the output contains the given text." {
+            add fn checkResultOmits
+        }
+        step "TestRootNoCommandHelp runs `--help` and `echo --help`. For both, the output must omit `Available Commands:` and the help hint. It must also not contain `unknown flag: --help`." {
+            add fn TestRootNoCommandHelp
+        }
+    }
+}
+
+step "TestRootHelp now also requires the help hint for `--help` and `echo --help` when the root has subcommands." {
+    file "cobra_test.go" {
+        in fn TestRootHelp {
+            rewrite { checkResultContains(t, x, "Available Commands:") } => { checkResultContains(t, x, "Available Commands:"); checkResultContains(t, x, "for more information about that command") }
+        }
+    }
+}

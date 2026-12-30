@@ -1,0 +1,347 @@
+step "Rename the class `ETags` to `ETagSet`, so that its name differs clearly from the new class `ETag`. The parsing and the membership rules of the class stay the same. The old name still works, with a `DeprecationWarning`." {
+    step "Each import, annotation, and call uses the new name. The type of `Request.if_match` and `Request.if_none_match` is now `ETagSet`. The docstrings of these two properties still link to `ETags`." {
+        rename ETags => ETagSet
+    }
+    step "The docstring of the class records the rename. The API page documents the class under its new name." {
+        file "src/werkzeug/datastructures/etag.py" { doc class ETags }
+        file "docs/datastructures.rst" changed {
+            replace "ETags" => "ETagSet" after ".. autoclass:: "
+        }
+    }
+    step "A lookup of `ETags` in `werkzeug.datastructures` or in its `etag` module returns `ETagSet`. It also warns that Werkzeug 3.3 removes the old name. In the `etag` module, each other unknown name still raises `AttributeError`." {
+        file "src/werkzeug/datastructures/__init__.py" {
+            add { if name == "ETags": … }
+        }
+        file "src/werkzeug/datastructures/etag.py" {
+            add { if not t.TYPE_CHECKING: … } after { class ETags(cabc.Collection[str]): … }
+        }
+    }
+}
+
+step "Add the class `ETag` for one ETag, with the attributes `value` and `weak`. It gives type checkers one object in place of the tuples `(value, weak)` and `(None, None)`." {
+    step "`from_header` returns `None` for an empty or unquoted value. `to_header` returns an empty string when the value is empty or contains a double quote. An assignment to `value` or `weak` updates the header of the response that the instance belongs to. The class defines `__eq__` without `__hash__`, so an instance is not hashable." {
+        file "src/werkzeug/datastructures/etag.py" {
+            add class ETag unlike fn __str__: "each of the two classes needs its own `__str__`, which returns its own header text"
+        }
+    }
+    step "`werkzeug.datastructures` exports the class, and the API page documents it." {
+        file "src/werkzeug/datastructures/__init__.py" { add { from .etag import ETag as ETag } }
+        file "docs/datastructures.rst" changed {
+            insert ".. autoclass:: ETag\n    :members:\n\n" before ".. autoclass:: ETags\n"
+        }
+    }
+}
+
+step "`structure_property` accepts a header class whose `from_header` returns `None`. `ETag` is such a class." {
+    step "The getter returns `None` when `from_header` returns `None`. Before, the assignment to `_on_update` would raise `AttributeError`. The declared return type stays `_DS`, so a type checker does not see the possible `None`." {
+        file "src/werkzeug/_header_property.py" {
+            in class structure_property {
+                replace { value = $parsed } => {
+                    if (value := $parsed) is None:
+                        return None  # type: ignore[return-value]
+                }
+            }
+            in fn from_header in class _DSProto { replace { te.Self } => { te.Self | None } }
+        }
+    }
+    step "The annotations of the setters accept a value of any type. This permits the `str` and tuple shortcuts of `Response.etag`. The behavior of the setters does not change." {
+        file "src/werkzeug/_header_property.py" {
+            in fn register_setter { replace { [Response, _DS] } => { [Response, t.Any] } }
+            in fn __set__ in class structure_property { replace { _DS | None } => { _DS | t.Any | None } }
+        }
+    }
+}
+
+step "Add the header property `Response.etag`. Deprecate `Response.get_etag` and `Response.set_etag`, which Werkzeug 3.3 removes." {
+    step "The getter returns an `ETag`, or `None` when the header is missing or invalid. The setter accepts an `ETag`, a `(value, weak)` tuple, or a `str` for a strong ETag. `None`, an empty string, or an empty `ETag` removes the header. A value with a double quote, or a tuple with an empty value, sets the header to an empty string without an error." {
+        file "src/werkzeug/sansio/response.py" {
+            add { etag = structure_property[ETag](…) }
+            add fn _set_etag
+        }
+    }
+    step "`set_etag` warns and then sets the property. For a value with a double quote, it sets the header to an empty string instead of raising `ValueError`. For an empty value, it removes the header instead of setting `\"\"` or `W/\"\"`." {
+        file "src/werkzeug/sansio/response.py" {
+            doc fn set_etag
+            in fn set_etag {
+                replace { self.headers["ETag"] = quote_etag(etag, weak) } => {
+                    import warnings
+
+                    warnings.warn(
+                        "'set_etag' is deprecated and will be removed in Werkzeug 3.3."
+                        " Use 'etag' instead.",
+                        DeprecationWarning,
+                        stacklevel=2,
+                    )
+                    self.etag = ETag(etag, weak)
+                }
+            }
+        }
+    }
+    step "`get_etag` warns and then reads the property. It returns the same tuples as before." {
+        file "src/werkzeug/sansio/response.py" {
+            doc fn get_etag
+            in fn get_etag {
+                replace { return unquote_etag(self.headers.get("ETag")) } => {
+                    import warnings
+
+                    warnings.warn(
+                        "'get_etag' is deprecated and will be removed in Werkzeug 3.3."
+                        " Use 'etag' instead.",
+                        DeprecationWarning,
+                        stacklevel=2,
+                    )
+
+                    if (result := self.etag) is None:
+                        return None, None
+
+                    return result.value, result.weak
+                }
+            }
+        }
+    }
+    step "`send_file` and `Response.add_etag` set the property, so they do not cause the new warning. For an empty `etag` argument, `send_file` now sets no `ETag` header instead of `\"\"`. For an argument with a double quote, it sets an empty header instead of raising `ValueError`." {
+        file "src/werkzeug/utils.py" { rewrite { rv.set_etag($value) } => { rv.etag = $value } }
+        file "src/werkzeug/wrappers/response.py" {
+            replace { self.set_etag($value, weak) } => { self.etag = $value, weak }
+        }
+    }
+    step "The module imports `ETag` and no longer needs the two quote functions. It now imports each header class from its own submodule of `datastructures`, not from the package." {
+        file "src/werkzeug/sansio/response.py" {
+            replace {
+                from ..datastructures import CallbackDict
+                from ..datastructures import ContentRange
+                from ..datastructures import ContentSecurityPolicy
+                from ..datastructures import Headers
+                from ..datastructures import HeaderSet
+                from ..datastructures import ResponseCacheControl
+                from ..datastructures import WWWAuthenticate
+            } => {
+                from ..datastructures.auth import WWWAuthenticate
+                from ..datastructures.cache_control import ResponseCacheControl
+                from ..datastructures.csp import ContentSecurityPolicy
+                from ..datastructures.etag import ETag
+                from ..datastructures.headers import Headers
+                from ..datastructures.range import ContentRange
+                from ..datastructures.set import HeaderSet
+                from ..datastructures.structures import CallbackDict
+            }
+            remove { from ..http import quote_etag }
+            remove { from ..http import unquote_etag }
+        }
+    }
+    step "The quickstart shows the property in place of the two methods. Its example uses `ETag` but does not import it." {
+        file "docs/quickstart.rst" changed {
+            replace ">>> response.set_etag(\"12345-abcd\")\n" => ">>> response.etag = \"12345-abcd\"\n"
+            replace ">>> response.get_etag()\n('12345-abcd', False)\n>>> response.set_etag(\"12345-abcd\", weak=True)\n>>> response.get_etag()\n('12345-abcd', True)\n" => ">>> response.etag\n<ETag '12345-abcd' strong>\n>>> response.etag = ETag(\"12345-abcd\", True)\n>>> response.etag\n<ETag '12345-abcd' weak>\n"
+        }
+    }
+    step "The response tests read `response.etag`. They expect `None` before `add_etag`, and the hash in `value` after `add_etag` or `freeze`. They no longer check that the ETag is strong." {
+        file "tests/test_wrappers.py" {
+            rewrite { response.get_etag() == (None, None) } => { response.etag is None }
+            rewrite { response.get_etag() == ("4Wf2jWVj11uyXzqknCnvYS1BNS3ABgbefL1jC7JmX1E", False) } => { response.etag.value == "4Wf2jWVj11uyXzqknCnvYS1BNS3ABgbefL1jC7JmX1E" }
+            replace { response.get_etag() == (str(generate_etag(b"Hello World")), False) } => { response.etag.value == generate_etag(b"Hello World") }
+        }
+    }
+}
+
+step "Deprecate `quote_etag` and `unquote_etag`, which Werkzeug 3.3 removes. Both functions now warn and use `ETag`." {
+    step "For a value with a double quote, `quote_etag` returns an empty string instead of raising `ValueError`. For an empty value, it returns an empty string instead of `\"\"` or `W/\"\"`. Other results stay the same." {
+        file "src/werkzeug/http.py" {
+            doc fn quote_etag
+            in fn quote_etag {
+                replace {
+                    if '"' in etag:
+                        raise ValueError("Unquoted ETag value cannot contain double-quote character.")
+
+                    if weak:
+                        return f'W/"{etag}"'
+
+                    return f'"{etag}"'
+                } => {
+                    import warnings
+
+                    warnings.warn(
+                        "'quote_etag' is deprecated and will be removed in Werkzeug 3.3. Use"
+                        " 'ETag.to_header' instead.",
+                        DeprecationWarning,
+                        stacklevel=2,
+                    )
+                    return ds.ETag(etag, weak).to_header()
+                }
+            }
+        }
+    }
+    step "The docstring of `unquote_etag` names `ETag.from_header` as the replacement." {
+        file "src/werkzeug/http.py" {
+            in fn unquote_etag {
+                text".. versionchanged:: 3.2\n" => ".. deprecated:: 3.2\n        Will be removed in Werkzeug 3.3. Use ``ETag.from_header`` instead.\n\n    .. versionchanged:: 3.2\n"
+            }
+        }
+    }
+    step "The parsing code of `unquote_etag` moves to `ETag.from_header`, with the same checks. There, an invalid value gives `None`, and a valid value gives an `ETag`. `unquote_etag` calls it and returns the same tuples as before." {
+        file "src/werkzeug/http.py" {
+            in fn unquote_etag {
+                move {
+                    if not etag:
+                        …
+                    …
+                    return etag[start + 1 : -1], weak
+                } => {
+                    import warnings
+
+                    warnings.warn(
+                        "'unquote_etag' is deprecated and will be removed in Werkzeug 3.3. Use"
+                        " 'ETag.from_header' instead.",
+                        DeprecationWarning,
+                        stacklevel=2,
+                    )
+
+                    if (result := ds.ETag.from_header(etag)) is None:
+                        return None, None
+
+                    return result.value, result.weak
+                } to fn from_header in class ETag in file "src/werkzeug/datastructures/etag.py" {
+                    rename local etag => value
+                    rewrite { return None, None } => { return None }
+                    replace { return $unquoted, weak } => { return cls($unquoted, weak) }
+                    add {
+                        """Parse a quoted ETag value and create an instance of this class, or
+                        ``None`` if the value is empty or invalid.
+                        """
+                    } before { if not etag: … }
+                }
+            }
+        }
+    }
+    step "The two overloads of `unquote_etag` go away. For the argument `None`, a type checker now sees the full union as the result type, not `tuple[None, None]`." {
+        file "src/werkzeug/http.py" {
+            remove {
+                @t.overload
+                def unquote_etag(etag: str) -> tuple[str, bool] | tuple[None, None]: ...
+            }
+            remove {
+                @t.overload
+                def unquote_etag(etag: None) -> tuple[None, None]: ...
+            }
+        }
+    }
+    step "Two tests of `is_resource_modified` build the quoted header with an f-string, not with `quote_etag`. The header values and the assertions stay the same." {
+        file "tests/test_http.py" {
+            replace { http.quote_etag(http.generate_etag(b"awesome")) } => { f'"{http.generate_etag(b"awesome")}"' }
+            replace { http.quote_etag(http.generate_etag(b"awesome_if_range")) } => { f'"{http.generate_etag(b"awesome_if_range")}"' }
+        }
+    }
+}
+
+step "The internal parsers use `ETag` in place of the deprecated functions." {
+    step "`ETagSet.contains_raw` still returns `False` for an invalid value. It still uses the weak comparison only for a weak value." {
+        step "`ETag.from_header` parses the argument, and `None` means invalid." {
+            file "src/werkzeug/datastructures/etag.py" {
+                in fn contains_raw {
+                    remove { from ..http import unquote_etag }
+                    replace {
+                        value, weak = unquote_etag(etag)
+
+                        if value is None or weak is None:
+                            …
+                    } => {
+                        if (value := ETag.from_header(etag)) is None:
+                            …
+                    }
+                }
+            }
+        }
+        step "The two comparisons read the attributes of the parsed `ETag`." {
+            file "src/werkzeug/datastructures/etag.py" {
+                in fn contains_raw {
+                    in stmt { if weak: } { replace { weak } => { value.weak } }
+                    replace { self.contains_weak(value) } => { self.contains_weak(value.value) }
+                    replace { self.contains(value) } => { self.contains(value.value) }
+                }
+            }
+        }
+    }
+    step "`IfRange.from_header` still gives an empty `IfRange` for a weak or invalid ETag." {
+        file "src/werkzeug/datastructures/range.py" {
+            in fn from_header in class IfRange {
+                replace {
+                    value, weak = unquote_etag(value)
+
+                    if weak:
+                        …
+                } => {
+                    if (etag := ETag.from_header(value)) is None or etag.weak:
+                        …
+                }
+                replace { cls(etag=value) } => { cls(etag=etag.value) }
+            }
+        }
+    }
+    step "For an `etag` with a double quote, `IfRange.to_header` returns an empty string instead of raising `ValueError`. For an empty `etag`, it returns an empty string instead of `\"\"`." {
+        file "src/werkzeug/datastructures/range.py" {
+            in fn to_header in class IfRange { replace { quote_etag($value) } => { ETag($value).to_header() } }
+        }
+    }
+    step "The `range` module imports `ETag` in place of the two functions." {
+        file "src/werkzeug/datastructures/range.py" {
+            add { from .etag import ETag }
+            remove { from ..http import quote_etag }
+            remove { from ..http import unquote_etag }
+        }
+    }
+    step "`is_resource_modified` keeps the parsed ETag in the new variable `parsed_etag`. An invalid ETag still counts as modified. The comparisons with `If-Range` and `If-None-Match` keep their results." {
+        step "`ETag.from_header` replaces `unquote_etag`." {
+            file "src/werkzeug/sansio/http.py" {
+                add { from ..datastructures.etag import ETag }
+                remove { from ..http import unquote_etag }
+                in stmt { if etag: } {
+                    remove { etag, _ = unquote_etag(etag) }
+                    replace { etag is None } => { (parsed_etag := ETag.from_header(etag)) is None }
+                }
+            }
+        }
+        step "The two comparisons use the unquoted value of `parsed_etag`." {
+            file "src/werkzeug/sansio/http.py" {
+                replace { if_range.etag == etag } => { if_range.etag == parsed_etag.value }
+                replace { if_none_match.contains_weak(etag) } => { if_none_match.contains_weak(parsed_etag.value) }
+            }
+        }
+    }
+}
+
+step "`If-Match: *` now matches each valid ETag of a response, because `contains` checks the `*` and `is_strong` does not. Before, `*` never matched, so `make_conditional` set the status `412` for a `GET` or `HEAD` request. Now it keeps the original status. The message does not name this change, and no test covers it." {
+    file "src/werkzeug/sansio/http.py" {
+        replace { if_match.is_strong(etag) } => { if_match.contains(parsed_etag.value) }
+    }
+}
+
+step "`SharedDataMiddleware` no longer uses `quote_etag`, and its `generate_etag` accepts a missing file name." {
+    step "The middleware puts the quotes around the generated ETag with an f-string. The header is the same for the built-in `generate_etag`. When an override returns a value with a double quote, the middleware sends it unchanged instead of raising `ValueError`." {
+        file "src/werkzeug/middleware/shared_data.py" {
+            remove { from ..http import quote_etag }
+            in stmt { if self.cache: } {
+                replace { quote_etag($value) } => { f'"{$value}"' }
+                comment "type: ignore" => ""
+            }
+        }
+    }
+    step "`generate_etag` accepts `None` as `real_filename` and then uses the checksum of empty bytes. Before, `os.fsencode` raised `TypeError` for `None`. The result for a `str` stays the same." {
+        file "src/werkzeug/middleware/shared_data.py" {
+            in fn generate_etag {
+                replace { real_filename: str } => { real_filename: str | None }
+                wrap { fn_str = os.fsencode(real_filename) } => {
+                    if real_filename is None:
+                        fn_str = b""
+                    else:
+                        …
+                }
+            }
+        }
+    }
+}
+
+step "The changelog of version 3.2.0 announces the rename, the class `ETag`, the property `Response.etag`, and the four deprecated functions and methods. It does not name the new results for empty values, double quotes, and `If-Match: *`." {
+    file "CHANGES.rst" changed {
+        insert "-   ``ETags`` has been renamed to ``ETagSet``. The old name is deprecated.\n-   Added the ``ETag`` structured header class. Added the ``Response.etag``\n    header property. ``Response.get_etag``, ``Response.set_etag``,\n    ``unquote_etag``, and ``quote_etag`` are deprecated.\n" before "-   ``redirect`` returns a ``303`` status code by default instead of ``302``.\n"
+    }
+}

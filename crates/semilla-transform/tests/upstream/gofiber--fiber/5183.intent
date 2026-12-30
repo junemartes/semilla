@@ -1,0 +1,32 @@
+step "With prefork, `Listen` now returns an error for a `ListenerNetwork` that is not TCP, such as \"unix\" or \"udp\". The children cannot use such a network. Before, the master respawned them until it exceeded `PreforkRecoverThreshold`." {
+    step "The new error value says that `ListenerNetwork` must be a TCP network." {
+        file "prefork.go" {
+            add { "errors" }
+            add var errPreforkNetwork
+        }
+    }
+    step "Only \"tcp\", \"tcp4\", \"tcp6\" and the empty string pass. Other values return the new error with the quoted value, before any child starts and before the `OnFork` and `OnListen` hooks run." {
+        file "prefork.go" {
+            in fn prefork {
+                add { switch cfg.ListenerNetwork { … } }
+            }
+        }
+    }
+}
+
+step "The new test checks the rejected networks and the accepted TCP networks with dummy prefork children." {
+    step "For \"unix\" and \"udp\", `Listen` must return `errPreforkNetwork` with the network name, and no `OnFork` or `OnListen` hook may run. For \"tcp\", \"tcp4\" and \"tcp6\", it must still start children and end with `prefork.ErrOverRecovery`." {
+        file "prefork_test.go" {
+            add fn Test_App_Prefork_UnsupportedNetwork
+        }
+    }
+}
+
+step "The `ListenerNetwork` field comment and the API docs now say that `Listen` returns an error for \"unix\". Both sentences follow the prefork warning and do not name other non-TCP values." {
+    file "listen.go" {
+        text "can be chosen." => "can be chosen. Listen returns an error for \"unix\"."
+    }
+    file "docs/api/fiber.md" changed {
+        insert " `Listen` returns an error for \"unix\"." after "only \"tcp4\" and \"tcp6\" can be chosen."
+    }
+}

@@ -1,0 +1,253 @@
+step "Give callers a public numeric code for each error, next to its text. `enum json_error_code` has 18 values, from `json_error_unknown` (0) to `json_error_index_out_of_range`. `json_error_code(&error)` returns the last byte of `error.text`. The size and the fields of `json_error_t` stay the same. The function returns a `char` as an enum without a cast, so C++ code that includes `jansson.h` no longer compiles." {
+    file "src/jansson.h" {
+        add enum json_error_code after { typedef struct json_error_t { … } json_error_t; }
+        add fn json_error_code after { typedef struct json_error_t { … } json_error_t; }
+    }
+}
+
+step "Store the error code in the last byte of `json_error_t.text`." {
+    step "`jsonp_error_set` and `jsonp_error_vset` take a new `code` parameter before `msg`. `jsonp_error_set` passes its code on to `jsonp_error_vset`." {
+        file "src/error.c", "src/jansson_private.h" {
+            rewrite { size_t position, const char *msg } => { size_t position, enum json_error_code code, const char *msg }
+        }
+        file "src/error.c" {
+            in fn jsonp_error_set {
+                replace { jsonp_error_vset(error, line, column, position, msg, ap) } => { jsonp_error_vset(error, line, column, position, code, msg, ap) }
+            }
+        }
+    }
+    step "`jsonp_error_vset` writes the code after the terminator of the text, so a message now holds at most 158 bytes, not 159. When the text is already set, the function still returns early, so the first error keeps its code. `jsonp_error_init` does not clear the code byte. When a call sets no text, `json_error_code` returns whatever that byte held before." {
+        file "src/error.c" {
+            in fn jsonp_error_vset {
+                replace { vsnprintf(error->text, JSON_ERROR_TEXT_LENGTH, msg, ap) } => { vsnprintf(error->text, JSON_ERROR_TEXT_LENGTH - 1, msg, ap) }
+                replace { error->text[JSON_ERROR_TEXT_LENGTH - 1] = '\0'; } => {
+                    error->text[JSON_ERROR_TEXT_LENGTH - 2] = '\0';
+                    error->text[JSON_ERROR_TEXT_LENGTH - 1] = code;
+                }
+            }
+        }
+    }
+}
+
+step "Each error that the decoder reports now carries a code. Apart from the 158-byte limit, the message texts and the positions stay the same. The decoder never reports `json_error_out_of_memory`: a failed allocation for a string value gives \"invalid token\" with `json_error_invalid_syntax`." {
+    step "The local helper `error_set` takes the code before the message and passes it to `jsonp_error_set`." {
+        file "src/load.c" {
+            in fn error_set {
+                add { enum json_error_code code } after { const lex_t *lex }
+                replace { jsonp_error_set(error, line, col, pos, "%s", result) } => { jsonp_error_set(error, line, col, pos, code, "%s", result) }
+            }
+        }
+    }
+    step "Input bytes that are not valid UTF-8 give `json_error_invalid_utf8`. End of input inside a string gives `json_error_premature_end_of_input`, except directly in an escape, which gives `json_error_invalid_syntax`." {
+        file "src/load.c" {
+            in fn stream_get {
+                replace { error_set(error, stream_to_lex(stream), "unable to decode byte 0x%x", c) } => { error_set(error, stream_to_lex(stream), json_error_invalid_utf8, "unable to decode byte 0x%x", c) }
+            }
+            in fn lex_scan_string {
+                replace { error_set(error, lex, "premature end of input") } => { error_set(error, lex, json_error_premature_end_of_input, "premature end of input") }
+            }
+        }
+    }
+    step "The other string errors give `json_error_invalid_syntax`: a raw newline or control character, a bad escape, and a bad or unpaired surrogate." {
+        file "src/load.c" {
+            in fn lex_scan_string {
+                rewrite { error_set(error, lex, $..message) } => { error_set(error, lex, json_error_invalid_syntax, $..message) } where $message != { "premature end of input" }
+            }
+        }
+    }
+    step "An integer or a real number that does not fit its C type gives `json_error_numeric_overflow`." {
+        file "src/load.c" {
+            in fn lex_scan_number {
+                rewrite { error_set(error, lex, $message) } => { error_set(error, lex, json_error_numeric_overflow, $message) }
+            }
+        }
+    }
+    step "A wrong or missing token gives `json_error_invalid_syntax`. This includes input that ends outside a string: `[1` gives \"']' expected\" with this code, not `json_error_premature_end_of_input`." {
+        file "src/load.c" {
+            rewrite { error_set(error, lex, $message) } => { error_set(error, lex, json_error_invalid_syntax, $message) } where $message in { "string or '}' expected", "':' expected", "'}' expected", "']' expected", "invalid token", "unexpected token", "'[' or '{' expected" }
+        }
+    }
+    step "The limits on object keys have their own codes." {
+        file "src/load.c" {
+            in fn parse_object {
+                step "A key with a NUL byte gives `json_error_null_byte_in_key`." {
+                    replace { error_set(error, lex, "NUL byte in object key not supported") } => { error_set(error, lex, json_error_null_byte_in_key, "NUL byte in object key not supported") }
+                }
+                step "A repeated key under `JSON_REJECT_DUPLICATES` gives `json_error_duplicate_key`." {
+                    replace { error_set(error, lex, "duplicate object key") } => { error_set(error, lex, json_error_duplicate_key, "duplicate object key") }
+                }
+            }
+        }
+    }
+    step "Nesting deeper than `JSON_PARSER_MAX_DEPTH` gives `json_error_stack_overflow`. A string value with `\\u0000` gives `json_error_null_character` when `JSON_ALLOW_NUL` is not set. Text after the JSON value gives `json_error_end_of_input_expected`, unless `JSON_DISABLE_EOF_CHECK` is set." {
+        file "src/load.c" {
+            in fn parse_value {
+                replace { error_set(error, lex, "maximum parsing depth reached") } => { error_set(error, lex, json_error_stack_overflow, "maximum parsing depth reached") }
+                replace { error_set(error, lex, "\\u0000 is not allowed without JSON_ALLOW_NUL") } => { error_set(error, lex, json_error_null_character, "\\u0000 is not allowed without JSON_ALLOW_NUL") }
+            }
+            in fn parse_json {
+                replace { error_set(error, lex, "end of file expected") } => { error_set(error, lex, json_error_end_of_input_expected, "end of file expected") }
+            }
+        }
+    }
+    step "The six public load functions give `json_error_invalid_argument` for a `NULL` input, path, or callback, or a negative file descriptor. `json_load_file` gives `json_error_cannot_open_file` when `fopen` fails, whatever the cause in `errno`." {
+        file "src/load.c" {
+            rewrite { error_set(error, NULL, "wrong arguments") } => { error_set(error, NULL, json_error_invalid_argument, "wrong arguments") }
+            in fn json_load_file {
+                replace { error_set(error, NULL, "unable to open %s: %s", $..values) } => { error_set(error, NULL, json_error_cannot_open_file, "unable to open %s: %s", $..values) }
+            }
+        }
+    }
+}
+
+step "Each error that the pack and unpack functions report now carries a code. Apart from the 158-byte limit, the message texts, the sources, and the positions stay the same." {
+    step "The local helper `set_error` takes the code before the format and passes it to `jsonp_error_vset`." {
+        file "src/pack_unpack.c" {
+            in fn set_error {
+                add { enum json_error_code code } after { const char *source }
+                replace { jsonp_error_vset($..place, fmt, ap) } => { jsonp_error_vset($..place, code, fmt, ap) }
+            }
+        }
+    }
+    step "Each error in the content of the format string gives `json_error_invalid_format`: a wrong character, an early end, or extra text. A `NULL` or empty format string gives `json_error_invalid_argument`." {
+        file "src/pack_unpack.c" {
+            rewrite { set_error($scanner, "<format>", $..message) } => { set_error($scanner, "<format>", json_error_invalid_format, $..message) }
+            rewrite { jsonp_error_set(error, -1, -1, 0, "NULL or empty format string") } => { jsonp_error_set(error, -1, -1, 0, json_error_invalid_argument, "NULL or empty format string") }
+        }
+    }
+    step "The errors with the source `<internal>` give `json_error_out_of_memory`. They cover a failed buffer or key set, and a failed insertion into the packed object or array." {
+        file "src/pack_unpack.c" {
+            rewrite { set_error(s, "<internal>", $..message) } => { set_error(s, "<internal>", json_error_out_of_memory, $..message) }
+        }
+    }
+    step "A `NULL` string, key, or string target pointer gives `json_error_null_value`, and so does a `NULL` root of an unpack. A `NULL` string for `s?`, or for `s*` in an object or array, sets this code although the pack succeeds. A packed string or key that is not valid UTF-8 gives `json_error_invalid_utf8`." {
+        file "src/pack_unpack.c" {
+            rewrite { set_error(s, "<args>", $message) } => { set_error(s, "<args>", json_error_null_value, $message) }
+            replace { jsonp_error_set(error, -1, -1, 0, "NULL root value") } => { jsonp_error_set(error, -1, -1, 0, json_error_null_value, "NULL root value") }
+            rewrite { set_error(s, "<args>", "Invalid UTF-8 %s", purpose) } => { set_error(s, "<args>", json_error_invalid_utf8, "Invalid UTF-8 %s", purpose) }
+        }
+    }
+    step "An unpacked value with a type that the format does not allow gives `json_error_wrong_type`." {
+        file "src/pack_unpack.c" {
+            in fn unpack {
+                rewrite { set_error(s, "<validation>", $..message) } => { set_error(s, "<validation>", json_error_wrong_type, $..message) }
+            }
+            in fn unpack_array {
+                replace { set_error(s, "<validation>", $..message) } => { set_error(s, "<validation>", json_error_wrong_type, $..message) } where $message == { "Expected array, got %s", type_name(root) }
+            }
+            in fn unpack_object {
+                replace { set_error(s, "<validation>", $..message) } => { set_error(s, "<validation>", json_error_wrong_type, $..message) } where $message == { "Expected object, got %s", type_name(root) }
+            }
+        }
+    }
+    step "A missing key that is not optional gives `json_error_item_not_found`. An array that is too short for the format gives `json_error_index_out_of_range`." {
+        file "src/pack_unpack.c" {
+            replace { set_error(s, "<validation>", "Object item not found: %s", key) } => { set_error(s, "<validation>", json_error_item_not_found, "Object item not found: %s", key) }
+            replace { set_error(s, "<validation>", "Array index %lu out of range", $..index) } => { set_error(s, "<validation>", json_error_index_out_of_range, "Array index %lu out of range", $..index) }
+        }
+    }
+    step "Items that a strict unpack leaves over give `json_error_end_of_input_expected`. The decoder uses the same code for text after a JSON value." {
+        file "src/pack_unpack.c" {
+            in fn unpack_object {
+                replace { set_error(s, "<validation>", $..message) } => {
+                    set_error(s, "<validation>", json_error_end_of_input_expected,
+                              $..message)
+                } where $message == { "%li object item(s) left unpacked: %s", unpacked, strbuffer_value(&unrecognized_keys) }
+            }
+            in fn unpack_array {
+                replace { set_error(s, "<validation>", "%li array item(s) left unpacked", diff) } => { set_error(s, "<validation>", json_error_end_of_input_expected, "%li array item(s) left unpacked", diff) }
+            }
+        }
+    }
+}
+
+step "The API tests check the code of an error together with its text, source, and position." {
+    step "`check_error` and `check_errors` take the expected code as a new first argument. `check_errors` compares it before the text. On a difference it prints both codes and exits with status 1." {
+        file "test/suites/api/util.h" {
+            in macro check_errors {
+                replace { (texts_, num_, source_, line_, column_, position_) } => { (code_, texts_, num_, source_, line_, column_, position_) }
+                add { if(json_error_code(&error) != code_) { … } } before { for(i_ = 0; i_ < num_; i_++) { … } }
+            }
+            in macro check_error {
+                replace { (text_, source_, line_, column_, position_) } => { (code_, text_, source_, line_, column_, position_) }
+                replace { check_errors(&text_, 1, source_, line_, column_, position_) } => { check_errors(code_, &text_, 1, source_, line_, column_, position_) }
+            }
+        }
+    }
+    step "Five existing load tests now also check the code of their error. One new test checks the code and the length of the text." {
+        file "test/suites/api/test_load.c" {
+            step "A path to a missing file and a very long file name must both give `json_error_cannot_open_file`." {
+                in fn file_not_found {
+                    add { if(json_error_code(&error) != json_error_cannot_open_file) fail("json_load_file returned an invalid error code"); }
+                }
+                in fn very_long_file_name {
+                    add { if(json_error_code(&error) != json_error_cannot_open_file) fail("error code was set incorrectly"); }
+                }
+            }
+            step "A duplicate key must give `json_error_duplicate_key`. Text after the JSON value must give `json_error_end_of_input_expected`. An integer that overflows as a real must give `json_error_numeric_overflow`." {
+                in fn reject_duplicates {
+                    replace { check_error("duplicate object key near '\"foo\"'", "<string>", 1, 16, 16) } => { check_error(json_error_duplicate_key, "duplicate object key near '\"foo\"'", "<string>", 1, 16, 16) }
+                }
+                in fn disable_eof_check {
+                    replace { check_error("end of file expected near 'garbage'", "<string>", 1, 18, 18) } => { check_error(json_error_end_of_input_expected, "end of file expected near 'garbage'", "<string>", 1, 18, 18) }
+                }
+                in fn decode_int_as_real {
+                    replace { json || strcmp(error.text, "real number overflow") != 0 } => { json || strcmp(error.text, "real number overflow") != 0 || json_error_code(&error) != json_error_numeric_overflow }
+                }
+            }
+            step "The new test `error_code` loads `[123] garbage`. It expects `NULL`, a text shorter than `JSON_ERROR_TEXT_LENGTH`, and `json_error_end_of_input_expected`." {
+                add fn error_code
+                in fn run_tests { add { error_code(); } }
+            }
+        }
+    }
+    step "The pack and unpack tests expect the code of each argument and format error." {
+        file "test/suites/api/test_pack.c", "test/suites/api/test_unpack.c" {
+            step "An error in the content of the format string must give `json_error_invalid_format`. A `NULL` format string must give `json_error_invalid_argument`." {
+                rewrite { check_error($message, "<format>", $..place) } => { check_error(json_error_invalid_format, $message, "<format>", $..place) } where $message != { "NULL or empty format string" }
+                rewrite { check_error("NULL or empty format string", $..place) } => { check_error(json_error_invalid_argument, "NULL or empty format string", $..place) }
+            }
+            step "A `NULL` string or key must give `json_error_null_value`." {
+                rewrite { check_error($message, "<args>", $..place) } => { check_error(json_error_null_value, $message, "<args>", $..place) } where $message in { "NULL string argument", "NULL object key" }
+            }
+        }
+        step "Invalid UTF-8 in a packed key or string must give `json_error_invalid_utf8`." {
+            file "test/suites/api/test_pack.c" {
+                rewrite { check_error($message, "<args>", $..place) } => { check_error(json_error_invalid_utf8, $message, "<args>", $..place) } where $message in { "Invalid UTF-8 object key", "Invalid UTF-8 string" }
+            }
+        }
+        step "A `NULL` root must give `json_error_null_value`." {
+            file "test/suites/api/test_unpack.c" {
+                replace { check_error("NULL root value", $..place) } => { check_error(json_error_null_value, "NULL root value", $..place) }
+            }
+        }
+    }
+    step "The unpack tests expect the code of each validation error." {
+        file "test/suites/api/test_unpack.c" {
+            step "A value of the wrong type must give `json_error_wrong_type`." {
+                rewrite { check_error($message, "<validation>", 1, 1, 1) } => { check_error(json_error_wrong_type, $message, "<validation>", 1, 1, 1) }
+            }
+            step "Index 1 of a one-item array must give `json_error_index_out_of_range`. The missing key `baz` must give `json_error_item_not_found`." {
+                replace { check_error("Array index 1 out of range", $..place) } => { check_error(json_error_index_out_of_range, "Array index 1 out of range", $..place) }
+                replace { check_error("Object item not found: baz", $..place) } => { check_error(json_error_item_not_found, "Object item not found: baz", $..place) }
+            }
+            step "Array or object items left over in strict mode must give `json_error_end_of_input_expected`." {
+                rewrite { check_error($message, "<validation>", $..place) } => { check_error(json_error_end_of_input_expected, $message, "<validation>", $..place) } where $message in { "1 array item(s) left unpacked", "1 object item(s) left unpacked: baz" }
+                replace { check_errors(possible_errors, $..place) } => { check_errors(json_error_end_of_input_expected, possible_errors, $..place) }
+            }
+        }
+    }
+}
+
+step "Document the error codes in the API reference." {
+    step "The text of `json_error_t.text` now says that its last byte holds a numeric code, which `json_error_code()` reads." {
+        file "doc/apiref.rst" changed {
+            insert "      The last byte of this array contains a numeric error code.  Use\n      :func:`json_error_code()` to extract this code.\n\n" before "   .. member:: char source[]\n"
+        }
+    }
+    step "A new section describes each value of `enum json_error_code` and the function `json_error_code()`. `json_error_unknown` is documented for a structure without an error, but no code writes it there. `json_error_premature_end_of_input` is documented for any JSON value, but the decoder gives it only inside a string." {
+        file "doc/apiref.rst" changed {
+            insert ".. type:: enum json_error_code\n\n   An enumeration containing numeric error codes.  The following errors are\n   currently defined:\n\n   ``json_error_unknown``\n\n       Unknown error.  This should only be returned for non-errorneous\n       :type:`json_error_t` structures.\n\n   ``json_error_out_of_memory``\n\n       The library couldn’t allocate any heap memory.\n\n   ``json_error_stack_overflow``\n\n       Nesting too deep.\n\n   ``json_error_cannot_open_file``\n\n       Couldn’t open input file.\n\n   ``json_error_invalid_argument``\n\n       A function argument was invalid.\n\n   ``json_error_invalid_utf8``\n\n       The input string isn’t valid UTF-8.\n\n   ``json_error_premature_end_of_input``\n\n       The input ended in the middle of a JSON value.\n\n   ``json_error_end_of_input_expected``\n\n       There was some text after the end of a JSON value.  See the\n       ``JSON_DISABLE_EOF_CHECK`` flag.\n\n   ``json_error_invalid_syntax``\n\n       JSON syntax error.\n\n   ``json_error_invalid_format``\n\n       Invalid format string for packing or unpacking.\n\n   ``json_error_wrong_type``\n\n       When packing or unpacking, the actual type of a value differed from the\n       one specified in the format string.\n\n   ``json_error_null_character``\n\n       A null character was detected in a JSON string.  See the\n       ``JSON_ALLOW_NUL`` flag.\n\n   ``json_error_null_value``\n\n       When packing or unpacking, some key or value was ``NULL``.\n\n   ``json_error_null_byte_in_key``\n\n       An object key would contain a null byte.  Jansson can’t represent such\n       keys; see :ref:`rfc-conformance`.\n\n   ``json_error_duplicate_key``\n\n       Duplicate key in object.  See the ``JSON_REJECT_DUPLICATES`` flag.\n\n   ``json_error_numeric_overflow``\n\n       When converting a JSON number to a C numeric type, a numeric overflow\n       was detected.\n\n   ``json_error_item_not_found``\n\n       Key in object not found.\n\n   ``json_error_index_out_of_range``\n\n       Array index is out of range.\n\n.. function:: enum json_error_code json_error_code(const json_error_t *error)\n\n   Returns the error code embedded in ``error->text``.\n\n" after "in which case no error information is returned to the caller.\n\n"
+        }
+    }
+}

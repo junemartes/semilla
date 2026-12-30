@@ -1,0 +1,48 @@
+step "The console writer now shows timestamps in the local time zone of the process. The pull request says the console is for developers, so local time is best." {
+    step "A string timestamp that parses with `TimeFieldFormat` is converted to local time before formatting. Before, the output kept the zone of the parsed value. A value with no zone parses as UTC, so its displayed clock time can now shift. A string that does not parse is still shown unchanged." {
+        file "console.go" {
+            in fn consoleDefaultFormatTimestamp {
+                in arm { string } { replace { ts.Format(timeFormat) } => { ts.Local().Format(timeFormat) } }            }
+        }
+    }
+    step "A numeric Unix timestamp, in seconds, milliseconds or microseconds, is now formatted in local time. Before, it was formatted in UTC." {
+        file "console.go" {
+            in fn consoleDefaultFormatTimestamp {
+                replace { time.Unix(sec, nsec).UTC() } => { time.Unix(sec, nsec) }
+            }
+        }
+    }
+}
+step "The console tests now build the expected timestamp from a local time value, so they do not assume that the machine uses UTC. On a machine whose local zone is UTC, these expectations cannot detect a missing local conversion." {
+    step "The default-format tests still send epoch 0 as a UTC RFC3339 string. They now expect that instant in local `time.Kitchen` form instead of the fixed `12:00AM`." {
+        file "console_test.go" {
+            in fn TestConsoleWriter {
+                rewrite { d := time.Unix(0, 0).UTC().Format(time.RFC3339) } => { ts := time.Unix(0, 0)
+                    d := ts.UTC().Format(time.RFC3339) }
+                rewrite { "12:00AM DBG Foobar foo=bar\n" } => { ts.Format(time.Kitchen) + " DBG Foobar foo=bar\n" }
+                replace { "12:00AM ERR Foobar error=Error aaa=bbb\n" } => { ts.Format(time.Kitchen) + " ERR Foobar error=Error aaa=bbb\n" }
+                replace { "12:00AM DBG foo/bar.go > Foobar foo=bar\n" } => { ts.Format(time.Kitchen) + " DBG foo/bar.go > Foobar foo=bar\n" }
+            }
+        }
+    }
+    step "The Unix seconds, milliseconds and microseconds input tests now expect the local form of each instant. Before, they expected fixed UTC clock strings." {
+        file "console_test.go" {
+            in fn TestConsoleWriter {
+                replace { "Jan  1 00:20:34.000 DBG Foobar foo=bar\n" } => { time.Unix(1234, 0).Format(time.StampMilli) + " DBG Foobar foo=bar\n" }
+                replace { "Jan  1 00:20:34.567 DBG Foobar foo=bar\n" } => { time.Unix(1234, 567000000).Format(time.StampMilli) + " DBG Foobar foo=bar\n" }
+                replace { "Jan  1 00:20:34.567891 DBG Foobar foo=bar\n" } => { time.Unix(1234, 567891000).Format(time.StampMicro) + " DBG Foobar foo=bar\n" }
+            }
+        }
+    }
+    step "The custom `TimeFormat` test now expects epoch 0 as local RFC3339 text, including the local offset. Before, it expected `1970-01-01T00:00:00Z`." {
+        file "console_test.go" {
+            in fn TestConsoleWriterConfiguration {
+                in stmt { t.Run("Sets TimeFormat", …) } {
+                    replace { d := time.Unix(0, 0).UTC().Format(time.RFC3339) } => { ts := time.Unix(0, 0)
+                        d := ts.UTC().Format(time.RFC3339) }
+                    replace { "1970-01-01T00:00:00Z INF Foobar\n" } => { ts.Format(time.RFC3339) + " INF Foobar\n" }
+                }
+            }
+        }
+    }
+}

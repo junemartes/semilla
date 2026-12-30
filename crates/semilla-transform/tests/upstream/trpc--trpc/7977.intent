@@ -1,0 +1,353 @@
+step "The hover popups of the docs show JSDoc. Before, the renderer had `jsdoc: false`, so a popup showed only the type." {
+    step "A hover keeps only a short part of its JSDoc, so that a long comment does not make a large popup." {
+        file "www/build/popup-docs.ts" {
+            step "`conciseDocs` keeps the text before the first blank line and only the tags in `shownTags`. It drops other tags, such as `@example` and `@since`. It leaves out `docs` when the text is blank, and `tags` when no shown tag remains." {
+                add const shownTags
+                add fn conciseDocs
+            }
+            step "`withConciseDocs` applies `conciseDocs` before the `nodeStaticInfo` method of a renderer runs. It passes the other methods through, so it does not shorten the docs that `nodeQuery` gets for a `^?` type." {
+                add type NodeHover
+                add fn withConciseDocs
+            }
+        }
+    }
+    step "The JSDoc text goes through a remark pipeline with GitHub markdown and becomes `hast` nodes for Shiki." {
+        add file "www/build/popup-docs.ts"
+        file "www/build/popup-docs.ts" {
+            step "`inlineLinks` rewrites `{@link}`, `{@linkcode}`, and `{@linkplain}` before the parse. An `http` or `https` target becomes a markdown link, and each other target becomes inline code. The label is the link text, or the target when there is no text. A line break between the tag and punctuation goes away, because it would show as a space." {
+                add fn inlineLinks
+            }
+            step "`renderPopupMarkdown` returns the rendered elements and text. `popupContent` drops each other node type, such as a comment." {
+                add type RenderedNode
+                add fn popupContent
+                add fn renderPopupMarkdown
+            }
+            step "`renderPopupMarkdownInline` renders the value of a tag without its paragraph element. For `@param`, the name becomes code and a dash separates it from the description. A `@param` with no description gets no code format. A value that is only a URL becomes a link whose text has no scheme." {
+                add fn renderPopupMarkdownInline
+            }
+        }
+    }
+    step "The Twoslash transformer uses the new functions for each compiled block." {
+        file "www/build/markdown.ts" {
+            step "The renderer no longer gets `jsdoc: false`. It gets the two markdown functions, and `withConciseDocs` wraps it inside `reusingPopups`. The highlight cache for popup types stays in use." {
+                add { import { renderPopupMarkdown, renderPopupMarkdownInline, withConciseDocs } from './popup-docs.ts'; }
+                in const twoslashTransformer {
+                    replace { rendererRich({ jsdoc: false, queryRendering: 'line' }) } => {
+                        withConciseDocs(
+                            rendererRich({
+                                queryRendering: 'line',
+                                renderMarkdown: renderPopupMarkdown,
+                                renderMarkdownInline: renderPopupMarkdownInline,
+                            }),
+                        )
+                    }
+                }
+            }
+            step "The comment of the transformer now names the first paragraph of the JSDoc. It does not name the tags that a popup also shows." {
+                text "its type, `// ^?` pins a type under the line, and `// @errors: 2345` shows" => "its type and the first paragraph of its JSDoc, `// ^?` pins a type under the line, and `// @errors: 2345` shows"
+            }
+        }
+    }
+    step "The styles format the JSDoc part of a popup." {
+        step "The docs text gets a size of 0.8125rem and a line height of 1.5." {
+            file "www/src/styles.css" changed {
+                insert "/* A hover's JSDoc: its first paragraph, then `@param`, `@returns`, `@see`
+   and `@deprecated`, as markdown (`build/popup-docs.ts`). */
+" before ".twoslash .twoslash-popup-docs {"
+                insert "  font-size: 0.8125rem;
+  line-height: 1.5;
+" after ".twoslash .twoslash-popup-docs {\n  max-width: 36rem;\n"
+            }
+        }
+        step "New rules set the color of the docs, the space between paragraphs, and the look of inline code, links, and tag names. A long link can break at any character." {
+            file "www/src/styles.css" changed {
+                insert ".code-block .shiki .twoslash-popup-docs,
+.code-block .shiki .twoslash-popup-docs span {
+  color: var(--twoslash-docs-color);
+}
+
+.twoslash .twoslash-popup-docs p {
+  margin: 0;
+}
+
+.twoslash .twoslash-popup-docs p + p {
+  margin-top: 0.5em;
+}
+
+.twoslash .twoslash-popup-docs code {
+  border-radius: 0.25rem;
+  background: var(--muted);
+  padding: 0.05em 0.3em;
+  color: var(--popover-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
+
+.twoslash .twoslash-popup-docs code::before,
+.twoslash .twoslash-popup-docs code::after {
+  content: none;
+}
+
+.code-block .shiki .twoslash-popup-docs a {
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+.twoslash .twoslash-popup-docs-tags {
+  gap: 0.25em;
+}
+
+.code-block .shiki .twoslash-popup-docs-tag-name {
+  color: var(--popover-foreground);
+  font-size: 0.875em;
+  font-weight: 600;
+}
+
+" before ".twoslash .twoslash-error-line {"
+            }
+        }
+    }
+    step "New tests fix the JSDoc output." {
+        add file "www/build/popup-docs.test.ts"
+        file "www/build/popup-docs.test.ts" {
+            step "The tests of `conciseDocs` give two paragraphs and four tags, and expect the first paragraph with only `@param` and `@see`. Blank docs with only an `@example` must give no `docs` and no `tags`." {
+                add { describe('conciseDocs', …); }
+            }
+            step "The tests of `renderPopupMarkdown` check the HTML of inline code and of `{@link}` with a name and with a URL. One test expects no space between a link and the full stop on the next line." {
+                add { describe('renderPopupMarkdown', …); }
+            }
+            step "The tests of `renderPopupMarkdownInline` check the code format of a `@param` name and the link text of a bare `@see` URL." {
+                add { describe('renderPopupMarkdownInline', …); }
+            }
+        }
+    }
+}
+
+step "The underline of the names in a Twoslash block becomes fainter, at 35% of the text color. The name with `data-open`, whose popup is open, gets a full-color underline and a faint background tint." {
+    file "www/src/styles.css" changed {
+        insert "/* Hovering a block marks its names faintly; the open one stands out. */
+.twoslash {
+  --twoslash-underline-color: color-mix(
+    in oklch,
+    currentColor 35%,
+    transparent
+  );
+}
+
+.twoslash .twoslash-hover:not(.twoslash-query-persisted) {
+  border-radius: 2px;
+  transition:
+    border-color 0.3s,
+    background-color 0.15s;
+}
+
+.twoslash .twoslash-hover[data-open] {
+  border-bottom-color: currentColor;
+  background-color: color-mix(in oklch, var(--foreground) 9%, transparent);
+}
+
+" before "/* A `^?` type ties the hover popup's z-index"
+    }
+}
+
+step "A script now opens and closes the hover popups in `DocBody`. Before, a popup showed only while CSS `:hover` matched its name. A popup now stays open while the pointer is in it, so a reader can scroll, select, and copy a long type." {
+    step "The new module `twoslash-hovers.ts` holds the popup logic." {
+        add file "www/src/twoslash-hovers.ts"
+        file "www/src/twoslash-hovers.ts" {
+            step "Three exported delays control the pointer. A popup opens after a rest of 150 ms on a name, or 80 ms while another popup is open. An unpinned popup closes 250 ms after the pointer leaves it and its name. The comment at the top of the module lists these rules." {
+                add {
+/**
+ * Twoslash's hover popups, opened and closed here instead of by CSS
+ * `:hover`, so a reader can use them:
+ *
+ * - A popup opens after a short pause on a name, so sweeping the pointer
+ *   across a block doesn't flash a popup for every name it crosses. While
+ *   one is open, the next name's opens sooner.
+ * - It stays open while the pointer moves into it, so a long type can be
+ *   scrolled, selected and copied, and closes a moment after the pointer
+ *   leaves both the name and the popup.
+ * - Clicking or tapping a name pins its popup until Escape, a click
+ *   elsewhere, or another click on the name. Taps are how touch screens
+ *   open popups at all.
+ *
+ * The open name has `data-open` (and `data-pinned` when pinned). The root
+ * has `data-twoslash-hovers` while this runs, which turns off the CSS
+ * `:hover` popups the prerendered page uses before it hydrates.
+ */
+
+/** How long the pointer rests on a name before its popup opens. */
+export const openDelay = 150;
+                }
+                add const switchDelay
+                add const closeDelay
+            }
+            step "`installTwoslashHovers` runs the popups under one root element. The pointer handlers cancel a pending open when the pointer leaves the name early. They cancel a pending close when the pointer comes back to the name or enters its popup. They ignore touch events." {
+                step "A click or a tap on a name pins its popup. Escape, a click elsewhere, or a second click on the name closes it. A click on a name does nothing while text is selected. A pin does not stop a switch: a rest of 80 ms on another name still replaces the pinned popup." {
+                    step "The function moves the open popup with its name on scroll and resize, but not when the popup itself scrolls. It returns a cleanup that closes the popup and removes the root attribute and all listeners." {
+                        add {
+                            export function installTwoslashHovers(…) {
+                                …
+                                document.addEventListener('keydown', onKeyDown);
+                                $..listen
+                                return () => {
+                                    …
+                                    document.removeEventListener('keydown', onKeyDown);
+                                    $..unlisten
+                                };
+                            }
+                        } {
+                            step "The scroll and resize listeners come from `followPopups`. Their options stay the same." {
+                                file "www/src/components/doc-body.tsx" {
+                                    in fn followPopups {
+                                        move {
+                                            document.addEventListener('scroll', follow, { capture: true, passive: true });
+                                            window.addEventListener('resize', follow, { passive: true });
+                                        } to $listen
+                                        move {
+                                            document.removeEventListener('scroll', follow, { capture: true });
+                                            window.removeEventListener('resize', follow);
+                                        } to $unlisten
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            step "`hoverSelector` holds the selector that `placePopup` used before. It leaves out the names whose type a `^?` query pins." {
+                add const hoverSelector
+            }
+            step "`isNode` guards the event targets that the module passes to `contains`." {
+                add fn isNode
+            }
+        }
+        step "The module gets its own copy of the `isElement` guard. `DocBody` keeps the original." {
+            copy fn isElement in file "www/src/components/doc-body.tsx" to isElement in file "www/src/twoslash-hovers.ts"
+        }
+    }
+    step "`placePopup` moves from `doc-body.tsx` to the new module and becomes an export. The choice between below and above the name stays the same." {
+        file "www/src/components/doc-body.tsx" {
+            move { function placePopup(…) { … } } to file "www/src/twoslash-hovers.ts" {
+                step "It takes the name element instead of an event target, so the caller must find the name. The query for the popup element is now in `popupOf`." {
+                    replace { function placePopup(target: EventTarget | null) } => { export function placePopup(hover: Element) }
+                    replace {
+                        const hover = isElement(target)
+                            ? target.closest('.twoslash-hover:not(.twoslash-query-persisted)')
+                            : null;
+                        const popup = hover?.querySelector<HTMLElement>(':scope > .twoslash-popup-container');
+                    } => {
+                        const popup = popupOf(hover);
+                    }
+                    replace { !hover || !popup } => { !popup }
+                }
+                step "The gap between the name and the popup shrinks from 6 to 2 pixels, so that the pointer crosses no other name on its way in." {
+                    replace { const gap = 6; } => {
+                        // Small enough that the pointer crosses no other name on its way in.
+                        const gap = 2;
+                    }
+                }
+                step "The function restores the scroll position of the popup after the measurement. Without this, clearing the max height scrolls a long type back to its top." {
+                    add { const scrollTop = popup.scrollTop; } before { popup.style.maxHeight = ''; }
+                    add { popup.scrollTop = scrollTop; } after { popup.style.top = …; }
+                }
+                step "The comments now say that the function places a popup, and that a pinned popup stays open while its name scrolls away." {
+                    doc fn placePopup
+                    comment "A tap leaves the name hovered" => "// A pinned popup stays open while its name scrolls away."
+                }
+            }
+        }
+        file "www/src/twoslash-hovers.ts" { add fn popupOf }
+    }
+    step "`DocBody` calls `installTwoslashHovers` on its root element from its `ref` callback, and React runs the returned cleanup." {
+        file "www/src/components/doc-body.tsx" {
+            step "The call takes the place of `followPopups`, which moved the popup of the name under `:hover` on scroll and resize." {
+                add { import { installTwoslashHovers } from '~/twoslash-hovers.ts'; }
+                replace { return followPopups(element); } => { return installTwoslashHovers(element); }
+                remove fn followPopups
+            }
+            step "The pointer handler of `DocBody` no longer places a popup. The script places a popup when it opens it." {
+                remove { placePopup(event.target); }
+            }
+        }
+    }
+    step "The styles follow the attributes that the script sets." {
+        step "Under a root with `data-twoslash-hovers`, a hover popup shows only when its name has `data-open`. A prerendered page has no such attribute before it hydrates, so CSS `:hover` still opens its popups. The text of an open popup can be selected." {
+            file "www/src/styles.css" changed {
+                insert "/* Once `installTwoslashHovers` runs, it opens popups (`data-open`), not
+   `:hover`, so a popup stays while the pointer moves into it. */
+[data-twoslash-hovers]
+  .twoslash
+  .twoslash-hover:not(.twoslash-query-persisted):not([data-open])
+  .twoslash-popup-container {
+  opacity: 0;
+  pointer-events: none;
+}
+
+[data-twoslash-hovers]
+  .twoslash
+  .twoslash-hover[data-open]
+  .twoslash-popup-container {
+  opacity: 1;
+  pointer-events: auto;
+  user-select: text;
+  transition-duration: 0.1s;
+}
+
+" before "/* A `^?` type ties the hover popup's z-index"
+            }
+        }
+        step "A pinned popup has a stronger border." {
+            file "www/src/styles.css" changed {
+                insert "/* A pinned popup says so, with its border. */
+.twoslash .twoslash-hover[data-pinned] .twoslash-popup-container {
+  border-color: color-mix(in oklch, var(--foreground) 35%, var(--border));
+}
+
+" before "/* A `^?` type ties the hover popup's z-index"
+            }
+        }
+    }
+    step "New tests run the script in jsdom with fake timers, on a block with two names and a plain token." {
+        add file "www/src/twoslash-hovers.test.ts"
+        file "www/src/twoslash-hovers.test.ts" {
+            step "Two tests check the open delay. No popup is open 1 ms before `openDelay`, and none opens when the pointer leaves after half of it." {
+                add { test('a popup opens once the pointer rests on its name', …); }
+                add { test('sweeping across a name opens nothing', …); }
+            }
+            step "Two tests check the way into a popup. The popup stays open when the pointer crosses plain code for less than `closeDelay`, or another name for less than `switchDelay`." {
+                add { test('a popup stays open while the pointer moves into it', …); }
+                add { test('crossing another name on the way into a popup keeps the popup', …); }
+            }
+            step "Two tests check that a popup closes after `closeDelay`, and that another name takes over after `switchDelay`." {
+                add { test('a popup closes a moment after the pointer leaves it', …); }
+                add { test('resting on another name switches to its popup sooner', …); }
+            }
+            step "Three tests check the pin. A pinned popup survives the pointer leaving and a click inside it. Escape, a click outside the root, and a second click on the name close it. No test rests the pointer on another name while a popup is pinned." {
+                add { test('a click pins a popup until Escape', …); }
+                add { test('a pinned popup closes on a click elsewhere, or on its name', …); }
+                add { test('a click inside a popup keeps it open', …); }
+            }
+            step "One test checks that a scroll inside the popup does not place it again, but a scroll of the document does. The last test checks that cleanup closes the popup, removes the root attribute, and stops the click listener." {
+                add { test("scrolling inside a popup doesn't place it again", …); }
+                add { test('cleanup closes the popup and stops listening', …); }
+            }
+        }
+    }
+}
+
+step "A `pre` inside the type of a popup gets no margin and no padding, and it takes the font size of the popup. A type of several lines is such a `pre`, and it must not get the spacing of a code block." {
+    file "www/src/styles.css" changed {
+        insert "/* A type of several lines is a `pre` of its own, without a code block's
+   padding. */
+.code-block .twoslash-popup-code pre {
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
+  line-height: 1.5;
+}
+
+" before "/* A `^?` type ties the hover popup's z-index"
+    }
+}

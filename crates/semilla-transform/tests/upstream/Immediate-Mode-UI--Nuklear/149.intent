@@ -1,0 +1,7 @@
+step "The overview demo passed the float `100.0f` as the `int max` of the \"Int:\" property, and cl.exe warned about it. It now passes the integer `100`. The upper bound stays 100, so the property behaves as before." {
+    file "demo/overview.c" {
+        in fn overview {
+            replace { 100.0f } => { 100 }
+        }
+    }
+}

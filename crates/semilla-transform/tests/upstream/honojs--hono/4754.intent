@@ -1,0 +1,12 @@
+step "`verify` now gets the current time in seconds with `Math.floor`, not with `| 0`. The `| 0` form wrapped to a negative number from 2038-01-19 03:14:08 UTC, because it keeps only 32 signed bits. Then an expired token with a positive `exp` passed the expiry check. The `nbf` and `iat` checks also rejected each token with a positive value in that claim." {
+    file "src/utils/jwt/jwt.ts" {
+        in const verify {
+            replace { ($a) | 0 } => { Math.floor($a) }
+        }
+    }
+}
+step "A new test sets the fake clock to 2147483648 seconds and verifies an HS256 token that expired in 2025. It expects `JwtTokenExpired` and no payload. It restores the real timers only when both assertions pass." {
+    file "src/utils/jwt/jwt.test.ts" {
+        add { it('JwtTokenExpired after Y2038', …) }
+    }
+}

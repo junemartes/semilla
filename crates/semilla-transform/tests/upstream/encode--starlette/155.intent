@@ -1,0 +1,60 @@
+step "`Request` now always has a receive channel, which the new middleware passes to the wrapped app." {
+    step "Without a `receive` argument, `Request` now stores `empty_receive` instead of `None`. That function raises a `RuntimeError` with the same message that `stream()` raised before." {
+        file "starlette/requests.py" {
+            in use starlette.types { add { Message } after { Receive } }
+            add {
+                async def empty_receive() -> Message:
+                    $body
+            } {
+                move { raise RuntimeError("Receive channel has not been made available") } to $body
+            }
+            in fn __init__ in class Request {
+                replace { self._receive = receive } => { self._receive = empty_receive if receive is None else receive }
+            }
+        }
+    }
+    step "`stream()` drops its own `None` check, so the error now comes from the first receive call. The stream is already marked consumed then, so a second read raises \"Stream consumed\"." {
+        file "starlette/requests.py" {
+            in fn stream in class Request {
+                remove { if self._receive is None: … }
+            }
+        }
+    }
+    step "The new public property `Request.receive` returns the stored channel. It is `empty_receive`, not `None`, when the caller gave no channel." {
+        file "starlette/requests.py" {
+            in class Request { add fn receive }
+        }
+    }
+}
+
+step "The new `BaseHTTPMiddleware` lets a subclass handle HTTP as `dispatch(request, call_next)`, and passes other scope types to the app unchanged. `call_next` runs the app in a separate task and returns a `StreamingResponse` with its status, headers and body chunks. It raises the app's error, or `RuntimeError(\"No response returned.\")`, when the app ends before it sends a message. The body stream ends, and raises any app error, only after the app call and its background task end." {
+    // The base `dispatch` raises `NotImplementedError`.
+    // `call_next` gives the app a shallow copy of the scope and the raw receive channel. A body that `dispatch` already read is not sent to the app again.
+    // The queue has no size limit, so the app does not wait for the client. Body chunks can collect in memory.
+    // Each body message must have a `body` key, and the response start must have `headers`. A missing key raises `KeyError`.
+    add file "starlette/middleware/base.py"
+}
+
+step "A new test adds a `BaseHTTPMiddleware` subclass to a `Starlette` app. It checks that the subclass sets `Custom-Header` on `/`. It expects an exception from `/exc` and a `RuntimeError` from `/no-response`, which sends nothing. It checks that the `/ws` websocket still delivers its text." {
+    add file "tests/middleware/test_base.py"
+}
+
+step "The package version changes from 0.6.0 to 0.6.1." {
+    file "starlette/__init__.py" {
+        replace { __version__ = "0.6.0" } => { __version__ = "0.6.1" }
+    }
+}
+
+step "The release notes get a 0.6.1 section that announces `BaseHTTPMiddleware` with an example subclass." {
+    file "docs/release-notes.md" changed {
+        insert "## 0.6.1\n\nAdded support for `BaseHTTPMiddleware`, which provides a standard\nrequest/response interface over a regular ASGI middleware.\n\nThis means you can write ASGI middleware while still working at\na request/response level, rather than handling ASGI messages directly.\n\n```python\nfrom starlette.middleware.base import BaseHTTPMiddleware\n\n\nclass CustomMiddleware(BaseHTTPMiddleware):\n    async def dispatch(self, request, call_next):\n        response = await call_next(request)\n        response.headers['Custom-Header'] = 'Example'\n        return response\n```\n\n" before "## 0.6.0"
+    }
+}
+
+step "The 0.6.0 notes now name the version in \"The biggest change in 0.6\". Two headings drop their argument lists and become `request.url_for()` and `app.url_path_for()`." {
+    file "docs/release-notes.md" changed {
+        replace "change here is" => "change in 0.6 is"
+        replace "### request.url_for(name, **path_params)" => "### request.url_for()"
+        replace "### app.url_path_for(name, **path_params)" => "### app.url_path_for()"
+    }
+}

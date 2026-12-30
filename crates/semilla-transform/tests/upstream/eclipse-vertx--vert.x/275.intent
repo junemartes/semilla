@@ -1,0 +1,79 @@
+step "The compiler now finds classpath classes through the class loader that CompilingClassLoader receives. Before, the standard file manager alone supplied them. A verticle source can thus compile against classes that this loader shows as directory resources. JAR classes on the class path, which worked before, can now make compilation fail." {
+    step "CompilingClassLoader now passes its parent loader to MemoryFileManager, which builds a PackageHelper from it." {
+        file "vertx-lang/vertx-lang-java/src/main/java/org/vertx/java/deploy/impl/java/CompilingClassLoader.java" {
+            replace { new MemoryFileManager(standardFileManager) } => { new MemoryFileManager(loader, standardFileManager) }
+        }
+        file "vertx-lang/vertx-lang-java/src/main/java/org/vertx/java/deploy/impl/java/MemoryFileManager.java" {
+            replace { public MemoryFileManager(JavaFileManager fileManager) { super(fileManager); } } => { public MemoryFileManager(ClassLoader classLoader, JavaFileManager fileManager) { super(fileManager); helper = new PackageHelper(classLoader); } }
+            add { private final PackageHelper helper; }
+        }
+    }
+    step "For class files on CLASS_PATH, list now returns only what PackageHelper finds, and it ignores recurse. All other requests still go to the standard file manager." {
+        file "vertx-lang/vertx-lang-java/src/main/java/org/vertx/java/deploy/impl/java/MemoryFileManager.java" {
+            add fn list
+            add { import java.util.Set; }
+        }
+    }
+    step "PackageHelper lists the .class files directly in each directory resource of a package. It treats each other resource as a JAR and throws RuntimeException when that read fails. So a directory path with URL escapes, such as %20 for a space, fails. Each matching class in a JAR also causes this exception, because SimpleJavaFileObject rejects a jar: URI, which has no path." {
+        add file "vertx-lang/vertx-lang-java/src/main/java/org/vertx/java/deploy/impl/java/PackageHelper.java" unlike { import javax . tools . JavaFileObject }: "a new file needs its own import; no code moved"
+    }
+    step "CustomJavaFileObject holds the URI and binary name of a found class, and it reads the bytes from the URI. inferBinaryName returns that stored name for these objects and asks the standard file manager for all others." {
+        add file "vertx-lang/vertx-lang-java/src/main/java/org/vertx/java/deploy/impl/java/CustomJavaFileObject.java" unlike { import javax . tools . SimpleJavaFileObject }: "a new file needs its own import; no code moved"
+        file "vertx-lang/vertx-lang-java/src/main/java/org/vertx/java/deploy/impl/java/MemoryFileManager.java" {
+            add fn inferBinaryName
+        }
+    }
+}
+
+step "Compiler diagnostics now show at a higher log level. Before, each one went to debug. Now they go to info when compilation succeeds and to warn when it fails." {
+    file "vertx-lang/vertx-lang-java/src/main/java/org/vertx/java/deploy/impl/java/CompilingClassLoader.java" {
+        replace {
+            for (Diagnostic<?> d : diagnostics.getDiagnostics()) { log.debug(d); }
+            if (!valid) { $keep1 }
+        } => {
+            if (valid) {
+                for (Diagnostic<?> d : diagnostics.getDiagnostics()) { log.info(d); }
+            } else {
+                for (Diagnostic<?> d : diagnostics.getDiagnostics()) { log.warn(d); }
+                $keep1
+            }
+        }
+    }
+}
+
+step "The RuntimeException that the constructor throws for a caught exception now has the message \"Compilation failed\". It keeps that exception as its cause. Before, the message was the text of the cause." {
+    file "vertx-lang/vertx-lang-java/src/main/java/org/vertx/java/deploy/impl/java/CompilingClassLoader.java" {
+        replace { new RuntimeException(e) } => { new RuntimeException("Compilation failed", e) }
+    }
+}
+
+step "Wildcard imports of javax.tools replace the single imports, and two class comments lose trailing spaces. This does not change behavior." {
+    step "In CompilingClassLoader, one wildcard import replaces seven single imports. The nested import of JavaFileObject.Kind stays." {
+        file "vertx-lang/vertx-lang-java/src/main/java/org/vertx/java/deploy/impl/java/CompilingClassLoader.java" {
+            replace { import javax.tools.Diagnostic; } => { import javax.tools.*; }
+            remove { import javax.tools.DiagnosticCollector; }
+            remove { import javax.tools.JavaCompiler; }
+            remove { import javax.tools.JavaFileObject; }
+            remove { import javax.tools.StandardJavaFileManager; }
+            remove { import javax.tools.StandardLocation; }
+            remove { import javax.tools.ToolProvider; }
+        }
+    }
+    step "In MemoryFileManager, one wildcard import replaces five single imports. It also covers the new use of StandardLocation." {
+        file "vertx-lang/vertx-lang-java/src/main/java/org/vertx/java/deploy/impl/java/MemoryFileManager.java" {
+            replace { import javax.tools.FileObject; } => { import javax.tools.*; }
+            remove { import javax.tools.ForwardingJavaFileManager; }
+            remove { import javax.tools.JavaFileManager; }
+            remove { import javax.tools.JavaFileObject; }
+            remove { import javax.tools.SimpleJavaFileObject; }
+        }
+    }
+    step "The class comments of both classes lose trailing spaces only." {
+        file "vertx-lang/vertx-lang-java/src/main/java/org/vertx/java/deploy/impl/java/CompilingClassLoader.java" {
+            doc class CompilingClassLoader
+        }
+        file "vertx-lang/vertx-lang-java/src/main/java/org/vertx/java/deploy/impl/java/MemoryFileManager.java" {
+            doc class MemoryFileManager
+        }
+    }
+}

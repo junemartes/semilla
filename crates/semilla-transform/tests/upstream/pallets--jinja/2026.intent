@@ -1,0 +1,75 @@
+step "Keep `__slots__` on the four undefined classes, so `copy` and `pickle` keep the values of an undefined object. The old module deleted `__slots__`, which hid the slot names from these protocols." {
+    step "Remove the module-level `del` of `__slots__` on `Undefined`, `ChainableUndefined`, `DebugUndefined`, and `StrictUndefined`." {
+        file "src/jinja2/runtime.py" {
+            remove { del (Undefined.__slots__, …) }
+        }
+    }
+    step "`TestUndefined` no longer expects `AttributeError` from `getattr(cls, \"__slots__\")` for any of the four classes." {
+        file "tests/test_api.py" {
+            rewrite {
+                with pytest.raises(AttributeError):
+                    getattr($cls, "__slots__")
+            } => { }
+        }
+    }
+    step "New tests check that each of the four classes keeps its four `_undefined_*` values through `copy`, `deepcopy`, and `pickle`." {
+        file "tests/test_runtime.py" {
+            step "The test module imports the modules, classes, and exception that the new tests use." {
+                add { import copy } before { import itertools }
+                add { import pickle } after { import itertools }
+                add { import pytest }
+                add { from jinja2 import ChainableUndefined … from jinja2 import StrictUndefined } before { from jinja2 import Template }
+                add { from jinja2 import TemplateRuntimeError … from jinja2 import Undefined } after { from jinja2 import Template }
+            }
+            step "`_undefined_types` lists the four classes, and each new test runs once for each of them." {
+                add const _undefined_types
+            }
+            step "`copy.copy` must return a different object that holds the same four value objects." {
+                add fn test_undefined_copy
+            }
+            step "`copy.deepcopy` must give an equal but new `_undefined_obj`. The hint, the name, and the exception class must be the same objects." {
+                add fn test_undefined_deepcopy
+            }
+            step "A `pickle` round trip must give an equal but new hint, object, and name. The exception class must be the same object." {
+                add fn test_undefined_pickle
+            }
+        }
+    }
+}
+
+step "`Undefined.__getattr__` now raises `AttributeError` only for names that start and end with `__`. A name such as `__x` raised `AttributeError` before and now raises the undefined exception. `DebugUndefined` and `StrictUndefined` inherit this." {
+    file "src/jinja2/runtime.py" {
+        in fn __getattr__ in class Undefined {
+            replace { name[:2] == "__" } => { name[:2] == "__" and name[-2:] == "__" }
+            add comment "# Raise AttributeError on requests for names that appear to be unimplemented\n# dunder methods to keep Python's internal protocol probing behaviors working\n# properly in cases where another exception type could cause unexpected or\n# difficult-to-diagnose failures." before { if … : raise AttributeError(name) }
+        }
+    }
+}
+
+step "`ChainableUndefined` no longer returns itself for a missing dunder attribute. Python protocols such as `copy` then do not get a false method, while item access still chains." {
+    step "`__getattr__` now raises `AttributeError` for a name that starts and ends with `__`. Other names still return the object itself." {
+        file "src/jinja2/runtime.py" {
+            in fn __getattr__ in class ChainableUndefined {
+                replace { _: str } => { name: str }
+                add { if name[:2] == "__" and name[-2:] == "__": … } before { return self } unlike { name [ : 2 ] = }: "a new guard in ChainableUndefined; Undefined keeps its own extended test"
+            }
+        }
+    }
+    step "`__getitem__` was an alias of `__getattr__` and is now its own method, so the new name check does not apply to item access. It still returns the object itself for every key." {
+        file "src/jinja2/runtime.py" {
+            in class ChainableUndefined {
+                replace { __getitem__ = __getattr__ } => {
+                    def __getitem__(self, _name: str) -> "ChainableUndefined":  # type: ignore[override]
+                        return self
+                }
+                comment "# type: ignore" => ""
+            }
+        }
+    }
+}
+
+step "The changelog of version 3.1.5 announces the fix for `copy`, `pickle`, and other dunder protocols on `Undefined` objects." {
+    file "CHANGES.rst" changed {
+        insert "-   Fix dunder protocol (`copy`/`pickle`/etc) interaction with ``Undefined``\n    objects. :issue:`2025`\n" after "call. :issue:`2021`\n"
+    }
+}

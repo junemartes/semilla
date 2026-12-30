@@ -1,0 +1,26 @@
+step "With includeDuplicates false, collate now keeps only one of consecutive null elements. Before, a null that followed a null was added again." {
+    file "src/main/java/org/apache/commons/collections4/CollectionUtils.java" {
+        in fn collate {
+            step "A new flag, first, marks the first merged element, so the loop always adds it, also when it is null. Before, a null lastItem served as this mark." {
+                add { boolean first = true; } after { O lastItem = null; }
+                add { first = false; } after { lastItem = item; }
+                replace { lastItem == null } => { first }
+            }
+            step "Each later element is added only when Objects.equals reports that it differs from the previous one. Two nulls are equal, and a null and a non-null element are not." {
+                replace { lastItem.equals(item) } => { Objects.equals(lastItem, item) }
+            }
+        }
+    }
+}
+
+step "A new test merges two lists, each with null and \"a\", with a nulls-first comparator. With includeDuplicates false it expects one null and one \"a\". With includeDuplicates true it expects two of each." {
+    file "src/test/java/org/apache/commons/collections4/CollectionUtilsTest.java" {
+        add fn testCollateIgnoreDuplicatesWithNullElements
+    }
+}
+
+step "The 4.6.0 release notes announce the fix for duplicate null elements in collate." {
+    file "src/changes/changes.xml" changed {
+        insert "    <action type=\"fix\" dev=\"ggregory\" due-to=\"Naveed Khan, Gary Gregory\">CollectionUtils.collate(Iterable, Iterable, Comparator, boolean) does not remove duplicate null elements when includeDuplicates is false.</action>\n" before "    <action type=\"fix\" dev=\"ggregory\" due-to=\"Naveed Khan, Gary Gregory\">DualHashBidiMap"
+    }
+}

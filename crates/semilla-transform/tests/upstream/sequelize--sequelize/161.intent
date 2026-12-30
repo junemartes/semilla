@@ -1,0 +1,19 @@
+step "The MySQL connection manager now counts a client without a `_queue` property as idle when both of its own queues are empty. Before, such a client never counted as idle. The idle disconnect and the client cleanup depend on this test." {
+    file "lib/dialects/mysql/connector-manager.js" {
+        step "The new getter `hasQueuedItems` is truthy when `queue`, `activeQueue`, or the `_queue` of the client holds an item. A missing client or a missing `_queue` adds no item. The `_queue` length test comes from `hasNoConnections`, with `== 0` changed to `> 0`." {
+            add { ConnectorManager.prototype.__defineGetter__('hasQueuedItems', function() { return (this.queue.length > 0) || (this.activeQueue.length > 0) || (this.client && this.client._queue && $a) }) } {
+                move { (this.client._queue.length == 0) } to $a { replace { this.client._queue.length == 0 } => { this.client._queue.length > 0 } }
+            }
+        }
+        step "The getter `hasNoConnections` stays under a `legacy` comment and now returns the negation of `hasQueuedItems`. With empty queues and a client without `_queue`, it now returns `true`. Before, it returned a falsy value." {
+            replace { return (this.queue.length == 0) && (this.activeQueue.length == 0) && (this.client == null || (this.client._queue && (this.client._queue.length == 0))) } => { return !this.hasQueuedItems }
+            add comment "// legacy" before { ConnectorManager.prototype.__defineGetter__('hasNoConnections', …) }
+        }
+        step "After `client.end`, the cleanup now waits only while `hasQueuedItems` is truthy. It then destroys a client without `_queue` when both queues of the manager are empty. Before, it kept waiting while the manager still held that client." {
+            replace { !self.hasNoConnections } => { self.hasQueuedItems }
+        }
+        step "The delayed disconnect, 100 ms after a query ends, now tests `!self.hasQueuedItems`. A connected client without `_queue` now gets disconnected when both queues are empty." {
+            replace { self.isConnected && self.hasNoConnections } => { self.isConnected && !self.hasQueuedItems }
+        }
+    }
+}

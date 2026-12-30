@@ -1,0 +1,73 @@
+step "Add an executable script that finds comprehensions that PEP 798 unpacking can shorten. With `--fix`, it also rewrites them in place. The script starts on Python 3.13 or later, but its output needs 3.15 or later. On 3.13 and 3.14, `ast.parse` rejects a fixed file, so the second run that the docstring recommends skips that file." {
+    step "`_is_flattening` accepts exactly two `for` clauses, with no `async` and no `if` on the inner clause. A list, set, or generator must have the plain inner loop name as its element. A dict must unpack `k, v` from `.items()` with no arguments, in that order. An object that has `items()` but no `keys()` also passes, and its `**` form fails at run time." {
+        step "`_replacement` keeps the brackets, the outer target, the outer iterable, and the outer `if` conditions. It adds parentheses where the new syntax needs them, so `x or ()` becomes `*(x or ())`. It joins the clauses with single spaces, so line breaks and comments between them are lost." {
+            step "`_Offsets` converts the byte columns of the AST to string indexes. It counts lines with `str.splitlines`, which also splits at characters such as a form feed. Python does not count those as line ends, so one of them before a candidate gives a wrong span. `--fix` can then damage the file." {
+                step "`find_opportunities` takes the shortest candidates first and skips each one that overlaps a candidate already taken. Of two nested candidates, it reports only the inner one. It returns the findings by position, although its docstring says innermost first. `fix_source` makes one pass from the last finding to the first, so an outer candidate remains." {
+                    step "`main` searches directories for `*.py` files at any depth, and prints each finding and a total. Without `--fix` it returns 1 when it finds something. With `--fix` it returns 0, also when nested candidates remain." {
+                        step "A file with a syntax error gets a message on stderr and does not change the exit status. A missing file or a file that is not UTF-8 stops the run with an uncaught exception. With `--fix`, a rewritten file gets the line end of the platform, so CRLF can change to LF." {
+                            add file "scripts/find_and_fix_pep798.py"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Add pytest tests for the script and list the test file in `DIRECTORY.md`." {
+    step "The new test module calls the four public functions of the script. The tests compare source text, findings, printed output, and exit statuses. No test runs the rewritten code, so none checks that it gives the same values." {
+        add file "tests/test_find_and_fix_pep798.py"
+        file "DIRECTORY.md" changed {
+            insert "  * [Test Find And Fix Pep798](tests/test_find_and_fix_pep798.py)\n" before "  * [Test Sorts](tests/test_sorts.py)\n"
+        }
+    }
+    step "Check which sources change." {
+        step "Fifteen parametrized cases compare the exact output of `fix_source`. They cover the four comprehension kinds, outer filters, added parentheses, and non-ASCII names. Thirteen other cases must give no finding and keep the source unchanged." {
+            file "tests/test_find_and_fix_pep798.py" {
+                add fn test_fixes
+                add fn test_no_opportunity
+            }
+        }
+        step "An `async` clause in the outer or the inner position gives no finding." {
+            file "tests/test_find_and_fix_pep798.py" { add fn test_async_comprehensions_are_ignored }
+        }
+    }
+    step "Check the position and the order of the findings." {
+        step "A finding holds the line, the old text, the new text, and offsets that select the old text. Two candidates in one source are both fixed." {
+            file "tests/test_find_and_fix_pep798.py" {
+                add fn test_find_reports_line_and_text
+                add fn test_multiple_findings_in_order
+            }
+        }
+        step "For nested candidates, only the inner one is found and fixed. A comprehension on five lines becomes one line." {
+            file "tests/test_find_and_fix_pep798.py" {
+                add fn test_nested_candidates_fix_innermost_only
+                add fn test_multiline_comprehension
+            }
+        }
+    }
+    step "Check the file search and the command line." {
+        step "A directory search returns the two `.py` files and leaves out `c.txt`. The same text file is returned when the caller names it directly." {
+            file "tests/test_find_and_fix_pep798.py" { add fn test_iter_python_files }
+        }
+        step "Without `--fix`, one candidate gives status 1 and the file stays unchanged. With `--fix`, two candidates are rewritten in the file and the status is 0." {
+            file "tests/test_find_and_fix_pep798.py" {
+                add fn test_main_reports_without_fixing
+                add fn test_main_fix_rewrites_file
+            }
+        }
+        step "A file with no candidate gives status 0. A file with a syntax error also gives status 0, with `skipped` on stderr." {
+            file "tests/test_find_and_fix_pep798.py" {
+                add fn test_main_clean_file_returns_zero
+                add fn test_main_skips_syntax_errors
+            }
+        }
+    }
+}
+
+step "List two algorithms in `DIRECTORY.md` that the index did not name. Both files exist before this change, and the message does not mention these entries." {
+    file "DIRECTORY.md" changed {
+        insert "  * [Keith Number](maths/keith_number.py)\n" before "  * [Kth Lexicographic Permutation](maths/kth_lexicographic_permutation.py)\n"
+        insert "  * [Weighted Interval Scheduling](scheduling/weighted_interval_scheduling.py)\n" after "  * [Shortest Job First](scheduling/shortest_job_first.py)\n"
+    }
+}

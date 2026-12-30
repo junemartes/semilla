@@ -1,0 +1,27 @@
+step "Add a `guards` module with a `TypeGuard` namespace: `isTSchema` and 21 guards for single kinds, from `isTAny` to `isTVoid`. `isTSchema` returns `true` when the `Kind` symbol is in the object. The other guards come from `typeGuardFactory`, which compares the string property `value.Kind` with the kind name. TypeBox stores the kind under the `Kind` symbol, so these guards return `false` for schemas from `Type`." {
+    add file "src/guards/index.ts"
+}
+
+step "Make the module part of the build and importable as `@sinclair/typebox/guards`." {
+    step "The build `files` list now includes `guards/index.ts`." {
+        file "src/tsconfig.json" changed "\"compiler/index.ts\", " => "\"compiler/index.ts\", \"guards/index.ts\", "
+    }
+    step "The root `paths` map resolves `@sinclair/typebox/guards` to the source file." {
+        file "tsconfig.json" changed {
+            insert "\"@sinclair/typebox/guards\": [\n        \"src/guards/index.ts\"\n      ],\n      " before "\"@sinclair/typebox/value\""
+        }
+    }
+}
+
+step "Add runtime tests for the guards. `test/runtime/index.ts` does not import them, so the test task does not run them." {
+    step "The `isTSchema` test expects `true` for `Type.Any()` and `false` for `{}`." {
+        add file "test/runtime/guards/is-t-schema.ts"
+    }
+    step "The factory test expects `isTAny` to return `true` for `Type.Any()` and `false` for `{}`. The first expectation does not hold, because `typeGuardFactory` reads the string property `Kind`." {
+        add file "test/runtime/guards/type-guard-factory.ts"
+    }
+}
+
+step "Add the declaration file of the guards module to the static type tests. It declares `isTSchema` as a type predicate for `TSchema`. It declares each factory guard as a `TypeGuard` of its schema type." {
+    add file "test/static/guards/index.d.ts"
+}

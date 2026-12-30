@@ -1,0 +1,290 @@
+step "Generate scan functions for fields that are not keys. Before, the reader generator wrote `_vec_scan_by_<field>` only for a field with the `key` attribute. Now it writes the full scan family for each scalar, enum, and string field, unless the new option is 0. Deprecated fields still get no scan." {
+    step "Add the option `allow_scan_for_all_fields`, which is on by default. A build that defines `FLATCC_ALLOW_SCAN_FOR_ALL_FIELDS` as 0 gets scans only for key fields, as before. The change adds no command line flag for it." {
+        file "config/config.h" {
+            add comment "/*\n * flatcc has scan functions which are equivalent to find except they\n * don't require arrays to be sorted by field and have O(N) complexity.\n * It makes sense to generate these functions by default for all fields,\n * not just ones marked as key.\n */" before { #ifndef FLATCC_ALLOW_STRUCT_FIELD_KEY }
+            add { #ifndef FLATCC_ALLOW_SCAN_FOR_ALL_FIELDS … #endif } before { #ifndef FLATCC_ALLOW_STRUCT_FIELD_KEY }
+        }
+        file "include/flatcc/flatcc.h" {
+            in struct flatcc_options { add { int allow_scan_for_all_fields; } }
+        }
+        file "src/compiler/flatcc.c" {
+            in fn flatcc_init_options { add { opts->allow_scan_for_all_fields = FLATCC_ALLOW_SCAN_FOR_ALL_FIELDS; } }
+        }
+    }
+    step "In a struct, write the scan of a scalar or enum field when the option is on or the field is a key. The scan definition now comes before the find definition. The default `_vec_scan` still maps to the first key only." {
+        file "src/compiler/codegen_c_reader.c" {
+            in fn gen_struct {
+                in arm { vt_scalar_type } {
+                    add { if (out->opts->allow_scan_for_all_fields || (member->metadata_flags & fb_f_key)) { $a } } {
+                        move { fprintf(out->fp, "__%sdefine_scan_by_scalar_field(%s, %.*s, %s%s)\n", …); } to $a
+                    }
+                }
+                in arm { fb_is_enum } {
+                    add { if (out->opts->allow_scan_for_all_fields || (member->metadata_flags & fb_f_key)) { $a } } {
+                        move { fprintf(out->fp, "__%sdefine_scan_by_scalar_field(%s, %.*s, %s_enum_t)\n", …); } to $a
+                    }
+                }
+            }
+        }
+    }
+    step "In a table, apply the same condition to scalar, string, and enum fields. A scan by a string field with no length argument passes the field value to `strcmp` with no null check. When an element does not have an optional string field, that value is a null pointer." {
+        file "src/compiler/codegen_c_reader.c" {
+            in fn gen_table {
+                in arm { vt_scalar_type } {
+                    add { if (out->opts->allow_scan_for_all_fields || (member->metadata_flags & fb_f_key)) { $a } } {
+                        move { fprintf(out->fp, "__%sdefine_scan_by_scalar_field(%s, %.*s, %s%s)\n", …); } to $a
+                    }
+                }
+                in arm { vt_string_type } {
+                    add { if (out->opts->allow_scan_for_all_fields || (member->metadata_flags & fb_f_key)) { $a } } {
+                        move { fprintf(out->fp, "__%sdefine_scan_by_string_field(%s, %.*s)\n", …); } to $a
+                    }
+                }
+                in arm { fb_is_enum } {
+                    add { if (out->opts->allow_scan_for_all_fields || (member->metadata_flags & fb_f_key)) { $a } } {
+                        move { fprintf(out->fp, "__%sdefine_scan_by_scalar_field(%s, %.*s, %s_enum_t)\n", …); } to $a
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Replace the public functions `scan_from` and `scan_range` with one function, `scan_ex(vec, begin, end, key)`. This breaks callers of the old names, because no alias stays. `README.md` still describes `_scan_from` and `_scan_range`." {
+    step "Generate the constant `flatbuffers_end`, with the value `(size_t)-1`. As the `end` argument it means the end of the vector, because `scan_ex` limits `end` to the vector length. It has the same value as `flatbuffers_not_found`." {
+        file "src/compiler/codegen_c_reader.c" {
+            in fn gen_find {
+                replace { fprintf(out->fp, "#include <string.h>\n" "static size_t %snot_found = (size_t)-1;\n" $..macros, $..args); }
+                     => { fprintf(out->fp, "#include <string.h>\n" "static size_t %snot_found = (size_t)-1;\n" "static size_t %send = (size_t)-1;\n" $..macros, $..args, nsc); }
+            }
+        }
+    }
+    step "Rename the range functions. `scan_range` becomes `scan_ex`, and `scan_n_range` becomes `scan_ex_n`. The search from `begin` up to but not including `end` stays the same." {
+        file "src/compiler/codegen_c_reader.c" {
+            text "_vec_scan_range" => "_vec_scan_ex"
+            text "_vec_scan_n_range" => "_vec_scan_ex_n"
+        }
+    }
+    step "Remove the functions that start at `pos` and run to the end of the vector. A caller now writes `scan_ex(vec, pos, flatbuffers_end, key)`. The string vector had the name `scan_n_at` where string fields had `scan_n_from`." {
+        file "src/compiler/codegen_c_reader.c" {
+            step "Remove them for scalar fields, scalar vectors, and string fields." {
+                in fn gen_scan {
+                    remove { "static inline size_t N ## _vec_scan_from_by_ ## NK(N ## _vec_t vec, size_t pos, TK key)\\\n" "__%sscan_by_scalar_field(pos, N ## _vec_len(vec), N ## _ ## NK, vec, N ## _vec_at, N ## _vec_len, key, TK)\\\n" }
+                    remove { "static inline size_t N ## _vec_scan_from(N ## _vec_t vec, size_t pos, T key)\\\n" "__%sscan_by_scalar_field(pos, N ## _vec_len(vec), __%sidentity, vec, N ## _vec_at, N ## _vec_len, key, T)\\\n" }
+                    remove { "static inline size_t N ## _vec_scan_from_by_ ## NK(N ## _vec_t vec, size_t pos, const char *s)\\\n" … "__%sscan_by_string_n_field(pos, N ## _vec_len(vec), N ## _ ## NK, vec, N ## _vec_at, N ## _vec_len, s, n)\\\n" }
+                }
+            }
+            step "Remove the short names that map to the first key." {
+                in fn gen_scan {
+                    remove { "static inline size_t N ## _vec_scan_from(N ## _vec_t vec, size_t pos, TK key)\\\n" "{ return N ## _vec_scan_from_by_ ## NK(vec, pos, key); }\\\n" }
+                    remove { "static inline size_t N ## _vec_scan_from(N ## _vec_t vec, size_t pos, const char *s)\\\n" … "{ return N ## _vec_scan_n_from_by_ ## NK(vec, pos, s, n); }\\\n" }
+                }
+            }
+            step "Remove them for string vectors." {
+                in fn gen_helpers {
+                    remove { "static inline size_t %sstring_vec_scan_from(%sstring_vec_t vec, size_t pos, const char *s)\n" … "__%sscan_by_string_n_field(pos, %sstring_vec_len(vec), __%sidentity, vec, %sstring_vec_at, %sstring_vec_len, s, n)\n" }
+                }
+            }
+        }
+    }
+}
+
+step "Add reverse scans to the generated reader. `rscan` returns the highest index that matches, where `scan` returns the lowest. Each scan function gets a reverse form with the same arguments. It returns `flatbuffers_not_found` when nothing matches or the range is empty." {
+    file "src/compiler/codegen_c_reader.c" {
+        step "Generate the loop and its scalar and string forms. The loop starts at `e` and tests `i-- > b`, so it visits `e - 1` first and `b` last. It visits nothing when `b` is equal to or larger than `e`." {
+            in fn gen_scan {
+                add { fprintf(out->fp, "#define __%srscan_by_field(b, e, A, V, E, L, K, Kn, T, D)\\\n" …); }
+                add { fprintf(out->fp, "#define __%srscan_by_scalar_field(b, e, A, V, E, L, K, T)\\\n" …); }
+            }
+        }
+        step "Generate `rscan_by_<field>` and `rscan_ex_by_<field>` for scalar and enum fields. The number of `nsc` arguments follows the number of `%s` in the format." {
+            in fn gen_scan {
+                replace {
+                    fprintf(out->fp, "#define __%sdefine_scan_by_scalar_field(N, NK, TK)\\\n" $..scans
+                        "__%sscan_by_scalar_field(begin, __%smin(end, N ## _vec_len(vec)), N ## _ ## NK, vec, N ## _vec_at, N ## _vec_len, key, TK)\n",
+                        $..args);
+                } => {
+                    fprintf(out->fp, "#define __%sdefine_scan_by_scalar_field(N, NK, TK)\\\n" $..scans
+                        "__%sscan_by_scalar_field(begin, __%smin(end, N ## _vec_len(vec)), N ## _ ## NK, vec, N ## _vec_at, N ## _vec_len, key, TK)\\\n"
+                        "static inline size_t N ## _vec_rscan_by_ ## NK(N ## _vec_t vec, TK key)\\\n"
+                        "__%srscan_by_scalar_field(0, N ## _vec_len(vec), N ## _ ## NK, vec, N ## _vec_at, N ## _vec_len, key, TK)\\\n"
+                        "static inline size_t N ## _vec_rscan_ex_by_ ## NK(N ## _vec_t vec, size_t begin, size_t end, TK key)\\\n"
+                        "__%srscan_by_scalar_field(begin, __%smin(end, N ## _vec_len(vec)), N ## _ ## NK, vec, N ## _vec_at, N ## _vec_len, key, TK)\n",
+                        $..args, nsc, nsc);
+                }
+            }
+        }
+        step "Generate `rscan` and `rscan_ex` for vectors of scalars, such as `flatbuffers_uint8_vec_rscan`." {
+            in fn gen_scan {
+                replace {
+                    fprintf(out->fp, "#define __%sdefine_scalar_scan(N, T)\\\n" $..scans
+                        "__%sscan_by_scalar_field(begin, __%smin(end, N ## _vec_len(vec)), __%sidentity, vec, N ## _vec_at, N ## _vec_len, key, T)\n",
+                        $..args);
+                } => {
+                    fprintf(out->fp, "#define __%sdefine_scalar_scan(N, T)\\\n" $..scans
+                        "__%sscan_by_scalar_field(begin, __%smin(end, N ## _vec_len(vec)), __%sidentity, vec, N ## _vec_at, N ## _vec_len, key, T)\\\n"
+                        "static inline size_t N ## _vec_rscan(N ## _vec_t vec, T key)\\\n"
+                        "__%srscan_by_scalar_field(0, N ## _vec_len(vec), __%sidentity, vec, N ## _vec_at, N ## _vec_len, key, T)\\\n"
+                        "static inline size_t N ## _vec_rscan_ex(N ## _vec_t vec, size_t begin, size_t end, T key)\\\n"
+                        "__%srscan_by_scalar_field(begin, __%smin(end, N ## _vec_len(vec)), __%sidentity, vec, N ## _vec_at, N ## _vec_len, key, T)\n",
+                        $..args, nsc, nsc, nsc);
+                }
+            }
+        }
+        step "Generate four reverse functions for string fields: `rscan_by_`, `rscan_n_by_`, `rscan_ex_by_`, and `rscan_ex_n_by_`. The forms with `_n` take the length of the search string." {
+            in fn gen_scan {
+                replace {
+                    fprintf(out->fp, "#define __%sdefine_scan_by_string_field(N, NK) \\\n" $..scans
+                        "__%sscan_by_string_n_field(begin, __%smin( end, N ## _vec_len(vec) ), N ## _ ## NK, vec, N ## _vec_at, N ## _vec_len, s, n)\n",
+                        $..args);
+                } => {
+                    fprintf(out->fp, "#define __%sdefine_scan_by_string_field(N, NK) \\\n" $..scans
+                        "__%sscan_by_string_n_field(begin, __%smin( end, N ## _vec_len(vec) ), N ## _ ## NK, vec, N ## _vec_at, N ## _vec_len, s, n)\\\n"
+                        "static inline size_t N ## _vec_rscan_by_ ## NK(N ## _vec_t vec, const char *s)\\\n"
+                        "__%srscan_by_string_field(0, N ## _vec_len(vec), N ## _ ## NK, vec, N ## _vec_at, N ## _vec_len, s)\\\n"
+                        "static inline size_t N ## _vec_rscan_n_by_ ## NK(N ## _vec_t vec, const char *s, int n)\\\n"
+                        "__%srscan_by_string_n_field(0, N ## _vec_len(vec), N ## _ ## NK, vec, N ## _vec_at, N ## _vec_len, s, n)\\\n"
+                        "static inline size_t N ## _vec_rscan_ex_by_ ## NK(N ## _vec_t vec, size_t begin, size_t end, const char *s)\\\n"
+                        "__%srscan_by_string_field(begin, __%smin(end, N ## _vec_len(vec)), N ## _ ## NK, vec, N ## _vec_at, N ## _vec_len, s)\\\n"
+                        "static inline size_t N ## _vec_rscan_ex_n_by_ ## NK(N ## _vec_t vec, size_t begin, size_t end, const char *s, int n)\\\n"
+                        "__%srscan_by_string_n_field(begin, __%smin( end, N ## _vec_len(vec) ), N ## _ ## NK, vec, N ## _vec_at, N ## _vec_len, s, n)\n",
+                        $..args, nsc, nsc, nsc, nsc);
+                }
+            }
+        }
+        step "Generate the short names that map to the first key field. The last old line of each macro also changes, because it now calls the renamed `scan_ex` or `scan_ex_n` function." {
+            step "A scalar or enum key gets `rscan` and `rscan_ex`." {
+                in fn gen_scan {
+                    replace {
+                        fprintf(out->fp, "#define __%sdefine_default_scan_by_scalar_field(N, NK, TK)\\\n" $..scans
+                            "{ return N ## _vec_scan_range_by_ ## NK(vec, begin, end, key); }\n",
+                            nsc);
+                    } => {
+                        fprintf(out->fp, "#define __%sdefine_default_scan_by_scalar_field(N, NK, TK)\\\n" $..scans
+                            "{ return N ## _vec_scan_ex_by_ ## NK(vec, begin, end, key); }\\\n"
+                            "static inline size_t N ## _vec_rscan(N ## _vec_t vec, TK key)\\\n"
+                            "{ return N ## _vec_rscan_by_ ## NK(vec, key); }\\\n"
+                            "static inline size_t N ## _vec_rscan_ex(N ## _vec_t vec, size_t begin, size_t end, TK key)\\\n"
+                            "{ return N ## _vec_rscan_ex_by_ ## NK(vec, begin, end, key); }\n",
+                            nsc);
+                    }
+                }
+            }
+            step "A string key also gets `rscan_n` and `rscan_ex_n`." {
+                in fn gen_scan {
+                    replace {
+                        fprintf(out->fp, "#define __%sdefine_default_scan_by_string_field(N, NK) \\\n" $..scans
+                            "{ return N ## _vec_scan_n_range_by_ ## NK(vec, begin, end, s, n); }\n",
+                            nsc);
+                    } => {
+                        fprintf(out->fp, "#define __%sdefine_default_scan_by_string_field(N, NK) \\\n" $..scans
+                            "{ return N ## _vec_scan_ex_n_by_ ## NK(vec, begin, end, s, n); }\\\n"
+                            "static inline size_t N ## _vec_rscan(N ## _vec_t vec, const char *s)\\\n"
+                            "{ return N ## _vec_rscan_by_ ## NK(vec, s); }\\\n"
+                            "static inline size_t N ## _vec_rscan_n(N ## _vec_t vec, const char *s, int n)\\\n"
+                            "{ return N ## _vec_rscan_n_by_ ## NK(vec, s, n); }\\\n"
+                            "static inline size_t N ## _vec_rscan_ex(N ## _vec_t vec, size_t begin, size_t end, const char *s)\\\n"
+                            "{ return N ## _vec_rscan_ex_by_ ## NK(vec, begin, end, s); }\\\n"
+                            "static inline size_t N ## _vec_rscan_ex_n(N ## _vec_t vec, size_t begin, size_t end, const char *s, int n)\\\n"
+                            "{ return N ## _vec_rscan_ex_n_by_ ## NK(vec, begin, end, s, n); }\n",
+                            nsc);
+                    }
+                }
+            }
+        }
+        step "Generate `rscan`, `rscan_n`, `rscan_ex`, and `rscan_ex_n` for string vectors." {
+            in fn gen_helpers {
+                replace {
+                    fprintf(out->fp, "static inline size_t %sstring_vec_scan(%sstring_vec_t vec, const char *s)\n" $..scans
+                        "__%sscan_by_string_n_field(begin, __%smin(end, %sstring_vec_len(vec)), __%sidentity, vec, %sstring_vec_at, %sstring_vec_len, s, n)\n",
+                        $..args);
+                } => {
+                    fprintf(out->fp, "static inline size_t %sstring_vec_scan(%sstring_vec_t vec, const char *s)\n" $..scans
+                        "__%sscan_by_string_n_field(begin, __%smin(end, %sstring_vec_len(vec)), __%sidentity, vec, %sstring_vec_at, %sstring_vec_len, s, n)\n"
+                        "static inline size_t %sstring_vec_rscan(%sstring_vec_t vec, const char *s)\n"
+                        "__%srscan_by_string_field(0, %sstring_vec_len(vec), __%sidentity, vec, %sstring_vec_at, %sstring_vec_len, s)\n"
+                        "static inline size_t %sstring_vec_rscan_n(%sstring_vec_t vec, const char *s, size_t n)\n"
+                        "__%srscan_by_string_n_field(0, %sstring_vec_len(vec), __%sidentity, vec, %sstring_vec_at, %sstring_vec_len, s, n)\n"
+                        "static inline size_t %sstring_vec_rscan_ex(%sstring_vec_t vec, size_t begin, size_t end, const char *s)\n"
+                        "__%srscan_by_string_field(begin, __%smin(end, %sstring_vec_len(vec)), __%sidentity, vec, %sstring_vec_at, %sstring_vec_len, s)\n"
+                        "static inline size_t %sstring_vec_rscan_ex_n(%sstring_vec_t vec, size_t begin, size_t end, const char *s, size_t n)\n"
+                        "__%srscan_by_string_n_field(begin, __%smin(end, %sstring_vec_len(vec)), __%sidentity, vec, %sstring_vec_at, %sstring_vec_len, s, n)\n",
+                        $..args,
+                        nsc, nsc, nsc, nsc, nsc, nsc, nsc, nsc, nsc, nsc, nsc, nsc, nsc, nsc, nsc, nsc);
+                }
+            }
+        }
+    }
+}
+
+step "Test the new functions in the monster test. `test_scan_by` is now `test_scan`. The vector of monsters is TwoFace, Joker, Gulliver, Alice, Gulliver, so Gulliver is at indexes 2 and 4." {
+    file "test/monster_test/monster_test.c" {
+        step "Rename the test, and call `scan_ex` where the test called the removed functions. The expected indexes stay the same." {
+            step "The calls of `scan_from` now pass `flatbuffers_end` as `end`. This includes the loop in `count_monsters`." {
+                rename fn test_scan_by => test_scan
+                replace { ns(Monster_vec_scan_from)($..a, name) } => { ns(Monster_vec_scan_ex)($..a, nsc(end), name) }
+                rewrite { Monster_vec_scan_from($..a, $s) } => { Monster_vec_scan_ex($..a, nsc(end), $s) }
+                rewrite { Monster_vec_scan_from_by_name($..a, $s) } => { Monster_vec_scan_ex_by_name($..a, nsc(end), $s) }
+                rewrite { uint8_vec_scan_from($..a, $s) } => { uint8_vec_scan_ex($..a, nsc(end), $s) }
+            }
+            step "The calls of `scan_range` change only their name. Four failure messages change too." {
+                rename Monster_vec_scan_range => Monster_vec_scan_ex
+                rename Monster_vec_scan_range_by_name => Monster_vec_scan_ex_by_name
+                text "scan_from(item" => "scan_ex(item"
+                text "limit upper bound" => "limit upper bound in scan"
+            }
+        }
+        step "Check the search by name over the full vector and from an index." {
+            in fn test_scan_by {
+                step "`rscan` and `rscan_n` find Joker at 1." {
+                    add { if (1 != ns(Monster_vec_rscan(monsters, "Joker"))) { … } }
+                    add { if (1 != ns(Monster_vec_rscan_n(monsters, "Joker3", 5))) { … } }
+                }
+                step "`rscan` finds Gulliver at 4, and at 2 in the range 1 to 3. `scan_ex_n` from index 2 finds it at 2." {
+                    add { if (4 != ns(Monster_vec_rscan_by_name(monsters, "Gulliver"))) { … } … if (2 != ns(Monster_vec_rscan_ex_n_by_name(monsters, 1, 3, "Gulliver42", 8))) { … } } after { if (2 != ns(Monster_vec_scan_by_name(monsters, "Gulliver"))) { … } }
+                    add { if (2 != ns(Monster_vec_scan_ex_n_by_name(monsters, 2, nsc(end), "Gulliver42", 8))) { … } } after { if (2 != ns(Monster_vec_scan_from_by_name(monsters, 2, "Gulliver"))) { … } }
+                }
+            }
+        }
+        step "Check the range limits. In the range 1 to 3, `rscan_ex` finds Joker and Gulliver but not TwoFace at 0 or Alice at 3. Both directions find nothing in the ranges 0 to 0, 1 to 1, and vector length to `flatbuffers_end`." {
+            in fn test_scan_by {
+                add {
+                    if (nsc(not_found) != ns(Monster_vec_rscan_ex(monsters, 1, 3, "Jingle"))) { … }
+                    …
+                    if (nsc(not_found) != ns(Monster_vec_rscan_ex(monsters, ns(Monster_vec_len(monsters)), nsc(end), "TwoFace"))) { … }
+                } after { if (nsc(not_found) != ns(Monster_vec_scan_range_by_name(monsters, 1, 3, "Alice"))) { … } }
+            }
+        }
+        step "Check a vector of bytes in which 3 is at indexes 3 and 5. `rscan` returns 5, and `rscan_ex` over the range 1 to 4 returns 3." {
+            in fn test_scan_by {
+                add { if (5 != (pos = nsc(uint8_vec_rscan(inv, 3)))) { … } … if (3 != (pos = nsc(uint8_vec_rscan_ex(inv, 1, 4, 3)))) { … } } after { if (5 != (pos = nsc(uint8_vec_scan_from(inv, 4, 3)))) { … } }
+            }
+        }
+        step "Call all eight scan functions of a string vector. The vector is empty and the test ignores the results, so this proves only that the functions exist." {
+            in fn test_scan_by {
+                step "Build the empty vector and read it back." {
+                    add { nsc(string_vec_t) strings; }
+                    add { ns(Monster_testarrayofstring_start(B)); ns(Monster_testarrayofstring_end(B)); }
+                    add { strings = ns(Monster_testarrayofstring(mon)); assert(strings); }
+                }
+                step "Call the forward and reverse functions." {
+                    add {
+                        nsc(string_vec_scan(strings, "Hello"));
+                        …
+                        nsc(string_vec_rscan_ex_n(strings, 0, nsc(end), "Hello", 4));
+                    } before { ret = 0; }
+                }
+            }
+        }
+        step "Call the scans of `hp`, a field that is not a key. The test includes `config.h` for the option, and it skips the calls when the option is 0. It ignores the results." {
+            add { #include "../../config/config.h" }
+            in fn test_scan_by {
+                add {
+                    #if FLATCC_ALLOW_SCAN_FOR_ALL_FIELDS
+                    …
+                    #endif
+                } before { ret = 0; }
+            }
+        }
+    }
+}

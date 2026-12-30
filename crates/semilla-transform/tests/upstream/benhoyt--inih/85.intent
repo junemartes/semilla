@@ -1,0 +1,12 @@
+step "Put the license and the copyright holder into four library source files, so copies in other projects keep this information. Only comments change. The example and test sources get no header." {
+    step "The header comment of `ini.c` and `ini.h` now names SPDX license `BSD-3-Clause`. It also states copyright 2009-2019 by Ben Hoyt." {
+        file "ini.c", "ini.h" {
+            text "parser\n\n" => "parser\n\nSPDX-License-Identifier: BSD-3-Clause\n\nCopyright (C) 2009-2019, Ben Hoyt\n\n"
+        }
+    }
+    step "`INIReader.cpp` and `INIReader.h` get the same identifier and copyright line, as two new comments below the title comment. The existing license comment below them keeps its text." {
+        file "cpp/INIReader.cpp", "cpp/INIReader.h" {
+            comment "inih and INIReader are released" => "// SPDX-License-Identifier: BSD-3-Clause\n\n// Copyright (C) 2009-2019, Ben Hoyt\n\n// inih and INIReader are released under the New BSD license (see LICENSE.txt).\n// Go to the project home page for more info:\n//\n// https://github.com/benhoyt/inih"
+        }
+    }
+}

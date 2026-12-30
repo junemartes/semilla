@@ -1,0 +1,5 @@
+step "`BenchmarkRunner` now uses a positive per-benchmark `MinWarmUpTime()` even without `MinTime()`. Before, such a benchmark got the `--benchmark_min_warmup_time` value, so by default it had no warmup. A zero per-benchmark value still selects the flag value, and dry runs still skip warmup. The diff adds no tests, although the pull request text says that it adds six." {
+    file "src/benchmark_runner.cc" {
+        replace { ((!IsZero(b.min_time()) && $positive) ? $own : $global) } => { ($positive ? $own : $global) }
+    }
+}

@@ -1,0 +1,24 @@
+step "Compute the Bloom filter sizes in `unsigned long` instead of `unsigned long long` arithmetic. Where `long` has 32 bits, a `HASH_BLOOM` of 32 or more is now an invalid shift. `HASH_BLOOM_ADD` and `HASH_BLOOM_TEST` still shift `1ULL`." {
+    file "src/uthash.h" {
+        step "`HASH_BLOOM_BITLEN` now shifts `1UL`, so its type is `unsigned long`." {
+            in macro HASH_BLOOM_BITLEN { replace { 1ULL } => { 1UL } }
+        }
+        step "`HASH_BLOOM_BYTELEN` now uses `UL` constants to divide the bit length and round it up to whole bytes." {
+            in macro HASH_BLOOM_BYTELEN { replace { (HASH_BLOOM_BITLEN/8U) + (((HASH_BLOOM_BITLEN%8U)!=0U) ? 1U : 0U) } => { (HASH_BLOOM_BITLEN/8UL) + (((HASH_BLOOM_BITLEN%8UL)!=0UL) ? 1UL : 0UL) } }
+        }
+    }
+}
+
+step "Put parentheses around key length macro arguments, so that an expression as the length stays one operand." {
+    file "src/uthash.h" {
+        step "The bucket search now compares the stored length with the whole `keylen_in` expression. Before, a conditional such as `c ? 4 : 8` became `(keylen == c) ? 4 : 8`. That condition was always true, so only `HASH_KEYCMP` rejected items." {
+            replace { (out)->hh.keylen == keylen_in } => { (out)->hh.keylen == (keylen_in) }
+        }
+        step "`HASH_KEYCMP` now casts the whole `len` expression to `unsigned long` for `memcmp`. Before, the cast applied only to the first operand of an expression such as `a + b`." {
+            replace { #define HASH_KEYCMP(a,b,len) memcmp(a,b,(unsigned long)len) } => { #define HASH_KEYCMP(a,b,len) memcmp(a,b,(unsigned long)(len)) }
+        }
+        step "`HASH_JEN` now casts the whole `keylen` expression to `unsigned` before it adds the length to the hash. Before, the cast applied only to the first operand." {
+            replace { hashv += (unsigned)keylen; } => { hashv += (unsigned)(keylen); }
+        }
+    }
+}

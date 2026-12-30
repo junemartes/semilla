@@ -1,0 +1,16 @@
+step "In the test `ExpectCallTest.NonMoveableType`, rename the local struct `Result` to `NonMoveableStruct`. The old name hid the file-level `class Result`. The test keeps the same compile-time and runtime checks. The pull request states that this fixes issue #4222." {
+    file "googlemock/test/gmock-spec-builders_test.cc" {
+        step "Rename the local struct, its constructor, and its deleted move constructor." {
+            in struct Result { rename Result => NonMoveableStruct }
+        }
+        step "The four `static_assert` checks still require a type that cannot be moved, copied, or assigned." {
+            rewrite { std::$trait<Result> } => { std::$trait<NonMoveableStruct> }
+        }
+        step "The callable `return_17` returns `NonMoveableStruct(17)`." {
+            replace { return Result(17); } => { return NonMoveableStruct(17); }
+        }
+        step "`OnceAction`, `Action`, and `MockFunction` name the new type as their return type." {
+            rewrite { $wrapper<Result($..a)> } => { $wrapper<NonMoveableStruct($..a)> }
+        }
+    }
+}

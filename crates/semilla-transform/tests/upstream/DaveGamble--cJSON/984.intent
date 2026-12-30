@@ -1,0 +1,14 @@
+step "Printing now fails when arrays and objects nest deeper than CJSON_NESTING_LIMIT, which is 1000 by default. Before, the printer had no depth limit, so very deep trees could overflow the stack. Deeper trees that printed successfully before now fail too." {
+    file "cJSON.c" {
+        step "An array inside CJSON_NESTING_LIMIT open containers now returns false, even when it is empty. cJSON_Print, cJSON_PrintUnformatted and cJSON_PrintBuffered then return NULL." {
+            in fn print_array {
+                add { if (output_buffer->depth >= CJSON_NESTING_LIMIT) { … } }
+            }
+        }
+        step "An object at the same depth also returns false, so arrays and objects share one limit. For either container type, cJSON_PrintPreallocated then returns false. The caller's buffer can hold partial output." {
+            in fn print_object {
+                add { if (output_buffer->depth >= CJSON_NESTING_LIMIT) { … } }
+            }
+        }
+    }
+}

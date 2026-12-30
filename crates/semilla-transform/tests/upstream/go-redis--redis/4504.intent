@@ -1,0 +1,16 @@
+step "`ScanIterator.Next` and `Vals` now select the cursor argument by the lower-cased `Name()`, not by the raw first argument. So `SCAN` or `QSCAN` in any case, also given as `[]byte` or `*string`, gets the next cursor in argument 1. Before, any form except the lower-case string used argument 2, which overwrote an option or panicked with only two arguments. All other names still use argument 2." {
+    file "iterator.go" {
+        rewrite { it.cmd.args[0] } => { it.cmd.Name() }
+    }
+}
+
+step "New tests run the iterator with a local process function, so they need no server." {
+    step "`TestScanIteratorCommandNameCase` runs `scan`, `SCAN` and `Scan` with a `match` option through `Next` and `Vals`. It expects keys `k1` and `k2`. It expects the second request to carry cursor 7 in argument 1, with the name and option unchanged." {
+        add file "iterator_case_test.go"
+    }
+    step "`TestScanIteratorUpperCaseNoArgs` runs `SCAN` without options through `Next` only. It expects 1 key from 2 requests, where this case panicked before. It does not check the arguments of the second request." {
+        file "iterator_case_test.go" {
+            add fn TestScanIteratorUpperCaseNoArgs
+        }
+    }
+}

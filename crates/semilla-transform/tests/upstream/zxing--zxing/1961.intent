@@ -1,0 +1,16 @@
+step "The public `RGBLuminanceSource` constructor now throws `IllegalArgumentException` when `pixels` is null or shorter than `width * height`. Before, a short array caused `ArrayIndexOutOfBoundsException`. A null array caused `NullPointerException` when `width * height` was positive." {
+    step "The check runs before the constructor allocates `luminances`. Both cases use the message \"Pixel array length is less than width * height\", also for null. A null array is now rejected even when `width * height` is zero. The `int` product is still not checked for overflow." {
+        file "core/src/main/java/com/google/zxing/RGBLuminanceSource.java" {
+            add { if (pixels == null || pixels.length < size) { … } }
+        }
+    }
+    step "A new test passes a null array for a 3 by 3 image and expects `IllegalArgumentException`." {
+        file "core/src/test/java/com/google/zxing/RGBLuminanceSourceTestCase.java" {
+            add fn testNullPixelArray
+        }
+    }
+    step "A new test passes 8 pixels for a 3 by 3 image and expects `IllegalArgumentException`. Neither new test checks the exception message." {
+        file "core/src/test/java/com/google/zxing/RGBLuminanceSourceTestCase.java" {
+            add fn testPixelArrayTooSmall        }
+    }
+}

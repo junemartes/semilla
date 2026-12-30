@@ -1,0 +1,223 @@
+step "Add the option `experimental.traceTimeline`, which is off by default. It asks Vitest to print the wait steps of a failed test under its error." {
+    step "Users set the boolean in the config or pass `--experimental.traceTimeline`." {
+        file "packages/vitest/src/node/types/config.ts" {
+            in interface InlineConfig { add { traceTimeline?: boolean } after { nodeLoader?: boolean } }
+        }
+        file "packages/vitest/src/node/cli/cli-config.ts" {
+            add { traceTimeline: { … } } after { nodeLoader: { … } }
+        }
+    }
+    step "The worker always receives a boolean. It is `false` for a project with `browser.enabled`, because browser mode records its own trace through `browser.traceView`." {
+        file "packages/vitest/src/runtime/config.ts" {
+            in interface SerializedConfig { add { traceTimeline: boolean } after { recordDependencies: boolean } }
+        }
+        file "packages/vitest/src/node/config/serializeConfig.ts" {
+            add { traceTimeline: !!config.experimental.traceTimeline && !config.browser.enabled }
+        }
+    }
+}
+
+step "Add the worker module that keeps the steps of the current attempt of each test. It sends them to the main process only when the test state is `fail` at the end of the attempt." {
+    step "The module keeps one `TraceAttempt` for each test in a `WeakMap`. An entry holds the source `Error` and not its stack text, so a passing attempt does not format stacks." {
+        add file "packages/vitest/src/runtime/trace-timeline.ts"
+    }
+    step "Start an attempt with an empty entry list and the current `performance.now()`. A retry or a repeat replaces the previous attempt of the test." {
+        file "packages/vitest/src/runtime/trace-timeline.ts" { add fn startTraceAttempt }
+    }
+    step "Store an entry with its time relative to the start of the attempt. The time comes from the global `performance` at that moment. A test that calls `vi.useFakeTimers()` with the defaults therefore gets times of the fake clock." {
+        file "packages/vitest/src/runtime/trace-timeline.ts" { add fn recordTraceEntry }
+    }
+    step "Record a start entry at the call, and return a function that records the end entry when a promise settles. The end status is `pass` or `fail`, and the caller gets the same promise back. Nothing is recorded without a current test, without an attempt, or while more than one test runs. With several running tests, the current test is only a guess." {
+        file "packages/vitest/src/runtime/trace-timeline.ts" { add fn startPromiseTraceRange }
+    }
+    step "Forget the attempt, then send its entries as an `internal:browserTrace` artifact if the test state is `fail` and there is at least one entry. This is the artifact type of browser mode, so the existing reporter code prints it. The UI opens its trace view when the user selects a test with this artifact, so this now includes Node tests. A step that is still open, for example after a test timeout, has no end entry, so its duration shows `-`." {
+        file "packages/vitest/src/runtime/trace-timeline.ts" { add fn finishTraceAttempt }
+    }
+}
+
+step "The test runner opens an attempt before each try and closes it after each try, when the option is on." {
+    file "packages/vitest/src/runtime/runners/test.ts" {
+        step "The attempt starts before the `beforeEach` hooks, so their steps are in the timeline too." {
+            add { import { finishTraceAttempt, startTraceAttempt } from '../trace-timeline' }
+            in fn onBeforeTryTask {
+                rename _options => options
+                add { if (this.config.experimental.traceTimeline && test.type === 'test') { … } }
+            }
+        }
+        step "The new `onAfterRetryTask` hook waits until the artifact is sent. It runs before the `aroundEach` teardown and before Vitest applies `test.fails`. An attempt that fails only at one of these later points gets no timeline. A `test.fails` test that throws still sends its steps, although it passes." {
+            add fn onAfterRetryTask in class TestRunner
+        }
+    }
+}
+
+step "Record each awaited `expect.poll` assertion as one step with a start, an end, and a status." {
+    file "packages/vitest/src/integrations/chai/poll.ts" {
+        step "`expect.poll()` installs the handlers on the assertion when its test has an open attempt. The test comes from the assertion, so `expect` from the test context records for the right test also in concurrent tests." {
+            add { import { createTraceRangeId, getTraceAttempt, recordTraceEntry } from '../../runtime/trace-timeline' }
+            in fn createExpectPoll { add { setTraceHandlers(assertion, test) } }
+        }
+        step "The handlers use the existing `_poll.onStart` and `_poll.onSettled` flags. The step name contains the matcher and `not`, for example `expect.poll().not.toBe()`. The location comes from the error that the poll creates at the matcher call." {
+            add fn setTraceHandlers
+        }
+        step "Give the two flags exact callback types in place of `Function`. This has no effect at run time." {
+            add type PollOnStart
+            add type PollOnSettled
+            in let onStart { replace { Function } => { PollOnStart } }
+            in let onSettled { replace { Function | undefined } => { | PollOnSettled | undefined } }
+        }
+    }
+}
+
+step "Record `vi.waitFor` and `vi.waitUntil` calls as steps. The wait logic and the result stay the same. A recorded call that rejects without an `await` no longer causes an unhandled rejection." {
+    file "packages/vitest/src/integrations/wait.ts" {
+        step "The step starts before the first call of the callback. Its location comes from the `STACK_TRACE_ERROR` that the function already creates." {
+            add { import { startPromiseTraceRange } from '../runtime/trace-timeline' }
+            in fn waitFor { add { const trackPromise = startPromiseTraceRange('vi.waitFor()', STACK_TRACE_ERROR) } }
+            in fn waitUntil { add { const trackPromise = startPromiseTraceRange('vi.waitUntil()', STACK_TRACE_ERROR) } }
+        }
+        step "Both functions pass their promise through `trackPromise`, which returns the same promise." {
+            rewrite { return new Promise<$t>($..run) } => {
+                const promise = new Promise<$t>($..run)
+                return trackPromise(promise)
+            }
+        }
+    }
+}
+
+step "The main process finds the source location of each Node step, in the same way as for error stacks." {
+    file "packages/vitest/src/node/test-run.ts" {
+        step "For an `internal:browserTrace` artifact outside the browser pool, each entry with a stack and no location gets the first frame that the parser keeps. An entry with no such frame stays without a location, and the timeline shows `-`. Unlike for error stacks, the `onStackTrace` filter of the user does not apply." {
+            add { import type { BrowserTraceData } from './reporters/renderers/trace-timeline' }
+            in use "@vitest/utils/source-map" { add { parseStacktrace } }
+            in fn recordArtifact { add { if (artifact.type === 'internal:browserTrace' && testCase.task.file.pool !== 'browser') { … } } }
+        }
+        step "Move the source map lookup for external modules to a function, so error stacks and trace steps share it. The lookup itself does not change." {
+            add fn getExternalSourceMap
+            move { const mod = project.vite.moduleGraph.getModuleById(file) … if (!mod?.transformResult && existsSync(file)) { … } } to fn getExternalSourceMap
+            replace { getSourceMap(file) { $..body } } => { getSourceMap: (file) => getExternalSourceMap(project, file) }
+        }
+    }
+    step "Export the trace type for this code, and declare the `stack` that a Node entry carries. The TODO comment now also names the new `TraceEntry` type as one to merge." {
+        file "packages/vitest/src/node/reporters/renderers/trace-timeline.ts" {
+            add { export } before { interface BrowserTraceData { … } }
+            in interface BrowserTraceEntry { add { stack?: string } }
+            text "share them instead (" => "move the trace types to runtime/runner/types.ts, merge them with `TraceEntry` in\nruntime/trace-timeline.ts, and share them with browser mode ("
+        }
+    }
+}
+
+step "The timeline leaves out the `locator` column when no printed step has a locator. Before, the column was always there and showed `-` in each row. Node steps never have a locator, but browser timelines change too." {
+    file "packages/vitest/src/node/reporters/renderers/trace-timeline.ts" {
+        in fn formatTraceTimeline {
+            step "Only the printed steps count, which are the last 10. A locator in an earlier, omitted step does not bring the column back." {
+                add { const hasLocator = shown.some((step) => step.element?.locator) }
+            }
+            step "The header prints the column title with its two separator spaces, or nothing." {
+                add { const locatorColumn = hasLocator ? `${locator}  ` : '' } before { return c.dim(…) }
+                replace { `  ${name}  ${locator}  ${start}  ${duration}  ${location}` } => { `  ${name}  ${locatorColumn}${start}  ${duration}  ${location}` }
+            }
+            step "Each row prints its colored locator cell with the two spaces, or nothing. In a table with the column, a step without a locator still shows `-`." {
+                replace { const text = `  ${name}  ${$cell}  ${start}  ${colorCell(duration)}  ${colorCell(location, c.dim)}` } => {
+                    const locatorColumn = hasLocator ? `${$cell}  ` : ''
+                    const text = `  ${name}  ${locatorColumn}${start}  ${colorCell(duration)}  ${colorCell(location, c.dim)}`
+                }
+            }
+        }
+    }
+    step "The browser test of a long trace uses only `page.mark` steps. Its snapshot now expects a table without the `locator` column." {
+        file "test/browser/specs/trace-timeline.test.ts" {
+            text "locator  start" => "start"
+            text "-        +<time>" => "+<time>"
+        }
+    }
+}
+
+step "Add end-to-end tests that run inline Node tests with the option on and compare the printed timelines. They cover five cases." {
+    step "The new file runs each inline test file with the `default` reporter through `runInlineTests`." {
+        add file "test/e2e/test/trace-timeline.test.ts" unlike file "test/browser/specs/trace-timeline.test.ts": "the browser tests stay; only the helper is a copy, and the five tests for Node are new"
+    }
+    step "Copy the helper `extractTimelines` from the browser test. The copy replaces only times in `ms`, and it keeps the column numbers of locations, so these snapshots check exact columns." {
+        copy fn extractTimelines in file "test/browser/specs/trace-timeline.test.ts" to extractTimelines in file "test/e2e/test/trace-timeline.test.ts" {
+            replace { /\d+(\.\d+)?m?s\b/g } => { /\d+ms\b/g }
+            replace { $times.replace(/(\.test\.ts:\d+):\d+/g, '$1') } => { $times }
+            comment "columns can differ between browsers" => ""
+            add comment "// TODO: share with `extractTimelines` in test/browser/specs/trace-timeline.test.ts via test-utils" before { function extractTimelines(…) { … } }
+        }
+    }
+    step "A failed test prints its three `expect.poll` steps, also the two that passed and the one with `not`. The passing test in the same file prints no timeline." {
+        file "test/e2e/test/trace-timeline.test.ts" { add { test('prints expect.poll steps on failure', …) } }
+    }
+    step "`vi.waitFor` and `vi.waitUntil` steps appear before a failed poll. A `vi.waitFor` timeout that fails the test appears too." {
+        file "test/e2e/test/trace-timeline.test.ts" { add { test('prints vi.waitFor and vi.waitUntil steps on failure', …) } }
+    }
+    step "Two `test.concurrent` tests print only their polls from the context `expect`. Their `vi.waitFor` steps are absent." {
+        file "test/e2e/test/trace-timeline.test.ts" { add { test('skips waits while tests run concurrently', …) } }
+    }
+    step "A step in a helper file points at that file. A step in a `vi.defineHelper` helper points at the call of the helper in the test." {
+        file "test/e2e/test/trace-timeline.test.ts" { add { test('resolves locations like errors', …) } }
+    }
+    step "A test with `retry: 1` that fails two times prints `Trace:` and `Trace (retry 1):`." {
+        file "test/e2e/test/trace-timeline.test.ts" { add { test('prints the timeline of each failed attempt', …) } }
+    }
+}
+
+step "Document the option as experimental since 5.1.0." {
+    step "The config page describes the recorded steps, the locations, and the missing effect in browser mode. It warns that polls from the global `expect` can appear in the timeline of another concurrent test." {
+        file "docs/config/experimental.md" changed {
+            insert "## experimental.traceTimeline <Version type=\"experimental\">5.1.0</Version> {#experimental-tracetimeline}
+
+- **Type:** `boolean`
+- **Default:** `false`
+
+Records the [`expect.poll`](/api/expect#poll), [`vi.waitFor`](/api/vi#vi-waitfor), and [`vi.waitUntil`](/api/vi#vi-waituntil) steps of each test, and prints them as a timeline under the error when the test fails. This shows what the test waited on before it failed and how long each wait took, which helps with flaky tests that wait on servers, queues, or file watchers.
+
+```ts [vitest.config.ts]
+import { defineConfig } from 'vitest/config'
+
+export default defineConfig({
+  test: {
+    experimental: {
+      traceTimeline: true,
+    },
+  },
+})
+```
+
+<<< ./snippets/trace-timeline-failure.ansi [Error report]
+
+Steps are reported only for failed attempts, so the option adds almost no overhead to passing tests.
+
+Step locations are resolved like error stacks, so a step in a helper file points at that file, and a step in a [`vi.defineHelper`](/api/vi#vi-definehelper) helper points at the line that called the helper.
+
+This option has no effect in browser mode, which prints the same timeline with [`browser.traceView`](/config/browser/traceview).
+
+::: warning
+`vi.waitFor`, `vi.waitUntil`, and polls from the global `expect` are attributed to the test that is currently running. When several tests run at the same time with [`test.concurrent`](/api/test#test-concurrent), `vi.waitFor` and `vi.waitUntil` are not recorded, and polls from the global `expect` can appear in another test's timeline. Use `expect` from the [test context](/guide/test-context) in concurrent tests to record polls for the right test.
+:::
+
+" before "## experimental.nodeLoader <Version"
+        }
+    }
+    step "The config page includes this sample of an error report. It shows two passed waits and a failed poll." {
+        add file "docs/config/snippets/trace-timeline-failure.ansi"
+    }
+    step "The CLI page lists the flag with its default, `false`." {
+        file "docs/guide/cli-generated.md" changed {
+            insert "### experimental.traceTimeline
+
+- **CLI:** `--experimental.traceTimeline`
+- **Config:** [experimental.traceTimeline](/config/experimental#experimental-tracetimeline)
+
+Record `expect.poll`, `vi.waitFor`, and `vi.waitUntil` steps of each test and print them as a timeline when the test fails. This has no effect in browser mode. (default: `false`)
+
+" before "### experimental.vcsProvider\n"
+        }
+    }
+    step "The trace view guide of browser mode links to the option for tests outside browser mode." {
+        file "docs/guide/browser/trace-view.md" changed {
+            insert "Tests outside browser mode can print the same timeline for their `expect.poll`, `vi.waitFor`, and `vi.waitUntil` steps with [`experimental.traceTimeline`](/config/experimental#experimental-tracetimeline).
+
+" before "## Custom Trace Entries\n"
+        }
+    }
+}

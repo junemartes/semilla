@@ -1,0 +1,23 @@
+step "Test fixtures now turn off automatic Git maintenance in the repositories that `gitdir` creates. The added comment says that background maintenance can race with fixture cleanup by touching pack files. The pull request hopes that this stops flaky CI runs. Some tests in `apply-release-plan` and `release-utils` still run `git init` directly and do not call the new helper." {
+    step "The new exported helper sets `gc.auto` to `0` and `maintenance.auto` to `false` in the Git config of the repository at `cwd`." {
+        file "scripts/test-utils/src/index.ts" {
+            add fn disableGitBackgroundMaintenance
+        }
+    }
+    step "`gitdir` calls the helper directly after `git init`, so the settings apply before its initial commit." {
+        file "scripts/test-utils/src/index.ts" {
+            in fn gitdir {
+                add { await disableGitBackgroundMaintenance(cwd); }
+            }
+        }
+    }
+}
+
+step "The shallow clones in the Git package tests get the same settings, because `git clone` creates them without `gitdir`. `createShallowClone` applies the settings after the clone finishes, so the clone command itself runs without them." {
+    file "packages/git/src/index.test.ts" {
+        in use "@changesets/test-utils" { add { disableGitBackgroundMaintenance } }
+        in fn createShallowClone {
+            add { await disableGitBackgroundMaintenance(cloneDir); }
+        }
+    }
+}

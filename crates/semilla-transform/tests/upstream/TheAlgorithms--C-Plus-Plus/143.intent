@@ -1,0 +1,7 @@
+step "`main` in the top-level `Happy_number.cpp` now ends with an explicit `return 0;`. The exit status does not change, because C++ already returns 0 when control reaches the end of `main`. The file also gets a blank line before `main`." {
+    file "Happy_number.cpp" {
+        in fn main {
+            add { return 0; }
+        }
+    }
+}

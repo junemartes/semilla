@@ -1,0 +1,31 @@
+step "Write the length code and the distance code of a match with one 4-byte store, to fix an overrun of `pending_buf`. Before, each code had its own store, and the second store started after the advanced `s->pending`. That store could pass the 4 bytes that the loop check in `deflate_quick` guarantees." {
+    file "arch/x86/deflate_quick.c" {
+        step "`quick_send_bits` now takes two values with their lengths and stores 4 bytes one time. For a total below 32 bits, pending bits included, `s->bi_buf` keeps the bits after the last full byte. Otherwise it keeps the `value2` bits that do not fit in 32, or 0 at exactly 32. A long, far match at the start of a block can reach 40 bits, and then `s->pending` passes the 4 stored bytes and corrupts the output." {
+            replace fn quick_send_bits
+        }
+        step "`static_emit_ptr` now reads both codes first and passes them to `quick_send_bits` in one call, the length code first." {
+            in fn static_emit_ptr {
+                replace {
+                    unsigned code, len;
+                    code = $keep1;
+                    len = $keep2;
+                    quick_send_bits(s, code, len);
+                    code = $keep3;
+                    len = $keep4;
+                    quick_send_bits(s, code, len);
+                } => {
+                    unsigned code1 = $keep1;
+                    unsigned len1 = $keep2;
+                    unsigned code2 = $keep3;
+                    unsigned len2 = $keep4;
+                    quick_send_bits(s, code1, len1, code2, len2);
+                }
+            }
+        }
+        step "`static_emit_lit` passes 0 as the second value and length, so it still writes only the literal code." {
+            in fn static_emit_lit {
+                replace { quick_send_bits(s, $code, $len) } => { quick_send_bits(s, $code, $len, 0, 0) }
+            }
+        }
+    }
+}

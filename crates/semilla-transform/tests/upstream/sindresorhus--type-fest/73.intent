@@ -1,0 +1,22 @@
+step "Add the public type `TsConfigJson` for the content of a `tsconfig.json` file. Before, type-fest had no such type, so a user who processed such a file had to write one. No existing type changes." {
+    step "Declare the types in a new file. An interface and a namespace share the name `TsConfigJson`. One import thus gives the type of the file and the types of its parts, such as `TsConfigJson.CompilerOptions`." {
+        add file "source/tsconfig-json.d.ts"
+        step "The interface describes the top level of the file. All eight properties are optional, so `{}` is a valid value. It has no index signature, so an object literal with an unknown top-level key is a type error. Each entry of `references` must have a `path`." {
+            file "source/tsconfig-json.d.ts" { add interface TsConfigJson }
+        }
+        step "The namespace holds the types of the nested objects. Every compiler option is optional. The list is closed and omits options such as `extendedDiagnostics` and `locale`, so an object literal that sets one is a type error. `module`, `target`, `lib`, and `newLine` accept only two spellings of each listed value: the one with capitals and the lowercase one." {
+            file "source/tsconfig-json.d.ts" { add namespace TsConfigJson }
+        }
+    }
+    step "Export `TsConfigJson` from the package entry point, so that users can import it from `type-fest`." {
+        file "index.d.ts" { add { export {TsConfigJson} from './source/tsconfig-json'; } }
+    }
+    step "Test the type through the package entry point. The test assigns `{}` to `TsConfigJson` and checks that each of the eight top-level properties has its type or `undefined`. It checks no individual compiler option and no rejected value." {
+        add file "test-d/tsconfig-json.ts"
+    }
+    step "List `TsConfigJson` under Miscellaneous in the readme. The entry names TypeScript 3.7 as the version that the type describes." {
+        file "readme.md" changed {
+            insert "- [`TsConfigJson`](source/tsconfig-json.d.ts) - Type for [TypeScript's `tsconfig.json` file](https://www.typescriptlang.org/docs/handbook/tsconfig-json.html) (TypeScript 3.7).\n" after "(https://docs.npmjs.com/creating-a-package-json-file).\n"
+        }
+    }
+}

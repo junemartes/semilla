@@ -1,0 +1,56 @@
+step "The `Savepoint` constructor now takes the name as `std::string_view` instead of `const std::string&`. A caller can pass a part of a larger buffer with no terminating NUL. The public signature changes, so this is an ABI change." {
+    step "The declaration and the definition change the parameter type together. A type that converts only to `std::string`, not to `std::string_view`, no longer compiles here." {
+        file "include/SQLiteCpp/Savepoint.h", "src/Savepoint.cpp" {
+            rewrite { const std::string& aName } => { std::string_view aName }
+        }
+    }
+    step "The header now includes `<string>` and `<string_view>` itself." {
+        file "include/SQLiteCpp/Savepoint.h" {
+            add { #include <string> } after { #include <SQLiteCpp/Exception.h> }
+            add { #include <string_view> } after { #include <SQLiteCpp/Exception.h> }
+        }
+    }
+    step "The parameter comment now says that the name's storage need not outlive the constructor." {
+        file "include/SQLiteCpp/Savepoint.h" {
+            text "the name of the Savepoint" => "the name of the Savepoint; its storage need not outlive this constructor"
+        }
+    }
+}
+
+step "The constructor makes fewer copies of the name. It still stores the name that SQLite quotes and returns in `msName`." {
+    file "src/Savepoint.cpp" {
+        step "The constructor no longer copies the raw input into `msName` before it quotes the name." {
+            remove { msName(aName) }
+        }
+        step "The bind for `SELECT quote(?)` now points SQLite at the caller's characters, so the bind makes no copy of them. The caller's storage only has to last during the constructor call. An empty view binds as an empty string, not as NULL." {
+            replace { stmt.bind(1, msName); } => { stmt.bindNoCopy(1, aName); }
+        }
+        step "The quoted result is now read with `getString()` instead of `getText()`. `msName` is now assigned from a `std::string`, not from a C string." {
+            replace { getText } => { getString }
+        }
+    }
+}
+
+step "The tests now pass `std::string` and `std::string_view` names, including a bounded view and an empty view." {
+    file "tests/Savepoint_test.cpp" {
+        step "These directives enable the `s` and `sv` literal suffixes in the test file." {
+            add { using namespace std::string_literals; using namespace std::string_view_literals; }
+        }
+        step "In `releaseAndRollback`, savepoint `sp2` now gets its name as a `std::string`. Savepoint `sp3` gets a `std::string_view`." {
+            replace { "sp2" } => { "sp2"s }
+            replace { "sp3" } => { "sp3"sv }
+        }
+        step "A new test passes the first four characters of `sp'1suffix`, which have no NUL after them. It checks that `ROLLBACK TO SAVEPOINT 'sp''1'` and `release()` do not throw. This covers the length limit and the quote escape." {
+            add { TEST(Savepoint, nonNullTerminatedName) { … } } before { TEST(Savepoint, rollbackTo) { … } } unlike fn TEST: "a new test of a bounded name with a quote; the compared old test stays"
+        }
+        step "A new test passes a default `std::string_view`, which has a null data pointer. It checks that `ROLLBACK TO SAVEPOINT ''` and `release()` do not throw." {
+            add { TEST(Savepoint, emptyName) { … } } before { TEST(Savepoint, rollbackTo) { … } } unlike fn TEST: "a new test of an empty name; the compared old test stays"
+        }
+    }
+}
+
+step "The changelog announces that the constructor accepts `std::string_view`, with fewer string copies and an ABI change." {
+    file "CHANGELOG.md" changed {
+        insert "- Accept `std::string_view` in the Savepoint constructor and reduce string copies (ABI change) (#648) (#655)\n" before "- Fix link errors in supplied assertion handlers"
+    }
+}

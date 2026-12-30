@@ -1,0 +1,48 @@
+step "Add the sample `PostConstructAdapterFactory` to Extras, which calls a `@PostConstruct` method after Gson reads an object. It searches the raw class, then each superclass below `Object`, and keeps only the first annotated method it finds. If it finds none, the factory returns null and does not handle the type. The search has a bug: for an interface such as `List`, or a primitive such as `int`, it reaches a null superclass and throws `NullPointerException`." {
+    step "The returned adapter reads with the next adapter for the type, then calls the method on a non-null result. The adapter rethrows a `RuntimeException` from the method unwrapped, and wraps any other thrown cause in a `RuntimeException`. `IllegalAccessException` becomes an `AssertionError` with no cause. Writing only delegates and does not call the method." {
+        add file "extras/src/main/java/com/google/gson/typeadapters/PostConstructAdapterFactory.java"
+    }
+}
+
+step "Add `jsr250-api` 1.0 to the Extras dependencies, which supplies the `javax.annotation.PostConstruct` annotation. The dependency declares no scope, so Maven uses the compile scope." {
+    file "extras/pom.xml" changed {
+        insert "<dependency>\n      <groupId>javax.annotation</groupId>\n      <artifactId>jsr250-api</artifactId>\n      <version>1.0</version>\n    </dependency>\n    " before "<dependency>\n      <groupId>junit</groupId>"
+    }
+}
+
+step "Test the factory with a `Sandwich` class whose `validate` method has `@PostConstruct`. Reading `white` bread with `cheddar` must succeed. Reading `cheesey bread` with `swiss` must throw `IllegalArgumentException` with the message `too cheesey`. Both fields are `String`, so the test does not reach the interface or primitive failure." {
+    add file "extras/src/test/java/com/google/gson/typeadapters/PostConstructAdapterFactoryTest.java"
+}
+
+step "Raise the `gson` dependency of Extras from 2.3.1 to 2.7." {
+    file "extras/pom.xml" changed {
+        replace "2.3.1" => "2.7"
+    }
+}
+
+step "Compile Extras with Java source and target level 1.6 instead of 1.5. Extras no longer builds class files for Java 5." {
+    file "extras/pom.xml" changed {
+        replace "<source>1.5</source>" => "<source>1.6</source>"
+        replace "<target>1.5</target>" => "<target>1.6</target>"
+    }
+}
+
+step "Update the versions of the Maven plugins in the Extras build." {
+    step "Raise the compiler plugin from 3.2 to 3.5.1 and the jar plugin from 2.5 to 3.0.2." {
+        file "extras/pom.xml" changed {
+            replace "<version>3.2</version>" => "<version>3.5.1</version>"
+            replace "<version>2.5</version>" => "<version>3.0.2</version>"
+        }
+    }
+    step "Raise the source plugin from 2.4 to 3.0.1 and the javadoc plugin from 2.10.1 to 2.10.4." {
+        file "extras/pom.xml" changed {
+            replace "<version>2.4</version>" => "<version>3.0.1</version>"
+            replace "2.10.1" => "2.10.4"
+        }
+    }
+    step "Raise the eclipse plugin from 2.9 to 2.10." {
+        file "extras/pom.xml" changed {
+            replace "<version>2.9</version>" => "<version>2.10</version>"
+        }
+    }
+}

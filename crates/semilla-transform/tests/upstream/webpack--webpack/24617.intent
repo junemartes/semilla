@@ -1,0 +1,209 @@
+step "Record the writes of each top-level function declaration during the one walk of the parser. Before, `receiverFreeLocals` walked the finished tree a second time in a module that exports a function declaration which ignores its `this`." {
+    step "`trackFunctionWrites` tags the first top-level declaration of each function name in the `program` hook, before the pre-walk. The taps for `pattern`, `assign`, and `write` on this tag then mark the name as written. A second call for the same parser does nothing." {
+        file "lib/javascript/JavascriptParserHelpers.js" {
+            add const trackFunctionWrites
+            add const PLUGIN_NAME
+            add const trackingParsers
+        }
+    }
+    step "Two kinds of write need their own tap in `trackFunctionWrites`. The inner graph claims an `a = b` rename in `assign`, so a tap at stage -100 on its tag records the write first. A tap on `preStatementByType` records a second function declaration of the name, at the top level or in a sloppy-mode block." {
+        file "lib/javascript/JavascriptParserHelpers.js" {
+            add const getInnerGraph
+            add const getJavascriptParser
+            replace { /** @import { GetMembers } from "./BasicEvaluatedExpression.js" */ } => {
+                /** @import { GetMembers } from "./BasicEvaluatedExpression.js" */
+                /** @import { TopLevelSymbol } from "../optimize/InnerGraph.js" */
+            }
+        }
+    }
+    step "The record belongs to the path of one parse, so a nested `parse()` of a plugin does not change the record of the outer parse. `writesOf` returns `undefined` when the path has no record, or when the record has a different parser state. A `finish` tap at stage 100 deletes the record after the export plugins read it." {
+        file "lib/javascript/JavascriptParserHelpers.js" {
+            add { const topLevelFunctionTag … const functionWrites = new WeakMap(); }
+            add const writesOf
+        }
+    }
+    step "The type `KnownTagDataTypes` gets the entry `topLevelFunction`: the tag data is the function name, a string." {
+        file "lib/javascript/JavascriptParser.js" {
+            text "a const binding, with its value when inlined" => "a const binding, with its value when inlined\n * @property {string} topLevelFunction the name of a top-level function declaration, whose writes are recorded"
+        }
+        file "types.d.ts" {
+            add { topLevelFunction: string; }
+        }
+    }
+}
+
+step "`receiverFreeLocals` reads the record in place of the second walk. It still marks a function name with 1 only when the function does not read its own `this` and no recorded write exists." {
+    step "The function gets the parser as its new first parameter. Both export plugins pass it, and both call `trackFunctionWrites` before they tap the `finish` hook that calls `receiverFreeLocals`." {
+        file "lib/javascript/JavascriptParserHelpers.js" {
+            in const receiverFreeLocals { replace { ($..p) => { $..b } } => { (parser, $..p) => { $..b } } }
+            doc const receiverFreeLocals
+        }
+        file "lib/dependencies/commonjs/CommonJsExportsParserPlugin.js", "lib/dependencies/esm/ESMExportDependencyParserPlugin.js" {
+            rewrite { receiverFreeLocals($..a) } => { receiverFreeLocals(parser, $..a) }
+            add { trackFunctionWrites }
+            add { trackFunctionWrites(parser); }
+        }
+    }
+    step "The search of a function body for its own `this` runs only when the source may contain the word `this`. Without that word, each exported function declaration counts as one that ignores its receiver." {
+        file "lib/javascript/JavascriptParserHelpers.js" {
+            in const receiverFreeLocals {
+                add { const range = path.range(program); }
+                add { const mayReadThis = …; }
+                wrap { module.exports.findOwnThisNode(path, statement) === 0 } => { (!mayReadThis || …) }
+            }
+        }
+    }
+    step "The second walk goes away, with the set `owns` that it used. The old walk counted each binding of the name, also one that only shadows it. The hooks do not report some of these shadows, such as a nested class of the same name. Such a shadow alone, or a property write such as `f.a = 1`, no longer keeps the `(0, …)` wrapper for `f`." {
+        file "lib/javascript/JavascriptParserHelpers.js" {
+            in const receiverFreeLocals {
+                remove { const owns = new Set(); }
+                remove { owns.add(id); }
+                remove { if (owns.size === 0) return; … while ((node = targets.pop()) !== undefined) }
+                comment "A function may be written later" => "// A function may be written later, as the walk recorded."
+            }
+        }
+    }
+    step "A function name gets 0, which keeps the wrapper, when the record is missing or has a write of the name. It also gets 0 when the walk reached no function declaration, or when the source may contain `eval`. Before, `eval` counted here only as a direct call. Now the word `eval` in a comment or a string, or any `\\u` escape in the module, has the same effect." {
+        file "lib/javascript/JavascriptParserHelpers.js" {
+            in const receiverFreeLocals {
+                add { const mayEvaluate = …; }
+                add { const writes = writesOf(parser, path); } before { for (const [name, state] of locals) { if (state === 2) locals.set(name, 1); } }
+                replace { if (state === 2) locals.set(name, 1); } => {
+                    if (state !== 2) continue;
+                    // no record, or one whose walk a `program` tap skipped, may miss writes
+                    locals.set(
+                        name,
+                        writes === undefined ||
+                            !writes.walked ||
+                            mayEvaluate ||
+                            writes.written.has(name)
+                            ? 0
+                            : 1
+                    );
+                }
+            }
+        }
+    }
+}
+
+step "`sourceMayContainIdentifier` now also returns `true` when a `\\u` escape starts in the range, because an escape can spell the identifier. Before, it returned `false` for `\\u0065val(\"\")` and the identifier `eval`. The escape can be in any string or comment. A CommonJS module with such an escape now gets no receiver-free exports at all." {
+    file "lib/javascript/JavascriptParser.js" {
+        in fn sourceMayContainIdentifier {
+            replace { return false; } => {
+                const escape = source.indexOf("\\u", range[0]);
+                return escape !== -1 && escape < end;
+            }
+        }
+        doc fn sourceMayContainIdentifier
+    }
+    file "types.d.ts" {
+        doc fn sourceMayContainIdentifier
+    }
+}
+
+step "`parse` restores the state of the outer parse also when the inner parse throws. Before, `_parseAndWalk` restored these nine fields only at its normal end. After a nested parse that threw, a plugin that caught the error left the outer walk with the scope and the source of the nested module." {
+    step "`parse` saves the nine fields before it calls `_parseAndWalk`." {
+        file "lib/javascript/JavascriptParser.js" {
+            move { const oldScope = this.scope; … const oldLocConverter = this._locConverter; } to after { const outerDestructuringNodes = this._destructuringNodes; }
+        }
+    }
+    step "The restore moves into the `finally` block of `parse`. A successful parse still restores the same values." {
+        file "lib/javascript/JavascriptParser.js" {
+            move { this.scope = oldScope; … this._locConverter = oldLocConverter; } to after { this._destructuringNodes = outerDestructuringNodes; }
+        }
+    }
+    step "The prefix `old` becomes `outer`, as in the other variables of `parse`." {
+        file "lib/javascript/JavascriptParser.js" {
+            in fn _parseAndWalk {
+                step "This part renames the saved scope, state, and comments." {
+                    rename oldScope => outerScope
+                    rename oldState => outerState
+                    rename oldComments => outerComments
+                }
+                step "This part renames the saved semicolons, statement path, and previous statement." {
+                    rename oldSemicolons => outerSemicolons
+                    rename oldStatementPath => outerStatementPath
+                    rename oldPrevStatement => outerPrevStatement
+                }
+                step "This part renames the saved strict-mode flag, source text, and location converter." {
+                    rename oldStrictInModuleOutput => outerStrictInModuleOutput
+                    rename oldSource => outerSource
+                    rename oldLocConverter => outerLocConverter
+                }
+            }
+        }
+    }
+}
+
+step "The config case `receiver-free-calls` covers each kind of write, the escape, and the nested parse." {
+    step "`writes.js` exports five functions that its `write` function writes. The writes are a rename from `require`, an assignment, destructuring, `for…of`, and `++`. No test calls `write`, so each call returns the name of its function. The test expects the `(0, …)` wrapper on all five calls." {
+        add file "test/configCases/code-generation/receiver-free-calls/writes.js"
+        file "test/configCases/code-generation/receiver-free-calls/helper.js" {
+            add { import { bumped, looped, reassigned, required, swapped } from "./writes"; }
+            add const writtenCalls
+        }
+        file "test/configCases/code-generation/receiver-free-calls/index.js" {
+            add { writtenCalls }
+            add { it("should keep the wrapper for a function declaration something writes", …); }
+        }
+    }
+    step "`cjs/block.js` declares a function again in a sloppy block, and a second one again at the top level. The last declaration reads `this` in both cases. The new test for writes expects the wrapper on both calls." {
+        add file "test/configCases/code-generation/receiver-free-calls/cjs/block.js"
+        file "test/configCases/code-generation/receiver-free-calls/helper.js" {
+            add { import { cjsBlock, cjsRedeclared } from "./cjs/block"; }
+            in const commonJsReceiverCalls {
+                add { cjsBlock() }
+                add { cjsRedeclared() }
+            }
+        }
+    }
+    step "`escaped-eval.js` calls `eval` through the spelling `\\u0065val`. The test expects the result 9 for its export, and the wrapper on the call." {
+        add file "test/configCases/code-generation/receiver-free-calls/escaped-eval.js"
+        file "test/configCases/code-generation/receiver-free-calls/helper.js" {
+            add { import { escapedEvaluated } from "./escaped-eval"; }
+            add { escapedEvaluated(1) }
+        }
+        file "test/configCases/code-generation/receiver-free-calls/index.js" {
+            in stmt { it("should call a function declaration nothing writes without the wrapper", …) } {
+                add { 9 } after { 7 }
+                add { "escapedEvaluated" } after { "evaluated" }
+            }
+        }
+    }
+    step "A plugin in the config parses other source during the walk of two modules." {
+        step "The plugin reacts to a marker statement. For `void \"nested parse\"` it parses `1;`. For `void \"nested throw\"` it parses a source whose walk throws, and it catches the error." {
+            file "test/configCases/code-generation/receiver-free-calls/webpack.config.js" {
+                replace { /** @import { Configuration } from "../../../../" */ } => {
+                    /** @import { Configuration } from "../../../../" */
+                    const PLUGIN_NAME = "NestedParsePlugin";
+                }
+                add const nestedParse before { const config = … }
+                add { plugins: [nestedParse] }
+            }
+        }
+        step "`cjs/nested.js` writes its function before the nested parse. `cjs/thrown.js` writes one function before a nested throw and one after it. A third function there reads `this`." {
+            add file "test/configCases/code-generation/receiver-free-calls/cjs/nested.js"
+            add file "test/configCases/code-generation/receiver-free-calls/cjs/thrown.js"
+        }
+        step "The helper calls the four exports of the two modules." {
+            file "test/configCases/code-generation/receiver-free-calls/helper.js" {
+                add { import { cjsNested } from "./cjs/nested"; }
+                add { import { cjsThrown, cjsThrownLater, cjsThrownReading } from "./cjs/thrown"; }
+                in const commonJsReceiverCalls {
+                    add { cjsNested() … cjsThrownLater() }
+                }
+            }
+        }
+    }
+    step "The list of CommonJS results grows by six `\"bare\"` values: two for `cjs/block.js`, one for `cjs/nested.js`, and three for `cjs/thrown.js`. Each value shows that the function did not get the exports object as its receiver." {
+        file "test/configCases/code-generation/receiver-free-calls/index.js" {
+            replace { expect(commonJsReceiverCalls()).toEqual([$..results]) } => {
+                expect(commonJsReceiverCalls()).toEqual([$..results, "bare", "bare", "bare", "bare", "bare", "bare"])
+            }
+        }
+    }
+}
+
+step "Announce a patch release of `webpack`: modules that export a function declaration parse faster. The note does not name the changed `\\u` filter or the restore after a throw." {
+    add file ".changeset/314-receiver-free-exports-one-walk.md"
+}

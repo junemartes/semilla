@@ -1,0 +1,86 @@
+step "Cut the calls and stack that each level of nested arrays and inline tables needs. The pull request reports 6-8% faster parsing of nested input. Parse results and errors stay the same. The single-header `toml.hpp` in the repository root does not get this change." {
+    file "include/toml++/impl/parser.inl" {
+        step "`parse_array()`, `parse_inline_table()` and `parse_value_known_prefixes()` become `TOML_ALWAYS_INLINE`. Each has one call site. The new comments warn that a second call site copies the whole body." {
+            replace { TOML_NODISCARD node_ptr parse_array(); } => {
+                // The three functions below are force-inlined to keep the call depth per level of nesting low; deep call
+                // chains defeat return prediction. Each has exactly one call site, so nothing is duplicated. If one gains
+                // another call site, its whole body is copied there: drop TOML_ALWAYS_INLINE or re-measure size first.
+
+                // one call site: parse_value_known_prefixes()
+                TOML_NODISCARD
+                TOML_ALWAYS_INLINE
+                node_ptr parse_array();
+            }
+            replace { TOML_NODISCARD node_ptr parse_inline_table(); } => {
+                // one call site: parse_value_known_prefixes()
+                TOML_NODISCARD
+                TOML_ALWAYS_INLINE
+                node_ptr parse_inline_table();
+            }
+            replace { TOML_NODISCARD node_ptr parse_value_known_prefixes() { $..body } } => {
+                // one call site: parse_value()
+                TOML_NODISCARD
+                TOML_ALWAYS_INLINE
+                node_ptr parse_value_known_prefixes()
+                {
+                    $..body
+                }
+            }
+        }
+
+        step "The value scan moves from `parse_value()` into the new never-inline `parse_value_by_scanning()`. This keeps the `scanned_value` buffer out of the stack frames that the recursion repeats. The function returns an empty pointer when `scan_value()` fails. `parse_value()` then reports an error, as before." {
+            add fn parse_value_by_scanning
+            in fn parse_value {
+                replace {
+                    scanned_value scanned;
+                    if (scan_value(scanned))
+                    {
+                        val = parse_scanned_value(scanned);
+                        $keep1;
+                    }
+                } => {
+                    val = parse_value_by_scanning();
+                    $keep1;
+                }
+            }
+        }
+
+        step "`update_region_ends()` becomes `TOML_NEVER_INLINE`. The new comment says that GCC -O2 otherwise unrolls this recursion into the constructor, from 176 to 1812 bytes." {
+            replace { static void update_region_ends(node& nde) noexcept { $..body } } => {
+                // with the parse functions above force-inlined, GCC -O2 spends the freed inlining budget unrolling this
+                // recursion into the constructor (176 -> 1812 bytes); it runs once per parse, so keep it out of line
+                TOML_NEVER_INLINE
+                static void update_region_ends(node& nde) noexcept
+                {
+                    $..body
+                }
+            }
+        }
+    }
+}
+
+step "New tests check the nesting depth limit for plain nested arrays and inline tables. The limit of 128 does not change." {
+    file "tests/parsing_key_value_pairs.cpp" {
+        step "The new `nested` lambda builds `x = 1` with the value wrapped in a given number of levels." {
+            add { const auto nested = …; }
+        }
+        step "127 nested arrays must parse to depth 128 and survive a print and reparse. 128 arrays must fail at 1:133 with the depth error for a value." {
+            add { SECTION("nested arrays") { … } }
+        }
+        step "127 nested inline tables must parse to depth 128 and survive a print and reparse. 128 tables must fail at 1:769 with the depth error for a key." {
+            add { SECTION("nested inline tables") { … } }
+        }
+    }
+}
+
+step "The changelog gets an `Unreleased` section that announces faster parsing of deeply nested values." {
+    file "CHANGELOG.md" changed {
+        insert "## Unreleased\n\n**Changes**\n\n- Improvements to parsing speed of deeply nested values (#336) (@BraindeadDogge)\n\n" before "## v3.5.1"
+    }
+}
+
+step "The README adds Grigory Gulyuk to the list of contributors." {
+    file "README.md" changed {
+        insert "- **[Grigory Gulyuk](https://github.com/BraindeadDogge)** - Sped up parsing of deeply nested values\n" after "Fixed a parser bug\n"
+    }
+}

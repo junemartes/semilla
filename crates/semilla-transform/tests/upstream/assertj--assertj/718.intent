@@ -1,0 +1,26 @@
+step "The Javadoc of the two abstract Java6 soft assertion classes now calls each one Android-compatible and links its non-Java6 counterpart. The text says \"Duplicated from\", but in the code each counterpart extends the Java6 class." {
+    file "src/main/java/org/assertj/core/api/Java6AbstractBDDSoftAssertions.java" {
+        doc class Java6AbstractBDDSoftAssertions
+    }
+    file "src/main/java/org/assertj/core/api/Java6AbstractStandardSoftAssertions.java" {
+        doc class Java6AbstractStandardSoftAssertions
+    }
+}
+step "The class Javadoc of `Java6Assertions` becomes a short Android compatibility note with `@see Assertions`. It no longer has the general entry point description, the usage example or the `@author` list." {
+    file "src/main/java/org/assertj/core/api/Java6Assertions.java" {
+        doc class Java6Assertions
+    }
+}
+step "The Javadoc of `Java6JUnitBDDSoftAssertions` gets an `@see JUnitBDDSoftAssertions` tag." {
+    file "src/main/java/org/assertj/core/api/Java6JUnitBDDSoftAssertions.java" {
+        doc class Java6JUnitBDDSoftAssertions
+    }
+}
+step "Two class comments now say \"compatible with Android\" instead of \"backwards compatible\". This also removes the doubled word \"compatible\" in `Java6JUnitSoftAssertions`." {
+    file "src/main/java/org/assertj/core/api/Java6JUnitSoftAssertions.java" {
+        doc class Java6JUnitSoftAssertions
+    }
+    file "src/main/java/org/assertj/core/api/Java6SoftAssertions.java" {
+        doc class Java6SoftAssertions
+    }
+}

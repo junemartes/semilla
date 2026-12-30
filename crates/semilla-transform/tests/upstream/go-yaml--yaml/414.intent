@@ -1,0 +1,38 @@
+step "The encoder now writes a json.Number value as a YAML number. Before, it wrote the value as a string, because its underlying type is string." {
+    step "The new interface jsonNumber lists Float64, Int64 and String. It matches json.Number and similar types of other libraries without an import of encoding/json." {
+        file "encode.go" {
+            add interface jsonNumber
+        }
+    }
+    step "marshal encodes the Int64 result, or the Float64 result when Int64 fails. So an integer above the int64 range becomes a float and can lose precision. When both fail, it encodes String() as a string. This case is first, so a matching type no longer uses its MarshalYAML or MarshalText method." {
+        file "encode.go" {
+            in fn marshal {
+                add { case jsonNumber: … }
+            }
+        }
+    }
+}
+step "The new test type jsonNumberT is a string type that has the three methods of jsonNumber. The tests use it in place of json.Number." {
+    step "jsonNumberT is a named string." {
+        file "encode_test.go" {
+            add type jsonNumberT
+        }
+    }
+    step "Int64 parses the text with strconv.Atoi, Float64 uses strconv.ParseFloat, and String returns the text." {
+        file "encode_test.go" {
+            add fn Int64
+            add fn Float64
+            add fn String
+        }
+    }
+}
+step "Three new marshal cases check the output for a map value of type jsonNumberT. The text 5 gives a: 5, the text 100.5 gives a: 100.5, and the text bogus gives a: bogus." {
+    file "encode_test.go" {
+        add { { map[string]interface{}{"a": jsonNumberT("5")}, … } … { map[string]interface{}{"a": jsonNumberT("bogus")}, … } }
+    }
+}
+step "Two new unmarshal cases check that the numbers 5 and 5.5 decode into a jsonNumberT field as the texts 5 and 5.5. The decoder code does not change." {
+    file "decode_test.go" {
+        add { { "a: 5\n", … } … { "a: 5.5\n", … } }
+    }
+}

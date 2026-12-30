@@ -1,0 +1,125 @@
+step "The internal helper that turns arguments into nodes gets a new name and new rules for nodes, `null`, and `undefined`. `append`, `prepend`, `after`, `before`, and `replaceWith` all use it. Results stay the same for arrays of nodes, and for a string or a Cheerio object as a direct argument." {
+    step "`makeCheerioArray` becomes `makeDomArray`, because it returns DOM nodes and not Cheerio objects. It is not exported, so no public name changes." {
+        file "lib/api/manipulation.js" {
+            rename makeCheerioArray => makeDomArray
+            comment "Creates an array of cheerio objects" => "// Create an array of nodes, recursing into arrays and parsing strings if\n// necessary"
+        }
+    }
+    step "The parameter is now one value of any kind. For an array, the helper calls itself for each element and flattens the results. This also converts strings and Cheerio objects inside an array argument, which went into the result unchanged before. `append`, `prepend`, `after`, and `before` still pass an array of arguments, so their calls still flatten." {
+        file "lib/api/manipulation.js" {
+            in const makeCheerioArray { replace { function(elems) $body } => { function(elem) $body } }
+        }
+    }
+    step "`null` and `undefined` now give no nodes, where such an argument threw a TypeError before. Only strings now go to the HTML parser. A raw node or a number goes unchanged into the result, where the parser received it as a direct argument before. Such a number renders as no text." {
+        file "lib/api/manipulation.js" {
+            in const makeCheerioArray {
+                replace {
+                    return _.chain(elems).map(function(elem) {
+                        if (elem.cheerio) $cheerio else if (!_.isArray(elem)) $parse else { return elem; }
+                    }).flatten().value();
+                } => {
+                    if (elem == null) { return []; } else if (elem.cheerio) $cheerio else if (_.isArray(elem)) {
+                        return _.flatten(elem.map(makeDomArray));
+                    } else if (_.isString(elem)) $parse else { return [elem]; }
+                }
+            }
+        }
+    }
+    step "New tests for `append`, `prepend`, and `after` pass a raw node, taken with `[0]`, and check its position." {
+        file "test/api.manipulation.js" {
+            in stmt { describe('.append', …) } { add { it('(Node) : should add element as last child', …); } }
+            in stmt { describe('.prepend', …) } { add { it('(Node) : should add node as first child', …); } }
+            in stmt { describe('.after', …) } { add { it('(Node) : should add element as next sibling', …); } }
+        }
+    }
+    step "The `(Node)` tests for `before` and `replaceWith` pass a Cheerio object, because they lack the `[0]`. They do not test a raw node, despite their titles." {
+        file "test/api.manipulation.js" {
+            in stmt { describe('.before', …) } { add { it('(Node) : should add element as previous sibling', …); } }
+            in stmt { describe('.replaceWith', …) } { add { it('(Node) : should replace the selected element with given element', …); } }
+        }
+    }
+}
+
+step "`append` and `prepend` now accept a function as the first argument. Before, such a call left the selected elements unchanged." {
+    step "The function runs once for each selected element, with the element as `this`. It receives the index and the current inner HTML. Its result goes through `makeDomArray`, so `undefined` or `null` adds nothing. Arguments after the function are ignored." {
+        file "lib/api/manipulation.js" {
+            in const _insert {
+                replace { return el; } => { { dom = makeDomArray(elems[0].call(el, i, this.html())); } }
+                comment "not yet supported" => ""
+            }
+        }
+    }
+    step "The pending `(fn)` test of `append` gets a body that returns a node, and its title now says `Node`. New tests return a string and a Cheerio object. Each test expects the content after the text of each fruit. One more test checks `this` and the arguments, such as `[0, 'Apple']`." {
+        file "test/api.manipulation.js" {
+            in stmt { describe('.append', …) } {
+                replace { '(fn) : should add returned element as last child' } => { '(fn) : should add returned Node as last child' }
+                add { function() { var $fruits = $(fruits).children(); var $apple, $orange, $pear; $fruits.append(function() { return $('<div class="third">')[0]; }); … } } after { '(fn) : should add returned element as last child' }
+                add { it('(fn) : should invoke the callback with the correct argument and context', …) … it('(fn) : should add returned Cheerio object as last child', …); }
+            }
+        }
+    }
+    step "The pending `(fn)` test of `prepend` changes in the same way, and the same three tests are new. The tests that return content expect it before the text of each fruit." {
+        file "test/api.manipulation.js" {
+            in stmt { describe('.prepend', …) } {
+                replace { '(fn) : should add returned element as first child' } => { '(fn) : should add returned Node as first child' }
+                add { function() { var $fruits = $(fruits).children(); var $apple, $orange, $pear; $fruits.prepend(function() { return $('<div class="third">')[0]; }); … } } after { '(fn) : should add returned element as first child' }
+                add { it('(fn) : should invoke the callback with the correct argument and context', …) … it('(fn) : should add returned Cheerio object as first child', …); }
+            }
+        }
+    }
+}
+
+step "`after` and `before` now accept a function as the first argument. Before, they never called the function and passed it to the HTML parser." {
+    step "The function runs once for each selected element that its parent still lists, with the element as `this`. It receives only the index, not the HTML. Its result is inserted next to that element, and `undefined` or `null` inserts nothing. Arguments after the function are ignored." {
+        file "lib/api/manipulation.js" {
+            in const after {
+                add { if (_.isFunction(elems[0])) { … } } after { if (!~index) return; }
+            }
+            in const before {
+                add { if (_.isFunction(elems[0])) { … } } after { if (!~index) return; }
+            }
+        }
+    }
+    step "The pending `(fn)` test of `after` gets a body that returns a node. New tests check the arguments `[0]`, `[1]`, `[2]` and `this`, a returned string, and a returned Cheerio object. Each returned item must directly follow its fruit." {
+        file "test/api.manipulation.js" {
+            in stmt { describe('.after', …) } {
+                add { function() { var $list = $(fruits); var $fruits = $list.children(); $fruits.after(function() { return $('<li class="third">')[0]; }); … } } after { '(fn) : should add returned element as next sibling' }
+                add { it('(fn) : should invoke the callback with the correct argument and context', …) … it('(fn) : should add returned Cheerio object as next sibling', …); }
+            }
+        }
+    }
+    step "The pending `(fn)` test of `before` gets a body that returns a node, and its title now says `Node`. New tests check the same arguments and `this`, a returned string, and a returned Cheerio object. Each returned item must directly precede its fruit." {
+        file "test/api.manipulation.js" {
+            in stmt { describe('.before', …) } {
+                replace { '(fn) : should add returned element as previous sibling' } => { '(fn) : should add returned Node as previous sibling' }
+                add { function() { var $list = $(fruits); var $fruits = $list.children(); $fruits.before(function() { return $('<li class="third">')[0]; }); … } } after { '(fn) : should add returned element as previous sibling' }
+                add { it('(fn) : should invoke the callback with the correct argument and context', …) … it('(fn) : should add returned Cheerio object as previous sibling', …); }
+            }
+        }
+    }
+}
+
+step "`replaceWith` now accepts a function as its content. Before, it never called the function and passed it to the HTML parser." {
+    step "The nodes go into a new variable `dom`, so `content` keeps the function for each call. The argument no longer needs an array around it, because `makeDomArray` accepts a single value." {
+        file "lib/api/manipulation.js" {
+            in const replaceWith {
+                replace { content = $make([$content]); } => { var dom = $make($content); }
+                replace { concat(content) } => { concat(dom) }
+            }
+        }
+    }
+    step "The function runs once for each selected element that its parent still lists, with the element as `this` and the index as its only argument. Its result replaces that element. A result of `undefined` or `null` removes the element and puts nothing in its place." {
+        file "lib/api/manipulation.js" {
+            in const replaceWith {
+                add { if (_.isFunction(content)) { … } } after { if (!~index) return; }
+            }
+        }
+    }
+    step "New tests check the arguments `[0]`, `[1]`, `[2]` and `this`, which is the original element. The others return a string, a Cheerio object, and a node, and expect three replaced elements." {
+        file "test/api.manipulation.js" {
+            in stmt { describe('.replaceWith', …) } {
+                add { it('(fn) : should invoke the callback with the correct argument and context', …) … it('(fn) : should replace the selected element with the returned node', …); }
+            }
+        }
+    }
+}

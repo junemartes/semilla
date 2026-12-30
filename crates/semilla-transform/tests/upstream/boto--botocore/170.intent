@@ -1,0 +1,29 @@
+step "For S3 requests in a restricted region, `fix_s3_host` now keeps the path-style URL on the region's endpoint. Before, a DNS-compatible bucket name moved the request to the global S3 host. The pull request says that `s3.amazonaws.com` does not map to the GovCloud region." {
+    file "botocore/handlers.py" {
+        step "The new list `RESTRICTED_REGIONS` holds the two restricted region names, `us-gov-west-1` and `fips-gov-west-1`." {
+            add const RESTRICTED_REGIONS
+        }
+        step "The new helper `_allowed_region` returns false for a name in that list and true for each other name." {
+            add fn _allowed_region
+        }
+        step "`fix_s3_host` now needs a DNS-compatible bucket name and an allowed `endpoint.region_name` before it rewrites the URL. For a restricted region, it takes the existing `else` branch. That branch still logs that the bucket is not DNS compatible, also when the name is compatible." {
+            in fn fix_s3_host {
+                replace { check_dns_name(bucket_name) } => { check_dns_name(bucket_name) and _allowed_region(endpoint.region_name) }
+            }
+        }
+    }
+}
+
+step "A new test runs `ListObjects` for bucket `safename` on the `us-gov-west-1` endpoint. It expects the URL `https://s3-us-gov-west-1.amazonaws.com/safename`. No new test covers `fips-gov-west-1`." {
+    file "tests/unit/test_s3_addressing.py" {
+        in class TestS3Addressing {
+            add fn test_list_objects_in_restricted_regions
+        }
+    }
+}
+
+step "The bucket-name regex constant `LabelRE` is now `LABEL_RE`. Its pattern stays the same, and `check_dns_name` uses the new name." {
+    file "botocore/handlers.py" {
+        rename LabelRE => LABEL_RE
+    }
+}

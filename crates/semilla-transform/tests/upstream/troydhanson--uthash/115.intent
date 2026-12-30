@@ -1,0 +1,56 @@
+step "Give the helper macros of utlist the prefix `UTLIST_` in place of a leading underscore. An underscore before an uppercase letter makes a name reserved, and Clang can warn about it. The macros expand to the same code as before. Outside code that used an old name no longer gets it from this header." {
+    file "src/utlist.h" {
+        step "Rename the pointer access helpers in both branches of `NO_DECLTYPE`, and at their uses." {
+            rename _SV => UTLIST_SV
+            rename _NEXT => UTLIST_NEXT
+            rename _RS => UTLIST_RS
+        }
+        step "Rename the assignment helpers in both branches of `NO_DECLTYPE`, and at their uses." {
+            rename _NEXTASGN => UTLIST_NEXTASGN
+            rename _PREVASGN => UTLIST_PREVASGN
+            rename _CASTASGN => UTLIST_CASTASGN
+        }
+        step "Use the new prefix also in the two commented-out definitions of the `PREV` helper." {
+            text "_PREV(" => "UTLIST_PREV("
+        }
+    }
+}
+
+step "In utarray, replace the reserved macro `_UNUSED_` with `UTARRAY_UNUSED`. The three static `UT_icd` objects keep the unused attribute under GCC-compatible compilers. The definition now follows the `#include` lines. The header no longer defines `_UNUSED_`, so outside code cannot get it from here." {
+    file "src/utarray.h" {
+        rename _UNUSED_ => UTARRAY_UNUSED
+        move { #ifdef __GNUC__ … #endif } to after { #include <stdlib.h> } {
+            replace {
+                #else
+                #define _UNUSED_
+                #endif
+            } => {
+                #else
+                #define UTARRAY_UNUSED
+                #endif
+            }
+        }
+    }
+}
+
+step "In utstring, replace the reserved macro `_UNUSED_` with `UTSTRING_UNUSED`. The static functions that had the unused attribute keep it under GCC-compatible compilers. The definition now follows the `#include` lines. The header no longer defines `_UNUSED_`, so outside code cannot get it from here." {
+    file "src/utstring.h" {
+        rename _UNUSED_ => UTSTRING_UNUSED
+        move {
+            #ifdef __GNUC__
+            #define _UNUSED_ __attribute__ ((__unused__))
+            …
+            #endif
+        } to after { #include <stdarg.h> } {
+            replace {
+                #else
+                #define _UNUSED_
+                #endif
+            } => {
+                #else
+                #define UTSTRING_UNUSED
+                #endif
+            }
+        }
+    }
+}

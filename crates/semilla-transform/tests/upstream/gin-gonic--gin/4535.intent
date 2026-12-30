@@ -1,0 +1,35 @@
+step "Stop the `invalid node type` panic in the case-insensitive lookup, which `RedirectFixedPath` uses. At a node with a wildcard child, the lookup took `children[0]`, which is a static child when static routes share the node. It now takes the last child, which is always the wildcard child." {
+    file "tree.go" {
+        in fn findCaseInsensitivePathRec {
+            replace {
+                n = n.children[0]
+                switch n.nType { $..cases }
+            } => {
+                // Fall back to wildcard child, which is always at the end of the array
+                n = n.children[len(n.children)-1]
+                switch n.nType { $..cases }
+            }
+        }
+    }
+}
+
+step "At a node with a wildcard child, the lookup now first recurses into the static child for the next byte, in lower or upper case. It uses the wildcard only when that call returns nil, so `/PREFIX/XXX` resolves to `/prefix/xxx`, not to `/prefix/:id`. A static result wins also when it needs a trailing slash fix." {
+    step "Defect: after the fallback, `rb` can still hold the bytes of a non-ASCII rune, and the next node reads them as unfinished. For example, register `/static`, `/:p/abc` and `/:p/xyz`. The lookup of `/é/ABC` then returns nil, although `/:p/abc` should match." {
+        file "tree.go" {
+            in fn findCaseInsensitivePathRec {
+                add { if len(n.indices) > 0 { … } } before { n = n.children[0]; switch n.nType { … } }
+            }
+        }
+    }
+}
+
+step "Test lookups on trees that have static and param routes under one prefix." {
+    file "tree_test.go" {
+        step "With `/aa/aa` and `/:bb/aa`, `/aa` and `/aa/aa/aa/aa` must not match. `/AA/AA` must resolve to `/aa/aa`." {
+            add fn TestTreeFindCaseInsensitivePathWithMultipleChildrenAndWildcard
+        }
+        step "With `/prefix/:id` and `/prefix/xxx`, `/prefix/a/b/c` must not match. `/prefix/xxx` and `/PREFIX/XXX` must resolve to `/prefix/xxx`. `/prefix/something` must still match the param route." {
+            add fn TestTreeFindCaseInsensitivePathWildcardParamAndStaticChild
+        }
+    }
+}

@@ -1,0 +1,95 @@
+step "In C++11 builds, a value of an `enum class` without `operator<<` now converts through its underlying value. Before, `toString` returned \"{?}\" for it. Other types that cannot go to a stream still give \"{?}\"." {
+    step "The `toString` template declaration moves above `namespace Detail`, so the new code there can call `::Catch::toString`. The new comment on it does not give this reason." {
+        file "include/internal/catch_tostring.h" {
+            replace {
+                namespace Detail { $..detail } // end namespace Detail
+                template<typename T> std::string toString( T const& value );
+            } => {
+                // Why we're here.
+                template<typename T>
+                std::string toString( T const& value );
+
+                namespace Detail {
+                    $..detail
+                } // end namespace Detail
+            }
+        }
+    }
+    step "The new `EnumStringMaker` returns \"{?}\" for a type that is not an enum. For an enum, it casts to the underlying type and calls `::Catch::toString`. The header does not add `#include <type_traits>` for `std::is_enum` and `std::underlying_type`." {
+        file "include/internal/catch_tostring.h" {
+            replace {
+                template<bool C>
+                struct StringMakerBase { $..members };
+            } => {
+                #if defined(CATCH_CPP11_OR_GREATER)
+                    template<typename T,
+                             bool IsEmum = std::is_enum<T>::value
+                             >
+                    struct EnumStringMaker
+                    {
+                        static std::string convert( T const& ) { return "{?}"; }
+                    };
+
+                    template<typename T>
+                    struct EnumStringMaker<T,true>
+                    {
+                        static std::string convert( T const& v )
+                        {
+                            return ::Catch::toString(
+                                static_cast<typename std::underlying_type<T>::type>(v)
+                                );
+                        }
+                    };
+                #endif
+                template<bool C>
+                struct StringMakerBase {
+                    $..members
+                };
+            }
+        }
+    }
+    step "In C++11 builds, the `convert` of `StringMakerBase` now passes the value to `EnumStringMaker`. Older builds keep the \"{?}\" version. The `::Catch::toString` call in `EnumStringMaker` sees only the generic template, not the later overloads. So an enum based on `char` goes to the stream as a raw character." {
+        file "include/internal/catch_tostring.h" {
+            in struct StringMakerBase {
+                replace {
+                    template<typename T>
+                    static std::string convert( T const& ) { return "{?}"; }
+                } => {
+                #if defined(CATCH_CPP11_OR_GREATER)
+                    template<typename T>
+                    static std::string convert( T const& v )
+                    {
+                        return EnumStringMaker<T>::convert( v );
+                    }
+                #else
+                    template<typename T>
+                    static std::string convert( T const& ) { return "{?}"; }
+                #endif
+                }
+            }
+        }
+    }
+}
+
+step "New tests in `EnumToString.cpp` check `Catch::toString` on two plain enums and, in C++11 builds, two `enum class` types. Without `operator<<` they expect \"0\" and \"1\". With it they expect the stream text, such as \"E2{0}\" or \"E2/V1\". Only the `enum class` without `operator<<` needs the new code. The CMake project that `.travis.yml` builds does not list `EnumToString.cpp`." {
+    add file "projects/SelfTest/EnumToString.cpp"
+}
+
+step "The SelfTest makefile now builds the enum tests and can run the test binary." {
+    step "`SOURCES` gets `EnumToString.cpp` and loses `catch_self_test.cpp`, a file that is not in the folder. The other entries stay, with new indentation." {
+        file "projects/SelfTest/makefile" changed {
+            replace "SOURCES =\tApproxTests.cpp \\\n\t\t\tClassTests.cpp \\\n\t\t\tConditionTests.cpp \\\n      \t\tExceptionTests.cpp \\\n      \t\tGeneratorTests.cpp \\\n      \t\tMessageTests.cpp \\\n      \t\tMiscTests.cpp \\\n      \t\tTestMain.cpp \\\n      \t\tTrickyTests.cpp \\\n      \t\tBDDTests.cpp \\\n      \t\tVariadicMacrosTests.cpp \\\n      \t\tcatch_self_test.cpp\n" => "SOURCES = ApproxTests.cpp \\\n          ClassTests.cpp \\\n          ConditionTests.cpp \\\n          ExceptionTests.cpp \\\n          GeneratorTests.cpp \\\n          MessageTests.cpp \\\n          MiscTests.cpp \\\n          TestMain.cpp \\\n          TrickyTests.cpp \\\n          BDDTests.cpp \\\n          VariadicMacrosTests.cpp \\\n          EnumToString.cpp\n\n\n"
+        }
+    }
+    step "`CXXFLAGS` adds `-std=c++11`, so the build includes the `enum class` code and tests." {
+        file "projects/SelfTest/makefile" changed {
+            insert " -std=c++11" after "-I../../include"
+        }
+    }
+    step "The new `test` target builds `CatchSelfTest` and runs it. `clean` now also removes the `CatchSelfTest` binary." {
+        file "projects/SelfTest/makefile" changed {
+            insert "test: CatchSelfTest\n\t./CatchSelfTest\n\n" before "clean:"
+            replace "rm -f $(OBJECTS)\n" => "rm -f $(OBJECTS) CatchSelfTest\n\n"
+        }
+    }
+}

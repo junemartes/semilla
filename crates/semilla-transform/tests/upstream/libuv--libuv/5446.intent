@@ -1,0 +1,254 @@
+step "On macOS, look up the CoreFoundation and LaunchServices symbols once and reuse them for each later title update. Before, each update opened both frameworks, looked up every symbol, and closed the frameworks again. The pull request reports that the cache makes the update about 10 times faster. With `UV_PROCESS_TITLE_USE_LAUNCH_SERVICES=0`, an update still sets only the thread name and loads nothing." {
+    file "src/unix/darwin-proctitle.c" {
+        step "Add the cache and the helper for one symbol." {
+            step "The static struct `ls` keeps eight function pointers, which were local variables, and the display-name key between calls. It starts zeroed, so a NULL `ls.CFRelease` means that no lookup has stored this symbol yet. `uv_set_process_title` runs this code under its mutex, so `ls` needs no lock of its own." {
+                add {
+                    static struct {
+                        $..strings
+                        $..bundle
+                        $..item
+                        $..checkin
+                        CFStringRef display_name_key;
+                    } ls;
+                } after { static int use_launch_services = 1; } {
+                    step "The two CoreFoundation string functions lose the prefix `p`." {
+                        move { CFStringRef (*pCFStringCreateWithCString)(…); void (*pCFRelease)(CFTypeRef); } to $strings {
+                            replace { pCFStringCreateWithCString } => { CFStringCreateWithCString }
+                            replace { pCFRelease } => { CFRelease }
+                        }
+                    }
+                    step "The two main-bundle functions lose the prefix `p`." {
+                        move { CFDictionaryRef (*pCFBundleGetInfoDictionary)(CFBundleRef); CFBundleRef (*pCFBundleGetMainBundle)(void); } to $bundle {
+                            replace { pCFBundleGetInfoDictionary } => { CFBundleGetInfoDictionary }
+                            replace { pCFBundleGetMainBundle } => { CFBundleGetMainBundle }
+                        }
+                    }
+                    step "The functions that get the application and set its name lose the prefix `p`." {
+                        move { CFTypeRef (*pLSGetCurrentApplicationASN)(void); OSStatus (*pLSSetApplicationInformationItem)(…); } to $item {
+                            replace { pLSGetCurrentApplicationASN } => { LSGetCurrentApplicationASN }
+                            replace { pLSSetApplicationInformationItem } => { LSSetApplicationInformationItem }
+                        }
+                    }
+                    step "The check-in and the server-connection functions lose the prefix `p`." {
+                        move { CFDictionaryRef (*pLSApplicationCheckIn)(int, CFDictionaryRef); void (*pLSSetApplicationLaunchServicesServerConnectionStatus)(…); } to $checkin {
+                            replace { pLSApplicationCheckIn } => { LSApplicationCheckIn }
+                            replace { pLSSetApplicationLaunchServicesServerConnectionStatus } => { LSSetApplicationLaunchServicesServerConnectionStatus }
+                        }
+                    }
+                }
+            }
+            step "`uv__ls_lookup` gets one symbol of a bundle by name. It returns `UV_ENOMEM` when it cannot create the name string. It returns 0 also when the symbol is missing, so the caller must check `*p` for NULL." {
+                add fn uv__ls_lookup
+            }
+        }
+        step "The new function `uv__process_title_lookup` takes the loading code and the `out:` cleanup from `uv__set_process_title`. On failure it closes each framework that it opened and returns `UV_ENOENT` or `UV_ENOMEM`, as before. On success it returns 0 before `out:`, so both frameworks stay loaded and the cached pointers stay valid." {
+            add {
+                static int uv__process_title_lookup(void) {
+                    $..getters
+                    $..handles
+                    CFStringRef string;
+                    int err;
+
+                    $..load
+
+                    if (*display_name_key == NULL)
+                        goto out;
+
+                    ls.display_name_key = *display_name_key;
+                    return 0;
+
+                    $..cleanup
+                }
+            } {
+                move { CFBundleRef (*pCFBundleGetBundleWithIdentifier)(CFStringRef); … void *(*pCFBundleGetFunctionPointerForName)(CFBundleRef, CFStringRef); } to $getters
+                move { void* application_services_handle; … CFStringRef* display_name_key; } to $handles
+                move { err = UV_ENOENT; application_services_handle = dlopen(…); … if (pLSSetApplicationLaunchServicesServerConnectionStatus == NULL) goto out; } to $load {
+                    step "A new comment says why the code opens ApplicationServices and uses no symbol from its handle." {
+                        add comment "/* ApplicationServices is not used directly but loading it ensures that\n   * the LaunchServices bundle is available.\n   */" before { application_services_handle = dlopen(…); }
+                    }
+                    step "The macro `F` exists only for the five LaunchServices lookups in this function." {
+                        add macro F after { if (launch_services_bundle == NULL) goto out; }
+                        add { #undef F } after { if (pLSSetApplicationLaunchServicesServerConnectionStatus == NULL) goto out; }
+                    }
+                }
+                move { out: … return err; } to $cleanup
+            }
+        }
+        in fn uv__set_process_title {
+            step "The lookup stores the cached results in `ls` and not in local variables." {
+                step "Four CoreFoundation pointers go into `ls`.The two main-bundle functions are now looked up and checked for NULL together with the other CoreFoundation symbols, before any LaunchServices symbol." {
+                    step "The lookups write to the fields of `ls`." {
+                        replace { &pCFStringCreateWithCString } => { &ls.CFStringCreateWithCString }
+                        replace { &pCFRelease } => { &ls.CFRelease }
+                        move { *(void **)(&pCFBundleGetInfoDictionary) = … ; *(void **)(&pCFBundleGetMainBundle) = dlsym(…); } to before { *(void **)(&pCFBundleGetBundleWithIdentifier) = … ; } {
+                            replace { pCFBundleGetInfoDictionary } => { ls.CFBundleGetInfoDictionary }
+                            replace { pCFBundleGetMainBundle } => { ls.CFBundleGetMainBundle }
+                        }
+                    }
+                    step "One condition now checks all seven CoreFoundation pointers." {
+                        replace { pCFStringCreateWithCString == NULL || pCFRelease == NULL || $..rest } => { ls.CFStringCreateWithCString == NULL || ls.CFRelease == NULL || ls.CFBundleGetInfoDictionary == NULL || ls.CFBundleGetMainBundle == NULL || $..rest }
+                        remove { if (pCFBundleGetInfoDictionary == NULL || pCFBundleGetMainBundle == NULL) goto out; }
+                    }
+                }
+                step "The macros `S` and `U` go away. The lookup of the LaunchServices bundle calls the cached functions directly, with the same errors." {
+                    step "`S` created a string from its argument. `U` released a string and set the variable to NULL." {
+                        remove macro S
+                        remove macro U
+                        remove { #undef U }
+                        remove { #undef S }
+                    }
+                    step "Create and release the bundle name without the macros." {
+                        replace { S("com.apple.LaunchServices") } => { ls.CFStringCreateWithCString(NULL, "com.apple.LaunchServices", kCFStringEncodingUTF8) }
+                        replace { launch_services_bundle = $get(string); U(string); } => { launch_services_bundle = $get(string); ls.CFRelease(string); }
+                    }
+                }
+                step "The local macro `F` replaces five copies of the code that looks up one LaunchServices symbol. It leaves with `UV_ENOMEM` when the name string cannot be created, and with `UV_ENOENT` when the symbol is missing." {
+                    step "Look up the two functions that get the application and set its name." {
+                        replace {
+                            string = S("_LSGetCurrentApplicationASN");
+                            if (string == NULL) {
+                                err = UV_ENOMEM;
+                                goto out;
+                            }
+                            *(void **)(&pLSGetCurrentApplicationASN) = $get(launch_services_bundle, string);
+                            U(string);
+                            if (pLSGetCurrentApplicationASN == NULL)
+                                goto out;
+                        } => {
+                            F($get, "_LSGetCurrentApplicationASN", (void**) &ls.LSGetCurrentApplicationASN);
+                        }
+                        replace {
+                            string = S("_LSSetApplicationInformationItem");
+                            if (string == NULL) {
+                                err = UV_ENOMEM;
+                                goto out;
+                            }
+                            *(void **)(&pLSSetApplicationInformationItem) = $get(launch_services_bundle, string);
+                            U(string);
+                            if (pLSSetApplicationInformationItem == NULL)
+                                goto out;
+                        } => {
+                            F($get, "_LSSetApplicationInformationItem", (void**) &ls.LSSetApplicationInformationItem);
+                        }
+                    }
+                    step "Look up the display-name key. The check that the key itself is not NULL moves behind all five lookups." {
+                        replace {
+                            string = S("_kLSDisplayNameKey");
+                            if (string == NULL) {
+                                err = UV_ENOMEM;
+                                goto out;
+                            }
+                            display_name_key = $get(launch_services_bundle, string);
+                            U(string);
+                            if (display_name_key == NULL || *display_name_key == NULL)
+                                goto out;
+                        } => {
+                            F($get, "_kLSDisplayNameKey", (void**) &display_name_key);
+                        }
+                    }
+                    step "Look up the check-in and the server-connection functions." {
+                        replace {
+                            string = S("_LSApplicationCheckIn");
+                            if (string == NULL) {
+                                err = UV_ENOMEM;
+                                goto out;
+                            }
+                            *(void **)(&pLSApplicationCheckIn) = $get(launch_services_bundle, string);
+                            U(string);
+                            if (pLSApplicationCheckIn == NULL)
+                                goto out;
+                        } => {
+                            F($get, "_LSApplicationCheckIn", (void**) &ls.LSApplicationCheckIn);
+                        }
+                        replace {
+                            string = S("_LSSetApplicationLaunchServicesServerConnectionStatus");
+                            if (string == NULL) {
+                                err = UV_ENOMEM;
+                                goto out;
+                            }
+                            *(void **)(&pLSSetApplicationLaunchServicesServerConnectionStatus) = $get(launch_services_bundle, string);
+                            U(string);
+                            if (pLSSetApplicationLaunchServicesServerConnectionStatus == NULL)
+                                goto out;
+                        } => {
+                            F($get, "_LSSetApplicationLaunchServicesServerConnectionStatus", (void**) &ls.LSSetApplicationLaunchServicesServerConnectionStatus);
+                        }
+                    }
+                }
+            }
+            step "The first update fills the cache, and a lookup error ends that update. `uv_set_process_title` ignores this error, as before. A lookup that fails after it stored `ls.CFRelease` leaves that pointer set. The next update then skips the lookup and can crash, because it calls function pointers that can be NULL or stale." {
+                add { if (ls.CFRelease == NULL) { … } } after { if (!use_launch_services) return uv__thread_setname(title); }
+            }
+            step "The update itself makes the same calls in the same order, now through `ls`. It returns `UV_EBUSY`, `UV_ENOMEM`, or `UV_EINVAL` directly, because it has no framework to close." {
+                step "Connect to the server and check in. A new local variable `info` holds the bundle dictionary." {
+                    add { CFDictionaryRef info; } after { CFTypeRef asn; }
+                    replace { pLSSetApplicationLaunchServicesServerConnectionStatus(0, NULL); } => { ls.LSSetApplicationLaunchServicesServerConnectionStatus(0, NULL); }
+                    replace {
+                        /* Check into process manager?! */
+                        pLSApplicationCheckIn(-2, pCFBundleGetInfoDictionary(pCFBundleGetMainBundle()));
+                    } => {
+                        info = ls.CFBundleGetInfoDictionary(ls.CFBundleGetMainBundle());
+                        ls.LSApplicationCheckIn(/*magic value*/-2, info);
+                    }
+                }
+                step "Return `UV_EBUSY` when there is no application, and `UV_ENOMEM` when the title string cannot be created." {
+                    replace { asn = pLSGetCurrentApplicationASN(); err = UV_EBUSY; } => { asn = ls.LSGetCurrentApplicationASN(); }
+                    replace { if (asn == NULL) goto out; } => { if (asn == NULL) return UV_EBUSY; }
+                    replace { string = S(title); if (string == NULL) { err = UV_ENOMEM; goto out; } } => { string = ls.CFStringCreateWithCString(NULL, title, kCFStringEncodingUTF8); if (string == NULL) return UV_ENOMEM; }
+                }
+                step "Set the display name from the cached key, then release the title string." {
+                    replace { pLSSetApplicationInformationItem($..head, *display_name_key, $..tail) } => { ls.LSSetApplicationInformationItem($..head, ls.display_name_key, $..tail) }
+                    replace { U(string); err = UV_EINVAL; } => { ls.CFRelease(string); }
+                }
+                step "Return `UV_EINVAL` when LaunchServices refuses the name, else 0." {
+                    replace { if (status != noErr) goto out; } => { if (status != noErr) return UV_EINVAL; }
+                    replace { err = 0; } => { return 0; }
+                }
+            }
+        }
+        step "The macOS-only block now ends after the new functions, so an iOS build does not compile them. Its `#endif` and the one in `uv__process_title_init` get a comment that names the condition." {
+            add comment "/* !TARGET_OS_IPHONE */" before { void uv__process_title_init(void) { … } }
+            in fn uv__process_title_init { add comment "/* !TARGET_OS_IPHONE */" after { #endif } }
+        }
+    }
+}
+step "Remove the two macOS tests that included `darwin-proctitle.c` with replaced `dlopen` and `dlsym`. No other test covers the environment variable or the release of the CoreFoundation strings." {
+    file "test/test-process-title.c" {
+        step "Remove the replacement functions and their counters." {
+            remove {
+                #if defined(__APPLE__) && !TARGET_OS_IPHONE
+                #include <dlfcn.h>
+                …
+                #undef dlopen
+                #endif
+            }
+        }
+        step "`process_title_launch_services` checked that only the value `0` of `UV_PROCESS_TITLE_USE_LAUNCH_SERVICES` turns LaunchServices off. It also checked that a change of the variable after startup has no effect. The variable itself still works." {
+            remove fn process_title_launch_services
+        }
+        step "`process_title_cf_strings` made each string creation fail in turn. It checked for `UV_ENOMEM` and for the release of each created string." {
+            remove fn process_title_cf_strings
+        }
+    }
+    step "Remove both tests from the test list." {
+        file "test/test-list.h" {
+            step "The header no longer declares the two test functions." {
+                remove { TEST_DECLARE (process_title_cf_strings) }
+                remove { TEST_DECLARE (process_title_launch_services) }
+            }
+            step "The test runner no longer starts them." {
+                remove { TEST_ENTRY (process_title_cf_strings) }
+                remove { TEST_ENTRY (process_title_launch_services) }
+            }
+        }
+    }
+}
+step "Run `process_title_threadsafe` under AddressSanitizer on macOS too. Before, the test skipped there as too slow, because each title update loaded and unloaded libraries. The pull request also expects this test to stop being flaky under ThreadSanitizer." {
+    file "test/test-process-title-threadsafe.c" {
+        remove {
+            #if defined(__ASAN__) && defined(__APPLE__)
+            …
+            #endif
+        }
+    }
+}

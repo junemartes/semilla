@@ -1,0 +1,92 @@
+step "Bad-type panics no longer call `Interface()`, which itself panics on a private field. They now print the type from `Type()`, so the caller gets the intended `Bad field type` message." {
+    file "baked_in.go" {
+        rewrite { panic(fmt.Sprintf("Bad field type %T", $x.Interface())) } => { panic(fmt.Sprintf("Bad field type %s", $x.Type())) }
+        replace { panic(fmt.Sprintf("Bad field type %T:%T", field.Interface(), uniqueField.Interface())) } => { panic(fmt.Sprintf("Bad field type %s:%s", field.Type(), uniqueField.Type())) }
+    }
+}
+
+step "Value reads go through the existing `getValue` helper instead of `Interface()`. `getValue` reads an exported or addressable value unchanged. For other private values it returns a basic value, or `val.String()` for kinds it does not list." {
+    step "`omitnil` and the `required`-style checks can now test a private value behind a pointer for nil without a panic." {
+        file "validator.go" {
+            replace { field.Interface() == nil } => { getValue(field) == nil }
+        }
+        file "baked_in.go" {
+            rewrite { $x.Interface() != nil } => { getValue($x) != nil }
+        }
+    }
+    step "Time comparisons read `time.Time` through `getValue`. A private time field still panics where the code calls `Convert` first. The converted value is not addressable, so `getValue` returns a string and the type assertion fails. `nefield`, which does not call `Convert`, also panics on a private time field in a struct passed by value." {
+        file "baked_in.go" {
+            rewrite { $x.Interface().(time.Time) } => { getValue($x).(time.Time) }
+        }
+    }
+    step "The JSON check reads `[]byte` through `getValue`. A private byte slice field still panics: `Convert` makes `getValue` return a string, so the `[]byte` assertion fails." {
+        file "baked_in.go" {
+            replace { $x.Interface().([]byte) } => { getValue($x).([]byte) }
+        }
+    }
+    step "`unique=OtherField` can now compare private fields. In a struct passed by value, two private `bool` fields both read as `<bool Value>`. The check then always fails for them." {
+        file "baked_in.go" {
+            replace { field.Interface() != uniqueField.Interface() } => { getValue(field) != getValue(uniqueField) }
+        }
+    }
+    step "Regex checks look for `fmt.Stringer` without a panic on a private field. In a struct passed by value, they cannot find the `String` method of a private non-pointer field. They then match `fl.Field().String()`." {
+        file "util.go" {
+            replace { fl.Field().Interface().(fmt.Stringer) } => { getValue(fl.Field()).(fmt.Stringer) }
+        }
+    }
+    step "`ReportError` also stores the value through `getValue`. Its input is an `interface{}` argument, so the stored value stays the same." {
+        file "struct_level.go" {
+            replace { fv.Interface() } => { getValue(fv) }
+        }
+    }
+}
+
+step "`dive` over a map now passes the `reflect.Value` key to `fmt`, which formats the value it holds. Before, `dive` on a private map panicked when it called `Interface()` on the key." {
+    file "validator.go" {
+        replace { fmt.Sprintf("%v", key.Interface()) } => { fmt.Sprintf("%v", key) }
+    }
+}
+
+step "`image` now panics with `Bad field type` where it returned false after its type switch. This covers non-string fields. It also covers a readable file that is not an image: that input now panics with `Bad field type string` instead of failing validation." {
+    file "baked_in.go" {
+        in fn isImage {
+            replace { switch field.Kind() { $..cases } return false } => { switch field.Kind() { $..cases } panic(fmt.Sprintf("Bad field type %s", field.Type())) }
+        }
+    }
+    step "The image test now passes an `int` to `image`, not to `file`, and expects `Bad field type int`. No added test passes an existing non-image file." {
+        file "validator_test.go" {
+            in fn TestImageValidation {
+                replace { validate.Var(6, "file") } => { validate.Var(6, "image") }
+            }
+        }
+    }
+}
+
+step "The private-field test adds cases for map `dive`, `omitnil` and one bad-type panic, all on structs passed by pointer. It adds no case for the time, JSON or `unique` checks." {
+    step "A new case uses `dive,required` on a map with an empty value and `omitnil,min=2` on a pointer to 1. It expects two errors." {
+        file "validator_test.go" {
+            in fn TestPrivateFieldsStruct {
+                add { {
+                    stct: &struct {
+                        f1 map[string]string `validate:"required,dive,required"`
+                        f2 *int              `validate:"omitnil,min=2"`
+                    }{
+                        f1: map[string]string{"key": ""},
+                        f2: intPtr(1),
+                    },
+                    errorNum: 2,
+                } }
+            }
+        }
+    }
+    step "The test also puts `uri` on a private `int` and expects the panic `Bad field type int`." {
+        file "validator_test.go" {
+            in fn TestPrivateFieldsStruct {
+                add { stct := &struct {
+                    f1 int `validate:"uri"`
+                }{} }
+                add { PanicMatches(t, func() { _ = validate.Struct(stct) }, "Bad field type int") }
+            }
+        }
+    }
+}

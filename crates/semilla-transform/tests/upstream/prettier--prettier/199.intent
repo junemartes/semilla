@@ -1,0 +1,29 @@
+step "A block with directives but no other content now keeps its directives. Before, a function with only 'use strict' printed as `{}` with the Babylon parser. A block with no content and no directives still prints as `{}`." {
+    file "src/printer.js" {
+        step "`hasContent` holds the result of the old emptiness test. It is truthy when the printed body has text that is not whitespace." {
+            add { const hasContent = getFirstString(naked); } before { if (!getFirstString(naked)) { … } }
+        }
+        step "`hasDirectives` is truthy only when the block node has a non-empty `directives` list." {
+            add { const hasDirectives = n.directives && n.directives.length > 0; } before { if (!getFirstString(naked)) { … } }
+        }
+        step "The early `{}` return now also needs the block to have no directives." {
+            replace { !getFirstString(naked) } => { !hasContent && !hasDirectives }
+        }
+        step "The directive loop now tests `hasDirectives`. An empty list added nothing before, so this test does not change the output." {
+            in arm { "BlockStatement" } { replace { if (n.directives) { $..b } } => { if (hasDirectives) { $..b } } }
+        }
+        step "The body is added only when it has content. A block with only directives thus gets no extra line break before `}`." {
+            wrap { parts.push(indent(options.tabWidth, concat([ hardline, naked ]))); } => {
+                if (hasContent) {
+                    …
+                }
+            }
+        }
+    }
+}
+
+step "Each directive in a block now ends at its `;`, without a line break after it. Before, a blank line followed each directive. Now the next directive, the first statement, or `}` comes on the next line." {
+    file "src/printer.js" {
+        replace { concat([ $..a, ";", hardline ]) } => { concat([ $..a, ";" ]) }
+    }
+}

@@ -1,0 +1,56 @@
+step "Remove the public `(Hasher, Shape)` constructors of `ArrayCountingBloomFilter` and `BitSetBloomFilter`. Code that calls them must now build an empty filter with the shape and then call `merge(hasher)`. The XML guide `bloomFilters.xml` still calls the removed `BitSetBloomFilter` constructor." {
+    step "`ArrayCountingBloomFilter` loses the constructor that set a count of 1 for each distinct index of the hasher. `merge(hasher)` on an empty filter also counts duplicate indexes only once." {
+        file "src/main/java/org/apache/commons/collections4/bloomfilter/ArrayCountingBloomFilter.java" {
+            remove { public ArrayCountingBloomFilter(final Hasher hasher, final Shape shape) { … } }
+        }
+    }
+    step "`BitSetBloomFilter` loses the constructor that verified the hasher and set its bits. `merge(hasher)` does the same verification and sets the same bits." {
+        file "src/main/java/org/apache/commons/collections4/bloomfilter/BitSetBloomFilter.java" {
+            remove { public BitSetBloomFilter(final Hasher hasher, final Shape shape) { … } }
+        }
+    }
+}
+
+step "The `createFilter` helpers of both test classes now construct an empty filter, call `merge(hasher)`, and return the filter. They ignore the result of `merge`. The comment of `constructorTest_Hasher_Duplicates` still says that it tests the constructor, but it now tests `merge`." {
+    file "src/test/java/org/apache/commons/collections4/bloomfilter/ArrayCountingBloomFilterTest.java" {
+        in fn createFilter {
+            replace { return new ArrayCountingBloomFilter(hasher, shape); } => {
+                ArrayCountingBloomFilter result = new ArrayCountingBloomFilter(shape);
+                result.merge(hasher);
+                return result;
+            }
+        }
+    }
+    file "src/test/java/org/apache/commons/collections4/bloomfilter/BitSetBloomFilterTest.java" {
+        in fn createFilter {
+            replace { return new BitSetBloomFilter(hasher, shape); } => {
+                BitSetBloomFilter testFilter = new BitSetBloomFilter(shape);
+                testFilter.merge(hasher);
+                return testFilter;
+            }
+        }
+    }
+}
+
+step "`ArrayCountingBloomFilterTest` no longer passes a hasher to the `BitSetBloomFilter` constructor. Its tests build the same input filters with `merge`, and their assertions stay the same. The diff also re-indents continuation lines in this file, which changes only whitespace." {
+    file "src/test/java/org/apache/commons/collections4/bloomfilter/ArrayCountingBloomFilterTest.java" {
+        step "A new field `converter` turns an array of indexes into a `BitSetBloomFilter` through `merge`. `mergeTest_Counts_BloomFilter` and `removeTest_Counts_BloomFilter` pass it in place of their own lambdas." {
+            add { private Function<int[], BloomFilter> converter … ; }
+            rewrite { counts -> new BitSetBloomFilter(new FixedIndexesTestHasher(shape, counts), shape) } => { converter }
+        }
+        step "`contains_BloomFilter` builds each argument of `contains` in a local variable `testingFilter`. The filter with indexes 3 and 4 must not be contained. The filter with indexes 2 and 5 must be contained." {
+            in fn contains_BloomFilter {
+                replace { assertFalse(bf.contains(new BitSetBloomFilter($first, shape))); } => {
+                    BitSetBloomFilter testingFilter = new BitSetBloomFilter(shape);
+                    testingFilter.merge($first);
+                    assertFalse(bf.contains(testingFilter));
+                }
+                replace { assertTrue(bf.contains(new BitSetBloomFilter($second, shape))); } => {
+                    testingFilter = new BitSetBloomFilter(shape);
+                    testingFilter.merge($second);
+                    assertTrue(bf.contains(testingFilter));
+                }
+            }
+        }
+    }
+}

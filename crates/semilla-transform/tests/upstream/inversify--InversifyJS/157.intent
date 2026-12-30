@@ -1,0 +1,35 @@
+step "A multi-injected dependency with exactly one binding now reaches the constructor as a one-element array. Before, the constructor received the bare value. This fixes issue #155." {
+    step "When `_resolve` builds the constructor arguments, it wraps each result whose target is multi-injected and has one binding. Other results pass through unchanged. A multi-injected class with one binding and constructor dependencies is still built wrongly. Its first argument is an array holding another instance of that class, and no other arguments arrive." {
+        file "src/resolution/resolver.ts" {
+            in let injections {
+                replace { return $keep1; } => {
+                    const res = $keep1;
+
+                    // if the target has a multi_inject tag and has one binding, return the resolved dep in an array
+                    return (childRequest.target && childRequest.target.isArray() && childRequest.bindings.length === 1) ?
+                        [res] :
+                        res;
+                }
+            }        }
+    }
+}
+
+step "The multi-injection tests now also cover a multi-injected service with only one binding." {
+    file "test/inversify.test.ts" {
+        step "With string keys, a new kernel binds only `Katana` to `IWeapon`. The test expects `ninja2.katana.name` to be `Katana`." {
+            add { let kernel2 = new Kernel(); kernel2.bind<INinja>("INinja").to(Ninja); … expect(ninja2.katana.name).eql("Katana"); } after { kernel.bind<IWeapon>("IWeapon").to(Shuriken); … expect(ninja.shuriken.name).eql("Shuriken"); }
+        }
+        step "With class keys, a new kernel binds only `Katana` to `Weapon`. The test expects `ninja2.katana.name` to be `Katana`." {
+            add { let kernel2 = new Kernel(); kernel2.bind<Ninja>(Ninja).to(Ninja); … expect(ninja2.katana.name).eql("Katana"); } after { kernel.bind<Weapon>(Weapon).to(Shuriken); … expect(ninja.shuriken.name).eql("Shuriken"); }
+        }
+        step "With Symbol keys, a new kernel binds only `Katana` to `TYPES.IWeapon`. The test expects `ninja2.katana.name` to be `Katana`." {
+            add { let kernel2 = new Kernel(); kernel2.bind<INinja>(TYPES.INinja).to(Ninja); … expect(ninja2.katana.name).eql("Katana"); } after { kernel.bind<IWeapon>(TYPES.IWeapon).to(Shuriken); … expect(ninja.shuriken.name).eql("Shuriken"); }
+        }
+    }
+    file "test/resolution/resolver.test.ts" {
+        step "The resolver test plans and resolves a second kernel with only `Katana` bound to `weaponId`. It expects a `Ninja` whose `katana` is a `Katana` instance." {
+            // The new locals are kernel2, _kernel2, ninjaBinding2, planner2, context2, plan2, resolver2 and ninja2.
+            add { let kernel2 = new Kernel(); … expect(ninja2.katana instanceof Katana).eql(true); } after { kernel.bind<IWeapon>(weaponId).to(Shuriken); … expect(ninja.shuriken instanceof Shuriken).eql(true); }
+        }
+    }
+}

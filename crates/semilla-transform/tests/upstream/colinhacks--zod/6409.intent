@@ -1,0 +1,13 @@
+step "With `io: \"input\"`, `toJSONSchema` now removes `default` and `examples` from a `catch` over a transform or codec. Before, the catch value stayed as `default`, although it has the output type. Schemas around that `catch`, such as an object, now also lose their `default` and `examples`, including values from `meta`. The change does not affect output mode, `type`, or `required`." {
+    file "packages/zod/src/v4/core/to-json-schema.ts" {
+        in fn isTransforming {
+            replace { def.type === "prefault" } => { def.type === "prefault" || def.type === "catch" }
+        }
+    }
+}
+
+step "A new test uses `catch(0)` on a string transform that pipes to a number. Output mode must give `type: \"number\"` with `default: 0`. Input mode must give `type: \"string\"` with no `default`. In input mode, an object around this schema must also lose its `meta` `examples`." {
+    file "packages/zod/src/v4/classic/tests/to-json-schema.test.ts" {
+        add { test("catch on a transforming schema", …); }
+    }
+}

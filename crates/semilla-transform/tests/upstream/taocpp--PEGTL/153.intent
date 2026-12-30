@@ -1,0 +1,62 @@
+step "`require_apply` and `require_apply0` become empty tag types that `match()` tests. The aim is a requirement that does not deepen the instantiation depth. Before, an action that derived from one of them got a static `match()`, which `normal::match` called in between. The unchanged documentation still says that these bases increase the instantiation depth." {
+    step "`require_apply` loses its static `match()` and all its includes. An action that derives from it no longer gets a `match()` from this base." {
+        file "include/tao/pegtl/require_apply.hpp" {
+            remove fn match
+            remove { #include <utility> }
+            remove { #include "apply_mode.hpp" }
+            remove { #include "config.hpp" }
+            remove { #include "match.hpp" }
+            remove { #include "nothing.hpp" }
+            remove { #include "rewind_mode.hpp" }
+        }
+    }
+    step "`require_apply0` loses its static `match()` and all its includes in the same way. Without `config.hpp`, either tag header that a file includes first puts its tag in the wrong namespace." {
+        file "include/tao/pegtl/require_apply0.hpp" {
+            remove fn match
+            remove { #include "apply_mode.hpp" }
+            remove { #include "config.hpp" }
+            remove { #include "match.hpp" }
+            remove { #include "nothing.hpp" }
+            remove { #include "rewind_mode.hpp" }
+        }
+    }
+    step "`match()` now includes both tag headers and tests whether `Action< Rule >` derives from each tag. This test needs `Action< Rule >` to be a complete type." {
+        file "include/tao/pegtl/match.hpp" {
+            add { #include "require_apply.hpp" }
+            add { #include "require_apply0.hpp" }
+            in fn match {
+                add { constexpr bool is_required_apply0 = std::is_base_of_v< require_apply0, Action< Rule > >; }
+                add { constexpr bool is_required_apply = std::is_base_of_v< require_apply, Action< Rule > >; }
+            }
+        }
+    }
+    step "A tagged action now needs a matching `apply()` or `apply0()` that returns `void` or `bool`, or a `static_assert` fails. Before, the check only needed a valid call, with any return type and in each `apply_mode`. Now `has_apply` and `has_apply0` are false when actions are disabled, for example inside `disable<>` or `at<>`. So a tagged rule that is matched there fails to compile, even with a correct function." {
+        file "include/tao/pegtl/match.hpp" {
+            in fn match {
+                add { static_assert( !is_required_apply || has_apply, "required_apply did not have apply()" ); }
+                add { static_assert( !is_required_apply0 || has_apply0, "required_apply0 did not have apply0()" ); }
+            }
+        }
+    }
+    step "The new constants `has_apply` and `has_apply0` join the `void` and `bool` cases. The assertion against an action with both `apply()` and `apply0()` uses them and rejects the same cases as before." {
+        file "include/tao/pegtl/match.hpp" {
+            in fn match {
+                add { constexpr bool has_apply = has_apply_void || has_apply_bool; }
+                add { constexpr bool has_apply0 = has_apply0_void || has_apply0_bool; }
+                replace { ( has_apply_void || has_apply_bool ) && ( has_apply0_void || has_apply0_bool ) } => { has_apply && has_apply0 }
+            }
+        }
+    }
+}
+
+step "The Win32 `file_mapper` casts the mapped view to `const char*` instead of `const char* const`. The top-level `const` of a cast result has no effect, so the pointer value stays the same." {
+    file "include/tao/pegtl/internal/file_mapper_win32.hpp" {
+        replace { static_cast< const char* const > } => { static_cast< const char* > }
+    }
+}
+
+step "The test helper `verify_file` no longer names the caught `std::system_error`, which the empty handler does not use. The test accepts the same exceptions as before." {
+    file "src/test/pegtl/verify_file.hpp" {
+        replace { catch( const std::system_error& e ) { } } => { catch( const std::system_error& /*unused*/ ) { } }
+    }
+}

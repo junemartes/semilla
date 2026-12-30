@@ -1,0 +1,56 @@
+step "The interface lookup moves out of `setNodeInterface` into `getHardwareInterface`, which has one version for each build target. This lets a `js` build omit the `net` package." {
+    step "`setNodeInterface` now calls `getHardwareInterface` instead of searching the interfaces itself. It stores the name and copies the address when the name is not empty and the address is not nil. Otherwise the old fallback stays: an empty `name` gives a random node ID, and other names return false." {
+        file "node.go" {
+            replace {
+                if interfaces == nil {
+                    var err error
+                    interfaces, err = net.Interfaces()
+                    if err != nil && name != "" {
+                        return false
+                    }
+                }
+                for _, ifs := range interfaces {
+                    if len(ifs.HardwareAddr) >= 6 && (name == "" || name == ifs.Name) {
+                        copy(nodeID[:], ifs.HardwareAddr)
+                        ifname = ifs.Name
+                        return true
+                    }
+                }
+            } => {
+                iname, addr := getHardwareInterface(name) // null implementation for js
+                if iname != "" && addr != nil {
+                    ifname = iname
+                    copy(nodeID[:], addr)
+                    return true
+                }
+            }
+        }
+    }
+    step "The new `node_net.go` builds for all targets except `js` and takes the lookup code and the `interfaces` cache from `node.go`. It returns the first interface that fits `name` and has an address of 6 bytes or more. If `net.Interfaces` fails, it now returns no result also for an empty `name`, so the caller still uses a random node ID." {
+        add file "node_net.go"
+            unlike { len ( ifs . HardwareAddr ) }: "This code is not new: it moved from setNodeInterface in node.go. The checker cannot state that move and keep the header comments of this file."
+            unlike { interfaces [ ] net . Interface }: "This variable is not new: it moved from node.go. The checker cannot state that move and keep the header comments of this file."
+    }
+    step "`node.go` no longer imports `net` or declares the `interfaces` cache." {
+        file "node.go" {
+            remove { "net" }
+            remove { interfaces []net.Interface }
+        }
+    }
+}
+
+step "The new `node_js.go` gives `js` builds a `getHardwareInterface` that always returns an empty name and a nil address. So `SetNodeInterface(\"\")` uses a random node ID and leaves the interface name unchanged, and a non-empty name returns false. Its comment says that `net` adds 673k bytes to the transpiled JavaScript." {
+    add file "node_js.go"
+}
+
+step "`TestNode` and `TestNodeID` skip the interface name check after `SetNodeInterface(\"\")` when `runtime.GOARCH` is `js`, because that build finds no hardware interface." {
+    file "uuid_test.go" {
+        add { "runtime" }
+        in fn TestNode {
+            wrap { if ni := NodeInterface(); ni == "" { … } } => { if runtime.GOARCH != "js" { … } }
+        }
+        in fn TestNodeID {
+            wrap { if s == "" || s == "user" { … } } => { if runtime.GOARCH != "js" { … } }
+        }
+    }
+}

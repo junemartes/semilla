@@ -1,0 +1,16 @@
+step "`unescape` now converts `&#39;` with any number of leading zeros, such as `&#039;`, to `'`. Before, it kept the forms with leading zeros unchanged." {
+    file "unescape.js" {
+        step "The pattern now accepts one or more zeros before `39`. The check for escaped entities uses the same pattern source, so it also finds these forms." {
+            replace { /&(?:amp|lt|gt|quot|#39);/g } => { /&(?:amp|lt|gt|quot|#(0+)?39);/g }
+        }
+        step "`htmlUnescapes` has a key only for `&#39;`, not for the forms with zeros. For a match with no key, the replacement callback now returns `'`." {
+            replace { htmlUnescapes[entity] } => { (htmlUnescapes[entity] || "'") }
+        }
+    }
+}
+
+step "A new test expects `'` from `unescape` for `&#39;`, `&#039;` and `&#000039;`." {
+    file "test/unescape.js" {
+        add { it('should handle leading zeros in html entities', …); }
+    }
+}

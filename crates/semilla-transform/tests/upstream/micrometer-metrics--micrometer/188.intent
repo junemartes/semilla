@@ -1,0 +1,258 @@
+step "Time Spring MVC requests in a servlet filter instead of a handler interceptor. The filter also records requests that a later filter answers, for example a 401 from Spring Security. The interceptor saw only requests that reached the `DispatcherServlet`." {
+    step "The new `MetricsFilter` has the highest precedence and finds the handler itself before it calls the chain. If the chain returns and no async operation is open, it records the request. If the chain throws a `NestedServletException`, it records the cause as the exception and throws again. It records nothing for any other exception, so a long task timer that it started stays active." {
+        add file "micrometer-spring-legacy/src/main/java/io/micrometer/spring/web/servlet/MetricsFilter.java"
+    }
+    step "The filter does not always call the chain. If the handler lookup throws, it writes a debug log and returns, so the client gets an empty response. A request with no matching handler mapping also takes this path, because the null mapping causes a `NullPointerException`. The filter also stops the request when the handler chain contains a null handler." {
+        file "micrometer-spring-legacy/src/main/java/io/micrometer/spring/web/servlet/MetricsFilter.java" {
+            step "The filter also runs for the dispatch that ends an async request, and only this second run records the request. Each run sets the start time again, so the recorded time does not include the async wait. Each run also starts a long task timer when the handler has one. Only one of these two timers is stopped at the end." {
+                add class MetricsFilter
+            }
+        }
+    }
+    step "Remove the public class `MetricsHandlerInterceptor`. Code that registers this interceptor no longer compiles." {
+        remove file "micrometer-spring-legacy/src/main/java/io/micrometer/spring/web/servlet/MetricsHandlerInterceptor.java"
+    }
+    step "The configuration now declares the bean `webMetricsFilter` in place of `webMetricsInterceptor`. It gives the filter a `HandlerMappingIntrospector` on the web application context. The nested configuration that registered the interceptor with Spring MVC goes away. An application without a `WebApplicationContext` now fails at startup, because the new bean requires one." {
+        file "micrometer-spring-legacy/src/main/java/io/micrometer/spring/autoconfigure/web/servlet/WebMvcMetricsConfiguration.java" {
+            step "Exchange the bean method and remove the interceptor registration." {
+                replace {
+                    public MetricsHandlerInterceptor webMetricsInterceptor(WebMvcMetrics controllerMetrics) {
+                        return new MetricsHandlerInterceptor(controllerMetrics);
+                    }
+                } => {
+                    public MetricsFilter webMetricsFilter(WebMvcMetrics controllerMetrics, WebApplicationContext ctx) {
+                        return new MetricsFilter(controllerMetrics, new HandlerMappingIntrospector(ctx));
+                    }
+                }
+                remove class MetricsServletRequestInterceptorConfiguration
+            }
+            step "Import the filter, the context, and the introspector in place of the interceptor types." {
+                replace { import io.micrometer.spring.web.servlet.MetricsHandlerInterceptor; } => { import io.micrometer.spring.web.servlet.MetricsFilter; }
+                add { import org.springframework.web.context.WebApplicationContext; }
+                remove { import org.springframework.web.servlet.config.annotation.InterceptorRegistry; }
+                replace { import org.springframework.web.servlet.config.annotation.WebMvcConfigurerAdapter; } => { import org.springframework.web.servlet.handler.HandlerMappingIntrospector; }
+            }
+        }
+    }
+}
+
+step "Give all redirects and all 404 responses one `uri` tag value each. This limits the number of `uri` values that such requests can create." {
+    step "`WebMvcTags.uri` now takes the response as a second parameter, which breaks callers of the public one-parameter method. Every 3xx status gives `REDIRECTION`, and 404 gives `NOT_FOUND`. A status code that `HttpStatus` does not define now throws an `IllegalArgumentException`. For a null response or any other status, the tag value is the same as before." {
+        file "micrometer-spring-legacy/src/main/java/io/micrometer/spring/web/servlet/WebMvcTags.java" {
+            add { import org.springframework.http.HttpStatus; }
+            in fn uri {
+                add { HttpServletResponse response }
+                add { if (response != null) { … } else { … } }
+            }
+        }
+    }
+    step "The default tags provider passes the response for the request timer. It passes null for a long task timer, so that timer keeps the URI pattern." {
+        file "micrometer-spring-legacy/src/main/java/io/micrometer/spring/web/servlet/DefaultWebMvcTagsProvider.java" {
+            in fn httpLongRequestTags { replace { WebMvcTags.uri(request) } => { WebMvcTags.uri(request, null) } }
+            in fn httpRequestTags { replace { WebMvcTags.uri(request) } => { WebMvcTags.uri(request, response) } }
+        }
+    }
+}
+
+step "Change which handlers `WebMvcMetrics` times and how it stops long task timers." {
+    file "micrometer-spring-legacy/src/main/java/io/micrometer/spring/web/servlet/WebMvcMetrics.java" {
+        step "Requests for static resources are now timed when `autoTimeRequests` is on, which is the default. Before, only controller methods were timed. A 404 is recorded when the resource handler matches the unknown path." {
+            add { import org.springframework.web.servlet.resource.ResourceHttpRequestHandler; }
+            replace {
+                if (handler instanceof HandlerMethod) { return timed($..method); }
+            } => {
+                if (handler instanceof HandlerMethod) { return timed($..method); }
+                else if (handler instanceof ResourceHttpRequestHandler && this.autoTimeRequests) {
+                    return Collections.singleton(new TimerConfig(getServerRequestName(), this.recordAsPercentiles));
+                }
+            }
+        }
+        step "If no timer id is stored for the request, the long task timer is not stopped. Before, the null id caused a `NullPointerException`. The map holds one id for each request. A handler with two long task timers therefore stops at most one of them, and the other stays active with no error." {
+            in fn completeLongTimerTask {
+                replace {
+                    $timer.stop($id);
+                } => {
+                    Long timerId = $id;
+                    LongTaskTimer longTaskTimer = $timer;
+
+                    if (timerId != null) {
+                        longTaskTimer.stop(timerId);
+                    }
+                }
+            }
+        }
+        step "Rename the private helper for `@Timed` annotations that are not long tasks. Its behavior stays the same." {
+            rename fn getNonLongTaskAnnotationConfig => getShortTaskAnnotationConfig
+        }
+    }
+}
+
+step "Test the metrics of requests that Spring Security handles." {
+    step "Add Spring Security as an optional dependency and its test support as a test dependency. The security starter is therefore on the classpath of all tests of this module." {
+        file "micrometer-spring-legacy/build.gradle" changed {
+            insert "    compile 'org.springframework.boot:spring-boot-starter-security', optional\n" after "    compile 'org.springframework.boot:spring-boot-starter-aop', optional\n"
+            insert "    testCompile 'org.springframework.security:spring-security-test'\n\n" before "    samplesCompile 'colt:colt:1.2.0'\n"
+        }
+    }
+    step "The new `SpringSecurityTest` calls `/api/secured` with a mock user and without a user. It expects an `http.server.requests` timer with status 200 in the first case and with status 401 in the second case." {
+        add file "micrometer-spring-legacy/src/test/java/io/micrometer/spring/security/SpringSecurityTest.java"
+    }
+    step "`MetricsAutoConfigurationTest` now reads both HTTP responses as a `String`." {
+        file "micrometer-spring-legacy/src/test/java/io/micrometer/spring/autoconfigure/MetricsAutoConfigurationTest.java" {
+            step "The mock server for the `RestTemplate` test returns `hello` instead of a JSON object. The test compares the full body instead of a map key." {
+                in fn restTemplateIsInstrumented {
+                    replace { "{\"message\": \"hello\"}" } => { "hello" }
+                    replace { assertThat($client.getForObject($url, Map.class)).containsKey("message") } => { assertThat($client.getForObject($url, String.class)).isEqualTo("hello") }
+                }
+            }
+            step "The `/api/people` controller returns the string `Jon` instead of a set. The test ignores the body and checks only that one request was recorded, with any status." {
+                in fn requestMappingIsInstrumented { replace { Set.class } => { String.class } }
+                in fn personName {
+                    replace { Set<String> } => { String }
+                    replace { Collections.singleton("Jon") } => { "Jon" }
+                }
+                remove { import java.util.Collections; }
+            }
+        }
+    }
+}
+
+step "Run the MVC metrics tests through `MetricsFilter`, and add tests for redirects and 404 responses." {
+    step "`MetricsHandlerInterceptorTest` becomes `MetricsFilterTest`." {
+        file "micrometer-spring-legacy/src/test/java/io/micrometer/spring/web/servlet/MetricsHandlerInterceptorTest.java" => "micrometer-spring-legacy/src/test/java/io/micrometer/spring/web/servlet/MetricsFilterTest.java" {
+            step "The test now starts a Spring Boot application with auto-configuration, which creates the filter. Before, it built `WebMvcMetrics` and registered the interceptor by hand. The property `security.ignored=/**` turns security off for its requests." {
+                step "Rename the class and use the Boot test annotations. The class comment no longer names the tested class." {
+                    rename class MetricsHandlerInterceptorTest => MetricsFilterTest
+                    doc class MetricsHandlerInterceptorTest
+                    replace { @WebAppConfiguration } => { @SpringBootTest }
+                    add { @TestPropertySource(properties = "security.ignored=/**") } after { @WebAppConfiguration }
+                }
+                step "Put the metrics filter and the new test filter into `MockMvc`." {
+                    add { @Autowired private MetricsFilter filter; }
+                    in fn setupMockMvc {
+                        replace { $builder.build() } => { $builder.addFilters(filter, new RedirectAndNotFoundFilter()).build() }
+                    }
+                }
+                step "The application class replaces the manual metrics and interceptor beans." {
+                    rename class TestConfiguration => MetricsFilterApp
+                    in class TestConfiguration {
+                        replace { @Configuration } => { @SpringBootApplication(scanBasePackages = "ignored") }
+                        remove { @EnableWebMvc }
+                        add comment "// one of the few registries that support aggregable percentiles" before { return new PrometheusMeterRegistry(PrometheusConfig.DEFAULT); }
+                        remove fn webMvcMetrics
+                        remove class HandlerInterceptorConfiguration
+                    }
+                }
+            }
+            step "Two new tests send a header that makes `RedirectAndNotFoundFilter` answer with 302 or 404 and skip the servlet. They expect the `uri` tags `REDIRECTION` and `NOT_FOUND`." {
+                add fn redirectRequest
+                add fn notFoundRequest
+                add class RedirectAndNotFoundFilter
+            }
+            step "The async test now also expects no `http.server.requests` timer with the `uri` tag `/api/c1/async` while the request is open. The test calls `/api/c1/long/10`, so no timer has that tag. The new assertion passes even if the request is recorded too early." {
+                in fn longRunningRequest {
+                    add { assertThat(this.registry.find("http.server.requests").tags("uri", "/api/c1/async").timer()).isNotPresent(); }
+                }
+            }
+            step "The latch that holds the async request open is now a bean instead of a static field. The test and `Controller1` both get it by injection." {
+                step "Declare the latch as a bean and inject it into the test." {
+                    remove { private static final CountDownLatch longRequestCountDown = new CountDownLatch(1); }
+                    add { @Autowired private CountDownLatch asyncLatch; }
+                    add fn asyncLatch in class TestConfiguration
+                }
+                step "`Controller1` gets the latch in its constructor. The test and the controller use the new name." {
+                    in class Controller1 { add { private final CountDownLatch asyncLatch; … public Controller1(CountDownLatch asyncLatch) { … } } }
+                    in fn longRunningRequest { replace { longRequestCountDown.countDown() } => { asyncLatch.countDown() } }
+                    in fn takesLongTimeToSatisfy { replace { longRequestCountDown.await() } => { asyncLatch.await() } }
+                }
+            }
+            step "The unhandled error test gets a correct name and now checks the root cause instead of the direct cause. The two error messages contain the real id instead of the text `$id`." {
+                step "Correct the name and the assertion." {
+                    rename fn udefanhandledError => unhandledError
+                    in fn udefanhandledError { rename hasCauseInstanceOf => hasRootCauseInstanceOf }
+                }
+                step "Put the id into the messages." {
+                    in fn alwaysThrowsException { replace { "Boom on $id!" } => { "Boom on " + id + "!" } }
+                    in fn alwaysThrowsUnhandledException { replace { "Boom on $id!" } => { "Boom on " + id + "!" } }
+                }
+            }
+            step "Remove two comments about the `@Timed` annotations of the async method." {
+                in fn takesLongTimeToSatisfy {
+                    comment "contains dimensions for status" => ""
+                    comment "in progress metric" => ""
+                }
+            }
+            step "Change the imports for the Boot test, the filter, and the removed interceptor." {
+                step "Import the types that the test now uses. `AutoConfigureMockMvc` is imported but not used." {
+                    add { import org.springframework.boot.autoconfigure.SpringBootApplication; … import org.springframework.boot.test.context.SpringBootTest; }
+                    add { import org.springframework.test.context.TestPropertySource; }
+                    add { import org.springframework.web.filter.OncePerRequestFilter; }
+                    step "Import the servlet types and the header name of the test filter." {
+                        add { import javax.servlet.FilterChain; import javax.servlet.ServletException; }
+                        add { import javax.servlet.http.HttpServletResponse; import java.io.IOException; }
+                        add { import static io.micrometer.spring.web.servlet.MetricsFilterTest.RedirectAndNotFoundFilter.TEST_MISBEHAVE_HEADER; }
+                    }
+                }
+                step "Remove the imports of the manual configuration." {
+                    remove { import org.springframework.context.annotation.Configuration; }
+                    remove { import org.springframework.test.context.web.WebAppConfiguration; }
+                    remove { import org.springframework.web.servlet.config.annotation.EnableWebMvc; … import org.springframework.web.servlet.config.annotation.WebMvcConfigurerAdapter; }
+                }
+            }
+        }
+    }
+    step "`MetricsHandlerInterceptorAutoTimedTest` becomes `MetricsFilterAutoTimedTest`. It imports `WebMvcMetricsConfiguration` instead of building the metrics beans by hand. It now depends on the default values of the metrics properties. Its assertion stays the same." {
+        file "micrometer-spring-legacy/src/test/java/io/micrometer/spring/web/servlet/MetricsHandlerInterceptorAutoTimedTest.java" => "micrometer-spring-legacy/src/test/java/io/micrometer/spring/web/servlet/MetricsFilterAutoTimedTest.java" {
+            step "Rename the class and put the filter into `MockMvc`. The class comment no longer names the tested class." {
+                rename class MetricsHandlerInterceptorAutoTimedTest => MetricsFilterAutoTimedTest
+                doc class MetricsHandlerInterceptorAutoTimedTest
+                add { @Autowired private MetricsFilter filter; }
+                in fn setupMockMvc { replace { $builder.build() } => { $builder.addFilters(filter).build() } }
+            }
+            step "Use the production configuration in place of the manual beans." {
+                replace { Controller.class } => { {Controller.class, WebMvcMetricsConfiguration.class} }
+                remove fn webMvcMetrics
+                remove class HandlerInterceptorConfiguration
+            }
+            step "Change the imports to match." {
+                add { import io.micrometer.spring.autoconfigure.web.servlet.WebMvcMetricsConfiguration; }
+                remove { import org.springframework.web.servlet.config.annotation.InterceptorRegistry; … import org.springframework.web.servlet.config.annotation.WebMvcConfigurerAdapter; }
+            }
+        }
+    }
+    step "`WebMvcMetricsIntegrationTest` also imports `WebMvcMetricsConfiguration` and sends its requests through the filter. Its expected exception tags stay the same." {
+        file "micrometer-spring-legacy/src/test/java/io/micrometer/spring/web/servlet/WebMvcMetricsIntegrationTest.java" {
+            step "Put the filter into `MockMvc`." {
+                add { @Autowired private MetricsFilter filter; }
+                in fn setupMockMvc { replace { $builder.build() } => { $builder.addFilters(filter).build() } }
+            }
+            step "Enable Spring MVC on `TestConfiguration` itself and import the production metrics beans. Remove the `WebMvcMetrics` bean and the nested configuration that enabled Spring MVC before." {
+                replace {
+                    @Configuration
+                    static class TestConfiguration { $..body }
+                } => {
+                    @Configuration
+                    @EnableWebMvc
+                    @Import(WebMvcMetricsConfiguration.class)
+                    static class TestConfiguration { $..body }
+                }
+                remove fn webMvcMetrics
+                remove class HandlerInterceptorConfiguration
+            }
+            step "Add the imports. The test does not use `HandlerMappingIntrospector`." {
+                add { import io.micrometer.spring.autoconfigure.web.servlet.WebMvcMetricsConfiguration; }
+                add { import org.springframework.context.annotation.Import; }
+                add { import org.springframework.web.servlet.handler.HandlerMappingIntrospector; }
+            }
+            step "The class comment now names `WebMvcMetrics` as the tested class instead of `TimedUtilsTest`." {
+                doc class WebMvcMetricsIntegrationTest
+            }
+        }
+    }
+}
+
+step "Remove an unused import of `GraphiteMeterRegistry` from `MetricsConfigurationCompositeTest`." {
+    file "micrometer-spring-legacy/src/test/java/io/micrometer/spring/autoconfigure/MetricsConfigurationCompositeTest.java" {
+        remove { import io.micrometer.graphite.GraphiteMeterRegistry; }
+    }
+}

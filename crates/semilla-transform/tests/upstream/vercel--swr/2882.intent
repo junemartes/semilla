@@ -1,0 +1,33 @@
+step "The public `SWRConfiguration` type now accepts `provider`, `initFocus` and `initReconnect`, all optional. Before, only the private `Config` type of `SWRConfig` had them, so a config with these keys could not be typed as `SWRConfiguration`." {
+    step "`SWRConfiguration` now includes the fields of the former `Config` type. Each type that builds on it gets them too, also the config of a single hook. The types therefore accept the three keys in a `useSWR` call, but the hook does not use them." {
+        file "src/_internal/types.ts" {
+            replace { type SWRConfiguration<$..g> = $a }
+                 => { type SWRConfiguration<$..g> = $a &
+                        Partial<ProviderConfiguration> & {
+                            provider?: (cache: Readonly<Cache>) => Cache
+                        } }
+        }
+    }
+    step "`SWRConfig` drops its private `Config` type and uses `SWRConfiguration` for `value` and for the parent config of the function form. `value` accepts the same keys as before." {
+        file "src/_internal/utils/config-context.ts" {
+            remove type Config
+            in use "../types" { remove { ProviderConfiguration, Cache } }
+            in const SWRConfig {
+                replace { value?: Config | ((parentConfig?: Config) => Config) }
+                     => { value?:
+                            | SWRConfiguration
+                            | ((parentConfig?: SWRConfiguration) => SWRConfiguration) }
+            }
+        }
+    }
+}
+
+step "A new type test, `testProviderConfig`, passes `provider`, `isOnline`, `isVisible`, `initFocus` and `initReconnect` to `SWRConfig` in an object literal. It does not annotate that object as `SWRConfiguration`. The old `Config` type already had these keys, so the test does not cover the fixed case." {
+    file "test/type/config.tsx" {
+        add fn testProviderConfig
+    }
+}
+
+step "The root `types:check` script now runs `tsc --noEmit` on the root `tsconfig.json`, which includes `src` and `env.d.ts`. Before, it ran `pnpm -r run types:check`, but only the root `package.json` in this tree defines that script. The pre-commit hook and `run-all-checks` call this script." {
+    file "package.json" changed "\"types:check\": \"pnpm -r run types:check\"" => "\"types:check\": \"tsc --noEmit\""
+}

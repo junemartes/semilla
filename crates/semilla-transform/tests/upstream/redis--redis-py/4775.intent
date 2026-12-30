@@ -1,0 +1,22 @@
+step "`Script` and `AsyncScript` now pass `usedforsecurity=False` when they compute `sha` with SHA1. The digest only identifies the script for `EVALSHA`. Before, a FIPS OpenSSL provider without SHA-1 could make script construction, and so `register_script`, fail. The digest value stays the same." {
+    file "redis/commands/core.py" {
+        rewrite { hashlib.sha1(script) } => { hashlib.sha1(script, usedforsecurity=False) }
+        in class Script { in fn __init__ { add comment "# SHA1 is only the script's identifier for EVALSHA, not a security\n# use; marking it so keeps register_script working under FIPS." before { self.sha = … } } }
+        in class AsyncScript { in fn __init__ { add comment "# SHA1 is only the script's identifier for EVALSHA, not a security\n# use; marking it so keeps register_script working under FIPS." before { self.sha = … } } }
+    }
+}
+step "A new test for each class replaces `hashlib.sha1` with a stand-in. The stand-in raises `ValueError` unless the caller passes `usedforsecurity=False`. This imitates FIPS without a FIPS build of OpenSSL." {
+    step "The sync test builds `Script` from a string and from bytes, and checks both known digests. It uses the `r` fixture, so it needs a running Redis server." {
+        file "tests/test_scripting.py" {
+            add { import hashlib }
+            in class TestScript { add fn test_sha_does_not_need_sha1_approved_for_security }
+        }
+    }
+    step "The async test is a plain function outside `TestScripting`. It builds `AsyncScript` from a string only, with a new client and no fixture for a server, and checks the known digest." {
+        file "tests/test_asyncio/test_scripting.py" {
+            add { import hashlib }
+            add { import redis.asyncio }
+            add fn test_async_script_sha_does_not_need_sha1_approved_for_security
+        }
+    }
+}

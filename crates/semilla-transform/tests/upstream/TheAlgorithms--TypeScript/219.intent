@@ -1,0 +1,5 @@
+step "The header comment of the heap sort file now states O(1) space complexity instead of O(n). The sort works in place and allocates no second array, but the recursive `heapify` still uses O(log n) call stack. So O(1) is not exact for this implementation, and only the comment changes." {
+    file "sorts/heap_sort.ts" {
+        text "Space complexity - O(n)" => "Space complexity - O(1)"
+    }
+}

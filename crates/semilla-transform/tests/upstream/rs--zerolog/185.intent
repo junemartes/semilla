@@ -1,0 +1,26 @@
+step "Add `Event.Stringer`, so a disabled event does not call `String()`. With `Str(key, v.String())`, the caller runs `String()` before `Str` can check the event. `Stringer` returns at once on a nil `*Event`." {
+    file "event.go" {
+        step "On an enabled event, a non-nil `val` adds `val.String()` as a string field. A nil interface adds `null`. A nil pointer inside a non-nil interface passes this check, so its `String()` is called." {
+            add fn Stringer
+        }
+    }
+}
+
+step "`TestFields` now checks both cases of `Stringer`." {
+    file "log_test.go" {
+        step "It logs a `net.IP` under `stringer` and a nil value under `stringer_nil`." {
+            in fn TestFields {
+                replace { $chain.Str("string", "foo") } => { $chain.Str("string", "foo").Stringer("stringer", net.IP{127, 0, 0, 1}).Stringer("stringer_nil", nil) }
+            }
+        }
+        step "The expected output has `\"127.0.0.1\"` and `null` for these keys, between `string` and `bytes`." {
+            in fn TestFields {
+                text "\"string\":\"foo\",\"bytes\"" => "\"string\":\"foo\",\"stringer\":\"127.0.0.1\",\"stringer_nil\":null,\"bytes\""
+            }
+        }
+    }
+}
+
+step "The `hlog.AccessHandler` example in the README now logs `url` with `Stringer(\"url\", r.URL)` instead of `Str(\"url\", r.URL.String())`. A disabled event then does not build the URL string." {
+    file "README.md" changed "Str(\"url\", r.URL.String())" => "Stringer(\"url\", r.URL)"
+}

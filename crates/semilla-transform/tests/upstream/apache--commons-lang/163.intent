@@ -1,0 +1,124 @@
+step "Java 9 reports its specification version as `9`, not `1.9`. `JavaVersion` gets a `JAVA_9` constant for it. `JAVA_1_9` stays as an old name with the same values as `JAVA_9`." {
+    file "src/main/java/org/apache/commons/lang3/JavaVersion.java" {
+        step "`JAVA_1_9` changes its value from 1.9 to 9.0 and its `toString()` from `1.9` to `9`. Its Javadoc marks it as deprecated, but the constant gets no `@Deprecated` annotation." {
+            replace { JAVA_1_9(1.9f, "1.9") } => { JAVA_1_9(9.0f, "9") }
+            doc variant JAVA_1_9
+        }
+        step "The new `JAVA_9` has the same value 9.0 and name `9` as `JAVA_1_9`." {
+            add { JAVA_9(9.0f, "9") } after { JAVA_1_9(1.9f, "1.9") }
+        }
+    }
+}
+
+step "`get` now returns `JAVA_9` for `9` and never returns `JAVA_1_9`. The input `1.9` has no branch of its own now, so the fallback returns `JAVA_RECENT` for it." {
+    file "src/main/java/org/apache/commons/lang3/JavaVersion.java" {
+        in fn get {
+            replace { "1.9".equals(nom) } => { "9".equals(nom) }
+            replace { return JAVA_1_9; } => { return JAVA_9; }
+        }
+    }
+}
+
+step "`toFloatVersion` now parses a version with no dot, such as `10`, instead of returning -1. As a result, the unchanged fallback of `get` changes for whole numbers from `2` up, except `9`. They now give `null`, not `JAVA_RECENT`. So on a runtime with specification version `10`, `SystemUtils.isJavaVersionAtLeast` throws `NullPointerException`." {
+    file "src/main/java/org/apache/commons/lang3/JavaVersion.java" {
+        step "The new import brings in `NumberUtils` for the parse." {
+            add { import org.apache.commons.lang3.math.NumberUtils; }
+        }
+        step "A string with a dot still gives the number from its first two parts. A string with no dot is parsed as a whole. A string that does not parse still gives -1, now through `NumberUtils.toFloat`." {
+            in fn toFloatVersion {
+                wrap { final String[] toParse = …; if (toParse.length >= 2) { … } } => {
+                    final int defaultReturnValue = -1;
+                    if (value.contains(".")) {
+                        …
+                    } else {
+                        return NumberUtils.toFloat(value, defaultReturnValue);
+                    }
+                }
+                replace {
+                    try {
+                        return Float.parseFloat($number);
+                    } catch (final NumberFormatException nfe) {
+                        // no-op, let use default
+                    }
+                } =>{ return NumberUtils.toFloat($number, defaultReturnValue); }
+                replace { return -1; } => { return defaultReturnValue; }
+            }
+        }
+        step "The Javadoc corrects the typo `teh`." {
+            text "by teh string" => "by the string"
+        }
+    }
+}
+
+step "The value of `JAVA_RECENT` now comes from `java.specification.version`, not from `java.version`. If the property is not set or does not parse, the value is 99.0, not 2.0. The high default keeps `JAVA_RECENT` above each listed version in that case." {
+    file "src/main/java/org/apache/commons/lang3/JavaVersion.java" {
+        step "`maxVersion` reads the new property and uses the new default in both fallbacks." {
+            in fn maxVersion {
+                replace { System.getProperty("java.version", "2.0") } => { System.getProperty("java.specification.version", "99.0") }
+                replace { return 2f; } => { return 99f; }
+            }
+        }
+        step "The Javadoc of `maxVersion` and of `JAVA_RECENT` states the new behavior." {
+            doc fn maxVersion
+            doc variant JAVA_RECENT
+        }
+    }
+}
+
+step "`SystemUtils` gets `IS_JAVA_9` and deprecates `IS_JAVA_1_9`. Both are true when `JAVA_SPECIFICATION_VERSION` starts with `9`. Before, `IS_JAVA_1_9` looked for the prefix `1.9`." {
+    file "src/main/java/org/apache/commons/lang3/SystemUtils.java" {
+        step "`IS_JAVA_1_9` changes its prefix to `9` and gets `@Deprecated` with a pointer to `IS_JAVA_9`." {
+            replace { getJavaVersionMatches("1.9") } => { getJavaVersionMatches("9") }
+            add { @Deprecated } before { public static final boolean IS_JAVA_1_9 = …; }
+            doc field IS_JAVA_1_9
+        }
+        step "The new public constant `IS_JAVA_9` is false when the specification version is `null`." {
+            add { public static final boolean IS_JAVA_9 = …; } after { public static final boolean IS_JAVA_1_9 = …; }
+        }
+    }
+}
+
+step "The tests follow the new version string `9`." {
+    step "`JavaVersionTest` now expects `JAVA_9` from `get(\"9\")`. It no longer checks the result of `get(\"1.9\")`." {
+        file "src/test/java/org/apache/commons/lang3/JavaVersionTest.java" {
+            add { import static org.apache.commons.lang3.JavaVersion.JAVA_9; }
+            replace { assertEquals("1.9 failed", JAVA_1_9, get("1.9")); } => { assertEquals("9 failed", JAVA_9, get("9")); }
+        }
+    }
+    step "`testIS_JAVA` now reads `java.specification.name` instead of `java.version`. That property holds a name, not a version number. So on a standard JDK no version branch matches, and the test only prints `Can't test IS_JAVA value`." {
+        file "src/test/java/org/apache/commons/lang3/SystemUtilsTest.java" {
+            in fn testIS_JAVA {
+                replace { System.getProperty("java.version") } => { System.getProperty("java.specification.name") }
+            }
+        }
+    }
+    step "The branches of `testIS_JAVA` also expect `IS_JAVA_9` to be false, except the last version branch. That branch now matches the prefix `9` instead of `1.9` and expects `IS_JAVA_9` to be true. The test suppresses the deprecation warning for `IS_JAVA_1_9`." {
+        file "src/test/java/org/apache/commons/lang3/SystemUtilsTest.java" {
+            in fn testIS_JAVA { add { @SuppressWarnings("deprecation") } after { @Test } }
+            in fn testIS_JAVA {
+                rewrite { assertFalse(SystemUtils.IS_JAVA_1_9); } => { assertFalse(SystemUtils.IS_JAVA_1_9); assertFalse(SystemUtils.IS_JAVA_9); }
+                replace { javaVersion.startsWith("1.9") } => { javaVersion.startsWith("9") }
+                add { assertTrue(SystemUtils.IS_JAVA_9); } after { assertTrue(SystemUtils.IS_JAVA_1_9); }
+            }
+        }
+    }
+    step "`testJavaVersionMatches` checks the prefixes `1.8` and `9` for each old input. It also adds the inputs `1.8.0` and `9`, each of which matches only its own prefix." {
+        file "src/test/java/org/apache/commons/lang3/SystemUtilsTest.java" {
+            in fn testJavaVersionMatches {
+                rewrite { assertFalse(SystemUtils.isJavaVersionMatch(javaVersion, "1.7")); } => {
+                    assertFalse(SystemUtils.isJavaVersionMatch(javaVersion, "1.7"));
+                    assertFalse(SystemUtils.isJavaVersionMatch(javaVersion, "1.8"));
+                    assertFalse(SystemUtils.isJavaVersionMatch(javaVersion, "9"));
+                }
+                add {
+                    assertFalse(SystemUtils.isJavaVersionMatch(javaVersion, "1.8"));
+                    assertFalse(SystemUtils.isJavaVersionMatch(javaVersion, "9"));
+                    javaVersion = "1.8.0";
+                    …
+                    assertTrue(SystemUtils.isJavaVersionMatch(javaVersion, "9"));
+                } after { assertTrue(SystemUtils.isJavaVersionMatch(javaVersion, "1.7")); }
+                    unlike { assertFalse ( SystemUtils . isJavaVersionMatch ( … ) ) }: "new assertions for the new inputs 1.8.0 and 9; the old 1.7 assertions stay in place"
+            }
+        }
+    }
+}

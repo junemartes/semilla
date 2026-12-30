@@ -1,0 +1,109 @@
+step "The blob file is now a plain JSON object with `version`, `encodedReport` and `coverage`. Only the report goes through `encodeStructured`, so the structured encoder no longer walks or depends on the coverage object." {
+    file "packages/vitest/src/node/reporters/blob.ts" {
+        step "`MergeReport` no longer holds the Vitest version or the coverage. It keeps the other six entries in their order." {
+            in type MergeReport {
+                remove { vitestVersion: string }
+                remove { coverage: unknown }
+            }
+        }
+        step "`BlobContent` describes the new top level of the file." {
+            add interface BlobContent
+            add { import type { EncodedStructured } from '@vitest/utils/serialize' }
+        }
+        step "The new exported `stringifyBlob` writes `coverage` with plain `JSON.stringify`. Thus plain coverage data no longer keeps `Map`, `Set` or `NaN` values, and a `BigInt` or a cycle makes the write throw. A missing coverage leaves out the key, so merge now gets `undefined` for it instead of `null`." {
+            add fn stringifyBlob
+            in use "@vitest/utils/serialize" {
+                replace { stringifyStructured } => { encodeStructured }
+            }
+        }
+        step "The blob reporter builds the file content with `stringifyBlob`." {
+            in fn onTestRunEnd {
+                replace {
+                    stringifyStructured([
+                        this.ctx.version,
+                        files,
+                        errors,
+                        coverage,
+                        executionTime,
+                        environmentModules,
+                        this.ctx.getSeed(),
+                        this.ctx._cliArgs,
+                    ] satisfies MergeReport)
+                } => {
+                    stringifyBlob(
+                        this.ctx.version,
+                        [files, errors, executionTime, environmentModules, this.ctx.getSeed(), this.ctx._cliArgs],
+                        coverage,
+                    )
+                }
+            }
+        }
+    }
+}
+
+step "`readBlobs` first parses each file as JSON and takes only its version. It decodes the reports after all version checks pass. Before, it decoded each structured blob completely before these checks." {
+    file "packages/vitest/src/node/reporters/blob.ts" {
+        step "`getBlobVersion` replaces `parseBlob` and never decodes. It takes the second entry of an array, as in older flatted blobs, or the `version` key of an object. A value that is not a string gives `undefined`, so the file fails as \"not a valid blob file\"." {
+            remove fn parseBlob
+            add fn getBlobVersion
+        }
+        step "Each file goes through `JSON.parse` and `getBlobVersion`. A blob in the previous structured format is an array with no string as its second entry. It now fails as \"not a valid blob file\", although `readBlobs` could read it before." {
+            in fn readBlobs {
+                replace {
+                    const [version, files, errors, coverage, executionTime, environmentModules, seed, cliArgs] =
+                        parseBlob(content) as MergeReport
+                } => {
+                    const parsed: BlobContent = JSON.parse(content)
+                    const version = getBlobVersion(parsed)
+                }
+            }
+        }
+        step "Each file now gives only its name, its version and the parsed JSON. The version checks and their messages use this list, now named `encodedBlobs`, and behave as before." {
+            in fn readBlobs {
+                replace {
+                    return {
+                        version,
+                        files,
+                        errors,
+                        coverage,
+                        file: filename,
+                        executionTime,
+                        environmentModules,
+                        seed,
+                        cliArgs,
+                    }
+                } => {
+                    return { file: filename, version, parsed }
+                }
+                replace { const blobs = await Promise.all(promises) } => { const encodedBlobs = await Promise.all(promises) }
+                replace { !blobs.length } => { !encodedBlobs.length }
+                replace { new Set(blobs.map(…)) } => { new Set(encodedBlobs.map(…)) }
+                replace { blobs.map((b) => $line) } => { encodedBlobs.map((b) => $line) }
+                replace { blobs[0] } => { encodedBlobs[0] }
+            }
+        }
+        step "After the checks, a new pass decodes `encodedReport` of each blob with `decodeStructured`. It takes `coverage` as parsed. The resulting `blobs` entries have no `version` field, and the merge code after them stays the same." {
+            in fn readBlobs {
+                add { const blobs = encodedBlobs.map(…) }
+            }
+        }
+    }
+}
+
+step "The merge-reports test writes its fixture blobs with `stringifyBlob`, so they have the new format. Its assertions do not change." {
+    file "test/e2e/test/reporters/merge-reports.test.ts" {
+        step "The test imports `stringifyBlob` from the reporter source and drops the `stringifyStructured` import." {
+            add { import { stringifyBlob } from '../../../../packages/vitest/src/node/reporters/blob.js' }
+            replace { import { parseStructured, stringifyStructured } from '@vitest/utils/serialize' } => { import { parseStructured } from '@vitest/utils/serialize' }
+        }
+        step "`writeBlob` passes the package `version` and no coverage to `stringifyBlob`." {
+            in fn writeBlob {
+                replace { const report = stringifyStructured(content) } => { const blob = stringifyBlob(version, content, undefined) }
+                replace { writeFile(filename, report, 'utf-8') } => { writeFile(filename, blob, 'utf-8') }
+            }
+        }
+        step "The execution time test no longer puts the version and the coverage into its report tuple." {
+            replace { [version, [file], [], undefined, 1500 * index, {}, null] } => { [[file], [], 1500 * index, {}, null] }
+        }
+    }
+}

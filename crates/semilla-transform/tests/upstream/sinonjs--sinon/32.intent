@@ -1,0 +1,5 @@
+step "The fake `ActiveXObject` now ignores letter case when it matches an `Msxml2.XMLHTTP` ID prefix. An ID such as MooTools' `MSXML2.XMLHTTP` now returns a `sinon.FakeXMLHttpRequest`, not a real `ActiveXObject`. The `Microsoft.XMLHTTP` comparison stays case-sensitive." {
+    file "lib/sinon/util/fake_xml_http_request.js" {
+        replace { /^Msxml2\.XMLHTTP/.test(objId) } => { /^Msxml2\.XMLHTTP/i.test(objId) }
+    }
+}

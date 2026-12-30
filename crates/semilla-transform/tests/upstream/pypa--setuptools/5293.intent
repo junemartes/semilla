@@ -1,0 +1,20 @@
+step "The integration test helper `_read_pyproject` now reads the `pyproject.toml` with the fewest `/` in its archive name, not the first one in archive order, so that a nested helper file does not hide the build requirements of the project. The message reports that the pip 26.2.1 sdist lists `build-project/pyproject.toml`, which has no `[build-system]`, first; flit-core was then not installed and the test failed with `BackendUnavailable`." {
+    file "setuptools/tests/integration/test_pip_install_sdist.py" {
+        in fn _read_pyproject {
+            step "Collect each archive member with the base name `pyproject.toml` into the list `members`. The filter stays the same. The helper now scans the whole archive before it reads a file; before, it stopped at the first match." {
+                replace { contents = (archive.get_content(member) for member in archive if $match) } => { members = [member for member in archive if $match] }
+            }
+            step "With no match, return an empty string as before. Else read only the member with the fewest `/` in its name. If two members have the same lowest count, the first in archive order wins. The helper does not check that this member is at the top level: an sdist with only nested `pyproject.toml` files still gives one of them." {
+                replace { return next(contents, "") } => {
+                    if not members:
+                        return ""
+                    # An sdist may contain nested pyproject.toml files (e.g. pip ships a
+                    # ``build-project/`` helper). The project's own build metadata lives in the
+                    # top-level ``{name}-{version}/pyproject.toml``, i.e. the shallowest one.
+                    top = min(members, key=lambda m: archive.get_name(m).count("/"))
+                    return archive.get_content(top)
+                }
+            }
+        }
+    }
+}

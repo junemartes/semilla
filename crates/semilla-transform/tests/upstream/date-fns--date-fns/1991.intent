@@ -1,0 +1,31 @@
+step "`subMilliseconds` moves from JavaScript to TypeScript. The function still calls `addMilliseconds` with the negated, integer-converted amount." {
+    file "src/subMilliseconds/index.js" => "src/subMilliseconds/index.ts"
+    step "The parameters get types: `dirtyDate` is `Date | number` and `dirtyAmount` is `number`. The compiler can now reject other argument types, but the runtime code does not get a new check." {
+        file "src/subMilliseconds/index.ts" changed "(dirtyDate, dirtyAmount) {" => "(dirtyDate: Date | number, dirtyAmount: number) {"
+    }
+    step "The local `amount` and the variable in the doc example change from `var` to `const`." {
+        file "src/subMilliseconds/index.ts" changed {
+            replace "var amount" => "const amount"
+            replace "var result" => "const result"
+        }
+    }
+}
+
+step "The test file moves to TypeScript. The inputs and the asserted values stay the same." {
+    file "src/subMilliseconds/test.js" => "src/subMilliseconds/test.ts" {
+        step "Each local `result` and `date` in the tests changes from `var` to `const`." {
+            rewrite { var $name = $value; } => { const $name = $value; }
+        }
+        step "The test of implicit conversion still passes the string `'750'`. `@ts-expect-error` marks the type error that this argument causes." {
+            comment "$ExpectedMistake" => "// $ExpectedMistake\n// @ts-expect-error"
+        }
+        step "The two `Invalid Date` tests still pass `result` to `isNaN`. `isNaN` is typed for a number and `result` is a `Date`, so `@ts-expect-error` marks each call." {
+            in stmt { it('returns `Invalid Date` if the given date is invalid', …) } {
+                add comment "// @ts-expect-error" before { assert(…) }
+            }
+            in stmt { it('returns `Invalid Date` if the given amount is NaN', …) } {
+                add comment "// @ts-expect-error" before { assert(…) }
+            }
+        }
+    }
+}

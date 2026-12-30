@@ -1,0 +1,23 @@
+step "The new rule `max-params` reports a function that has more parameters than the limit. The limit is the first rule option, and it is 3 when that option is absent or 0. A function with exactly the limit passes." {
+    step "The rule checks function declarations and function expressions. The message is `<name> function has too many parameters`. A function expression with no name of its own is `Anonymous`, also when a variable holds it." {
+        add file "lib/rules/max-params.js"
+    }
+}
+
+step "The default configuration lists `max-params` with severity 0 and limit 3. The rule is thus off until a user raises the severity." {
+    file "conf/eslint.json" changed {
+        replace "\"double\"]\n" => "\"double\"],\n        \"max-params\": [0, 3]\n"
+    }
+}
+
+step "The rule index lists `max-params` under the style rules and states the default limit of 3. It does not say that the rule is off by default. The entry `[max-params]` has no link target, and the change adds no page for the rule." {
+    file "docs/rules/README.md" changed {
+        insert "* [max-params] - limits the number of parameters that can be used in the function declaration. Configurable. Default is 3.\n" after "instead of relying on ASI\n"
+    }
+}
+
+step "New tests run `max-params` through `eslint.verify`. The file name is `too-many-params.js`, which differs from the rule name." {
+    step "Two declarations each give one `FunctionDeclaration` message that names `test`: three parameters with limit 2, and four with the default limit. Two expressions with four parameters and limit 3 each give one `Anonymous` message, also the one assigned to `var test`. An expression with three parameters and limit 3 gives no message." {
+        add file "tests/lib/rules/too-many-params.js"
+    }
+}

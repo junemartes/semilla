@@ -1,0 +1,37 @@
+step "A client can now read the name of its bound account without a request to the server. The value comes from the `remote_account` field of the server INFO, which the client dropped before." {
+    file "nats.go" {
+        step "`ServerInfo` gets the field `RemoteAccount`, so INFO parsing now keeps `remote_account`." {
+            in struct ServerInfo { add { RemoteAccount string `json:"remote_account,omitempty"` } }
+        }
+        step "The new public method `Conn.RemoteAccount` returns the stored name. It returns an empty string for a nil connection or a status other than `CONNECTED`, which includes draining. Its comment tells callers to call `Flush` first, because the name arrives after `Connect` returns." {
+            add fn RemoteAccount
+        }
+    }
+}
+
+step "A later async INFO without `remote_account` does not clear the stored account name. Before, an INFO with no account fields reset `IsSystemAccount` to false. A reconnect still replaces the whole INFO, so old values do not carry over." {
+    file "nats.go" {
+        in fn processAsyncInfo {
+            step "Before it parses the new INFO, the client saves the current account name and system account flag." {
+                add { remoteAcc, isSysAcc := nc.info.RemoteAccount, nc.info.IsSystemAccount }
+            }
+            step "If the parsed INFO has no account name, the client restores both saved values. It then ignores any `acc_is_sys` value in that INFO. An INFO with an account name replaces both values." {
+                add { if nc.info.RemoteAccount == _EMPTY_ { … } }
+            }
+        }
+    }
+}
+
+step "New tests check the account name against servers from the test service." {
+    file "test/basic_test.go" {
+        step "`TestRemoteAccount` expects `APP`, `SYS` and `$G` for a named, the system and the global account. It also checks `IsSystemAccount`, and expects an empty name after `Close`." {
+            add fn TestRemoteAccount
+        }
+        step "`TestRemoteAccountKeptAcrossAsyncInfo` starts a second cluster server, which causes an async INFO with new URLs. The account name `SYS` and the system account flag must stay." {
+            add fn TestRemoteAccountKeptAcrossAsyncInfo
+        }
+        step "`TestRemoteAccountRefreshedOnReconnect` moves the user from account `APP1` to `APP2` and restarts the server. After the reconnect and a `Flush`, the client must report `APP2`." {
+            add fn TestRemoteAccountRefreshedOnReconnect
+        }
+    }
+}

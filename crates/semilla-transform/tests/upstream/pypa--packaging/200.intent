@@ -1,0 +1,984 @@
+step "Add a guard that keeps `typing` imports out of the runtime. mypy reads the guarded imports, and Python skips them because `MYPY_CHECK_RUNNING` is `False`." {
+    step "The new module `packaging/_typing.py` defines `MYPY_CHECK_RUNNING = False`. It also defines `cast`, which returns its second argument unchanged at runtime." {
+        add file "packaging/_typing.py"
+    }
+    step "Seven modules import the guard. `tags.py` also imports `cast`." {
+        file "packaging/_compat.py", "packaging/markers.py", "packaging/requirements.py", "packaging/specifiers.py", "packaging/utils.py" {
+            add { from ._typing import MYPY_CHECK_RUNNING }
+        }
+        file "packaging/version.py" { add { from ._typing import MYPY_CHECK_RUNNING } after { from ._structures import Infinity } }
+        file "packaging/tags.py" { add { from ._typing import MYPY_CHECK_RUNNING, cast } }
+    }
+    step "Each of these modules imports its `typing` names under the guard. Four modules also define type aliases there, such as `ParsedVersion`, `PythonVersion` and `CmpKey`. These names do not exist at runtime." {
+        file "packaging/_compat.py", "packaging/markers.py", "packaging/requirements.py", "packaging/specifiers.py", "packaging/utils.py", "packaging/tags.py" {
+            add { if MYPY_CHECK_RUNNING: … }
+        }
+        file "packaging/version.py" { add { if MYPY_CHECK_RUNNING: … } before { __all__ = … } }
+    }
+}
+
+step "Comparing a `Tag` with an object that is not a `Tag` no longer raises an error." {
+    step "`Tag.__eq__` returns `NotImplemented` for an object that is not a `Tag`, so `==` normally gives `False`. Before, it read `other.platform` and raised `AttributeError` when the attribute was missing. The new type comment above the check declares that `other` can be any `object`." {
+        file "packaging/tags.py" {
+            in fn __eq__ in class Tag {
+                add { if not isinstance(other, Tag): … } before { return (…) }
+            }
+        }
+    }
+    step "The new test checks that `Tag(\"py3\", \"none\", \"any\") == \"non-tag\"` is false." {
+        file "tests/test_tags.py" { add fn test_tag_equality_fails_with_non_tag }
+    }
+}
+
+step "Specifier comparisons convert the other operand with `str()` before they parse it. On Python 3 the result for a plain `str` stays the same. On Python 2, `str()` raises `UnicodeEncodeError` for a `unicode` operand with non-ASCII characters. Before, `Specifier` could parse such an operand, for example `===é`." {
+    file "packaging/specifiers.py" {
+        step "`==` and `!=` of a single specifier parse `str(other)` when `other` is a string. An invalid specifier string still gives `NotImplemented`." {
+            in class _IndividualSpecifier {
+                rewrite { self.__class__(other) } => { self.__class__(str(other)) }
+            }
+        }
+        step "`==` and `!=` of a `SpecifierSet` handle strings and single specifiers in one branch. That branch builds `SpecifierSet(str(other))`, as the branch for single specifiers did before." {
+            in class SpecifierSet {
+                rewrite {
+                    if isinstance(other, string_types):
+                        other = SpecifierSet(other)
+                    elif isinstance(other, _IndividualSpecifier):
+                        $..same
+                    elif not isinstance(other, SpecifierSet):
+                        $..rest
+                } => {
+                    if isinstance(other, (string_types, _IndividualSpecifier)):
+                        $..same
+                    elif not isinstance(other, SpecifierSet):
+                        $..rest
+                }
+            }
+        }
+    }
+}
+
+step "The parameter of the public function `canonicalize_version` is now `_version` instead of `version`. A call with the keyword `version=` now raises `TypeError`. Positional calls give the same result, and a string that is not a valid version still comes back unchanged. The type comment declares `Union[Version, str]`, but the function returns only `str`." {
+    file "packaging/utils.py" {
+        replace { def canonicalize_version(version): $..body } => {
+            def canonicalize_version(_version):
+                # type: (str) -> Union[Version, str]
+                $..body
+        }
+        in fn canonicalize_version {
+            replace { version = Version(version) } => { version = Version(_version) }
+            replace { return version } => { return _version }
+        }
+    }
+}
+
+step "The classes of the two infinity objects get their own names, `InfinityType` and `NegativeInfinityType`. The module names `Infinity` and `NegativeInfinity` still hold the single instances, and the comparisons do not change." {
+    file "packaging/_structures.py" {
+        step "Each class gets the suffix `Type`. Before, the instance replaced the class under the same name, so no annotation could name the class." {
+            replace { class Infinity(object): $..body } => { class InfinityType(object): $..body }
+            replace { class NegativeInfinity(object): $..body } => { class NegativeInfinityType(object): $..body }
+        }
+        step "Each module name now holds an instance of the renamed class." {
+            replace { Infinity = Infinity() } => { Infinity = InfinityType() }
+            replace { NegativeInfinity = NegativeInfinity() } => { NegativeInfinity = NegativeInfinityType() }
+        }
+    }
+}
+
+step "Local code changes accompany the type comments. Most of them stop one name from holding values of two types. The results of these functions stay the same." {
+    step "In `markers.py`, the marker for a missing environment name is now an instance of the new class `Undefined`. `_get_env` tests for it with `isinstance` instead of `is`. A missing name still raises `UndefinedEnvironmentName`." {
+        file "packaging/markers.py" {
+            add class Undefined
+            replace { _undefined = object() } => { _undefined = Undefined() }
+            in fn _get_env { replace { value is _undefined } => { isinstance(value, Undefined) } }
+        }
+    }
+    file "packaging/specifiers.py" {
+        step "`_IndividualSpecifier` stores intermediate values under new names." {
+            in class _IndividualSpecifier {
+                step "`_get_operator` stores the bound comparison method in a typed variable before it returns the method." {
+                    in fn _get_operator {
+                        replace { return getattr($..args) } => {
+                            operator_callable = getattr($..args)  # type: CallableOperator
+                            return operator_callable
+                        }
+                    }
+                }
+                step "`contains` keeps the parsed version in `normalized_item` and no longer overwrites `item`. It also stores the comparison method in a typed variable before the call." {
+                    in fn contains {
+                        replace { item = self._coerce_version(item) } => { normalized_item = self._coerce_version(item) }
+                        replace { item.is_prerelease } => { normalized_item.is_prerelease }
+                        replace { return self._get_operator(self.operator)(item, self.version) } => {
+                            operator_callable = self._get_operator(self.operator)  # type: CallableOperator
+                            return operator_callable(normalized_item, self.version)
+                        }
+                    }
+                }
+            }
+        }
+        step "`Specifier._compare_equal` no longer stores lists in `spec` and `prospective`. It also no longer stores the parsed version in `spec`." {
+            in fn _compare_equal in class Specifier {
+                step "For a specifier that ends with `.*`, the split, shortened and padded lists get their own names. This branch now returns its own comparison of the padded lists." {
+                    replace { spec = _version_split(spec[:-2]) } => { split_spec = _version_split(spec[:-2]) }
+                    replace { prospective = _version_split(str(prospective)) } => { split_prospective = _version_split(str(prospective)) }
+                    replace { prospective = prospective[: len(spec)] } => { shortened_prospective = split_prospective[: len(split_spec)] }
+                    step "The padded lists are compared directly after the padding." {
+                        replace { spec, prospective = _pad_version(spec, prospective) } => {
+                            padded_spec, padded_prospective = _pad_version(split_spec, shortened_prospective)
+                            return padded_prospective == padded_spec
+                        }
+                    }
+                }
+                step "For each other specifier, the parsed version is `spec_version`. The final `return` moves into this branch." {
+                    replace { spec = Version(spec) } => { spec_version = Version(spec) }
+                    replace { not spec.local } => { not spec_version.local }
+                    move { return prospective == spec } to after { if not spec.local: … } {
+                        replace { spec } => { spec_version }
+                    }
+                }
+            }
+        }
+        step "`Specifier._compare_less_than` and `Specifier._compare_greater_than` take the text as `spec_str`. The name `spec` now holds only the parsed `Version`." {
+            in class Specifier {
+                rewrite { def $f(self, prospective, spec): $..body } => {
+                    def $f(self, prospective, spec_str):
+                        # type: (ParsedVersion, str) -> bool
+
+                        $..body
+                } where $f in { _compare_less_than, _compare_greater_than }
+                in fn _compare_less_than { replace { Version(spec) } => { Version(spec_str) } }
+                in fn _compare_greater_than { replace { Version(spec) } => { Version(spec_str) } }
+            }
+        }
+        step "`SpecifierSet.__init__` stores the split strings in `split_specifiers` and no longer overwrites its argument." {
+            in fn __init__ in class SpecifierSet {
+                replace { specifiers = [$..parts] } => { split_specifiers = [$..parts] }
+                replace { for specifier in specifiers: $..body } => { for specifier in split_specifiers: $..body }
+            }
+        }
+    }
+    step "In `tags.py`, `_mac_platforms` wraps the parsed macOS version in the no-op `cast`. The new `else` branches assign `version` and `arch` to themselves and have no effect." {
+        file "packaging/tags.py" {
+            in fn _mac_platforms {
+                replace {
+                    if version is None:
+                        version = $value
+                } => {
+                    if version is None:
+                        version = cast("MacVersion", $value)
+                    else:
+                        version = version
+                }
+                replace {
+                    if arch is None:
+                        $..body
+                } => {
+                    if arch is None:
+                        $..body
+                    else:
+                        arch = arch
+                }
+            }
+        }
+    }
+    file "packaging/version.py" {
+        step "`_BaseVersion` declares the class attribute `_key = None`. `Version` and `LegacyVersion` still set their own key in `__init__`." {
+            in class _BaseVersion {
+                add { _key = None }
+            }
+        }
+        step "`_legacy_cmpkey` keeps `parts` as a list and converts it to a tuple in the `return` statement." {
+            in fn _legacy_cmpkey {
+                remove { parts = tuple(parts) }
+                replace { return epoch, parts } => { return epoch, tuple(parts) }
+            }
+        }
+        step "The `epoch`, `release` and `pre` properties of `Version` store the value in a typed variable before they return it." {
+            in class Version {
+                in fn epoch {
+                    replace { return $value } => {
+                        _epoch = $value  # type: int
+                        return _epoch
+                    }
+                }
+                in fn release {
+                    replace { return $value } => {
+                        _release = $value  # type: Tuple[int, ...]
+                        return _release
+                    }
+                }
+                in fn pre {
+                    replace { return $value } => {
+                        _pre = $value  # type: Optional[Tuple[str, int]]
+                        return _pre
+                    }
+                }
+            }
+        }
+        step "`_parse_letter_version` and `_parse_local_version` end with an explicit `return None`. Before, they returned `None` implicitly in the same cases." {
+            in fn _parse_letter_version { add { return None } }
+            in fn _parse_local_version { add { return None } }
+        }
+        step "`_cmpkey` builds each part of the sort key in a new variable and no longer overwrites its parameters. It uses `NegativeInfinity` directly instead of `-Infinity`, which gives the same object." {
+            add { NegativeInfinity } after { Infinity }
+            in fn _cmpkey {
+                step "The release without its trailing zeros is now `_release`." {
+                    replace { release = tuple($..args) } => { _release = tuple($..args) }
+                }
+                step "The pre-release, post-release and development parts are now `_pre`, `_post` and `_dev`. New `else` branches copy a part that is present and needs no replacement." {
+                    replace {
+                        if pre is None and post is None and dev is not None:
+                            pre = -Infinity
+                        # Versions without a pre-release (except as noted above) should sort after
+                        # those with one.
+                        elif pre is None:
+                            pre = Infinity
+                    } => {
+                        if pre is None and post is None and dev is not None:
+                            _pre = NegativeInfinity  # type: PrePostDevType
+                        # Versions without a pre-release (except as noted above) should sort after
+                        # those with one.
+                        elif pre is None:
+                            _pre = Infinity
+                        else:
+                            _pre = pre
+                    }
+                    replace {
+                        if post is None:
+                            post = -Infinity
+                    } => {
+                        if post is None:
+                            _post = NegativeInfinity  # type: PrePostDevType
+                        else:
+                            _post = post
+                    }
+                    replace {
+                        if dev is None:
+                            dev = Infinity
+                    } => {
+                        if dev is None:
+                            _dev = Infinity  # type: PrePostDevType
+                        else:
+                            _dev = dev
+                    }
+                }
+                step "The local part is now `_local`. The function returns the new variables in the same order." {
+                    replace { local = -Infinity } => {
+                        _local = NegativeInfinity  # type: LocalType
+                    }
+                    replace { local = tuple((i, "") if isinstance(i, int) else (-Infinity, i) for i in local) } => { _local = tuple((i, "") if isinstance(i, int) else (NegativeInfinity, i) for i in local) }
+                    replace { return epoch, release, pre, post, dev, local } => { return epoch, _release, _pre, _post, _dev, _local }
+                }
+            }
+        }
+    }
+}
+
+step "Type comments state the types of the functions and of selected variables. Comments keep the source valid on Python 2 and have no effect at runtime." {
+    file "packaging/_compat.py" {
+        step "`with_metaclass` and its inner `__new__` get signatures. The line of the inner class, whose base is the parameter `meta`, gets `# type: ignore`." {
+            replace { def with_metaclass(meta, *bases): $..body } => {
+                def with_metaclass(meta, *bases):
+                    # type: (Type[Any], Tuple[Type[Any], ...]) -> Any
+                    $..body
+            }
+            replace { class metaclass(meta): $..body } => {
+                class metaclass(meta):  # type: ignore
+                    $..body
+            }
+            replace { def __new__(cls, name, this_bases, d): $..body } => {
+                def __new__(cls, name, this_bases, d):
+                    # type: (Type[Any], str, Tuple[Any], Dict[Any, Any]) -> Any
+                    $..body
+            }
+        }
+    }
+    file "packaging/_structures.py" {
+        step "The methods of both infinity classes get signatures." {
+            step "The comparisons accept any `object` and return `bool`." {
+                rewrite { def $f(self, other): $..body } => {
+                    def $f(self, other):
+                        # type: (object) -> bool
+                        $..body
+                }
+            }
+            step "`__repr__` returns `str`, and `__hash__` returns `int`." {
+                rewrite { def __repr__(self): $..body } => {
+                    def __repr__(self):
+                        # type: () -> str
+                        $..body
+                }
+                rewrite { def __hash__(self): $..body } => {
+                    def __hash__(self):
+                        # type: () -> int
+                        $..body
+                }
+            }
+            step "`__neg__` of each class returns the type of the opposite infinity." {
+                in class Infinity {
+                    replace { def __neg__(self): $..body } => {
+                        def __neg__(self):
+                            # type: (object) -> NegativeInfinityType
+                            $..body
+                    }
+                }
+                in class NegativeInfinity {
+                    replace { def __neg__(self): $..body } => {
+                        def __neg__(self):
+                            # type: (object) -> InfinityType
+                            $..body
+                    }
+                }
+            }
+        }
+    }
+    file "packaging/markers.py" {
+        step "The marker classes get signatures." {
+            step "`__str__`, `__repr__` and `serialize` return `str` in each class of the module." {
+                rewrite { def $f(self): $..body } => {
+                    def $f(self):
+                        # type: () -> str
+                        $..body
+                }
+            }
+            step "`Node` accepts any value. `Marker` accepts a `str`, and `evaluate` takes an optional `str` to `str` dictionary." {
+                replace { def __init__(self, value): $..body } => {
+                    def __init__(self, value):
+                        # type: (Any) -> None
+                        $..body
+                }
+                replace { def __init__(self, marker): $..body } => {
+                    def __init__(self, marker):
+                        # type: (str) -> None
+                        $..body
+                }
+                replace { def evaluate(self, environment=None): $..body } => {
+                    def evaluate(self, environment=None):
+                        # type: (Optional[Dict[str, str]]) -> bool
+                        $..body
+                }
+            }
+        }
+        step "The module functions get signatures." {
+            step "The parse helpers accept the nested lists and tuples of the parse result." {
+                replace { def _coerce_parse_result(results): $..body } => {
+                    def _coerce_parse_result(results):
+                        # type: (Union[ParseResults, List[Any]]) -> List[Any]
+                        $..body
+                }
+                replace { def _format_marker(marker, first=True): $..body } => {
+                    def _format_marker(marker, first=True):
+                        # type: (Union[List[str], Tuple[Node, ...], str], Optional[bool]) -> str
+                        $..body
+                }
+            }
+            step "`_get_env` and `_evaluate_markers` take the environment as a `str` to `str` dictionary. `_eval_op` takes two `str` values and an `Op`." {
+                replace { def _eval_op(lhs, op, rhs): $..body } => {
+                    def _eval_op(lhs, op, rhs):
+                        # type: (str, Op, str) -> bool
+                        $..body
+                }
+                replace { def _get_env(environment, name): $..body } => {
+                    def _get_env(environment, name):
+                        # type: (Dict[str, str], str) -> str
+                        $..body
+                }
+                replace { def _evaluate_markers(markers, environment): $..body } => {
+                    def _evaluate_markers(markers, environment):
+                        # type: (List[Any], Dict[str, str]) -> bool
+                        $..body
+                }
+            }
+            step "`default_environment` returns such a dictionary. `format_full_version` takes the version information of `sys`." {
+                replace { def format_full_version(info): $..body } => {
+                    def format_full_version(info):
+                        # type: (sys._version_info) -> str
+                        $..body
+                }
+                replace { def default_environment(): $..body } => {
+                    def default_environment():
+                        # type: () -> Dict[str, str]
+                        $..body
+                }
+            }
+        }
+        step "Four variables get types: the operator table, the operator found in it, the environment value, and the marker groups." {
+            step "`_operators` maps a `str` to an `Operator`, and a lookup can give `None`." {
+                add comment "# type: Dict[str, Operator]" after { _operators = { … } }
+                add comment "# type: Optional[Operator]" after { oper = _operators.get(op.serialize()) }
+            }
+            step "`value` is a `str` or the `Undefined` marker, and `groups` holds lists of `bool`." {
+                add comment "# type: Union[str, Undefined]" after { value = environment.get(name, _undefined) }
+                add comment "# type: List[List[bool]]" after { groups = [[]] }
+            }
+        }
+    }
+    file "packaging/requirements.py" {
+        step "`Requirement` takes a `str`, and its two text methods return `str`. The local list `parts` holds `str` values." {
+            replace { def __init__(self, requirement_string): $..body } => {
+                def __init__(self, requirement_string):
+                    # type: (str) -> None
+                    $..body
+            }
+            rewrite { def $f(self): $..body } => {
+                def $f(self):
+                    # type: () -> str
+                    $..body
+            }
+            add comment "# type: List[str]" after { parts = [self.name] }
+        }
+    }
+    file "packaging/specifiers.py" {
+        step "The specifier classes share these signatures." {
+            step "The text members return `str`. `__hash__` and `__len__` return `int`." {
+                rewrite { def $f(self): $..body } => {
+                    def $f(self):
+                        # type: () -> str
+                        $..body
+                } where $f in { __str__, __repr__, operator, version }
+                rewrite { def $f(self): $..body } => {
+                    def $f(self):
+                        # type: () -> int
+                        $..body
+                } where $f in { __hash__, __len__ }
+            }
+            step "`==` and `!=` accept any `object`." {
+                rewrite { def $f(self, other): $..body } => {
+                    def $f(self, other):
+                        # type: (object) -> bool
+                        $..body
+                } where $f in { __eq__, __ne__ }
+            }
+            step "`prereleases` returns `Optional[bool]`, except in `Specifier`, where it always returns `bool`. Each setter takes a `bool`." {
+                rewrite { def prereleases(self): $..body } => {
+                    def prereleases(self):
+                        # type: () -> Optional[bool]
+
+                        $..body
+                } except in class Specifier
+                in class Specifier {
+                    replace { def prereleases(self): $..body } => {
+                        def prereleases(self):
+                            # type: () -> bool
+
+                            $..body
+                    }
+                }
+                rewrite { def prereleases(self, value): $..body } => {
+                    def prereleases(self, value):
+                        # type: (bool) -> None
+                        $..body
+                }
+            }
+            step "Each constructor takes the specifier text and an optional `bool` for pre-releases." {
+                rewrite { def __init__(self, $text="", prereleases=None): $..body } => {
+                    def __init__(self, $text="", prereleases=None):
+                        # type: (str, Optional[bool]) -> None
+
+                        $..body
+                }
+            }
+        }
+        step "`BaseSpecifier` declares `contains` for a `str` only, but its subclasses also accept version objects. The class line gets `# type: ignore`." {
+            replace { class BaseSpecifier(with_metaclass(abc.ABCMeta, object)): $..body } => {
+                class BaseSpecifier(with_metaclass(abc.ABCMeta, object)):  # type: ignore
+                    $..body
+            }
+            in class BaseSpecifier {
+                replace { def contains(self, item, prereleases=None): $..body } => {
+                    def contains(self, item, prereleases=None):
+                        # type: (str, Optional[bool]) -> bool
+                        $..body
+                }
+                replace { def filter(self, iterable, prereleases=None): $..body } => {
+                    def filter(self, iterable, prereleases=None):
+                        # type: (Iterable[UnparsedVersion], Optional[bool]) -> Iterable[UnparsedVersion]
+                        $..body
+                }
+            }
+        }
+        step "`_IndividualSpecifier` gets types for its own members." {
+            in class _IndividualSpecifier {
+                step "The operator table maps `str` to `str`. `_spec` is a pair of `str` values." {
+                    add comment "# type: Dict[str, str]" after { _operators = {} }
+                    in fn __init__ {
+                        add comment "# type: Tuple[str, str]" after { self._spec = (…) }
+                    }
+                }
+                step "`_get_operator` returns a comparison method, and `_coerce_version` returns a parsed version." {
+                    replace { def _get_operator(self, op): $..body } => {
+                        def _get_operator(self, op):
+                            # type: (str) -> CallableOperator
+                            $..body
+                    }
+                    replace { def _coerce_version(self, version): $..body } => {
+                        def _coerce_version(self, version):
+                            # type: (UnparsedVersion) -> ParsedVersion
+                            $..body
+                    }
+                }
+                step "`contains` and `filter` accept strings and version objects. `__contains__` declares `str` only." {
+                    replace { def __contains__(self, item): $..body } => {
+                        def __contains__(self, item):
+                            # type: (str) -> bool
+                            $..body
+                    }
+                    replace { def contains(self, item, prereleases=None): $..body } => {
+                        def contains(self, item, prereleases=None):
+                            # type: (UnparsedVersion, Optional[bool]) -> bool
+
+                            $..body
+                    }
+                    replace { def filter(self, iterable, prereleases=None): $..body } => {
+                        def filter(self, iterable, prereleases=None):
+                            # type: (Iterable[UnparsedVersion], Optional[bool]) -> Iterable[UnparsedVersion]
+                            $..body
+                    }
+                }
+            }
+        }
+        step "The comparison methods take a parsed version and the specifier text." {
+            step "`LegacySpecifier` compares a `LegacyVersion`, and its `_coerce_version` always returns one." {
+                in class LegacySpecifier {
+                    replace { def _coerce_version(self, version): $..body } => {
+                        def _coerce_version(self, version):
+                            # type: (Union[ParsedVersion, str]) -> LegacyVersion
+                            $..body
+                    }
+                    rewrite { def $f(self, prospective, spec): $..body } => {
+                        def $f(self, prospective, spec):
+                            # type: (LegacyVersion, str) -> bool
+                            $..body
+                    }
+                }
+            }
+            step "`Specifier` compares a `ParsedVersion`. Only `_compare_arbitrary` declares `Version`." {
+                in class Specifier {
+                    rewrite { def $f(self, prospective, spec): $..body } => {
+                        def $f(self, prospective, spec):
+                            # type: (ParsedVersion, str) -> bool
+
+                            $..body
+                    } where $f in { _compare_compatible, _compare_equal, _compare_not_equal, _compare_less_than_equal, _compare_greater_than_equal }
+                    replace { def _compare_arbitrary(self, prospective, spec): $..body } => {
+                        def _compare_arbitrary(self, prospective, spec):
+                            # type: (Version, str) -> bool
+                            $..body
+                    }
+                }
+            }
+            step "The decorator `_require_version_compare` takes and returns a comparison method of `Specifier`." {
+                replace { def _require_version_compare(fn): $..body } => {
+                    def _require_version_compare(
+                        fn  # type: (Callable[[Specifier, ParsedVersion, str], bool])
+                    ):
+                        # type: (...) -> Callable[[Specifier, ParsedVersion, str], bool]
+                        $..body
+                }
+                replace { def wrapped(self, prospective, spec): $..body } => {
+                    def wrapped(self, prospective, spec):
+                        # type: (Specifier, ParsedVersion, str) -> bool
+                        $..body
+                }
+            }
+        }
+        step "The two version list helpers work on lists of `str`." {
+            replace { def _version_split(version): $..body } => {
+                def _version_split(version):
+                    # type: (str) -> List[str]
+                    $..body
+            }
+            in fn _version_split { add comment "# type: List[str]" after { result = [] } }
+            replace { def _pad_version(left, right): $..body } => {
+                def _pad_version(left, right):
+                    # type: (List[str], List[str]) -> Tuple[List[str], List[str]]
+                    $..body
+            }
+        }
+        step "`SpecifierSet` gets types for its own members." {
+            in class SpecifierSet {
+                step "`&` accepts a set or a `str`. The comment on `__iter__` promises `FrozenSet` items, but the iterator gives single specifiers." {
+                    replace { def __and__(self, other): $..body } => {
+                        def __and__(self, other):
+                            # type: (Union[SpecifierSet, str]) -> SpecifierSet
+                            $..body
+                    }
+                    replace { def __iter__(self): $..body } => {
+                        def __iter__(self):
+                            # type: () -> Iterator[FrozenSet[_IndividualSpecifier]]
+                            $..body
+                    }
+                }
+                step "The two membership methods accept a parsed version or a `str`." {
+                    replace { def __contains__(self, item): $..body } => {
+                        def __contains__(self, item):
+                            # type: (Union[ParsedVersion, str]) -> bool
+                            $..body
+                    }
+                    replace { def contains(self, item, prereleases=None): $..body } => {
+                        def contains(self, item, prereleases=None):
+                            # type: (Union[ParsedVersion, str], Optional[bool]) -> bool
+
+                            $..body
+                    }
+                }
+                step "`filter` accepts and returns an iterable of parsed versions or strings. Its two local lists hold the same item types." {
+                    replace { def filter(self, iterable, prereleases=None): $..body } => {
+                        def filter(
+                            self,
+                            iterable,  # type: Iterable[Union[ParsedVersion, str]]
+                            prereleases=None,  # type: Optional[bool]
+                        ):
+                            # type: (...) -> Iterable[Union[ParsedVersion, str]]
+
+                            $..body
+                    }
+                    in fn filter {
+                        add comment "# type: List[Union[ParsedVersion, str]]" after { filtered = [] }
+                        add comment "# type: List[Union[ParsedVersion, str]]" after { found_prereleases = [] }
+                    }
+                }
+            }
+        }
+    }
+    file "packaging/tags.py" {
+        step "`Tag` takes three `str` values. Its properties and text methods return `str`." {
+            in class Tag {
+                step "The constructor and the members that return text get signatures." {
+                    replace { def __init__(self, interpreter, abi, platform): $..body } => {
+                        def __init__(self, interpreter, abi, platform):
+                            # type: (str, str, str) -> None
+                            $..body
+                    }
+                    rewrite { def $f(self): $..body } => {
+                        def $f(self):
+                            # type: () -> str
+                            $..body
+                    } where $f != { __hash__ }
+                }
+                step "`__hash__` returns `int`." {
+                    replace { def __hash__(self): $..body } => {
+                        def __hash__(self):
+                            # type: () -> int
+                            $..body
+                    }
+                }
+            }
+        }
+        step "The functions that name the interpreter and the ABI get signatures." {
+            step "The short name table maps `str` to `str`. Three functions without parameters return `str`. `_normalize_string` takes and returns `str`." {
+                add comment "# type: Dict[str, str]" after { INTERPRETER_SHORT_NAMES = { … } }
+                rewrite { def $f(): $..body } => {
+                    def $f():
+                        # type: () -> str
+                        $..body
+                } where $f in { _pypy_interpreter, _generic_abi, _interpreter_name }
+                replace { def _normalize_string(string): $..body } => {
+                    def _normalize_string(string):
+                        # type: (str) -> str
+                        $..body
+                }
+            }
+            step "The other functions take the Python version as a pair of `int` values." {
+                replace { def _cpython_interpreter(py_version): $..body } => {
+                    def _cpython_interpreter(py_version):
+                        # type: (PythonVersion) -> str
+                        $..body
+                }
+                replace { def _cpython_abis(py_version): $..body } => {
+                    def _cpython_abis(py_version):
+                        # type: (PythonVersion) -> List[str]
+                        $..body
+                }
+                replace { def _generic_interpreter(name, py_version): $..body } => {
+                    def _generic_interpreter(name, py_version):
+                        # type: (str, PythonVersion) -> str
+                        $..body
+                }
+            }
+        }
+        step "The tag generators return `Iterator[Tag]`. `parse_tag` returns a `FrozenSet[Tag]`." {
+            step "The public functions `parse_tag` and `sys_tags` get signatures." {
+                replace { def parse_tag(tag): $..body } => {
+                    def parse_tag(tag):
+                        # type: (str) -> FrozenSet[Tag]
+                        $..body
+                }
+                replace { def sys_tags(): $..body } => {
+                    def sys_tags():
+                        # type: () -> Iterator[Tag]
+                        $..body
+                }
+            }
+            step "The generators for one kind of interpreter take the platforms as `Iterable[str]`." {
+                replace { def _cpython_tags(py_version, interpreter, abis, platforms): $..body } => {
+                    def _cpython_tags(py_version, interpreter, abis, platforms):
+                        # type: (PythonVersion, str, Iterable[str], Iterable[str]) -> Iterator[Tag]
+                        $..body
+                }
+                replace { def _pypy_tags(py_version, interpreter, abi, platforms): $..body } => {
+                    def _pypy_tags(py_version, interpreter, abi, platforms):
+                        # type: (PythonVersion, str, str, Iterable[str]) -> Iterator[Tag]
+                        $..body
+                }
+                replace { def _generic_tags(interpreter, py_version, abi, platforms): $..body } => {
+                    def _generic_tags(interpreter, py_version, abi, platforms):
+                        # type: (str, PythonVersion, str, Iterable[str]) -> Iterator[Tag]
+                        $..body
+                }
+            }
+            step "The generator for all interpreters uses a range of `str` version names." {
+                replace { def _py_interpreter_range(py_version): $..body } => {
+                    def _py_interpreter_range(py_version):
+                        # type: (PythonVersion) -> Iterator[str]
+                        $..body
+                }
+                replace { def _independent_tags(interpreter, py_version, platforms): $..body } => {
+                    def _independent_tags(interpreter, py_version, platforms):
+                        # type: (str, PythonVersion, Iterable[str]) -> Iterator[Tag]
+                        $..body
+                }
+            }
+        }
+        step "The platform functions return `List[str]`, except `_mac_arch`, which returns `str`." {
+            step "`_mac_binary_formats` and `_mac_platforms` take the version as a pair of `int` values. The line that calls `platform.mac_ver()` gets `# type: ignore`." {
+                replace { def _mac_arch(arch, is_32bit=_32_BIT_INTERPRETER): $..body } => {
+                    def _mac_arch(arch, is_32bit=_32_BIT_INTERPRETER):
+                        # type: (str, bool) -> str
+                        $..body
+                }
+                replace { def _mac_binary_formats(version, cpu_arch): $..body } => {
+                    def _mac_binary_formats(version, cpu_arch):
+                        # type: (MacVersion, str) -> List[str]
+                        $..body
+                }
+                step "Both parameters of `_mac_platforms` stay optional." {
+                    replace { def _mac_platforms(version=None, arch=None): $..body } => {
+                        def _mac_platforms(
+                            version=None,  # type: Optional[MacVersion]
+                            arch=None,  # type: Optional[str]
+                        ):
+                            # type: (...) -> List[str]
+                            $..body
+                    }
+                    add comment "# type: ignore" after { version_str, _, cpu_arch = platform.mac_ver() }
+                }
+            }
+            step "The Linux function and the generic function get signatures." {
+                replace { def _linux_platforms(is_32bit=_32_BIT_INTERPRETER): $..body } => {
+                    def _linux_platforms(is_32bit=_32_BIT_INTERPRETER):
+                        # type: (bool) -> List[str]
+                        $..body
+                }
+                replace { def _generic_platforms(): $..body } => {
+                    def _generic_platforms():
+                        # type: () -> List[str]
+                        $..body
+                }
+            }
+        }
+        step "The glibc functions get signatures." {
+            step "The three checks return `bool`." {
+                replace { def _is_manylinux_compatible(name, glibc_version): $..body } => {
+                    def _is_manylinux_compatible(name, glibc_version):
+                        # type: (str, GlibcVersion) -> bool
+                        $..body
+                }
+                replace { def _check_glibc_version(version_str, required_major, minimum_minor): $..body } => {
+                    def _check_glibc_version(version_str, required_major, minimum_minor):
+                        # type: (str, int, int) -> bool
+                        $..body
+                }
+                replace { def _have_compatible_glibc(required_major, minimum_minor): $..body } => {
+                    def _have_compatible_glibc(required_major, minimum_minor):
+                        # type: (int, int) -> bool
+                        $..body
+                }
+            }
+            step "`_glibc_version_string` returns `Optional[str]`. Its `ctypes.CDLL(None)` line gets `# type: ignore`. A new comment above it says that typeshed is wrong there." {
+                replace { def _glibc_version_string(): $..body } => {
+                    def _glibc_version_string():
+                        # type: () -> Optional[str]
+                        $..body
+                }
+                in fn _glibc_version_string {
+                    text "which libc our process is actually using." => "which libc our process is actually using.\n#\n# Note: typeshed is wrong here so we are ignoring this line."
+                    add comment "# type: ignore" after { process_namespace = ctypes.CDLL(None) }
+                    replace {
+                        version_str = gnu_get_libc_version()
+                        # py2 / py3 compatibility:
+                        if not isinstance(version_str, str): $..body
+                    } => {
+                        version_str = gnu_get_libc_version()  # type: str
+                        # py2 / py3 compatibility:
+                        if not isinstance(version_str, str): $..body
+                    }
+                }
+            }
+        }
+    }
+    file "packaging/utils.py" {
+        step "`canonicalize_name` takes and returns `str`." {
+            replace { def canonicalize_name(name): $..body } => {
+                def canonicalize_name(name):
+                    # type: (str) -> str
+                    $..body
+            }
+        }
+    }
+    file "packaging/version.py" {
+        step "The version classes share these signatures." {
+            step "The text members return `str`. `__hash__` and `epoch` return `int`, and the three `is_…` properties return `bool`." {
+                rewrite { def $f(self): $..body } => {
+                    def $f(self):
+                        # type: () -> str
+                        $..body
+                } where $f in { __str__, __repr__, public, base_version }
+                rewrite { def $f(self): $..body } => {
+                    def $f(self):
+                        # type: () -> int
+                        $..body
+                } where $f in { __hash__, epoch }
+                rewrite { def $f(self): $..body } => {
+                    def $f(self):
+                        # type: () -> bool
+                        $..body
+                } where $f in { is_prerelease, is_postrelease, is_devrelease }
+            }
+            step "Both constructors take a `str`." {
+                rewrite { def __init__(self, version): $..body } => {
+                    def __init__(self, version):
+                        # type: (str) -> None
+
+                        $..body
+                }
+            }
+        }
+        step "In `_BaseVersion`, the order comparisons declare a `_BaseVersion` operand. `==` and `!=` accept any `object`." {
+            in class _BaseVersion {
+                rewrite { def $f(self, other): $..body } => {
+                    def $f(self, other):
+                        # type: (_BaseVersion) -> bool
+                        $..body
+                } where $f not in { __eq__, __ne__ }
+                rewrite { def $f(self, other): $..body } => {
+                    def $f(self, other):
+                        # type: (object) -> bool
+                        $..body
+                } where $f in { __eq__, __ne__ }
+                replace { def _compare(self, other, method): $..body } => {
+                    def _compare(self, other, method):
+                        # type: (object, VersionComparisonMethod) -> Union[bool, NotImplemented]
+                        $..body
+                }
+            }
+        }
+        step "The five part properties of `LegacyVersion` declare `None`, the value that they always return." {
+            in class LegacyVersion {
+                rewrite { def $f(self): $..body } => {
+                    def $f(self):
+                        # type: () -> None
+                        $..body
+                } where $f in { release, pre, post, dev, local }
+            }
+        }
+        step "The part properties of `Version` get types." {
+            in class Version {
+                step "`release` is a tuple of `int` values. `pre` is an optional pair, and `local` is an optional `str`." {
+                    replace { def release(self): $..body } => {
+                        def release(self):
+                            # type: () -> Tuple[int, ...]
+                            $..body
+                    }
+                    replace { def pre(self): $..body } => {
+                        def pre(self):
+                            # type: () -> Optional[Tuple[str, int]]
+                            $..body
+                    }
+                    replace { def local(self): $..body } => {
+                        def local(self):
+                            # type: () -> Optional[str]
+                            $..body
+                    }
+                }
+                step "The comments on `post` and `dev` are wrong. They declare an optional pair, but the code returns only the number or `None`." {
+                    rewrite { def $f(self): $..body } => {
+                        def $f(self):
+                            # type: () -> Optional[Tuple[str, int]]
+                            $..body
+                    } where $f in { post, dev }
+                }
+            }
+        }
+        step "The module functions get signatures." {
+            step "`parse` returns a `LegacyVersion` or a `Version`." {
+                replace { def parse(version): $..body } => {
+                    def parse(version):
+                        # type: (str) -> Union[LegacyVersion, Version]
+                        $..body
+                }
+            }
+            step "The helpers for legacy versions build a key from an `int` and a tuple of `str` values." {
+                replace { def _parse_version_parts(s): $..body } => {
+                    def _parse_version_parts(s):
+                        # type: (str) -> Iterator[str]
+                        $..body
+                }
+                replace { def _legacy_cmpkey(version): $..body } => {
+                    def _legacy_cmpkey(version):
+                        # type: (str) -> LegacyCmpKey
+
+                        $..body
+                }
+                in fn _legacy_cmpkey { add comment "# type: List[str]" after { parts = [] } }
+            }
+            step "The two parsers of version segments return `None` when the segment is absent." {
+                replace { def _parse_letter_version(letter, number): $..body } => {
+                    def _parse_letter_version(
+                        letter,  # type: str
+                        number,  # type: Union[str, bytes, SupportsInt]
+                    ):
+                        # type: (...) -> Optional[Tuple[str, int]]
+                        $..body
+                }
+                replace { def _parse_local_version(local): $..body } => {
+                    def _parse_local_version(local):
+                        # type: (str) -> Optional[LocalType]
+                        $..body
+                }
+            }
+            step "`_cmpkey` declares each part of the version and returns a `CmpKey`. The type of `local` is a tuple with exactly one item, but the code accepts any length." {
+                replace { def _cmpkey(epoch, release, pre, post, dev, local): $..body } => {
+                    def _cmpkey(
+                        epoch,  # type: int
+                        release,  # type: Tuple[int, ...]
+                        pre,  # type: Optional[Tuple[str, int]]
+                        post,  # type: Optional[Tuple[str, int]]
+                        dev,  # type: Optional[Tuple[str, int]]
+                        local,  # type: Optional[Tuple[SubLocalType]]
+                    ):
+                        # type: (...) -> CmpKey
+
+                        $..body
+                } unlike { epoch , release , pre , }: "these are the parameters, which keep their names; the `return` changes to the new variables"
+            }
+        }
+    }
+}
+
+step "CI checks the type comments with mypy." {
+    step "The new tox environment `mypy` runs mypy on `packaging` two times: in the default mode and with `--py2`." {
+        file "tox.ini" changed {
+            insert "[testenv:mypy]\nbasepython = python3\ndeps =\n    mypy\ncommands =\n    mypy packaging\n    mypy packaging --py2\n\n" before "[testenv:lint]"
+        }
+    }
+    step "Travis runs this environment as a separate job." {
+        file ".travis.yml" changed {
+            insert "    - env: TOXENV=mypy\n" before "    - env: TOXENV=lint\n"
+        }
+    }
+    step "The new `[mypy]` section turns on strict flags one by one and ignores imports that mypy cannot find. `warn_unused_ignores` stays off because of incorrect typeshed annotations for `platform.mac_ver()`." {
+        file "setup.cfg" changed {
+            insert "\n[mypy]\nignore_missing_imports = True\n\n# The following are the flags enabled by --strict\n#\n# Note: warn_unused_ignores is False due to incorrect typeshed annotations for\n# platform.mac_ver()\nwarn_unused_configs = True\ndisallow_subclassing_any = True\ndisallow_any_generics = True\ndisallow_untyped_calls = True\ndisallow_untyped_defs = True\ndisallow_incomplete_defs = True\ncheck_untyped_defs = True\ndisallow_untyped_decorators = True\nno_implicit_optional = True\nwarn_redundant_casts = True\nwarn_unused_ignores = False\nwarn_return_any = True\nno_implicit_reexport = True\n" at end
+        }
+    }
+}

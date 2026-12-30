@@ -1,0 +1,33 @@
+step "On Windows, when a directory read gives zero bytes, the watcher now sends `ErrEventOverflow` on `Errors`. Before, it sent a new \"short read in readEvents()\" error. Callers can now detect this case with `errors.Is`. A read with `ERROR_MORE_DATA` sets the count to the buffer size, so it does not send this error." {
+    file "backend_windows.go" {
+        in fn readEvents {
+            replace { errors.New("short read in readEvents()") } => { ErrEventOverflow }
+        }
+    }
+}
+
+step "The text of `ErrEventOverflow` changes from \"fsnotify: queue overflow\" to \"fsnotify: queue or buffer overflow\". The new text also covers the Windows read buffer. Linux users see the new text too, because inotify sends the same error." {
+    file "fsnotify.go" {
+        replace { "fsnotify: queue overflow" } => { "fsnotify: queue or buffer overflow" }
+    }
+}
+
+step "The comment on `Watcher.Errors` now says when each backend uses `ErrEventOverflow`. inotify uses it for too many queued events, and Windows for a buffer that is too small. The comment says that kqueue and FEN do not use it. The new text has the typo \"ther\" for \"there\"." {
+    step "The inotify, Windows, kqueue and FEN backends get the same comment lines, also the two that never send this error." {
+        file "backend_fen.go", "backend_inotify.go", "backend_kqueue.go", "backend_windows.go" {
+            text "Errors sends any errors." => "Errors sends any errors.\n//\n// [ErrEventOverflow] is used to indicate ther are too many events:\n//\n//  - inotify: there are too many queued events (fs.inotify.max_queued_events sysctl)\n//  - windows: The buffer size is too small.\n//  - kqueue, fen: not used."
+        }
+    }
+    step "The `errors` template in `mkdoc.zsh` gets the same lines, so the template agrees with the backends." {
+        file "mkdoc.zsh" changed {
+            insert "\t//\n\t// [ErrEventOverflow] is used to indicate ther are too many events:\n\t//\n\t//  - inotify: there are too many queued events (fs.inotify.max_queued_events sysctl)\n\t//  - windows: The buffer size is too small.\n\t//  - kqueue, fen: not used.\n" after "errors=$(<<EOF\n\t// Errors sends any errors.\n"
+        }
+    }
+}
+
+step "The changelog announces that Windows now reports `ErrEventOverflow` in place of \"short read\", with a link to pull request 525. It describes the condition as a full buffer." {
+    file "CHANGELOG.md" changed {
+        insert "- windows: return ErrEventOverflow if the buffer is full ([#525])\n\n  Before it would merely return \"short read\", making it hard to detect this\n  error.\n\n" before "- all: return ErrClosed on Add()"
+        insert "[#525]: https://github.com/fsnotify/fsnotify/pull/525\n" after "https://github.com/fsnotify/fsnotify/pull/520\n"
+    }
+}

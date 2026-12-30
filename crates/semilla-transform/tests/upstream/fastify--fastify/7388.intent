@@ -1,0 +1,146 @@
+step "Add the public error `FST_ERR_SCH_CONTENT_INVALID_MEDIA_TYPE` for a key of a `content` schema map that Fastify cannot use. It has status code 500, the default of `createError`." {
+    step "The message template names the key and the reason, and it always says `body schema content`. For a response key, `invalidMediaTypeError` in `lib/schemas.js` replaces the message." {
+        file "lib/errors.js" {
+            add { FST_ERR_SCH_CONTENT_INVALID_MEDIA_TYPE: createError(…) }
+        }
+    }
+    step "The type `FastifyErrorCodes` lists the new code. The type test checks that `errorCodes` exposes it as a `FastifyErrorConstructor`." {
+        file "types/errors.d.ts" {
+            replace { $before | 'FST_ERR_SCH_CONTENT_MISSING_SCHEMA' } => { $before | 'FST_ERR_SCH_CONTENT_MISSING_SCHEMA' | 'FST_ERR_SCH_CONTENT_INVALID_MEDIA_TYPE' }        }
+        file "test/types/errors.tst.ts" {
+            add { expect(errorCodes.FST_ERR_SCH_CONTENT_INVALID_MEDIA_TYPE).type.toBeAssignableTo<FastifyErrorConstructor>() }
+        }
+    }
+    step "The error tests now expect 97 exported errors, not 96. A new test pins the name, the code, the raw message template, and the status code 500." {
+        file "test/internals/errors.test.js" {
+            in const expectedErrors { replace { 96 } => { 97 } }
+            add { test('FST_ERR_SCH_CONTENT_INVALID_MEDIA_TYPE', …) }
+        }
+    }
+    step "The error reference gets a link in the table of contents and a table row. The row gives the three causes: an invalid media type, an unsupported wildcard, and a duplicate essence media type." {
+        file "docs/Reference/Errors.md" changed {
+            insert "    - [FST_ERR_SCH_CONTENT_INVALID_MEDIA_TYPE](#fst_err_sch_content_invalid_media_type)\n" before "    - [FST_ERR_SCH_DUPLICATE](#fst_err_sch_duplicate)\n"
+            insert "| <a id=\"fst_err_sch_content_invalid_media_type\">FST_ERR_SCH_CONTENT_INVALID_MEDIA_TYPE</a> | A key of a route's `schema.body.content` or response `content` map is not a valid media type, contains an unsupported wildcard, or has the same essence media type as another key. | Use one exact `type/subtype` media type per key (`*/*` remains supported for response maps). | [#7388](https://github.com/fastify/fastify/pull/7388) |\n" before "| <a id=\"fst_err_sch_duplicate\">"
+        }
+    }
+}
+
+step "Reject at startup each `content` key that is not a usable, unique media type. Before, `normalizeSchema` only checked that each key had a schema, and such a route started." {
+    step "`normalizeContentMediaType` returns the essence media type of a key: lowercase `type/subtype` with no parameters and no outer whitespace. It throws for an invalid media type, also when only the parameters are malformed. It throws for each wildcard, except `*/*` in a response map." {
+        file "lib/schemas.js" {
+            in let { { FST_ERR_SCH_MISSING_ID, … } } {
+                add { FST_ERR_SCH_CONTENT_INVALID_MEDIA_TYPE } after { FST_ERR_SCH_CONTENT_MISSING_SCHEMA }
+            }
+            add fn invalidMediaTypeError
+            add fn normalizeContentMediaType
+        }
+    }
+    step "`normalizeSchema` checks each body key after the check for a missing schema. A key with the essence media type of an earlier key throws, and the message names both keys as written. A body object with a custom prototype still skips these checks." {
+        file "lib/schemas.js" {
+            in fn normalizeSchema {
+                in stmt { for (const key of SCHEMAS_SOURCE) { … } } { add { const mediaTypes = [] } before { for (let i = 0; …) { … } } }
+                add { const mediaType = normalizeContentMediaType(contentType, 'body') … mediaTypes.push(mediaType) } after { if (!contentSchema && contentSchema !== false) { … } }
+            }
+        }
+    }
+    step "`normalizeSchema` makes the same checks for the `content` map of each response status code. The key `*/*` stays valid, but a partial wildcard such as `application/*` now throws. A response object with a custom prototype still skips these checks." {
+        file "lib/schemas.js" {
+            in fn normalizeSchema {
+                in stmt { if (routeSchemas.response) { … } } { add { const mediaTypes = [] } before { for (let i = 0; …) { … } } }
+                add { const mediaType = normalizeContentMediaType(mediaName, 'response') … mediaTypes.push(mediaType) } after { if (!contentProperty[mediaName].schema) { … } }
+            }
+        }
+    }
+    step "The body tests check that `fastify.ready()` rejects with the new code and the exact message. They cover four invalid keys, three wildcard keys, and a second key that differs only in case and parameters." {
+        file "test/schema-validation.test.js" {
+            add { test('Throw at startup on body content keys that are not exact media types', …) }
+            add { test('Throw at startup on body content keys with the same media type', …) }
+        }
+    }
+    step "The response tests check that `fastify.ready()` rejects a case-equivalent duplicate key and the invalid key `foo`. The message must say `response schema content`. No test covers a partial wildcard in a response map." {
+        file "test/schema-serialization.test.js" {
+            add { test('duplicate case-equivalent response content schema keys are rejected', …) }
+            add { test('invalid response content schema key is rejected', …) }
+        }
+    }
+}
+
+step "Store the compiled schemas of a `content` map by essence media type, not by the key as written. Keys such as `Application/JSON` or `application/json; charset=utf-8` now match `application/json`. The schema object of the user keeps its keys." {
+    step "`lib/validation.js` imports the normalizer. For a schema object with a custom prototype, this is the only check of the keys. There, an invalid key gives a schema build error with the reason in its message, and the last of two duplicate keys wins with no error." {
+        file "lib/schemas.js" {
+            in stmt { module.exports = … } { add { normalizeContentMediaType } }
+        }
+        file "lib/validation.js" {
+            add { const { normalizeContentMediaType } = require('./schemas') }
+        }
+    }
+    step "The body validators and the set of accepted media types now use the essence media type. Before, a key in another form matched no request, so a request with that media type got a 415. The validator compiler also receives the essence media type as `contentType`. The keys of the `request.getValidationFunction('body')` result are now essence media types too." {
+        file "lib/validation.js" {
+            in fn compileSchemasForValidation {
+                replace { for (const contentType of $keys) { $..body } } => { for (const key of $keys) { $..body } }
+                replace { contentProperty[contentType] } => { contentProperty[key] }
+                add { const contentType = normalizeContentMediaType(key, 'body') }
+            }
+        }
+    }
+    step "The response serializers use the essence media type too. Before, a key in another form matched no reply: for a non-error payload, Fastify used the `*/*` serializer, or replied with a 500 without one. The serializer compiler also receives the essence media type as `contentType`." {
+        file "lib/validation.js" {
+            in fn compileSchemasForSerialization {
+                add { const contentType = normalizeContentMediaType(mediaName, 'response') }
+                replace { contentTypesSchemas[mediaName] } => { contentTypesSchemas[contentType] }
+                replace { contentType: mediaName } => { contentType }
+            }
+        }
+    }
+    step "The body tests send valid and invalid bodies to routes whose keys have mixed case, parameters, or outer whitespace." {
+        step "The first test also checks that a custom compiler gets `application/json` and `text/plain`, and that the user's keys do not change. The second test also checks the startup error for two such keys with one media type." {
+            file "test/schema-validation.test.js" {
+                add { test('Match body content keys by their essence media type', …) }
+                add { test('Match body content keys with surrounding whitespace and parameters', …) }
+            }
+        }
+        step "A `false` schema under `Text/Plain; charset=utf-8` now rejects a `text/plain` body with a 400 validation error. The last test pins a case that already worked: a mixed-case request header matches a lowercase key." {
+            file "test/schema-validation.test.js" {
+                add { test('Normalize a body content key mapped to a `false` schema', …) }
+                add { test('Match a mixed-case request content type against a lowercase body content key', …) }
+            }
+        }
+    }
+    step "The response tests check that the schema removes the undeclared field `secret` from the reply. They use three spellings of `application/json`, and the catch-all key `*/*` with a space on each side." {
+        file "test/schema-serialization.test.js" {
+            add { test('Match response content keys by their essence media type', …) }
+            add { test('response content wildcard key remains supported', …) }
+        }
+    }
+}
+
+step "Look up a response serializer by essence media type in `reply.getSerializationFunction()` and `reply.serializeInput()`. An argument such as `application/json; charset=utf-8` now finds the serializer of `application/json`. Before, the argument had to equal the key as written." {
+    step "`normalizeReplyContentType` returns a value that is not a string, or not a valid media type, unchanged. In `serializeInput`, the lookup then finds no serializer, and the error shows the value as passed. Neither method falls back to `*/*`, as before." {
+        file "lib/reply.js" {
+            add fn normalizeReplyContentType
+            replace { $serializers?.[schemaOrStatus]?.[contentType] } => { $serializers?.[schemaOrStatus]?.[normalizeReplyContentType(contentType)] }
+            replace { $serializers?.[httpStatus]?.[contentType] } => { $serializers?.[httpStatus]?.[normalizeReplyContentType(contentType)] }
+        }
+    }
+    step "Two new subtests call `serializeInput` with `'not a media type'` and with `42`. Both expect a 500 with `FST_ERR_MISSING_CONTENTTYPE_SERIALIZATION_FN` and the original value in the message. No new test covers a lookup that succeeds only after normalization." {
+        file "test/internals/reply-serialize.test.js" {
+            in stmt { test('Reply#serializeInput', …) } {
+                replace { t.plan(6); await t.test('Should throw if missed serialization function from HTTP status', $body) } => { t.plan(8); await t.test('Should throw if missed serialization function from HTTP status', $body) }
+                add { await t.test('Should keep an invalid string content type for the missing-serializer error', …) }
+                add { await t.test('Should keep a non-string content type for the missing-serializer error', …) }
+            }
+        }
+    }
+}
+
+step "Document the matching of `content` keys and the startup errors." {
+    step "The validation reference says that body keys match without case and parameters. It lists the three kinds of body key that throw at startup. The note on response schemas now describes the same normalization, with `*/*` as the only wildcard." {
+        file "docs/Reference/Validation-and-Serialization.md" changed {
+            insert "The keys are matched by their\n[essence MIME type](https://mimesniff.spec.whatwg.org/#mime-type-miscellaneous):\ncase-insensitively, ignoring parameters. The keys `'application/json'`,\n`'Application/JSON'` and `'application/json; charset=utf-8'` all match requests\nsent with `Content-Type: application/json` or\n`Content-Type: application/json; charset=utf-8`. The `content` object itself\nis left unchanged. Fastify throws\n[`FST_ERR_SCH_CONTENT_INVALID_MEDIA_TYPE`](./Errors.md#fst_err_sch_content_invalid_media_type)\nat startup when a key:\n\n- is not a valid `type/subtype` media type, such as `'json'`;\n- contains a wildcard, such as `'*/*'` or `'application/*'`: unlike\n  [response schemas](#serialization), body keys must match exactly;\n- has the same essence MIME type as another key of the map.\n\n" before "A content type can also be mapped to the\n"
+            replace "If the response `Content-Type` is not declared and\n> there is no `*/*` key, serialization **fails closed**: Fastify throws\n> `FST_ERR_MISSING_CONTENTTYPE_SERIALIZATION_FN` and replies with a `500` error,\n> instead of silently serializing the payload with `JSON.stringify` (which would\n> bypass the response schema). Every `Content-Type` a route may respond with must\n> be declared, or the route must define a `*/*` catch-all.\n" => "The response `content` keys are normalized to their\n> lowercase essence MIME type at startup in the same way as body keys, so\n> `'Application/JSON'` or `'application/json; charset=utf-8'` matches an\n> `application/json` response. Invalid or case-equivalent duplicate keys are\n> rejected with\n> [`FST_ERR_SCH_CONTENT_INVALID_MEDIA_TYPE`](./Errors.md#fst_err_sch_content_invalid_media_type);\n> `*/*` remains the only supported wildcard. If the response `Content-Type` is\n> not declared and there is no `*/*` key, serialization **fails closed**: Fastify\n> throws `FST_ERR_MISSING_CONTENTTYPE_SERIALIZATION_FN` and replies with a `500`\n> error, instead of silently serializing the payload with `JSON.stringify` (which\n> would bypass the response schema). Every `Content-Type` a route may respond\n> with must be declared, or the route must define a `*/*` catch-all.\n"
+        }
+    }
+    step "A new V6 migration guide announces the breaking change and tells users to write lowercase essence media types. It says that body validation `could be skipped` before. In the old tree of this change, such a request got a 415 instead." {
+        add file "docs/Guides/Migration-Guide-V6.md"
+    }
+}

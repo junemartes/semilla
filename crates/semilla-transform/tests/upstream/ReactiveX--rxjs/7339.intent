@@ -1,0 +1,35 @@
+step "`fromEvent` now type-checks a `symbol` event name for a Node-style target or an array-like of them. Before, those public signatures accepted only a `string`. The DOM, jQuery-style and `NodeCompatibleEventEmitter` signatures still accept only a `string`." {
+    step "All three Node-style overloads now take `string | symbol` as `eventName`. This includes the overload with `resultSelector`." {
+        file "packages/rxjs/src/internal/observable/fromEvent.ts" {
+            replace { export function fromEvent(target: NodeStyleEventEmitter | ArrayLike<NodeStyleEventEmitter>, eventName: string): Observable<unknown>; }
+                => { export function fromEvent(target: NodeStyleEventEmitter | ArrayLike<NodeStyleEventEmitter>, eventName: string | symbol): Observable<unknown>; }
+            replace { export function fromEvent<T>(target: NodeStyleEventEmitter | ArrayLike<NodeStyleEventEmitter>, eventName: string): Observable<T>; }
+                => { export function fromEvent<T>(target: NodeStyleEventEmitter | ArrayLike<NodeStyleEventEmitter>, eventName: string | symbol): Observable<T>; }
+            replace { export function fromEvent<R>(target: NodeStyleEventEmitter | ArrayLike<NodeStyleEventEmitter>, eventName: string, resultSelector: (...args: any[]) => R): Observable<R>; }
+                => { export function fromEvent<R>(target: NodeStyleEventEmitter | ArrayLike<NodeStyleEventEmitter>, eventName: string | symbol, resultSelector: (...args: any[]) => R): Observable<R>; }
+        }
+    }
+    step "A new type test expects `Observable<unknown>` for a symbol name, and `Observable<B>` with the type argument `B`. It does not cover `resultSelector`. It declares `source` but passes `nodeStyleSource`." {
+        file "packages/rxjs/spec-dtslint/observables/fromEvent-spec.ts" {
+            add { it('should support a node-style source and symbol eventName', …); }
+        }
+    }
+}
+
+step "The internal signatures now accept the wider event name type. Runtime behavior stays the same, because the code already passed `eventName` unchanged to the add and remove methods. The recursive call for `resultSelector` now casts `eventName` to `string`. That cast changes only the static type, so a symbol still reaches the listener methods." {
+    file "packages/rxjs/src/internal/observable/fromEvent.ts" {
+        in fn fromEvent {
+            replace { eventName: string } => { eventName: string | symbol }
+            replace { fromEvent<T>(target, eventName, $options) } => { fromEvent<T>(target, eventName as string, $options) }
+        }
+        in fn doSubscribe {
+            replace { eventName: string } => { eventName: string | symbol }
+        }
+    }
+}
+
+step "A new runtime test subscribes with a symbol name on an object with `addListener` and `removeListener`, then unsubscribes. It checks that both methods get that symbol and that both get the same handler function." {
+    file "packages/rxjs/spec/observables/fromEvent-spec.ts" {
+        add { it('should pass symbol to "addListener" and "removeListener"', …); }
+    }
+}

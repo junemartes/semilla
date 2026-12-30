@@ -1,0 +1,61 @@
+step "Unpacking now fails when sub-messages are nested more than 100 levels below the top message. Before, the nesting had no limit, so a small input with many levels could exhaust the stack of the calling thread. `protobuf_c_message_unpack` now returns NULL for such an input, even when the input is well formed. The public signature stays the same, and the caller cannot change the limit." {
+    file "protobuf-c/protobuf-c.c" {
+        step "The limit is a constant in the source file. The message gives the reason for 100: it is the documented depth limit of the C++ and Java implementations." {
+            add macro MAX_UNPACK_RECURSION_DEPTH
+        }
+        step "The recursive parser becomes the static function `message_unpack_internal`, which takes the depth of the message that it parses. `parse_required_member` calls it before its definition, so a prototype comes first. The body stays the same, except that its `parse_member` call passes the depth." {
+            replace { ProtobufCMessage * protobuf_c_message_unpack($..p) { $..b return NULL; } } => { static ProtobufCMessage * message_unpack_internal($..p, const unsigned depth) { $..b return NULL; } }
+            add { static ProtobufCMessage * message_unpack_internal(const ProtobufCMessageDescriptor *desc, ProtobufCAllocator *allocator, size_t len, const uint8_t *data, const unsigned depth); }
+        }
+        step "`protobuf_c_message_unpack` stays as the public entry point. It only calls the internal parser, with depth 0 for the top message." {
+            add fn protobuf_c_message_unpack
+        }
+        step "A sub-message is parsed only when the depth of its parent is below 100, and it gets the depth of the parent plus 1. At depth 100, `subm` is NULL without a recursive call. The member then fails to parse, through the path that already handled a failed sub-message. Each enclosing message fails in turn, so the caller gets no partial result." {
+            in fn parse_required_member {
+                add { const unsigned depth }
+                replace { len >= pref_len } => { len >= pref_len && depth < MAX_UNPACK_RECURSION_DEPTH }
+                replace { protobuf_c_message_unpack($..a) } => { message_unpack_internal($..a, depth + 1) }
+            }
+        }
+        step "The functions between the parser and `parse_required_member` pass the depth on unchanged. The limit thus applies to required, optional, oneof, and repeated sub-messages." {
+            step "`parse_member` takes the depth as a new last parameter. It does not pass it to `parse_packed_repeated_member`, because packed fields cannot hold sub-messages." {
+                in fn parse_member { add { const unsigned depth } }
+            }
+            step "The functions for oneof, optional, and repeated fields take the same new last parameter." {
+                in fn parse_oneof_member { add { const unsigned depth } }
+                in fn parse_optional_member { add { const unsigned depth } }
+                in fn parse_repeated_member { add { const unsigned depth } }
+            }
+            step "Each call of `parse_member`, of the three field functions, and of `parse_required_member` passes the depth of the current message as the last argument." {
+                rewrite { $f($..a) } => { $f($..a, depth) } where $f in { parse_member, parse_required_member, parse_oneof_member, parse_optional_member, parse_repeated_member }
+            }
+        }
+    }
+}
+
+step "A new test, `t/issue837/issue837`, unpacks messages with 100, 101, and 1000 nested sub-messages. It expects success for 100 and NULL for 101 and 1000." {
+    step "Where `sys/resource.h` exists, the test first sets its soft stack limit to 512 KiB. It exits with a failure when it cannot read or set this limit. The case with 1000 levels thus also checks that the parser does not overflow this stack. The comment at the second case says \"101 depth recursion limit\", but the limit is 100." {
+        add file "t/issue837/issue837.c"
+    }
+    step "The message `M` has one optional field `more` of its own type, so an input can nest to any depth." {
+        add file "t/issue837/issue837.proto"
+    }
+    step "Each data file holds one encoded `M` as a byte array and its length. The number in the file name is the count of sub-messages below the top message." {
+        add file "t/issue837/nested-100.c"
+        add file "t/issue837/nested-101.c"
+        add file "t/issue837/nested-1000.c"
+    }
+    step "`configure` now checks for `sys/resource.h` and defines `HAVE_SYS_RESOURCE_H` when it finds the header. Only the new test uses the macro." {
+        file "configure.ac" changed {
+            insert "AC_CHECK_HEADERS([sys/resource.h])\n\n" before "PKG_PROG_PKG_CONFIG\n"
+        }
+    }
+    step "`make check` builds and runs the test when the compiler is built and the build is not a cross build. The distribution archive gets the `.proto` file and the three data files. The CMake build does not get the test." {
+        file "Makefile.am" changed {
+            insert "# Issue #837\ncheck_PROGRAMS += \\\n\tt/issue837/issue837\nTESTS += \\\n\tt/issue837/issue837\nt_issue837_issue837_SOURCES = \\\n\tt/issue837/issue837.c \\\n\tt/issue837/issue837.pb-c.c\nt_issue837_issue837_LDADD = \\\n\tprotobuf-c/libprotobuf-c.la\nt/issue837/issue837.pb-c.c t/issue837/issue837.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/issue837/issue837.proto\n\t$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/issue837/issue837.proto\nBUILT_SOURCES += \\\n\tt/issue837/issue837.pb-c.c t/issue837/issue837.pb-c.h\nEXTRA_DIST += \\\n\tt/issue837/issue837.proto \\\n\tt/issue837/nested-100.c \\\n\tt/issue837/nested-101.c \\\n\tt/issue837/nested-1000.c\n\n" before "endif # CROSS_COMPILING"
+        }
+    }
+    step "Git ignores the built test program." {
+        add file "t/issue837/.gitignore"
+    }
+}

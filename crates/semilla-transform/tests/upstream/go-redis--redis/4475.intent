@@ -1,0 +1,23 @@
+step "On a closed ring, `GetByName` with a non-empty name now returns `pool.ErrClosed`. Before, it caused a nil-pointer panic, because `Close` sets `shards` to nil. `Pipeline` and `TxPipeline` could panic in their own goroutines when `Close` ran between key hashing and this lookup. Now the commands of that shard batch get the error." {
+    file "ring.go" {
+        in fn ringSharding.GetByName {
+            add { if c.closed { … } }
+        }
+    }
+}
+
+step "Two new tests cover the closed ring. Neither test needs a Redis server." {
+    file "ring_sharding_race_test.go" {
+        step "`TestRingShardingGetByNameAfterClose` closes a `ringSharding` and then asks for `shard0`. It expects a nil shard and an error that matches `pool.ErrClosed`." {
+            add fn TestRingShardingGetByNameAfterClose
+        }
+        step "`TestRingPipelineConcurrentCloseNoPanic` runs `Ring.Close` against four goroutines that each execute a pipeline, 50 times. It ignores all returned errors, so it detects only a crash or a race report. It does not force `Close` to run between the hash of a key and the shard lookup." {
+            add fn TestRingPipelineConcurrentCloseNoPanic
+        }
+        step "The file imports the packages that the new tests use." {
+            add { "context"; "errors"; "net" } before { "sync" }
+            add { "time" }
+            add { "github.com/redis/go-redis/v9/internal/pool" }
+        }
+    }
+}

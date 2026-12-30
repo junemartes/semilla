@@ -1,0 +1,13 @@
+step "`get_locale` now accepts `nb` and `nb_no` for Norwegian, in any letter case. Before, these names raised `ValueError`. Past and future times other than `now` read `for … siden` and `om …`. The new class also gives Norwegian month names, day names and their abbreviations." {
+    file "arrow/locales.py" {
+        add class NorwegianLocale
+    }
+}
+
+step "`get_locale` now accepts `nn` and `nn_no` for New Norwegian, in any letter case. Before, these names raised `ValueError`. Past and future times other than `now` read `for … sidan` and `om …`. The names `no` and `no_no` still raise `ValueError`, because neither new class registers them." {
+    file "arrow/locales.py" {
+        step "The new class has its own time phrases, day names and day abbreviations. The year phrase is `Eit år` with a capital letter, so a past time reads `for Eit år sidan`. The minute and month phrases use `ett` and `en`, but the hour and day phrases use `ein`." {
+            add class NewNorwegianLocale
+        }
+    }
+}

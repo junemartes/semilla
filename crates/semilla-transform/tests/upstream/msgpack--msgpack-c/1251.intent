@@ -1,0 +1,38 @@
+step "msgpack_sbuffer_write() now returns 0 for len 0 before it touches the buffer. Before, an empty write with NULL data passed a NULL destination to memcpy(), which is undefined behavior. data is NULL before the first allocation and after msgpack_sbuffer_release(). The return value and the buffer state stay the same as before." {
+    file "include/msgpack/sbuffer.h" {
+        in fn msgpack_sbuffer_write {
+            add { if(len == 0) return 0; } after { if(!buf) return 0; }
+        }
+    }
+}
+
+step "msgpack_object_equal() no longer calls memcmp() for an empty STR, BIN, or EXT payload. Such a payload can have a NULL ptr, which makes the memcmp() call undefined behavior. Unpacking the one-byte input a0, or msgpack_object_init_str/bin/ext() with NULL and size 0, gives such a ptr." {
+    file "src/objectc.c" {
+        in fn msgpack_object_equal {
+            step "A comment above the STR case gives the reason for the three guards." {
+                add comment "/* an empty payload may have a NULL ptr, which memcmp() must not see */" before { case MSGPACK_OBJECT_STR: … }
+            }
+            step "Two STR objects of size 0 are now equal without a memcmp() call." {
+                wrap { memcmp(x.via.str.ptr, …) == 0 } => { (x.via.str.size == 0 || …) }
+            }
+            step "The BIN case gets the same size check, so an empty BIN made with a NULL ptr is safe to compare." {
+                wrap { memcmp(x.via.bin.ptr, …) == 0 } => { (x.via.bin.size == 0 || …) }
+            }
+            step "Two EXT objects of size 0 are equal only when their ext types are also equal. The type check stays ahead of the new guard." {
+                wrap { memcmp(x.via.ext.ptr, …) == 0 } => { (x.via.ext.size == 0 || …) }
+            }
+        }
+    }
+}
+
+step "A new test writes 0 bytes to a fresh sbuffer and again after a release. Each empty write must return 0, keep size 0, and leave data NULL. The old code gives the same values, so only a tool such as UBSan can make this test fail on it." {
+    file "test/buffer_c.cpp" {
+        add { TEST(buffer, sbuffer_c_empty_write) … } before { TEST(buffer, sbuffer_c_size_overflow) … }
+    }
+}
+
+step "A new test compares empty objects with msgpack_object_equal(). An unpacked fixstr a0, an empty BIN with NULL ptr, and an empty EXT of type 1 must each equal itself. Empty EXT objects of types 1 and 2 must differ. The test does not assert that the unpacked str.ptr is NULL." {
+    file "test/msgpack_c.cpp" {
+        add { TEST(MSGPACKC, object_equal_empty_str_bin_ext) … }
+    }
+}

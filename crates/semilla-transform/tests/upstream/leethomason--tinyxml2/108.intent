@@ -1,0 +1,14 @@
+step "A Windows build that defines both `__MINGW64_VERSION_MAJOR` and `__MINGW64_VERSION_MINOR` now creates `resources/out/` with `mkdir(path)`, not `_mkdir`. MSVC and other MinGW builds still call `_mkdir`. The new comment says that the branch covers both 32-bit and 64-bit MINGW64. The pull request says that mingw64 2.22 needs this change to compile." {
+    file "xmltest.cpp" {
+        in fn main {
+            wrap { _mkdir( "resources/out/" ); } => {
+                #if defined __MINGW64_VERSION_MAJOR && defined __MINGW64_VERSION_MINOR
+                    //MINGW64: both 32 and 64-bit
+                    mkdir( "resources/out/" );
+                #else
+                    …
+                #endif
+            }
+        }
+    }
+}

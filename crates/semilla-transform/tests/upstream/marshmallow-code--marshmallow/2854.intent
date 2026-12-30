@@ -1,0 +1,67 @@
+step "An explicit `many` argument of `Nested` now sets `many` on a nested schema instance. Before, the field kept the instance's `many`, so the two values could disagree. Before, `many=True` with a `many=False` instance dumped a list but failed to load it. Before, `many=False` had no effect on a `many=True` instance." {
+    step "The `many` argument now defaults to `None` instead of `False`. So `Nested` can tell an omitted argument from an explicit `False`. The public attribute `field.many` is now `None` when the caller omits it." {
+        file "src/marshmallow/fields.py" {
+            in fn __init__ in class Nested {
+                replace { many: bool = False } => { many: bool | None = None }
+            }
+        }
+    }
+    step "For a schema instance, `True` or `False` replaces `many` on the field's copy of the schema, and `None` keeps the instance's value. `Pluck` still passes `many=False` by default. So `Pluck` without a `many` argument now sets the copy of a `many=True` instance to `many=False`. The pull request does not test `Pluck`." {
+        file "src/marshmallow/fields.py" {
+            in fn schema in class Nested {
+                add { if self.many is not None: self._schema.many = self.many } before { self._schema._init_fields() }
+                text "only and exclude passed" => "only and exclude and many passed"
+            }
+        }
+    }
+    step "For a schema class, class name or dictionary, the field passes `bool(self.many)` to the constructor. So an omitted `many` still gives `False` there." {
+        file "src/marshmallow/fields.py" {
+            in fn schema in class Nested {
+                replace { many=self.many } => { many=bool(self.many) }
+            }
+        }
+    }
+    step "The `many` parameter text now describes `None`, `True` and `False`. An earlier, unchanged paragraph of the class docstring still says to pass a class, not an instance, with `many`." {
+        file "src/marshmallow/fields.py" {
+            in class Nested {
+                doc class Nested
+            }
+        }
+    }
+}
+
+step "The tests now check `schema.many` on the nested field and a dump and load round trip." {
+    step "The test module imports `cast` to type the field as `fields.Nested`." {
+        file "tests/test_schema.py" {
+            in use typing { add { cast } after { NamedTuple } }
+        }
+    }
+    step "The existing test for a `many=True` instance without a field argument now also asserts that `schema.many` is true." {
+        file "tests/test_schema.py" {
+            in fn test_nested_instance_many {
+                add { assert cast("fields.Nested", UserSchema().fields["books"]).schema.many }
+            }
+        }
+    }
+    step "A new test passes `many=True` with a `BookSchema()` instance. It asserts that `schema.many` is true and that a list of two books survives dump and load." {
+        file "tests/test_schema.py" {
+            add fn test_nested_many_should_override_schema_many_case1        }
+    }
+    step "A new test passes `many=False` with a `BookSchema(many=True)` instance. It asserts that `schema.many` is false and that one book survives dump and load." {
+        file "tests/test_schema.py" {
+            add fn test_nested_many_should_override_schema_many_case2
+        }
+    }
+}
+
+step "The changelog opens an unreleased 4.2.0 section that announces the `many` override." {
+    file "CHANGELOG.rst" changed {
+        insert "\n4.2.0 (unreleased)\n------------------\n\nOther changes:\n\n- ``many`` argument of ``Nested`` properly overrides schema instance\n  value (:pr:`2854`). Thanks :user:`jafournier` for the PR.\n\n" after "Changelog\n=========\n\n"
+    }
+}
+
+step "The contributor list adds jfo and now ends the previous last line with a line break." {
+    file "AUTHORS.rst" changed {
+        insert "\n- jfo `@jafournier <https://github.com/jafournier>`_\n" at end
+    }
+}

@@ -1,0 +1,14 @@
+step "`RunAsSubcommand` now always passes its parsed context to the default `Action`. Before, an app with no commands passed the parent `ctx`. So a command with `Before` and no subcommands now reads its parsed flags, and `Args()` no longer starts with the command name. For that command, `c.App` in `Action` is now its own app, whose `Writer` is `os.Stdout`." {
+    step "A command with `Before`, no subcommands and no `Action` uses the help action as its default. With no positional arguments, it no longer shows the help of the command. It looks up the empty name instead, so it prints `No help topic for ''` or calls `CommandNotFound`. With positional arguments, it looks up the first one in the same way." {
+        file "app.go" {
+            in fn RunAsSubcommand {
+                replace { if len(a.Commands) > 0 { $call } else { a.Action(ctx) } } => { $call }
+            }
+        }
+    }
+}
+step "The new test runs command `foo`, which has `Before`, with `--lang spanish abcd`. It checks that the first argument in `Action` is `abcd` and that the `lang` flag is `spanish`." {
+    file "app_test.go" {
+        add fn TestApp_RunAsSubcommandParseFlags
+    }
+}

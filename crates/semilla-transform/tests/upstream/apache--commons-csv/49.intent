@@ -1,0 +1,252 @@
+step "Build the tests with JUnit Jupiter instead of JUnit 4. All changed dependencies keep the `test` scope, and no production code changes." {
+    step "`org.junit.jupiter:junit-jupiter` 5.5.2 replaces `junit:junit` 4.12. The pull request text says 5.5.4, but the build file selects 5.5.2." {
+        file "pom.xml" changed {
+            replace "<groupId>junit</groupId>\r\n      <artifactId>junit</artifactId>\r\n      <version>4.12</version>" => "<groupId>org.junit.jupiter</groupId>\r\n      <artifactId>junit-jupiter</artifactId>\r\n      <version>5.5.2</version>"
+        }
+    }
+    step "Hamcrest 2.1 becomes an explicit dependency. The tests use Hamcrest matchers, and Jupiter does not bring Hamcrest as JUnit 4 did." {
+        file "pom.xml" changed {
+            insert "    <dependency>\r\n      <groupId>org.hamcrest</groupId>\r\n      <artifactId>hamcrest</artifactId>\r\n      <version>2.1</version>\r\n      <scope>test</scope>\r\n    </dependency>\r\n" before "    <dependency>\r\n      <groupId>org.mockito</groupId>\r\n"
+        }
+    }
+    step "`mockito-core` 3.1.0 replaces `mockito-all` 1.10.19. The pull request gives support for Jupiter as the reason." {
+        file "pom.xml" changed {
+            replace "mockito-all" => "mockito-core"
+            replace "1.10.19" => "3.1.0"
+        }
+    }
+}
+
+step "Use the Jupiter annotations in place of the JUnit 4 ones. The same methods run as tests and as setup, and the same tests stay disabled." {
+    step "The annotation imports now come from `org.junit.jupiter.api`. `CSVFileParserTest` is the exception, because it drops `@Test` for parameterized tests." {
+        rewrite { import org.junit.$n; } => { import org.junit.jupiter.api.$n; } where $n in { Test, Before, BeforeClass, Ignore }
+    }
+    step "`@BeforeEach` replaces `@Before`, and `@BeforeAll` replaces `@BeforeClass`. `@Disabled` replaces `@Ignore`, and `testBOM` keeps its reason `CSV-107`." {
+        rename Before => BeforeEach
+        rename BeforeClass => BeforeAll
+        rename Ignore => Disabled
+    }
+}
+
+step "Take the assertion methods from Jupiter and Hamcrest. Calls without a message keep their arguments and their checks. Calls with a message need a new argument order, which later steps describe." {
+    step "Each static import of an `org.junit.Assert` method except `assertThat` now names the same method of `org.junit.jupiter.api.Assertions`." {
+        rewrite { import static org.junit.Assert.$m; } => { import static org.junit.jupiter.api.Assertions.$m; } where $m != { assertThat }
+    }
+    step "Two imports change their source class. `assertThat` in `LexerTest` comes from Hamcrest, and `assertNull` in `CSVFormatTest` no longer comes from the JUnit 3 class `TestCase`." {
+        file "src/test/java/org/apache/commons/csv/LexerTest.java" {
+            move { import static org.junit.Assert.assertThat; } to before { import static org.junit.Assert.assertFalse; } {
+                replace { org.junit.Assert.assertThat } => { org.hamcrest.MatcherAssert.assertThat }
+            }
+        }
+        file "src/test/java/org/apache/commons/csv/CSVFormatTest.java" {
+            move { import static junit.framework.TestCase.assertNull; } to after { import static org.junit.Assert.assertNotSame; } {
+                replace { junit.framework.TestCase.assertNull } => { org.junit.jupiter.api.Assertions.assertNull }
+            }
+        }
+    }
+    step "Calls through the `Assert` class, except `fail`, become calls of the statically imported method. The `Assert` import goes away." {
+        rewrite { Assert.$m($..args) } => { $m($..args) } where $m != { fail } except in fn compare
+        rewrite { import org.junit.Assert; } => { }
+        step "Six files that had no static assertion import get the ones that they need." {
+            file "src/test/java/org/apache/commons/csv/CSVFormatPredefinedTest.java", "src/test/java/org/apache/commons/csv/issues/JiraCsv167Test.java", "src/test/java/org/apache/commons/csv/issues/JiraCsv203Test.java", "src/test/java/org/apache/commons/csv/issues/JiraCvs249Test.java" {
+                add { import static org.junit.jupiter.api.Assertions.assertEquals; }
+            }
+            file "src/test/java/org/apache/commons/csv/issues/JiraCsv198Test.java" {
+                add { import static org.junit.jupiter.api.Assertions.assertNotNull; }
+            }
+            file "src/test/java/org/apache/commons/csv/Utils.java" {
+                add { import static org.junit.jupiter.api.Assertions.assertArrayEquals; import static org.junit.jupiter.api.Assertions.assertEquals; }
+            }
+        }
+    }
+}
+
+step "Pass the failure message as the last argument, where Jupiter expects it. JUnit 4 took the message first. The compared values and the message texts stay the same." {
+    step "`Utils.compare` reports the outer array size and the entry number as before." {
+        file "src/test/java/org/apache/commons/csv/Utils.java" {
+            in fn compare {
+                replace { Assert.assertEquals(message+"  - outer array size", $e, $a) } => { assertEquals($e, $a, message + "  - outer array size") }
+                replace { Assert.assertArrayEquals($m, $e, $a) } => { assertArrayEquals($e, $a, $m) }
+            }
+        }
+    }
+    step "The seven format properties that `testSerialization` compares keep their labels, such as `delimiter` and `escape`." {
+        file "src/test/java/org/apache/commons/csv/CSVFormatTest.java" {
+            in fn testSerialization { rewrite { assertEquals($m, $e, $a) } => { assertEquals($e, $a, $m) } }
+        }
+    }
+    step "The boolean and null checks in `CSVRecordTest`, `LexerTest`, and `JiraCsv164Test` change in the same way." {
+        file "src/test/java/org/apache/commons/csv/CSVRecordTest.java" {
+            replace { assertNotNull("Map is not null.", map) } => { assertNotNull(map, "Map is not null.") }
+            replace { assertTrue("Map is empty.", $c) } => { assertTrue($c, "Map is empty.") }
+        }
+        step "`LexerTest` has one such `assertFalse`. `JiraCsv164Test` has two `assertTrue` calls that give the printed text as the message." {
+            file "src/test/java/org/apache/commons/csv/LexerTest.java" {
+                replace { assertFalse("Should not ignore empty lines", $c) } => { assertFalse($c, "Should not ignore empty lines") }
+            }
+            file "src/test/java/org/apache/commons/csv/issues/JiraCsv164Test.java" {
+                rewrite { assertTrue(s, $c) } => { assertTrue($c, s) }
+            }
+        }
+    }
+}
+
+step "Expect exceptions with `assertThrows` instead of `@Test(expected = …)`. Before, the exception could come from any line of the test. Now it must come from the call inside the lambda." {
+    step "The six test classes with such tests import `assertThrows`." {
+        file "src/test/java/org/apache/commons/csv/AssertionsTest.java", "src/test/java/org/apache/commons/csv/CSVPrinterTest.java" {
+            add { import static org.junit.jupiter.api.Assertions.assertThrows; }
+        }
+        step "In the four classes that also import `assertTrue`, the new import stands directly before it." {
+            step "`CSVFormatTest` and `CSVParserTest` get the import." {
+                file "src/test/java/org/apache/commons/csv/CSVFormatTest.java" {
+                    add { import static org.junit.jupiter.api.Assertions.assertThrows; } before { import static org.junit.Assert.assertTrue; }
+                }
+                file "src/test/java/org/apache/commons/csv/CSVParserTest.java" {
+                    add { import static org.junit.jupiter.api.Assertions.assertThrows; } before { import static org.junit.Assert.assertTrue; }
+                }
+            }
+            step "`CSVRecordTest` and `LexerTest` get the import." {
+                file "src/test/java/org/apache/commons/csv/CSVRecordTest.java" {
+                    add { import static org.junit.jupiter.api.Assertions.assertThrows; } before { import static org.junit.Assert.assertTrue; }
+                }
+                file "src/test/java/org/apache/commons/csv/LexerTest.java" {
+                    add { import static org.junit.jupiter.api.Assertions.assertThrows; } before { import static org.junit.Assert.assertTrue; }
+                }
+            }
+        }
+    }
+    step "Tests whose body is one call wrap that call. The expected exception class stays the same." {
+        file "src/test/java/org/apache/commons/csv/CSVFormatTest.java" {
+            rewrite { @Test(expected = $e) public void $f() { $call; } } => { @Test public void $f() { assertThrows($e, () -> $call); } } where $f not in { testEscapeSameAsCommentStartThrowsExceptionForWrapperType, testQuoteCharSameAsCommentStartThrowsExceptionForWrapperType }
+            step "The two `…ForWrapperType` tests keep their comment about different `Character` objects above the new assertion." {
+                rewrite {
+                    @Test(expected = $e)
+                    public void $f() {
+                        // Cannot assume that callers won't use different Character objects
+                        CSVFormat.DEFAULT.$..calls;
+                    }
+                } => {
+                    @Test
+                    public void $f() {
+                        // Cannot assume that callers won't use different Character objects
+                        assertThrows($e, () -> CSVFormat.DEFAULT.$..calls);
+                    }
+                }
+            }
+        }
+        file "src/test/java/org/apache/commons/csv/CSVRecordTest.java" {
+            in fn testGetStringNoHeader { replace { @Test(expected = $e) public void $f() { $call; } } => { @Test public void $f() { assertThrows($e, () -> $call); } } }
+        }
+        step "`testNotNullNull` and `testDuplicateHeadersNotAllowed` also lose `throws Exception`, because the lambda now holds the call that can throw." {
+            rewrite { @Test(expected = $e) public void $f() throws Exception { $call; } } => { @Test public void $f() { assertThrows($e, () -> $call); } }
+        }
+    }
+    step "Except for `testInvalidFormat`, tests that opened a parser or a printer in a `try` block now assert only on its creation.The `Assert.fail` call in the block goes away, because `assertThrows` fails when nothing is thrown. `throws Exception` goes away too." {
+        file "src/test/java/org/apache/commons/csv/CSVParserTest.java" {
+            rewrite { @Test(expected = $e) public void $f() throws Exception { try (final CSVParser parser = $call) { Assert.fail("This test should have thrown an exception."); } } } => { @Test public void $f() { assertThrows($e, () -> $call); } }
+        }
+        file "src/test/java/org/apache/commons/csv/CSVPrinterTest.java" {
+            rewrite { @Test(expected = $e) public void $f() throws Exception { try (final CSVPrinter printer = $call) { Assert.fail("This test should have thrown an exception."); } } } => { @Test public void $f() { assertThrows($e, () -> $call); } }
+        }
+    }
+    step "Both `testInvalidFormat` tests now assert that `withDelimiter(CR)` itself throws `IllegalArgumentException`. The code that created a parser or a printer from the invalid format goes away. It never ran, because `withDelimiter` already threw." {
+        file "src/test/java/org/apache/commons/csv/CSVParserTest.java" {
+            replace { @Test(expected = $e) public void testInvalidFormat() throws Exception { final CSVFormat invalidFormat = $call; try (final CSVParser parser = new CSVParser(null, invalidFormat)) { Assert.fail("This test should have thrown an exception."); } } } => { @Test public void testInvalidFormat() { assertThrows($e, () -> $call); } }
+        }
+        file "src/test/java/org/apache/commons/csv/CSVPrinterTest.java" {
+            replace { @Test(expected = $e) public void testInvalidFormat() throws Exception { final CSVFormat invalidFormat = $call; try (final CSVPrinter printer = new CSVPrinter(new StringWriter(), invalidFormat)) { Assert.fail("This test should have thrown an exception."); } } } => { @Test public void testInvalidFormat() { assertThrows($e, () -> $call); } }
+        }
+    }
+    step "Tests with setup code keep that code outside the lambda. An exception of the expected type from the setup now fails the test." {
+        step "In `CSVParserTest`, `testClose` expects `NoSuchElementException` only from `next()` on the closed parser. `testHeadersMissingException` expects the error only from the parse, and it loses `throws Exception`." {
+            file "src/test/java/org/apache/commons/csv/CSVParserTest.java" {
+                in fn testClose {
+                    replace { @Test(expected = NoSuchElementException.class) } => { @Test }
+                    replace { records.next(); } => { assertThrows(NoSuchElementException.class, records::next); }
+                }
+                replace { @Test(expected = $e) public void testHeadersMissingException() throws Exception { $s:stmt $call; } } => { @Test public void testHeadersMissingException() { $s assertThrows($e, () -> $call); } }
+            }
+        }
+        step "`testEscapingAtEOF` expects `IOException` only from `nextToken`, not from the creation or the close of the lexer." {
+            file "src/test/java/org/apache/commons/csv/LexerTest.java" {
+                in fn testEscapingAtEOF {
+                    replace { @Test(expected = IOException.class) } => { @Test }
+                    replace { lexer.nextToken($t); } => { assertThrows(IOException.class, () -> lexer.nextToken($t)); }
+                }
+            }
+        }
+        step "`testGetStringInconsistentRecord` expects the exception only from `get(\"fourth\")`, not from the change of the header map." {
+            file "src/test/java/org/apache/commons/csv/CSVRecordTest.java" {
+                replace { @Test(expected = $e) public void testGetStringInconsistentRecord() { $s:stmt $call; } } => { @Test public void testGetStringInconsistentRecord() { $s assertThrows($e, () -> $call); } }
+            }
+        }
+    }
+    step "The four `testGetUnmapped…` tests of `CSVRecordTest` called `assertNull` on a `get` that throws. Three of them now wrap only the `get`. `testGetUnmappedName` keeps the `assertNull` inside the lambda, where it never runs." {
+        file "src/test/java/org/apache/commons/csv/CSVRecordTest.java" {
+            rewrite { @Test(expected = $e) public void $f() { assertNull($call); } } => { @Test public void $f() { assertThrows($e, () -> $call); } } where $f != { testGetUnmappedName }
+            replace { @Test(expected = $e) public void testGetUnmappedName() { $call; } } => { @Test public void testGetUnmappedName() { assertThrows($e, () -> $call); } }
+        }
+    }
+}
+
+step "Rewrite `CSVFileParserTest` as Jupiter parameterized tests without instance state. Each test still runs once for each `test*.txt` file in the `CSVFileParser` resource folder." {
+    step "The `Parameterized` runner, the two fields, and the constructor that filled them go away. The constructor opened a reader that no code closed." {
+        file "src/test/java/org/apache/commons/csv/CSVFileParserTest.java" {
+            remove { @RunWith(Parameterized.class) }
+            remove { private final BufferedReader testData; private final String testName; }
+            remove fn CSVFileParserTest
+        }
+    }
+    step "`generateData` returns a `Stream<File>` instead of a collection of one-element arrays. When the folder cannot be listed, it returns an empty stream instead of an empty list." {
+        file "src/test/java/org/apache/commons/csv/CSVFileParserTest.java" {
+            in fn generateData {
+                step "The method is no longer marked with `@Parameters`. The tests name it in `@MethodSource`." {
+                    remove { @Parameters }
+                    replace { Collection<Object[]> } => { Stream<File> }
+                }
+                step "The files go into the stream directly, so the list is not needed." {
+                    remove { final List<Object[]> list = new ArrayList<>(); }
+                    replace { for (final File f : files) { list.add(new Object[] { f }); } } => { return Arrays.stream(files); }
+                    replace { return list; } => { return Stream.empty(); }
+                }
+            }
+        }
+    }
+    step "`testCSVFile` and `testCSVUrl` take the file as a parameter and open their own reader on it. The `try` block closes the reader when the test ends, also after a failure." {
+        file "src/test/java/org/apache/commons/csv/CSVFileParserTest.java" {
+            rewrite { @Test public void $f() throws Exception { $..body } } => { @ParameterizedTest @MethodSource("generateData") public void $f(File testFile) throws Exception { try (FileReader fr = new FileReader(testFile); BufferedReader testData = new BufferedReader(fr)) { $..body } } }
+        }
+        step "`readTestData` reads from the reader that the test passes, not from the field. It still skips lines that start with `#`." {
+            file "src/test/java/org/apache/commons/csv/CSVFileParserTest.java" {
+                in fn readTestData {
+                    add { BufferedReader reader }
+                    replace { testData.readLine() } => { reader.readLine() }
+                }
+                rewrite { readTestData() } => { readTestData(testData) } except in fn readTestData
+            }
+        }
+    }
+    step "The failure messages take the file name from `testFile.getName()` and move to the last argument. The call `assertNotNull(\"file must contain config line\", line)` wrongly keeps the JUnit 4 order. Jupiter therefore checks the text, which is never null, and takes `line` as the message. A file without a config line now fails with a `NullPointerException` at `line.split`, not with this assertion." {
+        file "src/test/java/org/apache/commons/csv/CSVFileParserTest.java" {
+            step "The check for the option count and the failure for an unknown option keep their texts." {
+                rewrite { assertTrue(testName + " require 1 param", $c) } => { assertTrue($c, testFile.getName() + " require 1 param") }
+                rewrite { fail(testName + $..rest) } => { fail(testFile.getName() + $..rest) }
+            }
+            step "The checks of the format text and of each record still compare the same expected and actual values." {
+                rewrite { assertEquals(testName + " Expected format ", $e, $a) } => { assertEquals($e, $a, testFile.getName() + " Expected format ") }
+                rewrite { assertEquals(testName, $e, $a) } => { assertEquals($e, $a, testFile.getName()) }
+            }
+        }
+    }
+    step "The class no longer imports the JUnit 4 `Parameterized` runner or the collection types that only the old code used." {
+        file "src/test/java/org/apache/commons/csv/CSVFileParserTest.java" {
+            step "The imports for the constructor and the parameter list go away, and `Stream` comes in." {
+                rewrite { import java.$p.$c; } => { } where $c in { FileNotFoundException, ArrayList, Collection }
+                replace { import java.util.List; } => { import java.util.stream.Stream; }
+            }
+            step "The Jupiter parameter annotations replace `Test` and the JUnit 4 runner classes." {
+                replace { import org.junit.Test; import org.junit.runner.RunWith; import org.junit.runners.Parameterized; import org.junit.runners.Parameterized.Parameters; } => { import org.junit.jupiter.params.ParameterizedTest; import org.junit.jupiter.params.provider.MethodSource; }
+            }
+        }
+    }
+}

@@ -1,0 +1,108 @@
+step "A `TypeVariableName` now stores at most one upper bound as an `Optional<TypeName>`, not a list of bounds. Several bounds must now be one intersection type." {
+    file "src/main/java/com/squareup/javawriter/TypeVariableName.java" {
+        step "The field and the package-private constructor take the `Optional`. The constructor stores it unchanged, so it no longer drops an `Object` bound." {
+            replace { private final ImmutableList<TypeName> bounds; } => { private final Optional<TypeName> upperBound; }
+            replace { Iterable<TypeName> bounds } => { Optional<TypeName> upperBound }
+            replace { this.bounds = FluentIterable.from(bounds).filter($p).toList(); } => { this.upperBound = upperBound; }
+            add { import com.google.common.base.Optional; }
+        }
+        step "The public `create(name, TypeName...)` becomes `create(name, TypeName)`, so calls with two or more bounds no longer compile. `IntersectionTypeName` is package-private, so code outside the package cannot name it to build them." {
+            replace { TypeName... bounds } => { TypeName upperBound }
+            replace { ImmutableList.copyOf(bounds) } => { Optional.of(upperBound) }
+        }
+        step "`create(name)` passes an absent bound instead of an empty list." {
+            replace { ImmutableList.<TypeName>of() } => { Optional.<TypeName>absent() }
+        }
+        step "`referencedClasses()` returns the classes of the bound, or an empty set when there is no bound." {
+            replace {
+                return FluentIterable.from(bounds).transformAndConcat(GET_REFERENCED_CLASSES).toSet();
+            } => {
+                return upperBound.transform(GET_REFERENCED_CLASSES).or(ImmutableSet.<ClassName>of());
+            }
+            add { import com.google.common.collect.ImmutableSet; }
+        }
+        step "`write` emits ` extends ` and the bound only when a bound is present. An intersection bound writes its own ` & ` separators." {
+            replace { Writables.Joiner.on(" & ").prefix(" extends ").appendTo(appendable, context, bounds); } => {
+                if (upperBound.isPresent()) {
+                    appendable.append(" extends ");
+                    upperBound.get().write(appendable, context);
+                }
+            }
+        }
+        step "`equals` and `hashCode` use the optional bound instead of the list." {
+            in fn equals { rewrite { $o.bounds } => { $o.upperBound } }
+            replace { Objects.hashCode(name, bounds) } => { Objects.hashCode(name, upperBound) }
+        }
+    }
+}
+
+step "`forTypeMirror` now reduces the mirror's bounds to zero or one `TypeName` itself." {
+    file "src/main/java/com/squareup/javawriter/TypeVariableName.java" {
+        step "The name and the upper bound of the mirror become local variables." {
+            in fn forTypeMirror {
+                add { String name = $n; } before { FluentIterable<TypeMirror> bounds = …; } {
+                    move { mirror.asElement().getSimpleName().toString() } to $n
+                }
+                add { TypeMirror upperBound = mirror.getUpperBound(); } before { FluentIterable<TypeMirror> bounds = …; }
+                rewrite { mirror.getUpperBound() } => { upperBound }
+            }
+        }
+        step "A comment explains that the anonymous-class check detects Java 7 intersection types. It says this heuristic only works for the upper bound of a type variable." {
+            add comment "// Try to detect intersection types for Java 7 (Java 8+ has a new TypeKind for that)\n// Unfortunately, we can't put this logic into TypeNames.forTypeMirror() as this heuristic\n// only really works in the context of a TypeVariable's upper bound." before { if (mirror.getUpperBound().getKind() == TypeKind.DECLARED) { … } }
+        }
+        step "The filter that drops `java.lang.Object` moves here from the constructor. It now applies only to bounds that come from a mirror, so `create(name, Object)` writes `extends Object`." {
+            add { ImmutableList<TypeName> typeNames = $a.filter($p).toList(); } after { if (mirror.getUpperBound().getKind() == TypeKind.DECLARED) { … } } {
+                move { bounds.transform(FOR_TYPE_MIRROR) } to $a
+                move { Predicates.not(…) } to $p
+            }
+        }
+        step "One remaining bound becomes the upper bound as it is. Two or more, as from the Java 7 heuristic, are now wrapped in an `IntersectionTypeName`. No remaining bound gives an absent bound." {
+            in fn forTypeMirror { remove { return new TypeVariableName(…); } }
+            add {
+                if (typeNames.size() == 1) { … } else if (!typeNames.isEmpty()) { … }
+            } after { if (mirror.getUpperBound().getKind() == TypeKind.DECLARED) { … } }
+            add { return new TypeVariableName(name, Optional.<TypeName>absent()); } after { if (mirror.getUpperBound().getKind() == TypeKind.DECLARED) { … } }
+            add { import com.google.common.collect.Iterables; }
+        }
+    }
+}
+
+step "`visitUnknown` now detects an intersection type when the name of its `TypeKind` is `INTERSECTION`. Before, it looked for the `IntersectionType` interface on the mirror's class." {
+    file "src/main/java/com/squareup/javawriter/TypeNames.java" {
+        replace {
+            for (Class<?> implementedInterface : t.getClass().getInterfaces()) {
+                if ("javax.lang.model.type.IntersectionType".equals(implementedInterface.getName())) { $..b }
+            }
+        } => {
+            if ("INTERSECTION".equals(t.getKind().name())) { $..b }
+        }
+    }
+}
+
+step "The tests now expect the same single-bound result on every Java version." {
+    file "src/test/java/com/squareup/javawriter/TypeNamesTest.java" {
+        step "`forTypeMirror_typeVariable` builds its expected values with the public `create` methods." {
+            rewrite { new TypeVariableName($n, ImmutableList.<TypeName>of($b)) } => { TypeVariableName.create($n, $b) } where $n in { "ExtendsClass", "ExtendsInterface", "ExtendsTypeVariable" }
+        }
+        step "The `Number & Runnable` assertion moves from the Java 8 test into `forTypeMirror_typeVariable`. It expects an intersection bound, now also on Java 7." {
+            move { assert_().that(…).isEqualTo(new TypeVariableName("Intersection", ImmutableList.<TypeName>of(new IntersectionTypeName(…)))); } to after { assert_().that(…).isEqualTo(new TypeVariableName("ExtendsTypeVariable", …)); } {
+                replace { new TypeVariableName("Intersection", ImmutableList.<TypeName>of(new IntersectionTypeName(ImmutableList.<TypeName>of($a, $b)))) } => { TypeVariableName.create("Intersection", IntersectionTypeName.create($a, $b)) }
+            }
+        }
+        step "A new type parameter `IntersectionOfInterfaces extends Runnable & Serializable` checks an intersection with no class bound. The expected intersection holds only the two interfaces, not `Object`." {
+            add { IntersectionOfInterfaces extends Runnable & Serializable }
+            add { assert_().that(TypeNames.forTypeMirror(typeVariables.get(5).asType())).isEqualTo(…); } after { assert_().that(…).isEqualTo(new TypeVariableName("ExtendsTypeVariable", …)); }
+            add { import java.io.Serializable; }
+        }
+        step "The two tests that each ran on only some Java versions are removed, with the imports that are now unused." {
+            remove fn forTypeMirror_intersectionType
+            remove fn forTypeMirror_intersectionTypeJava8
+            remove { import com.google.common.collect.ImmutableList; }
+            remove { import static com.squareup.javawriter.TestUtil.isJava8; }
+            remove { import static org.junit.Assume.assumeTrue; }
+        }
+    }
+    step "The `TestUtil` helper, which held only `isJava8`, is deleted." {
+        remove file "src/test/java/com/squareup/javawriter/TestUtil.java"
+    }
+}

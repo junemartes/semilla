@@ -1,0 +1,23 @@
+step "A memory-history push now writes the new entry at its destination index and then cuts the arrays after it. This avoids the two unused arrays that `splice` returned when a push discarded forward entries. For an integer index and arrays of equal length, the resulting entries, states and active index stay the same." {
+    file "packages/history/src/index.ts" {
+        step "`pushState` first picks the destination: the next index when forward entries exist, otherwise `entries.length`. It assigns state and path there, which replaces the first forward entry or appends. An empty history still gets index 0." {
+            add { index = index < entries.length - 1 ? index + 1 : entries.length; states[index] = state; entries[index] = path } before { if (index < entries.length - 1) { … } }
+            remove { states.push(state) }
+            remove { entries.push(path) }
+            remove { index = Math.max(entries.length - 1, 0) }
+        }
+        step "Both arrays are then shortened by setting `length`, only when entries remain after the new one. A failed `go(-1.5)` from the last of three entries leaves index 0.5, and the next push now throws `RangeError` here. The old `splice` code recovered on that push." {
+            replace { entries.splice(index + 1); states.splice(index + 1) } => { entries.length = index + 1; states.length = index + 1 }
+        }
+    }
+}
+
+step "A new test pushes after `go(-2)` and checks that both forward entries are discarded. It checks that the caller's `initialEntries` array is changed in place, and checks length, path and `__TSR_index`. It checks that `forward` right after the push stays on `/new`. It also checks that `back` and `forward` return the same state objects for the kept and new entries." {
+    file "packages/history/tests/createMemoryHistory.test.ts" {
+        add { test('discards forward entries and their state when pushing a new branch', …) } before { test('length', …) }
+    }
+}
+
+step "A changeset announces a patch release of `@tanstack/history` that avoids temporary arrays when a push replaces forward entries." {
+    add file ".changeset/history-forward-entries.md"
+}

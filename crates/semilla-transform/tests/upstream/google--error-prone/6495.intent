@@ -1,0 +1,165 @@
+step "Add `ContextCache`, a package-private cache that each javac `Context` owns. Cached javac values now live as long as their compilation. Before, `SoftReference`s in `static final` constants could keep a finished compilation in memory until the JVM cleared them." {
+    step "`ContextCache.instance` creates one cache per `Context`, with a unique `long` id. It holds each value strongly under a weak key, so the entry of an unreachable `Slot` can go before the compilation ends. `Slot.get` tries an inline `WeakReference` to the last written value, then the map, and returns `null` when both miss. Only `Slot.put` updates the inline reference, so other live compilations read the map." {
+        add file "check_api/src/main/java/com/google/errorprone/ContextCache.java"
+    }
+    step "Each `SharedState` gets the `ContextCache` of its `Context` and a copy of its id. The package-private accessors `contextCache()` and `contextCacheId()` replace `javacInvocationInstance()`. The public class `JavacInvocationInstance` stays, but no code in this repository uses it now." {
+        file "check_api/src/main/java/com/google/errorprone/VisitorState.java" {
+            step "The accessors return the two values from the shared state." {
+                replace { JavacInvocationInstance javacInvocationInstance() { return sharedState.javacInvocationInstance; } } => { ContextCache contextCache() { return sharedState.contextCache; } }
+                add fn contextCacheId
+            }
+            step "The constructor of `SharedState` reads the cache from the `Context`, or creates it there on the first use." {
+                in class SharedState {
+                    replace { private final JavacInvocationInstance javacInvocationInstance; } => { private final ContextCache contextCache; private final long contextCacheId; }
+                    replace { this.javacInvocationInstance = JavacInvocationInstance.instance(context); } => { this.contextCache = ContextCache.instance(context); this.contextCacheId = contextCache.id; }
+                }
+            }
+        }
+    }
+}
+
+step "`VisitorState.memoize` keeps one value per compilation in a `ContextCache.Slot`. Before, all compilations shared one soft reference, so a call from a different compilation computed the value again and replaced the old one. A `null` result is still not cached, so the next call computes again." {
+    file "check_api/src/main/java/com/google/errorprone/VisitorState.java" {
+        step "The slot replaces the soft reference and the `provenance` field that named the compilation of the value." {
+            step "The slot is `final`, and `SoftReference` is no longer imported." {
+                remove { import java.lang.ref.SoftReference; }
+                in class Cache { replace { private SoftReference<T> cache = new SoftReference<>(null); } => { private final ContextCache.Slot<T> slot = new ContextCache.Slot<>(); } }
+            }
+            step "The `provenance` field goes, with the constructor comment about it." {
+                in class Cache {
+                    remove { private JavacInvocationInstance provenance; }
+                    comment "provenance intentionally left null-initialized" => ""
+                }
+            }
+        }
+        step "A hit no longer takes the monitor of the `Cache`. A miss still computes under this monitor, so the misses of one supplier run one after the other, also across compilations." {
+            step "`get` is no longer `synchronized`. It returns a cached value directly and calls `computeAndCache` only when the slot returns `null`." {
+                in fn get in class Cache { remove { synchronized } }
+            }
+            step "The old body of `get` moves to the new `synchronized` method `computeAndCache`. It reads the slot again under the monitor. Two threads that miss in the same compilation therefore compute a non-null value once." {
+                in class Cache {
+                    move { T value = cache.get(); if (value == null) { … } else { … } return value; } => { T value = slot.get(state); return value != null ? value : computeAndCache(state); } to fn computeAndCache {
+                        step "The slot of the current compilation replaces the reads and writes of the soft reference." {
+                            replace { cache.get() } => { slot.get(state) }
+                            replace { cache = new SoftReference<>(value); provenance = state.sharedState.javacInvocationInstance; } => { slot.put(state, value); }
+                        }
+                        step "The branch for a value of a different compilation goes, because the slot never returns such a value. The old comment about the lock goes too." {
+                            comment "javac is single-threaded" => ""
+                            replace {
+                                if (value == null) { $..miss } else {
+                                    JavacInvocationInstance current = state.sharedState.javacInvocationInstance;
+                                    if (provenance != current) {
+                                        value = compute(state);
+                                        cache = new SoftReference<>(value);
+                                        provenance = current;
+                                    }
+                                }
+                            } => { if (value == null) { $..miss } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`ClassName` keeps its `CacheEntry` in a `ContextCache.Slot`, one entry per compilation. Before, one soft reference held the entry of the last compilation, so interleaved compilations replaced the entry of each other. The rules for the lookup stay the same: a symbol that is not found is not cached." {
+    file "check_api/src/main/java/com/google/errorprone/ClassName.java" {
+        step "`CacheEntry` loses its `invocation` component, because the slot now separates the compilations." {
+            text "@param invocation the javac compilation instance that owns the interned [Name]s and\n///   [ClassSymbol]\n/// @param binaryName" => "@param binaryName"
+            in class CacheEntry {
+                rewrite { JavacInvocationInstance invocation } => { }
+                rewrite { new CacheEntry(invocation, $..rest) } => { new CacheEntry($..rest) }
+            }
+        }
+        step "The `cache` field becomes a `final` slot, and each write to it becomes a `put` for the compilation of `state`." {
+            step "The new field needs no `SoftReference` import, and its comment names the `ContextCache`." {
+                remove { import java.lang.ref.SoftReference; }
+                replace { private volatile SoftReference<CacheEntry> cache = new SoftReference<>(null); } => { private final ContextCache.Slot<CacheEntry> cache = new ContextCache.Slot<>(); }
+                comment "Memoized per-Context javac state" => "// Per-compilation cached javac state stored in the compilation's ContextCache."
+            }
+            step "`symbol` and `getOrCreateCacheEntry` still store an entry at the same three places." {
+                rewrite { cache = new SoftReference<>($entry); } => { cache.put(state, $entry); }
+            }
+        }
+        step "`getOrCreateCacheEntry` creates an entry only when the slot has none for this compilation. It no longer compares `JavacInvocationInstance` objects." {
+            in fn getOrCreateCacheEntry {
+                step "The slot lookup takes `state`, so a non-null entry always belongs to this compilation." {
+                    replace { cache.get() } => { cache.get(state) }
+                    replace { entry == null || entry.invocation() != invocation } => { entry == null }
+                }
+                step "The method does not read or store the invocation instance." {
+                    remove { JavacInvocationInstance invocation = state.javacInvocationInstance(); }
+                    replace { CacheEntry.create(invocation, $name) } => { CacheEntry.create($name) }
+                }
+            }
+        }
+    }
+}
+
+step "Test the lifetime and the separation of the `ClassName` entries." {
+    file "check_api/src/test/java/com/google/errorprone/ClassNameTest.java" {
+        step "After a lookup in a second compilation, a lookup in the first one must still return its first symbol. The second one must also keep its own symbol." {
+            add { assertThat(spliteratorOfInt.symbol(unit1State)).isSameInstanceAs(sym1); }
+            add { assertThat(spliteratorOfInt.symbol(invocation2State)).isSameInstanceAs(sym2); }
+        }
+        step "`doesNotRetainContextAfterCompilation` resolves `java.util.List` in a temporary compilation. The garbage collector must then clear the symbol while the `ClassName` is still reachable." {
+            add fn doesNotRetainContextAfterCompilation
+            add fn resolveInTransientCompilation
+            step "The test needs `GcFinalization` and the reference classes." {
+                add { import com.google.common.testing.GcFinalization; }
+                add { import java.lang.ref.Reference; }
+                add { import java.lang.ref.WeakReference; }
+            }
+        }
+    }
+}
+
+step "Test the lifetime, the separation, and the locking of `VisitorState.memoize`." {
+    file "core/src/test/java/com/google/errorprone/VisitorStateTest.java" {
+        step "The garbage collector must clear a memoized value after its compilation, even while the supplier is reachable. During the compilation, the value must survive a full collection with one computation." {
+            add fn memoize_doesNotRetainValueAfterCompilation
+            add fn memoize_retainsValueWhileCompilationIsAlive
+            step "The helpers make a `VisitorState` on a new `Context` and fill a supplier in a temporary compilation." {
+                add fn newUtilityState
+                add fn populateInTransientCompilation
+            }
+        }
+        step "When nothing references a supplier, the collector must clear the supplier and its value while the compilation is still alive. The test makes more map writes, because the map drops cleared entries lazily." {
+            add fn memoize_releasesUnreferencedSupplierWithinSameCompilation
+            add fn populateWithTransientSupplier
+            add class TransientRefs
+        }
+        step "Two `VisitorState`s on one `Context` must share one value with one computation. Two interleaved compilations must each keep their own value, with two computations in total. A supplier that returns `null` two times must run a third time, and its first non-null result must stay cached." {
+            add fn memoize_sharesCacheAcrossVisitorStatesWithSameContext
+            add fn memoize_interleavedCompilationsDoNotThrash
+            add fn memoize_doesNotCacheNull
+        }
+        step "Two threads that miss at the same time must never compute in parallel. With two compilations, the supplier runs two times and gives different values. With one compilation, it runs once and both threads get the same value." {
+            add fn memoize_serializesConcurrentMisses
+            add fn memoize_concurrentMissesOnSameContextComputeOnce
+            step "`awaitBlocked` waits until the second thread is `BLOCKED` or two computations run in parallel. It fails after 10 seconds." {
+                add fn awaitBlocked
+            }
+        }
+        step "Import the garbage collection, reference, and concurrency classes that the new tests use." {
+            step "Static imports of the time units." {
+                add { import static java.util.concurrent.TimeUnit.MILLISECONDS; }
+                add { import static java.util.concurrent.TimeUnit.SECONDS; }
+            }
+            step "Guava test and concurrency helpers." {
+                add { import com.google.common.testing.GcFinalization; }
+                add { import com.google.common.util.concurrent.Uninterruptibles; }
+            }
+            step "References for the lifetime tests." {
+                add { import java.lang.ref.Reference; }
+                add { import java.lang.ref.WeakReference; }
+            }
+            step "Latches, tasks, and counters for the tests that count or block computations." {
+                add { import java.util.concurrent.CountDownLatch; }
+                add { import java.util.concurrent.FutureTask; }
+                add { import java.util.concurrent.atomic.AtomicInteger; }
+            }
+        }
+    }
+}

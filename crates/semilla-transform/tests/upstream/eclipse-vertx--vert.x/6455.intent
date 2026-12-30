@@ -1,0 +1,6 @@
+step "To save heap, the node selector queues and `MpSc` message queues now use chunks of 16, not Netty's default. These queues now hold at most 2^30 elements, where the default queue had no maximum. At that limit, their `add` calls would throw an exception. `CombinerExecutor` still creates its queue with the default." {
+    file "vertx-core/src/main/java/io/vertx/core/eventbus/impl/clustered/DefaultNodeSelector.java",
+         "vertx-core/src/main/java/io/vertx/core/streams/impl/MessagePassingQueue.java" {
+        rewrite { PlatformDependent.newMpscQueue() } => { PlatformDependent.newMpscQueue(16, 1 << 30) }
+    }
+}

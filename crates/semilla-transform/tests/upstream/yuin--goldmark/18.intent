@@ -1,0 +1,47 @@
+step "Correct the spelling \"themantic\" to \"thematic\" in the public API of the `ast` and `parser` packages. The old names get no aliases, so outside code that uses them no longer compiles." {
+    step "Rename the AST node type, its kind variable and its constructor. The renderer registration uses the new kind." {
+        rename ThemanticBreak => ThematicBreak
+        rename KindThemanticBreak => KindThematicBreak
+        rename NewThemanticBreak => NewThematicBreak
+    }
+    step "Rename the public parser constructor. The default block parser list uses the new name and keeps priority 200." {
+        rename NewThemanticBreakParser => NewThematicBreakParser
+    }
+}
+
+step "The name of the node kind changes from \"ThemanticBreak\" to \"ThematicBreak\". `Dump` output prints the new name for these nodes. Code that compares the kind name with the old string no longer matches." {
+    file "ast/block.go" {
+        replace { NewNodeKind("ThemanticBreak") } => { NewNodeKind("ThematicBreak") }
+    }
+}
+
+step "Rename the parser type from `themanticBreakParser` to `ThematicBreakParser`. The new first capital letter also makes the type public, although the description only mentions typo fixes." {
+    rename themanticBreakParser => ThematicBreakParser
+}
+
+step "Correct the same spelling in private names. Their behavior stays the same." {
+    step "Rename the default parser instance and the line test for a thematic break." {
+        rename defaultThemanticBreakParser => defaultThematicBreakParser
+        rename isThemanticBreak => isThematicBreak
+    }
+    step "Rename the HTML render method for thematic breaks." {
+        rename renderThemanticBreak => renderThematicBreak
+    }
+}
+
+step "Rename the parser source file to match the corrected spelling." {
+    file "parser/themantic_break.go" => "parser/thematic_break.go" { }
+}
+
+step "Correct typos in comments." {
+    step "Use \"thematic\" in the comments that name the node, the parser or thematic breaks." {
+        text "Themantic" => "Thematic"
+        text "themantic" => "thematic"
+    }
+    step "Correct \"impelements\" in the comments of the `Dump` methods." {
+        text "impelements" => "implements"
+    }
+    step "Correct \"algorighm\" in the comment of `Walk`." {
+        text "algorighm" => "algorithm"
+    }
+}

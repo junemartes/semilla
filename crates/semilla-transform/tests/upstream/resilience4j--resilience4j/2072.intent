@@ -1,0 +1,22 @@
+step "When the OPEN state cancels its automatic transition, it no longer interrupts a running task,to fix a reported StackOverflowError (issue 2038). The scheduled task itself runs this cancel when it moves the breaker to HALF_OPEN, so before it interrupted its own thread. Now `cancel(false)` cancels the future without an interrupt." {
+    file "resilience4j-circuitbreaker/src/main/java/io/github/resilience4j/circuitbreaker/internal/CircuitBreakerStateMachine.java" {
+        in fn cancelAutomaticTransitionToHalfOpen {
+            replace { cancel(true) } => { cancel(false) }
+        }
+    }
+    step "`shouldCancelAutoTransition` now expects `cancel(false)` when the breaker goes from OPEN to FORCED_OPEN." {
+        file "resilience4j-circuitbreaker/src/test/java/io/github/resilience4j/circuitbreaker/internal/CircuitBreakerAutoTransitionStateMachineTest.java" {
+            in fn shouldCancelAutoTransition {
+                replace { cancel(true) } => { cancel(false) }
+            }
+        }
+    }
+}
+
+step "The breaker now calls `cancel` on the transition future also when that future is already done. The unchanged test `notCancelAutoTransitionFutureIfAlreadyDone` still passes because it only checks that `cancel(true)` never occurs. It does not detect the new `cancel(false)` call, so its name and comment are now wrong." {
+    file "resilience4j-circuitbreaker/src/main/java/io/github/resilience4j/circuitbreaker/internal/CircuitBreakerStateMachine.java" {
+        in fn cancelAutomaticTransitionToHalfOpen {
+            replace { transitionToHalfOpenFuture != null && !transitionToHalfOpenFuture.isDone() } => { transitionToHalfOpenFuture != null }
+        }
+    }
+}

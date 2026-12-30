@@ -1,0 +1,52 @@
+step "The failure log and the reconnect call move into the new method `shutdownAndReconnect`. A failed connection acquisition on a slave calls it with the same error as before." {
+    file "redisson/src/main/java/org/redisson/connection/pool/ConnectionPool.java" {
+        move { log.error(…); masterSlaveEntry.shutdownAndReconnectAsync(entry.getClient(), e); } => { shutdownAndReconnect(entry, detector, e); } to fn shutdownAndReconnect {
+            replace { e } => { cause }
+        }
+    }
+}
+
+step "When `getTuple` finds a slave that its detector reports as failed, it now starts disconnect and reconnect. Before, it only removed the entry from that one candidate list. `FailedCommandsDetector` clears its failures when it reports the threshold, so that slave could be selected again." {
+    file "redisson/src/main/java/org/redisson/connection/pool/ConnectionPool.java" {
+        step "The filter still removes a frozen entry first, without a detector check. It keeps a healthy entry. For a failed slave, it calls `shutdownAndReconnect` with a new `RedisConnectionException` that names the detector, then removes the entry." {
+            replace { entriesCopy.removeIf(n -> n.isFreezed() || !isHealthy(n)); } => {
+                entriesCopy.removeIf(entry -> {
+                    if (entry.isFreezed()) {
+                        return true;
+                    }
+                    if (isHealthy(entry)) {
+                        return false;
+                    }
+
+                    FailedNodeDetector detector = entry.getClient().getConfig().getFailedNodeDetector();
+                    RedisConnectionException cause = new RedisConnectionException(
+                            "Redis node has been marked as failed according to the detection logic defined in " + detector);
+                    shutdownAndReconnect(entry, detector, cause);
+                    return true;
+                });
+            }
+        }
+        step "`isHealthy` returns the same results as before. A non-slave is always healthy. A slave is healthy when its detector does not report a failure." {
+            in fn isHealthy {
+                replace {
+                    if ($type == NodeType.SLAVE
+                            && $source.isNodeFailed()) {
+                        return false;
+                    }
+                    return true;
+                } => {
+                    if ($type != NodeType.SLAVE) {
+                        return true;
+                    }
+
+                    FailedNodeDetector detector = $source;
+                    return !detector.isNodeFailed();
+                }
+            }
+        }
+    }
+}
+
+step "The new test gives `getTuple` one mocked slave whose `FailedCommandsDetector` has reached its limit of one failure. It expects no connection future and a `RedisConnectionException`. It also expects exactly one `shutdownAndReconnectAsync` call for that slave's client." {
+    add file "redisson/src/test/java/org/redisson/connection/pool/ConnectionPoolTest.java"
+}

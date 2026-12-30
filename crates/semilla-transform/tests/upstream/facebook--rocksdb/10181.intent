@@ -1,0 +1,71 @@
+step "With no DB ID from the MANIFEST, open no longer takes the empty string from an empty or newline-only IDENTITY file as the ID. A writable open writes a new ID to the file, then reads it back. It returns the error when that write fails. A read-only open uses a new ID in memory only and leaves the file unchanged." {
+    file "db/db_impl/db_impl_files.cc" {
+        in fn DBImpl::SetDBId {
+            add { if (s.ok() && db_id_.empty()) { … } } after { s = GetDbIdentityFromIdentityFile(&db_id_); }
+        }
+    }
+}
+
+step "One test now covers both settings of `write_dbid_to_manifest` and more kinds of damage to IDENTITY. It replaces the two tests `IdentityAcrossRestarts1` and `IdentityAcrossRestarts2`." {
+    file "db/db_basic_test.cc" {
+        step "The first test loses its number suffix. The removed second test forced the option on and expected the same ID after IDENTITY was deleted." {
+            rename IdentityAcrossRestarts1 => IdentityAcrossRestarts
+            remove { TEST_F(DBBasicTest, IdentityAcrossRestarts2) { … } }
+        }
+        step "Inside each compaction option, the test now runs once with `write_dbid_to_manifest` false and once with it true. It sets the option itself before it reopens the DB." {
+            wrap { std::string id1; … if (options.write_dbid_to_manifest) { … } else { … } } => {
+                for (bool with_manifest : {false, true}) {
+                    …
+                }
+            } {
+                move { std::string idfilename = IdentityFileName(dbname_); } to before { std::string id1; }
+            }
+            add { options.write_dbid_to_manifest = with_manifest; } after { std::string id1; ASSERT_OK(db_->GetDbIdentity(id1)); Options options = CurrentOptions(); }
+            replace {
+                if (options.write_dbid_to_manifest) {
+                    ASSERT_EQ(id1.compare(id3), 0);
+                } else {
+                    // id1 should NOT match id3 because identity was regenerated
+                    ASSERT_NE(id1.compare(id3), 0);
+                }
+            } => {
+                if (with_manifest) {
+                    // id3 should match id1 because identity was restored from manifest
+                    ASSERT_EQ(id1, id3);
+                } else {
+                    // id3 should NOT match id1 because identity was regenerated
+                    ASSERT_NE(id1, id3);
+                    ASSERT_GE(id3.size(), kMinIdSize);
+                }
+            } unlike { ASSERT_EQ ( id1 , id3 ) }: "it rewrites the manifest check of the first test, not the check of the removed second test"
+        }
+        step "The test now also requires IDENTITY to hold the same text as the reported ID. A first or regenerated ID must have at least 10 characters. The ID comparisons use `ASSERT_EQ` and `ASSERT_NE` on the strings." {
+            add { constexpr size_t kMinIdSize = 10; } before { do { std::string id1; … if (options.write_dbid_to_manifest) { … } else { … } } while (ChangeCompactOptions()); }
+            replace { std::string id1; } => { std::string id1, tmp; }
+            add { ASSERT_GE(id1.size(), kMinIdSize); } after { std::string id1; ASSERT_OK(db_->GetDbIdentity(id1)); }
+            replace {
+                // id1 should match id2 because identity was not regenerated
+                ASSERT_EQ(id1.compare(id2), 0);
+            } => {
+                // id2 should match id1 because identity was not regenerated
+                ASSERT_EQ(id1, id2);
+                ASSERT_OK(ReadFileToString(env_, idfilename, &tmp));
+                ASSERT_EQ(tmp, id2);
+            }
+            add comment "// Recover from deleted/missing IDENTITY" before { ASSERT_OK(env_->DeleteFile(idfilename)); }
+            add { ASSERT_OK(ReadFileToString(env_, idfilename, &tmp)); ASSERT_EQ(tmp, id3); } after { if (options.write_dbid_to_manifest) { … } else { … } }
+        }
+        step "A new case truncates IDENTITY to empty and reopens. With the option on, the old ID must come back. With it off, a different ID must appear, and IDENTITY must hold it. Only this run with the option off reaches the new code in `SetDBId`." {
+            add { { … ASSERT_OK(w->Close()); } Reopen(options); … ASSERT_EQ(tmp, id4); } after { if (options.write_dbid_to_manifest) { … } else { … } }
+        }
+        step "A new case overwrites IDENTITY with `asdf123456789` and reopens. With the option on, the old ID must come back. With it off, the DB must take the written text as its ID. A new comment there says `id4` where the code checks `id5`." {
+            add { std::string silly_id = "asdf123456789"; … ASSERT_EQ(tmp, id5); } after { if (options.write_dbid_to_manifest) { … } else { … } }
+        }
+    }
+}
+
+step "The change log announces the fix as an unreleased bug fix. It says a new DB ID is generated and written. The code restores the MANIFEST ID instead when there is one, and a read-only open writes nothing." {
+    file "HISTORY.md" changed {
+        insert "## Unreleased\n### Bug Fixes\n* Avoid a crash if the IDENTITY file is accidentally truncated to empty. A new DB ID will be written and generated on Open.\n\n" before "## 7.3.1 (06/08/2022)"
+    }
+}

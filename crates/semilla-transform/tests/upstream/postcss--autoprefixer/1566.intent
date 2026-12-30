@@ -1,0 +1,34 @@
+step "Match gradient function names in any case, because CSS treats them case-insensitively. Before, `LINEAR-GRADIENT(…)` got no prefixed copies. The prefixed copies now print the lowercase name." {
+    file "lib/hacks/gradient.js" {
+        in fn replace in class Gradient {
+            replace { node.value === gradientName } => { node.value.toLowerCase() === gradientName }
+            add { node.value = gradientName } before { node.nodes = this.newDirection(node.nodes) }
+        }
+    }
+}
+
+step "Lowercase `to`, `at` and a leading angle before the case-sensitive gradient conversion reads them. Before, inputs such as `TO RIGHT` or `90DEG` gave wrong prefixed values. A prefixed property, such as `-webkit-mask-image`, can get its own value rewritten in place." {
+    step "`IS_ANGLE` matches only a complete number with a `deg`, `grad`, `rad` or `turn` unit, in any case. It accepts a sign, a decimal point and an exponent." {
+        file "lib/hacks/gradient.js" {
+            add const IS_ANGLE
+        }
+    }
+    step "`lowerKeywords` reads the nodes up to the first divider, such as the first comma. It lowercases each `to` or `at` word, and an angle only when it is the first node. Other words keep their case, for example `CIRCLE` or `TOP` after `AT`." {
+        file "lib/hacks/gradient.js" {
+            add fn lowerKeywords
+        }
+    }
+    step "`replace` runs `lowerKeywords` before the direction and angle conversion, for each prefix that it handles. So `45DEG` now gets no `-webkit-gradient` copy, like `45deg`. Before, it passed the `deg` check in `oldWebkit`." {
+        file "lib/hacks/gradient.js" {
+            in fn replace in class Gradient {
+                add { node.nodes = lowerKeywords(node.nodes) } before { node.nodes = this.newDirection(node.nodes) }
+            }
+        }
+    }
+}
+
+step "Test uppercase `TO RIGHT`, `90DEG`, `0.25TURN`, `LINEAR-GRADIENT` and radial `AT`. For each, the lowercased output must equal the output for the lowercase input. An exact assertion for `90DEG` checks the three prefixed copies and the unchanged original declaration." {
+    file "test/autoprefixer.test.js" {
+        add { test('handles uppercase gradient keywords and units', …) }
+    }
+}

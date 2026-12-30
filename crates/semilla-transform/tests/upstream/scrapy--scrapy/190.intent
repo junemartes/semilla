@@ -1,0 +1,15 @@
+step "The SGML link handler now sets `nofollow` to True for a tag whose `rel` value is exactly `nofollow`. Before, it left every link at the default False. The comparison is exact, so `NoFollow` or `external nofollow` gives False. The extractor only marks such a link and still returns it." {
+    step "`SgmlLinkExtractor` uses this handler, and by default it keeps only the first link of a repeated URL, with that link's flag. `RegexLinkExtractor` does not use the handler, so its flag stays False. `Link` equality already compares `nofollow`, so a marked link no longer equals an unmarked one." {
+        file "scrapy/contrib/linkextractors/sgml.py" {
+            in fn unknown_starttag in class BaseSgmlLinkExtractor {
+                replace { Link(url=url) } => { Link(url=url, nofollow=True if dict(attrs).get('rel') == 'nofollow' else False) }
+            }
+        }
+    }
+}
+
+step "A new test runs `SgmlLinkExtractor` on a page with two links, one with `rel=\"nofollow\"`. It expects both links with their URL and text. Only the link with that `rel` value has `nofollow=True`." {
+    file "scrapy/tests/test_contrib_linkextractors.py" {
+        add fn test_link_nofollow in class LinkExtractorTestCase
+    }
+}

@@ -1,0 +1,72 @@
+step "Strict mode now reports a key that would overwrite an entry of a Go map. Before, the later value replaced the earlier one without an error. Non-strict decoding still overwrites. `MapSlice` targets get no check." {
+    step "The new `setMapIndex` records `line N: key K already set in map` and keeps the existing entry. N is the line of the rejected value, not of its key." {
+        file "decode.go" { add fn setMapIndex }
+    }
+    step "Decoding into a map now writes through `setMapIndex`. The check reads the target map, so a key that the caller put there before decoding is also an error. A key from a `<<` merge counts too, so a later explicit override of it is rejected." {
+        file "decode.go" {
+            in fn mapping { replace { out.SetMapIndex(k, e) } => { d.setMapIndex(n.children[i+1], out, k, e) } }
+        }
+    }
+    step "Keys that go into the `,inline` map of a struct use the same check. Without a `<<` merge between them, a repeated key there is now an error in strict mode." {
+        file "decode.go" {
+            in fn mappingStruct { replace { inlineMap.SetMapIndex(name, value) } => { d.setMapIndex(n.children[i+1], inlineMap, name, value) } }
+        }
+    }
+}
+
+step "Strict mode now reports a struct field that one mapping sets twice, also a field of an inlined struct. Before, the later value won without an error." {
+    step "Each field of a struct gets an `Id`, its position in `FieldsList`. A field from an inlined struct gets its position in the outer list." {
+        file "yaml.go" {
+            in struct fieldInfo { add { Id int } }
+            in fn getStructInfo {
+                add { finfo.Id = len(fieldsList) }
+                add { info.Id = len(fieldsList) }
+            }
+        }
+    }
+    step "In strict mode, `mappingStruct` marks each field that it sets, by `Id`. A repeated field gives `line N: field F already set in type T`. The decoder skips the repeated value, so the first value stays. A `<<` merge has its own marks, so an override of a merged field is no error." {
+        file "decode.go" {
+            in fn mappingStruct {
+                add { var doneFields []bool }
+                add { if d.strict { doneFields = … } }
+                add { if d.strict { if doneFields[info.Id] { … } … } }
+            }
+        }
+    }
+}
+
+step "The error for an unknown field now says `not found in type T` instead of `not found in struct T`. Code that matches the old text must change." {
+    file "decode.go" {
+        in fn mappingStruct { replace { "line %d: field %s not found in struct %s" } => { "line %d: field %s not found in type %s" } }
+    }
+}
+
+step "`getStructInfo` now builds `structInfo` with field names instead of by position. The three values stay the same." {
+    file "yaml.go" {
+        in fn getStructInfo {
+            replace { &structInfo{fieldsMap, fieldsList, inlineMap} } => { &structInfo{FieldsMap: fieldsMap, FieldsList: fieldsList, InlineMap: inlineMap,} }
+        }
+    }
+}
+
+step "The doc comments say that strict mode also rejects duplicate keys. The comment of `SetStrict` now points to `UnmarshalStrict`." {
+    file "yaml.go" {
+        text "in the data that do not have corresponding struct members will result in\nan error." => "in the data that do not have corresponding struct members, or mapping\nkeys that are duplicates, will result in\nan error."
+        text "decoding items in the data. By default" => "decoding items in the data (see UnmarshalStrict). By default"
+    }
+}
+
+step "`TestUnmarshalStrict` is now a table of six inputs that strict mode must reject." {
+    step "The rows cover an unknown field, a repeated struct field, two repeats through inlined structs, a repeated `,inline` map key, and a repeated map key. No row covers a `<<` merge or a map that already has entries." {
+        file "decode_test.go" { add var unmarshalStrictTests }
+    }
+    step "For each row, `Unmarshal` must succeed with the expected value, where the last duplicate wins. `UnmarshalStrict` must then fail with the expected message. The test no longer checks that `UnmarshalStrict` accepts a valid input." {
+        file "decode_test.go" { replace fn TestUnmarshalStrict }
+    }
+}
+
+step "Travis CI now also tests with Go 1.7, 1.8, and 1.9." {
+    file ".travis.yml" changed {
+        insert "    - 1.7\n    - 1.8\n    - 1.9\n" after "    - 1.6\n"
+    }
+}

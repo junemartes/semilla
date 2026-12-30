@@ -1,0 +1,162 @@
+step "The JZlib wrapper now lets a caller choose the deflate memory level. Before, it always used `JZlib.DEF_MEM_LEVEL` (8)." {
+    file "src/main/java/org/jboss/netty/util/internal/jzlib/Deflate.java" {
+        step "`Deflate.deflateInit` takes a new `memLevel` argument and passes it to `deflateInit2`." {
+            in fn deflateInit {
+                add { int memLevel } after { int bits }
+                replace { JZlib.DEF_MEM_LEVEL } => { memLevel }
+            }
+        }
+    }
+    file "src/main/java/org/jboss/netty/util/internal/jzlib/ZStream.java" {
+        step "The public `ZStream.deflateInit` with a raw `Enum` wrapper type now also takes `memLevel` and gives it to `Deflate`. A new overload keeps the three-argument signature, now typed `Enum<?>`, and passes `JZlib.DEF_MEM_LEVEL`." {
+            replace { public int deflateInit(int level, int bits, @SuppressWarnings("rawtypes") Enum wrapperType) { $..b } } => { public int deflateInit(int level, int bits, int memLevel, @SuppressWarnings("rawtypes") Enum wrapperType) { $..b } } {
+                replace { dstate.deflateInit(this, level, bits, (WrapperType) wrapperType) } => { dstate.deflateInit(this, level, bits, memLevel, (WrapperType) wrapperType) }
+            }
+            add { public int deflateInit(int level, int bits, Enum<?> wrapperType) { return deflateInit(level, bits, JZlib.DEF_MEM_LEVEL, wrapperType); } } unlike fn deflateInit: "a new three-argument overload that takes the old signature of the changed method; the similar deflateInit(level, wrapperType) stays"
+        }
+    }
+}
+step "`ZlibEncoder` lets a caller set `windowBits` and `memLevel`, so a caller can reduce the memory of each compressor. The existing constructor signatures still use 15 and 8, so their behavior stays the same. The output buffer size in `encode` does not change, so small values can truncate incompressible data." {
+    file "src/main/java/org/jboss/netty/handler/codec/compression/ZlibEncoder.java" {
+        step "The `(wrapper, compressionLevel)` constructor becomes the public `(wrapper, compressionLevel, windowBits, memLevel)` constructor, with docs for the new parameters. It throws `IllegalArgumentException` when `windowBits` is not 9-15 or `memLevel` is not 1-9." {
+            replace {
+                /**
+                 * Creates a new zlib encoder with the specified {@code compressionLevel}
+                 * and the specified wrapper.
+                 * @param compressionLevel
+                 *        {@code 1} yields the fastest compression and {@code 9} yields the
+                 *        best compression.  {@code 0} means no compression.  The default
+                 *        compression level is {@code 6}.
+                 *
+                 * @throws CompressionException if failed to initialize zlib
+                 */
+                public ZlibEncoder(ZlibWrapper wrapper, int compressionLevel) { $..b } } => {
+                /**
+                 * Creates a new zlib encoder with the specified {@code compressionLevel},
+                 * the specified {@code windowBits}, the specified {@code memLevel}, and
+                 * the specified wrapper.
+                 *
+                 * @param compressionLevel
+                 *        {@code 1} yields the fastest compression and {@code 9} yields the
+                 *        best compression.  {@code 0} means no compression.  The default
+                 *        compression level is {@code 6}.
+                 * @param windowBits
+                 *        The base two logarithm of the size of the history buffer.  The
+                 *        value should be in the range {@code 9} to {@code 15} inclusive.
+                 *        Larger values result in better compression at the expense of
+                 *        memory usage.  The default value is {@code 15}.
+                 * @param memLevel
+                 *        How much memory should be allocated for the internal compression
+                 *        state.  {@code 1} uses minimum memory and {@code 9} uses maximum
+                 *        memory.  Larger values result in better and faster compression
+                 *        at the expense of memory usage.  The default value is {@code 8}
+                 *
+                 * @throws CompressionException if failed to initialize zlib
+                 */
+                public ZlibEncoder(ZlibWrapper wrapper, int compressionLevel, int windowBits, int memLevel) { $..b } } {
+                replace { if (wrapper == null) { $..w } } => { if (windowBits < 9 || windowBits > 15) {
+                    throw new IllegalArgumentException(
+                            "windowBits: " + windowBits + " (expected: 9-15)");
+                }
+                if (memLevel < 1 || memLevel > 9) {
+                    throw new IllegalArgumentException(
+                            "memLevel: " + memLevel + " (expected: 1-9)");
+                }
+                if (wrapper == null) { $..w } }
+                replace { z.deflateInit(compressionLevel, ZlibUtil.convertWrapperType(wrapper)) } => { z.deflateInit(compressionLevel, windowBits, memLevel, ZlibUtil.convertWrapperType(wrapper)) }
+            }
+        }
+        step "A new `(wrapper, compressionLevel)` constructor keeps the old signature and calls the four-argument one with 15 and 8." {
+            add { public ZlibEncoder(ZlibWrapper wrapper, int compressionLevel) { this(wrapper, compressionLevel, 15, 8); } } before { public ZlibEncoder(ZlibWrapper wrapper, int compressionLevel) { … } }
+        }
+        step "The `(compressionLevel, dictionary)` constructor becomes the public `(compressionLevel, windowBits, memLevel, dictionary)` constructor. It applies the same range checks and still uses the ZLIB format." {
+            replace { public ZlibEncoder(int compressionLevel, byte[] dictionary) { $..c } } => { public ZlibEncoder(int compressionLevel, int windowBits, int memLevel, byte[] dictionary) { $..c } } {
+                replace { if (dictionary == null) { $..d } } => { if (windowBits < 9 || windowBits > 15) {
+                    throw new IllegalArgumentException(
+                            "windowBits: " + windowBits + " (expected: 9-15)");
+                }
+                if (memLevel < 1 || memLevel > 9) {
+                    throw new IllegalArgumentException(
+                            "memLevel: " + memLevel + " (expected: 1-9)");
+                }
+                if (dictionary == null) { $..d } }
+                replace { z.deflateInit(compressionLevel, JZlib.W_ZLIB) } => { z.deflateInit(compressionLevel, windowBits, memLevel, JZlib.W_ZLIB) }
+            }
+        }
+        step "The doc of the four-argument dictionary constructor now describes `windowBits` and `memLevel`, with their ranges and defaults." {
+            text "{@code compressionLevel}\nand the specified preset" => "{@code compressionLevel},\nthe specified {@code windowBits}, the specified {@code memLevel},\nand the specified preset"
+            text "the preset dictionary.\n\n@param compressionLevel" => "the preset dictionary.\n     * \n@param compressionLevel"
+            text "{@code 6}.\n@param dictionary" => "{@code 6}.\n     * @param windowBits\n     *        The base two logarithm of the size of the history buffer.  The\n     *        value should be in the range {@code 9} to {@code 15} inclusive.\n     *        Larger values result in better compression at the expense of\n     *        memory usage.  The default value is {@code 15}.\n     * @param memLevel\n     *        How much memory should be allocated for the internal compression\n     *        state.  {@code 1} uses minimum memory and {@code 9} uses maximum\n     *        memory.  Larger values result in better and faster compression\n     *        at the expense of memory usage.  The default value is {@code 8}\n     * @param dictionary"
+        }
+        step "A new `(compressionLevel, dictionary)` constructor keeps the old signature and calls the four-argument one with 15 and 8." {
+            add { public ZlibEncoder(int compressionLevel, byte[] dictionary) { this(compressionLevel, 15, 8, dictionary); } } before { public ZlibEncoder(int compressionLevel, byte[] dictionary) { … } }
+        }
+        step "The docs of the older constructor signatures now name the default window bits (15) and memory level (8)." {
+            text "({@code 6})\n" => "({@code 6}),\ndefault window bits ({@code 15}), default memory level ({@code 8}),\n"
+            text "{@code compressionLevel}\nand the default" => "{@code compressionLevel},\ndefault window bits ({@code 15}), default memory level ({@code 8}),\nand the default"
+        }
+    }
+}
+step "`HttpContentCompressor` lets a caller set `windowBits` and `memLevel`, to control the compression memory that issue #163 reports as too high. The defaults stay 15 and 8, so memory use drops only when a caller passes smaller values." {
+    file "src/main/java/org/jboss/netty/handler/codec/http/HttpContentCompressor.java" {
+        step "The handler stores `windowBits` and `memLevel` in two new final fields." {
+            in class HttpContentCompressor {
+                add field windowBits
+                add field memLevel
+            }
+        }
+        step "The `(compressionLevel)` constructor becomes the public `(compressionLevel, windowBits, memLevel)` constructor, with docs for all three. It throws `IllegalArgumentException` at construction when `windowBits` is not 9-15 or `memLevel` is not 1-9." {
+            replace {
+                /**
+                 * Creates a new handler with the specified compression level.
+                 *
+                 * @param compressionLevel
+                 *        {@code 1} yields the fastest compression and {@code 9} yields the
+                 *        best compression.  {@code 0} means no compression.  The default
+                 *        compression level is {@code 6}.
+                 */
+                public HttpContentCompressor(int compressionLevel) { $..d } } => {
+                /**
+                 * Creates a new handler with the specified compression level, window size,
+                 * and memory level..
+                 *
+                 * @param compressionLevel
+                 *        {@code 1} yields the fastest compression and {@code 9} yields the
+                 *        best compression.  {@code 0} means no compression.  The default
+                 *        compression level is {@code 6}.
+                 * @param windowBits
+                 *        The base two logarithm of the size of the history buffer.  The
+                 *        value should be in the range {@code 9} to {@code 15} inclusive.
+                 *        Larger values result in better compression at the expense of
+                 *        memory usage.  The default value is {@code 15}.
+                 * @param memLevel
+                 *        How much memory should be allocated for the internal compression
+                 *        state.  {@code 1} uses minimum memory and {@code 9} uses maximum
+                 *        memory.  Larger values result in better and faster compression
+                 *        at the expense of memory usage.  The default value is {@code 8}
+                 */
+                public HttpContentCompressor(int compressionLevel, int windowBits, int memLevel) { $..d } } {
+                replace { this.compressionLevel = compressionLevel; } => { if (windowBits < 9 || windowBits > 15) {
+                    throw new IllegalArgumentException(
+                            "windowBits: " + windowBits + " (expected: 9-15)");
+                }
+                if (memLevel < 1 || memLevel > 9) {
+                    throw new IllegalArgumentException(
+                            "memLevel: " + memLevel + " (expected: 1-9)");
+                }
+                this.compressionLevel = compressionLevel;
+                this.windowBits = windowBits;
+                this.memLevel = memLevel; }
+            }
+        }
+        step "A new `(compressionLevel)` constructor keeps the old signature and calls the three-argument one with 15 and 8. Its doc names these defaults." {
+            add { public HttpContentCompressor(int compressionLevel) { this(compressionLevel, 15, 8); } } before { public HttpContentCompressor(int compressionLevel) { … } }
+        }
+        step "Each `ZlibEncoder` that the handler creates now gets the stored `windowBits` and `memLevel`." {
+            replace { new ZlibEncoder(wrapper, compressionLevel) } => { new ZlibEncoder(wrapper, compressionLevel, windowBits, memLevel) }
+        }
+        step "The doc of the no-argument constructor now names the default window size (15) and memory level (8)." {
+            text "level (<tt>6</tt>)." => "level (<tt>6</tt>),\ndefault window size (<tt>15</tt>) and default memory level (<tt>8</tt>)."
+        }
+    }
+}

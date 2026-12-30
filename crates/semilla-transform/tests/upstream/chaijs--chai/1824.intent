@@ -1,0 +1,187 @@
+step "`addLengthGuard` now returns `fn` unchanged also when `Object.getOwnPropertyDescriptor` gave no descriptor for the `length` of a function. Before, this case threw a `TypeError`." {
+    file "lib/chai/utils/addLengthGuard.js" {
+        in fn addLengthGuard { replace { fnLengthDesc.configurable } => { fnLengthDesc?.configurable } }
+    }
+}
+
+step "`getOwnEnumerablePropertySymbols` now drops a symbol for which `Object.getOwnPropertyDescriptor` returns `undefined`. Before, such a symbol made the filter throw a `TypeError`." {
+    file "lib/chai/utils/getOwnEnumerablePropertySymbols.js" {
+        replace { $descriptor.enumerable } => { $descriptor?.enumerable }
+        doc fn getOwnEnumerablePropertySymbols
+    }
+}
+
+step "`getOperator` now converts values to strings explicitly, and its doc declares the result as `string | undefined`." {
+    step "A truthy `operator` flag is returned as `String(operator)`. Before, a flag value that was not a string was returned as it was." {
+        file "lib/chai/utils/getOperator.js" {
+            in fn getOperator { replace { return operator; } => { return String(operator); } }
+        }
+    }
+    step "The `have` and `not` tests now read `msgString`, which is `String(msg)` made one time. A `msg` that is a symbol no longer throws a `TypeError` in these tests." {
+        file "lib/chai/utils/getOperator.js" {
+            in fn getOperator {
+                add { const msgString = String(msg); } before { if (/\shave\s/.test(msg)) { … } }
+                rewrite { $r.test(msg) } => { $r.test(msgString) }
+            }
+        }
+    }
+    step "The doc types `args` as an array and gives the new result type." {
+        file "lib/chai/utils/getOperator.js" { doc fn getOperator }
+    }
+}
+
+step "`transferFlags` renames its first parameter from `assertion` to `source` and types it as any `object`, not only an `Assertion`. The text of the doc above the parameters still calls it `assertion`. The function does the same work as before." {
+    file "lib/chai/utils/transferFlags.js" {
+        in fn transferFlags {
+            rename local assertion => source
+            rename local assertionWithFlags => sourceWithFlags
+        }
+        doc fn transferFlags
+    }
+}
+
+step "The JSDoc of `flag` now gives the type checker the value type of known flags. The code of `flag` does not change. A new private typedef `FlagMap` maps `ssfi` to `Function`, `message` to `string`, `object` to `unknown` and `negate` to `boolean`. Two new `@overload` blocks type the getter and the setter. For a key of `FlagMap`, the getter returns that type or `undefined`, and the setter takes that type. For other keys, the type is `unknown`. The doc of the implementation limits `obj.__flags` with `Partial<FlagMap>`, marks `value` as optional with `unknown=` and gives `unknown` as the result." {
+    file "lib/chai/utils/flag.js" {
+        replace {
+/**
+ * ### .flag(object, key, [value])
+ *
+ * Get or set a flag value on an object. If a
+ * value is provided it will be set, else it will
+ * return the currently set value or `undefined` if
+ * the value is not set.
+ *
+ *     utils.flag(this, 'foo', 'bar'); // setter
+ *     utils.flag(this, 'foo'); // getter, returns `bar`
+ *
+ * @template {{__flags?: Record<PropertyKey, unknown>}} T
+ * @param {T} obj object constructed Assertion
+ * @param {string} key
+ * @param {unknown} [value]
+ * @namespace Utils
+ * @name flag
+ * @returns {unknown | undefined}
+ * @private
+ */
+export function flag(obj, key, value) { $..body } } => {
+/**
+ * Known flag names mapped to the value type they always hold.
+ *
+ * @typedef {{
+ *   ssfi: Function,
+ *   message: string,
+ *   object: unknown,
+ *   negate: boolean,
+ * }} FlagMap
+ * @private
+ */
+
+/**
+ * @template {{__flags?: Partial<FlagMap> & Record<PropertyKey, unknown>}} T
+ * @template {string} K
+ * @overload
+ * @param {T} obj object constructed Assertion
+ * @param {K} key
+ * @returns {K extends keyof FlagMap ? FlagMap[K] | undefined : unknown} the flag value
+ */
+
+/**
+ * @template {{__flags?: Partial<FlagMap> & Record<PropertyKey, unknown>}} T
+ * @template {string} K
+ * @overload
+ * @param {T} obj object constructed Assertion
+ * @param {K} key
+ * @param {K extends keyof FlagMap ? FlagMap[K] : unknown} value
+ * @returns {void}
+ */
+
+/**
+ * ### .flag(object, key, [value])
+ *
+ * Get or set a flag value on an object. If a
+ * value is provided it will be set, else it will
+ * return the currently set value or `undefined` if
+ * the value is not set.
+ *
+ *     utils.flag(this, 'foo', 'bar'); // setter
+ *     utils.flag(this, 'foo'); // getter, returns `bar`
+ *
+ * @template {{__flags?: Partial<FlagMap> & Record<PropertyKey, unknown>}} T
+ * @param {T} obj object constructed Assertion
+ * @param {string} key
+ * @param {unknown=} value
+ * @namespace Utils
+ * @name flag
+ * @returns {unknown}
+ * @private
+ */
+export function flag(obj, key, value) { $..body }
+        }
+    }
+}
+
+step "`addMethod` gets types for its target: the doc types `ctx` with a template type `T`, `methodWrapper` declares `this` as `T`, and a cast types `ctx` at the assignment. The assigned property and the value do not change." {
+    file "lib/chai/utils/addMethod.js" {
+        in fn addMethod {
+            add comment "/**\n * @this {T}\n */" before { let methodWrapper = …; }
+            replace { ctx[name] } => { /** @type {Record<PropertyKey, unknown>} */ (ctx)[name] }
+        }
+        doc fn addMethod
+    }
+}
+
+step "Type annotations in `expectTypes` and `getOwnEnumerableProperties` and more exact JSDoc types in other utilities do not change the behavior at run time." {
+    step "`expectTypes` casts the `ssfi` flag to `Function` and the `object` flag to `object`. Its doc types `obj` as `object` and `types` as `string[]`." {
+        file "lib/chai/utils/expectTypes.js" {
+            in fn expectTypes {
+                replace { let ssfi = $value; } => { let ssfi = /** @type {Function} */ ($value); }
+                replace { obj = $value } => { obj = /** @type {object} */ ($value) }
+            }
+            doc fn expectTypes
+        }
+    }
+    step "`getOwnEnumerableProperties` casts the result of `Object.keys` to `PropertyKey[]`, so that the symbols can follow. Its doc now gives `PropertyKey[]` as the result." {
+        file "lib/chai/utils/getOwnEnumerableProperties.js" {
+            in fn getOwnEnumerableProperties { replace { Object.keys(obj) } => { /** @type {PropertyKey[]} */ (Object.keys(obj)) } }
+            doc fn getOwnEnumerableProperties
+        }
+    }
+    step "The docs of `getActual` and `getProperties` name exact types: `Assertion` and `unknown[]` for the parameters of `getActual`, `string[]` for the result of `getProperties`, and `string` for the parameter of its inner `addProperty`." {
+        file "lib/chai/utils/getActual.js" {
+            replace {
+/**
+ * ### .getActual(object, [actual])
+ *
+ * Returns the `actual` value for an Assertion.
+ *
+ * @param {object} obj object (constructed Assertion)
+ * @param {unknown} args chai.Assertion.prototype.assert arguments
+ * @returns {unknown}
+ * @namespace Utils
+ * @name getActual
+ */
+export function getActual(obj, args) { $..body } } => {
+/**
+ * @typedef {import("../assertion.js").Assertion} Assertion
+ */
+
+/**
+ * ### .getActual(object, [actual])
+ *
+ * Returns the `actual` value for an Assertion.
+ *
+ * @param {Assertion} obj object (constructed Assertion)
+ * @param {unknown[]} args chai.Assertion.prototype.assert arguments
+ * @returns {unknown}
+ * @namespace Utils
+ * @name getActual
+ */
+export function getActual(obj, args) { $..body }
+            }
+        }
+        file "lib/chai/utils/getProperties.js" {
+            doc fn getProperties
+            doc fn addProperty
+        }
+    }
+}

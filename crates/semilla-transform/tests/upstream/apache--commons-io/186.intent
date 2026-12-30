@@ -1,0 +1,90 @@
+step "`PathUtils.setReadOnly` tries the POSIX permissions when the DOS attribute view exists but fails. Before, an `IOException` from the DOS view went directly to the caller. The fallback ignores the `readOnly` argument, as before: it always removes the three write permissions." {
+    file "src/main/java/org/apache/commons/io/file/PathUtils.java" {
+        step "An `IOException` from the DOS view goes into `causeList`, and the method continues with the POSIX view. A successful DOS call still returns `path` at once. When the DOS call fails for `setReadOnly(path, false)`, the fallback can now remove write access and return normally." {
+            in fn setReadOnly {
+                add { final List<Exception> causeList = new ArrayList<>(2); }
+                wrap { fileAttributeView.setReadOnly(readOnly); return path; } => {
+                    try {
+                        …
+                    } catch (IOException e) {
+                        //ignore for now, retry with PosixFileAttributeView
+                        causeList.add(e);
+                    }
+                }
+            }
+            add { import java.util.ArrayList; }
+        }
+        step "An `IOException` from `Files.setPosixFilePermissions` also goes into `causeList`. If no call succeeds and the list has an entry, the method throws an `IOExceptionList`, with a DOS failure before a POSIX failure. A POSIX failure alone is now wrapped too; before, the caller got the original exception. `readAttributes()` stays outside the `try`, so its exception goes to the caller without an earlier DOS failure." {
+            in fn setReadOnly {
+                wrap { return Files.setPosixFilePermissions(path, permissions); } => {
+                    try {
+                        …
+                    } catch (IOException e) {
+                        causeList.add(e);
+                    }
+                }
+                add { if (!causeList.isEmpty()) { throw new IOExceptionList(causeList); } }
+            }
+            add { import org.apache.commons.io.IOExceptionList; }
+        }
+    }
+}
+
+step "`FileUtils.delete` calls `java.nio.file.Files.delete` instead of `File.delete()`. A failure now gives a specific exception, for example `NoSuchFileException`, not a plain `IOException` with the text `Unable to delete <file>`. On Windows, a read-only file can now cause a failure where `File.delete()` on older JDKs removed it. `deleteDirectory` and `FileDeleteStrategy.doDelete` call this method, so their callers can see the new exceptions." {
+    file "src/main/java/org/apache/commons/io/FileUtils.java" {
+        in fn delete {
+            replace { if (!file.delete()) { throw new IOException("Unable to delete " + file); } } => { java.nio.file.Files.delete(file.toPath()); }
+        }
+    }
+}
+
+step "New tests check `FileUtils.deleteDirectory` on Windows and on other systems. No new test calls `PathUtils.setReadOnly` directly or makes its DOS view fail." {
+    step "The abstract class `FileUtilsDeleteDirectoryBaseTestCase` holds seven shared tests. Two tests delete an empty directory and a directory with a regular and a hidden file. Five tests check that `deleteDirectory` removes a symbolic link but keeps the target of the link. Two of these five make the links with `Files.createSymbolicLink`, and three call the abstract method `setupSymlink`." {
+        add file "src/test/java/org/apache/commons/io/FileUtilsDeleteDirectoryBaseTestCase.java"
+    }
+    step "`FileUtilsDeleteDirectoryLinuxTestCase` runs the shared tests on each system except Windows and makes links with `ln -s`. With mode 0 on the directory, `deleteDirectory` must fail with `Unknown I/O error listing contents of directory`. With mode 500, it must throw an `IOExceptionList` whose first cause says `Cannot delete file`. These two tests are skipped when `chmod` fails." {
+        add file "src/test/java/org/apache/commons/io/FileUtilsDeleteDirectoryLinuxTestCase.java"
+        step "The two failure tests are copies from `FileUtilsCleanDirectoryTestCase`. They restrict a new directory `nested` and call `deleteDirectory` on it, where the originals clean `top`. After the check they restore mode 755, delete `nested`, and check that `top` is empty." {
+            step "`testThrowsOnNullList` expects the same message as the original, now with the path of `nested`." {
+                copy fn testThrowsOnNullList in class FileUtilsCleanDirectoryTestCase in file "src/test/java/org/apache/commons/io/FileUtilsCleanDirectoryTestCase.java" to testThrowsOnNullList in class FileUtilsDeleteDirectoryLinuxTestCase in file "src/test/java/org/apache/commons/io/FileUtilsDeleteDirectoryLinuxTestCase.java" {
+                    remove { @DisabledOnOs(OS.WINDOWS) }
+                    add { final File nested = new File(top, "nested"); assertTrue(nested.mkdirs()); } before { assumeTrue(…); }
+                    rewrite { top } => { nested }
+                    replace { cleanDirectory } => { deleteDirectory }
+                    replace { finally { $restore } } => { finally {
+                        $restore
+                        FileUtils.deleteDirectory(nested);
+                    } }
+                    add { assertEquals(0, top.list().length); } after { try { … } catch (final IOException e) { … } finally { … } }
+                }
+            }
+            step "`testThrowsOnCannotDeleteFile` puts the file `restricted` into `nested` and expects the same first cause as the original." {
+                copy fn testThrowsOnCannotDeleteFile in class FileUtilsCleanDirectoryTestCase in file "src/test/java/org/apache/commons/io/FileUtilsCleanDirectoryTestCase.java" to testThrowsOnCannotDeleteFile in class FileUtilsDeleteDirectoryLinuxTestCase in file "src/test/java/org/apache/commons/io/FileUtilsDeleteDirectoryLinuxTestCase.java" {
+                    remove { @DisabledOnOs(OS.WINDOWS) }
+                    add { final File nested = new File(top, "nested"); assertTrue(nested.mkdirs()); } before { final File file = …; }
+                    rewrite { top } => { nested }
+                    text "cleanDirectory calls" => "deleteDirectory calls"
+                    replace { cleanDirectory } => { deleteDirectory }
+                    replace { finally { $restore } } => { finally {
+                        $restore
+                        FileUtils.deleteDirectory(nested);
+                    } }
+                    add { assertEquals(0, top.list().length); } after { try { … } catch (final IOException e) { … } finally { … } }
+                }
+            }
+        }
+        step "The helper `chmod` is an unchanged copy from `FileUtilsCleanDirectoryTestCase`. It returns `false` when the command cannot start or exits with an error." {
+            copy fn chmod in class FileUtilsCleanDirectoryTestCase in file "src/test/java/org/apache/commons/io/FileUtilsCleanDirectoryTestCase.java" to chmod in class FileUtilsDeleteDirectoryLinuxTestCase in file "src/test/java/org/apache/commons/io/FileUtilsDeleteDirectoryLinuxTestCase.java"
+        }
+        step "The helper `setupSymlink` is a copy from `FileUtilsCleanSymlinksTestCase`. It now overrides the abstract method, so it is `protected`. Its parameters are no longer `final`." {
+            copy fn setupSymlink in class FileUtilsCleanSymlinksTestCase in file "src/test/java/org/apache/commons/io/FileUtilsCleanSymlinksTestCase.java" to setupSymlink in class FileUtilsDeleteDirectoryLinuxTestCase in file "src/test/java/org/apache/commons/io/FileUtilsDeleteDirectoryLinuxTestCase.java" {
+                replace { private } => { @Override protected }
+                replace { final File res } => { File res }
+                replace { final File link } => { File link }
+            }
+        }
+    }
+    step "`FileUtilsDeleteDirectoryWinTestCase` runs the shared tests only on Windows. It makes links with `cmd /C mklink`, and it adds `/D` when the target is a directory." {
+        add file "src/test/java/org/apache/commons/io/FileUtilsDeleteDirectoryWinTestCase.java"
+    }
+}

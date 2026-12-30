@@ -1,0 +1,11 @@
+step "`Style` now has `GetBorderTopSize`, so the top side uses the `Size` suffix like the other three sides. `GetBorderTopWidth` stays as a deprecated wrapper and returns the same value." {
+    file "get.go" {
+        step "The old function takes the name `GetBorderTopSize`, and its doc comment uses that name. Its body does not change: it returns 0 when the top border is off, else the top size of the border style." {
+            rename fn GetBorderTopWidth => GetBorderTopSize
+            doc fn GetBorderTopWidth
+        }
+        step "A new `GetBorderTopWidth` keeps the old public name for existing callers. It only returns the result of `GetBorderTopSize`. Its doc comment marks it as deprecated." {
+            add fn GetBorderTopWidth
+        }
+    }
+}

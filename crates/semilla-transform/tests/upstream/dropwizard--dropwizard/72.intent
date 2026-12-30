@@ -1,0 +1,109 @@
+step "The client gets a separate connect timeout. Before, `timeout` set both the socket timeout and the connect timeout. Now `timeout` no longer sets the connect timeout." {
+    step "`HttpClientConfiguration` gets the `connectionTimeout` setting with a default of 500 ms. A null value fails validation. `JerseyClientConfiguration` extends this class, so it gets the setting too." {
+        file "dropwizard-client/src/main/java/com/yammer/dropwizard/client/HttpClientConfiguration.java" {
+            add { @NotNull private Duration connectionTimeout = Duration.milliseconds(500); }
+            add fn getConnectionTimeout
+            add fn setConnectionTimeout
+        }
+    }
+    step "The factory takes the connect timeout from `connectionTimeout`. A configuration that changes only `timeout` now connects with the 500 ms default." {
+        file "dropwizard-client/src/main/java/com/yammer/dropwizard/client/HttpClientFactory.java" {
+            replace { params.setParameter(AllClientPNames.CONNECTION_TIMEOUT, timeout); } => {
+                final Integer connectionTimeout = (int) configuration.getConnectionTimeout().toMilliseconds();
+                params.setParameter(AllClientPNames.CONNECTION_TIMEOUT, connectionTimeout);
+            }
+        }
+    }
+}
+
+step "`build()` moves the parameter setup to the new `createHttpParams()` method. The method is `protected`, so a subclass can override it. The `configuration` field stays `private`." {
+    file "dropwizard-client/src/main/java/com/yammer/dropwizard/client/HttpClientFactory.java" {
+        move { final BasicHttpParams params = new BasicHttpParams(); … params.setParameter(AllClientPNames.STALE_CONNECTION_CHECK, Boolean.FALSE); }
+            => { final BasicHttpParams params = createHttpParams(); }
+            to fn createHttpParams {
+                replace { final BasicHttpParams params = new BasicHttpParams(); } => { BasicHttpParams params = new BasicHttpParams(); }
+                add { return params; }
+            }
+    }
+}
+
+step "`build()` moves the connection manager setup to the new `createConnectionManager(registry)` method. The method is `protected`, so a subclass can override it. `build()` passes it the default scheme registry, as before." {
+    step "The new method takes the registry as a parameter and returns the manager. It puts the time-to-live in a local variable." {
+        file "dropwizard-client/src/main/java/com/yammer/dropwizard/client/HttpClientFactory.java" {
+            move { final InstrumentedClientConnManager manager = new InstrumentedClientConnManager(…); … manager.setMaxTotal(configuration.getMaxConnections()); }
+                => { final InstrumentedClientConnManager manager = createConnectionManager(SchemeRegistryFactory.createDefault()); }
+                to fn createConnectionManager {
+                    replace {
+                        final InstrumentedClientConnManager manager = new InstrumentedClientConnManager(
+                            SchemeRegistryFactory.createDefault(),
+                            $ttl,
+                            TimeUnit.MILLISECONDS
+                        );
+                    } => {
+                        long ttl = $ttl;
+                        InstrumentedClientConnManager manager = new InstrumentedClientConnManager(registry, ttl, TimeUnit.MILLISECONDS);
+                    }
+                    add { return manager; }
+                }
+        }
+    }
+    step "The file imports `SchemeRegistry` for the parameter type." {
+        file "dropwizard-client/src/main/java/com/yammer/dropwizard/client/HttpClientFactory.java" {
+            add { import org.apache.http.conn.scheme.SchemeRegistry; }
+        }
+    }
+}
+
+step "The per-route connection limit gets its own setting. Before, `maxConnections` set both the per-route limit and the total limit." {
+    step "`HttpClientConfiguration` gets `maxConnectionsPerRoute` with a default of 1024. A value below 1 fails validation." {
+        file "dropwizard-client/src/main/java/com/yammer/dropwizard/client/HttpClientConfiguration.java" {
+            add { @Max(Integer.MAX_VALUE) @Min(1) private int maxConnectionsPerRoute = 1024; }
+            add fn getMaxConnectionsPerRoute
+            add fn setMaxConnectionsPerRoute
+        }
+    }
+    step "The connection manager takes its per-route limit from `maxConnectionsPerRoute`. A `maxConnections` above 1024 no longer raises the per-route limit with it." {
+        file "dropwizard-client/src/main/java/com/yammer/dropwizard/client/HttpClientFactory.java" {
+            in stmt { manager.setDefaultMaxPerRoute } {
+                replace { getMaxConnections } => { getMaxConnectionsPerRoute }
+            }
+        }
+    }
+}
+
+step "The new `keepAlive` setting controls connection reuse. Its default is 0, which disables reuse. Before, the factory set no reuse strategy. So a default client no longer uses the HTTP library's default strategy." {
+    step "`HttpClientConfiguration` gets `keepAlive` with a default of 0 ms. A null value fails validation." {
+        file "dropwizard-client/src/main/java/com/yammer/dropwizard/client/HttpClientConfiguration.java" {
+            add { @NotNull private Duration keepAlive = Duration.milliseconds(0l); }
+            add fn getKeepAlive
+            add fn setKeepAlive
+        }
+    }
+    step "`build()` now passes the new client to `setStrategiesForClient` before it returns the client." {
+        file "dropwizard-client/src/main/java/com/yammer/dropwizard/client/HttpClientFactory.java" {
+            in fn build {
+                replace { return $client; } => {
+                    InstrumentedHttpClient client = $client;
+                    setStrategiesForClient(client);
+                    return client;
+                }
+            }
+        }
+    }
+    step "With `keepAlive` at 0 ms, the client never reuses a connection. Otherwise it uses the default reuse strategy. A keep-alive time from the response's `Keep-Alive` header wins, also when it is longer than `keepAlive`. Without such a time, the client uses `keepAlive`." {
+        step "The new `private` method sets these strategies, so a subclass cannot override it." {
+            file "dropwizard-client/src/main/java/com/yammer/dropwizard/client/HttpClientFactory.java" {
+                add fn setStrategiesForClient
+            }
+        }
+        step "The file imports the types that the method uses." {
+            file "dropwizard-client/src/main/java/com/yammer/dropwizard/client/HttpClientFactory.java" {
+                add { import org.apache.http.HttpResponse; }
+                add { import org.apache.http.impl.DefaultConnectionReuseStrategy; }
+                add { import org.apache.http.impl.NoConnectionReuseStrategy; }
+                add { import org.apache.http.impl.client.DefaultConnectionKeepAliveStrategy; }
+                add { import org.apache.http.protocol.HttpContext; }
+            }
+        }
+    }
+}

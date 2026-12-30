@@ -1,0 +1,101 @@
+step "CONTRIBUTING.md gets a Code Style section. It says the project prefers, but does not strictly enforce, the style in `.clang-format` and `.clang-tidy`. It also gives a `clang-tidy` command that reports on `argparse.hpp` with C++17." {
+    file "CONTRIBUTING.md" changed {
+        insert "\n## Code Style\n\nThis project prefers, but does not strictly enforce, a specific source code style. The style is described in `.clang-format` and `.clang-tidy`.\n\nTo generate a clang-tidy report:\n\n```bash\nclang-tidy --extra-arg=-std=c++17 --config-file=.clang-tidy include/argparse/argparse.hpp\n```\n" at end
+    }
+}
+
+step "The copyright years in the header comment of `argparse.hpp` now end in 2022 instead of 2021." {
+    file "include/argparse/argparse.hpp" {
+        text "2019-2021" => "2019-2022"
+    }
+}
+
+step "`argparse.hpp` drops two `else` branches that follow a `return`. The behavior of `consume` and `get` stays the same." {
+    step "In `Argument::consume`, the check for enough remaining arguments is now a separate `if`. The branch for a maximum of zero arguments still returns `start` before this check." {
+        file "include/argparse/argparse.hpp" {
+            in fn consume {
+                replace { if (num_args_max == 0) { $..a } else if ($c) { $..b } } => {
+                    if (num_args_max == 0) {
+                        $..a
+                    }
+                    if ($c) {
+                        $..b
+                    }
+                }
+            }
+        }
+    }
+    step "In `Argument::get`, the container case moves out of the `else` of the default value check. With no values and no default, a container type still returns an empty container if the argument does not accept optional-like values. Otherwise `get` still throws `std::logic_error`." {
+        file "include/argparse/argparse.hpp" {
+            in fn get {
+                replace {
+                    if (m_default_value.has_value()) { $..a } else {
+                        if constexpr (details::IsContainer<T>)
+                            if (!m_accepts_optional_like_value)
+                                $r:stmt
+                    }
+                } => {
+                    if (m_default_value.has_value()) {
+                        $..a
+                    }
+                    if constexpr (details::IsContainer<T>) {
+                        if (!m_accepts_optional_like_value) {
+                            $r
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "In `throw_nargs_range_validation_error`, the statement that writes the expected and provided counts now fits on one line. The error message stays the same." {
+    file "include/argparse/argparse.hpp" {
+        replace {
+            stream << " argument(s) expected. "
+                << m_values.size() << " provided.";
+        } => {
+            stream << " argument(s) expected. " << m_values.size() << " provided.";
+        }
+    }
+}
+
+step "Three `if` statements with a one-line body now have braces around that body. The behavior stays the same." {
+    step "In `consume`, the `void_action` overload braces the `resize` of `m_values`." {
+        file "include/argparse/argparse.hpp" {
+            in fn consume {
+                replace { if (!self.m_accepts_optional_like_value) $s:stmt } => {
+                    if (!self.m_accepts_optional_like_value) {
+                        $s
+                    }
+                }
+            }
+        }
+    }
+    step "The `NArgsRange` constructor braces the `throw` for a minimum that is larger than the maximum. Its initializer list also moves to its own line." {
+        file "include/argparse/argparse.hpp" {
+            replace {
+                NArgsRange(std::size_t minimum, std::size_t maximum) : m_min(minimum), m_max(maximum) {
+                    if (minimum > maximum)
+                        $s:stmt
+                }
+            } => {
+                NArgsRange(std::size_t minimum, std::size_t maximum)
+                    : m_min(minimum), m_max(maximum) {
+                    if (minimum > maximum) {
+                        $s
+                    }
+                }
+            }
+        }
+    }
+    step "`throw_nargs_range_validation_error` braces the output of the used argument name." {
+        file "include/argparse/argparse.hpp" {
+            replace { if (!m_used_name.empty()) $s:stmt } => {
+                if (!m_used_name.empty()) {
+                    $s
+                }
+            }
+        }
+    }
+}

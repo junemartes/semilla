@@ -1,0 +1,172 @@
+step "Add a test base class that starts one HTTP and one HTTPS dummy server for each test class. The fixture `server_scheme` selects the server that a test uses." {
+    file "dummyserver/testcase.py" {
+        step "`setup_class` starts both servers and stores `http_port` and `https_port`. The HTTPS server gets a new certificate for `localhost` and `127.0.0.1`, signed by the test CA. The other TLS settings come from `DEFAULT_CERTS`. `teardown_class` closes both servers and removes the temporary certificate files." {
+            add class DualHypercornDummyServerTestCase
+        }
+        step "Import the CA paths, `Path`, and `trustme` to issue this certificate." {
+            add { from pathlib import Path }
+            add { import trustme }
+            replace { from dummyserver.socketserver import DEFAULT_CERTS, HAS_IPV6, SocketServerThread } => { from dummyserver.socketserver import (DEFAULT_CA, DEFAULT_CA_KEY, DEFAULT_CERTS, HAS_IPV6, SocketServerThread,) }
+        }
+    }
+}
+
+step "Add shared fixtures that give each test a client for the selected server. They do not select HTTP/1.1 or HTTP/2. The pull request leaves that to a later change." {
+    step "`server_scheme` has class scope and the values `http` and `https`, so each test of a dual class runs two times by default. It sets `scheme`, `port`, `base_url`, and `base_url_alt` on the test class. `pool_factory` and `pool_manager_factory` build clients that trust the test CA for HTTPS. For HTTP they add no option." {
+        add file "test/with_dummyserver/conftest.py"
+    }
+    step "`reset_retry_state` clears the request counts of `/successful_retry`. The first request with a given `test-name` header then gets status 418 again." {
+        file "test/with_dummyserver/conftest.py" { add fn reset_retry_state }
+    }
+    step "`http_request` yields `urllib3.request` after it replaces the global `_DEFAULT_POOL` with a pool from `pool_manager_factory`. Thus the top-level function trusts the test CA in the HTTPS run. The replacement ends with the test." {
+        file "test/with_dummyserver/conftest.py" { add fn http_request }
+    }
+    step "Declare the types of the fixture values in the package file, which was empty. All three types accept any arguments and fix only the return type." {
+        file "test/with_dummyserver/__init__.py" {
+            add { from __future__ import annotations … RequestFunction = typing.Callable[..., BaseHTTPResponse] }
+        }
+    }
+}
+
+step "Run the connection pool, retry, and redirect tests over HTTP and HTTPS. Before, they used only HTTP." {
+    file "test/with_dummyserver/test_connectionpool.py" {
+        step "Six test classes now use the base class with two servers. `TestConnectionPoolTimeouts` keeps its socket server and stays HTTP only." {
+            rewrite { class $c(HypercornDummyServerTestCase): $..b } => { class $c(DualHypercornDummyServerTestCase): $..b }
+            replace { from dummyserver.testcase import HypercornDummyServerTestCase, SocketDummyServerTestCase } => { from dummyserver.testcase import (DualHypercornDummyServerTestCase, SocketDummyServerTestCase,) }
+        }
+        step "Each changed test takes the fixture `pool_factory` and creates its pool with it. The arguments of the pool stay the same. `test_http2_test_error` still creates an `HTTPConnectionPool` directly." {
+            step "Create the pools with the fixture." {
+                rewrite { HTTPConnectionPool($..a) } => { pool_factory($..a) } except in class TestConnectionPoolTimeouts, in fn test_http2_test_error
+                add { from . import PoolFactory }
+            }
+            step "Add the parameter to the tests that had only `self`." {
+                rewrite { def $f(self) -> None: $..b } => { def $f(self, pool_factory: PoolFactory) -> None: $..b } except in class TestConnectionPoolTimeouts
+            }
+            step "Add the parameter to the tests that also take other fixtures or parameters. In `test_no_decoding_with_redirect_when_preload_disabled` it comes last, because `mock.patch` passes its mock as the first positional argument." {
+                rewrite { def $f(self, $..p) -> None: $..b } => { def $f(self, pool_factory: PoolFactory, $..p) -> None: $..b } except in class TestConnectionPoolTimeouts, in fn test_http2_test_error, in fn test_no_decoding_with_redirect_when_preload_disabled, in fn test_read_retries_unsuccessful, in fn test_request_chunked_is_deprecated
+                in fn test_no_decoding_with_redirect_when_preload_disabled { add { pool_factory: PoolFactory } }
+            }
+        }
+        step "Five connection pool tests run only with the HTTP server, through a fixed `server_scheme` value." {
+            step "`test_http2_test_error` checks that plain HTTP raises `ValueError` when HTTP/2 is active." {
+                in fn test_http2_test_error { add { @pytest.mark.parametrize("server_scheme", ["http"], indirect=True) } }
+            }
+            step "In three tests the client cannot reach a server: a refused port and two host names that do not resolve." {
+                in fn test_connection_error_retries { add { @pytest.mark.parametrize("server_scheme", ["http"], indirect=True) } }
+                in fn test_bad_connect { add { @pytest.mark.parametrize("server_scheme", ["http"], indirect=True) } }
+                in fn test_dns_error { add { @pytest.mark.parametrize("server_scheme", ["http"], indirect=True) } }
+            }
+            step "`test_source_address_error` checks connections from an invalid source address." {
+                in fn test_source_address_error { add { @pytest.mark.parametrize("server_scheme", ["http"], indirect=True) } after { @pytest.mark.parametrize("invalid_source_address, is_ipv6", INVALID_SOURCE_ADDRESSES) } }
+            }
+        }
+        step "Two tests no longer contain a fixed `http` scheme." {
+            step "`test_debug_log` expects the scheme of the pool in both log lines: in capitals in the first, in small letters in the second." {
+                in fn test_debug_log {
+                    replace { f"Starting new HTTP connection (1): {self.host}:{self.port}" } => { f"Starting new {pool.scheme.upper()} connection (1): {self.host}:{self.port}" }
+                    replace { f'http://{self.host}:{self.port} "GET / HTTP/1.1" 200 0' } => { f'{pool.scheme}://{self.host}:{self.port} "GET / HTTP/1.1" 200 0' }
+                }
+            }
+            step "`test_mixed_case_hostname` requests an absolute URL with the scheme of the pool." {
+                in fn test_mixed_case_hostname {
+                    replace { f"http://LoCaLhOsT:{self.port}/" } => { f"{pool.scheme}://LoCaLhOsT:{self.port}/" }
+                }
+            }
+        }
+        step "Reset the retry counts before each test of `TestRetry` and before `test_retries_put_filehandle`. Both servers share these counts. Without the reset, the second scheme run can get status 200 where the test needs a first 418." {
+            add { @pytest.mark.usefixtures("reset_retry_state") }
+        }
+        step "`test_retries_put_filehandle` now also checks that exactly one retry occurred, after a 418 response to the `PUT`. Before, it checked only the final status 200." {
+            in fn test_retries_put_filehandle {
+                add { assert resp.retries is not None }
+                add { assert resp.retries.history == … }
+            }
+        }
+    }
+}
+
+step "Run the pool manager and top-level request tests over HTTP and HTTPS. Before, they used only HTTP." {
+    file "test/with_dummyserver/test_poolmanager.py" {
+        step "`TestPoolManager` uses the base class with two servers. Its `setup_class` goes away, because `server_scheme` now sets `base_url` and `base_url_alt`. `TestIPv6PoolManager` stays HTTP only." {
+            rewrite { HypercornDummyServerTestCase } => { DualHypercornDummyServerTestCase }
+            remove fn setup_class in class TestPoolManager unlike fn setup_class: "the similar function belongs to TestIPv6PoolManager and does not change"
+            add { from . import PoolManagerFactory, RequestFunction }
+        }
+        in class TestPoolManager {
+            step "Tests that create a `PoolManager` now create it with the fixture `pool_manager_factory`. The arguments stay the same." {
+                step "Create the pool managers with the fixture." {
+                    rewrite { PoolManager($..a) } => { pool_manager_factory($..a) }
+                }
+                step "Pass `pool_manager_factory` to the 26 tests that took no parameter before." {
+                    rewrite { def $f(self) -> None: $..b } => { def $f(self, pool_manager_factory: PoolManagerFactory) -> None: $..b } except in fn test_top_level_request, in fn test_top_level_request_without_keyword_args, in fn test_top_level_request_with_body, in fn test_top_level_request_with_preload_content, in fn test_top_level_request_with_decode_content, in fn test_top_level_request_with_redirect, in fn test_top_level_request_with_retries, in fn test_top_level_request_with_timeout, in fn test_top_level_request_with_body_and_json, in fn test_top_level_request_with_invalid_body
+                }
+                step "Pass `pool_manager_factory` to the six parametrized tests, before their own parameters." {
+                    rewrite { def $f(self, $..p) -> None: $..b } => { def $f(self, pool_manager_factory: PoolManagerFactory, $..p) -> None: $..b } except in fn test_request_with_json
+                }
+            }
+            step "Seven tests of the top-level function call the fixture `http_request` instead of the imported `request`. The arguments and the checks stay the same." {
+                step "Replace the calls. Four other tests still call `request` directly." {
+                    rewrite { r = request($..a) } => { r = http_request($..a) } except in fn test_top_level_request_without_keyword_args, in fn test_top_level_request_with_timeout, in fn test_top_level_request_with_body_and_json, in fn test_top_level_request_with_invalid_body
+                }
+                step "Six of these tests took no parameter before and now take `http_request`." {
+                    rewrite { def $f(self) -> None: $..b } => { def $f(self, http_request: RequestFunction) -> None: $..b } where $f in { test_top_level_request, test_top_level_request_with_body, test_top_level_request_with_preload_content, test_top_level_request_with_decode_content, test_top_level_request_with_redirect, test_top_level_request_with_retries }
+                }
+                step "Add the parameter after `headers` in `test_request_with_json`." {
+                    in fn test_request_with_json { add { http_request: RequestFunction } }
+                }
+            }
+            step "Seven pool manager and top-level tests do not run over HTTPS. They override `server_scheme` with the single value `http`." {
+                step "Three tests check that an `http://` request succeeds when the pool manager has TLS options." {
+                    in fn test_http_with_ssl_keywords { add { @pytest.mark.parametrize("server_scheme", ["http"], indirect=True) } }
+                    in fn test_http_with_server_hostname { add { @pytest.mark.parametrize("server_scheme", ["http"], indirect=True) } }
+                    in fn test_http_with_ca_cert_dir { add { @pytest.mark.parametrize("server_scheme", ["http"], indirect=True) } }
+                }
+                step "Two tests check a `TypeError` for wrong arguments of `request`. They call `request` directly, so they use the default pool, which does not trust the test CA." {
+                    in fn test_top_level_request_without_keyword_args { add { @pytest.mark.parametrize("server_scheme", ["http"], indirect=True) } }
+                    in fn test_top_level_request_with_body_and_json { add { @pytest.mark.parametrize("server_scheme", ["http"], indirect=True) } }
+                }
+                step "The timeout test replaces the request method with a mock. The invalid body test expects a `TypeError`. Both also call `request` directly." {
+                    in fn test_top_level_request_with_timeout { add { @pytest.mark.parametrize("server_scheme", ["http"], indirect=True) } }
+                    in fn test_top_level_request_with_invalid_body { add { @pytest.mark.parametrize("server_scheme", ["http"], indirect=True) } }
+                }
+                step "The type checker comment moves to the first line of the call, which now has several lines. The call itself stays the same." {
+                    in fn test_top_level_request_without_keyword_args {
+                        move comment "type: ignore[misc]" to before { "GET" }
+                    }
+                }
+            }
+            step "Three tests now use the selected scheme where they had a fixed or default `http`." {
+                step "`test_too_many_redirects` looks up the pool with `scheme=self.scheme`. Without it, the lookup uses `http` and does not find the HTTPS pool." {
+                    in fn test_too_many_redirects {
+                        replace { http.connection_from_host(self.host, self.port) } => { http.connection_from_host(self.host, self.port, scheme=self.scheme) }
+                    }
+                }
+                step "`test_encode_http_target` builds its URL with the selected scheme." {
+                    in fn test_encode_http_target {
+                        replace { f"http://{self.host}:{self.port}{target}" } => { f"{self.scheme}://{self.host}:{self.port}{target}" }
+                    }
+                }
+                step "`test_missing_port` sets the default port of the selected scheme to the port of the test server. It requests a URL with no port in that scheme. Then it restores the saved value, where before it wrote the constant 80." {
+                    in fn test_missing_port {
+                        step "Save the old default and replace it for the selected scheme." {
+                            replace {
+                                # By globally adjusting `port_by_scheme` we pretend for a moment
+                                # that HTTP's default port is not 80, but is the port at which
+                                # our test server happens to be listening.
+                                port_by_scheme["http"] = self.port
+                            } => {
+                                # Use the test server's port as the default for this scheme.
+                                original_port = port_by_scheme[self.scheme]
+                                port_by_scheme[self.scheme] = self.port
+                            }
+                        }
+                        step "Send the request in the selected scheme and restore the saved port." {
+                            replace { f"http://{self.host}/" } => { f"{self.scheme}://{self.host}/" }
+                            replace { port_by_scheme["http"] = 80 } => { port_by_scheme[self.scheme] = original_port }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

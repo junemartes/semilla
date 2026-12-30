@@ -1,0 +1,20 @@
+step "`RichHandler` now renders console markup for a log record whose `markup` attribute is truthy, for example from `extra=dict(markup=True)`. Records without that attribute stay literal text, as before. The highlighter and the keyword highlighting still run on the result." {
+    step "`Text.from_markup` parses the whole formatted message, so bracketed text in arguments or tracebacks can be consumed as tags. It also replaces emoji codes. An unmatched closing tag raises `MarkupError`, and `emit` does not catch it." {
+        file "rich/logging.py" {
+            in fn emit {
+                replace { message_text = Text(message) } => {
+                    if getattr(record, "markup", False):
+                        message_text = Text.from_markup(message)
+                    else:
+                        message_text = Text(message)
+                }
+            }
+        }
+    }
+}
+
+step "The demo that runs when `rich/logging.py` is executed now also logs `[bold]EXITING...[/bold]` with `markup=True`, to show the new option." {
+    file "rich/logging.py" {
+        add { log.info("[bold]EXITING...[/bold]", extra=dict(markup=True)) }
+    }
+}

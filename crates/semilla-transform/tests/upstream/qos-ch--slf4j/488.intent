@@ -1,0 +1,7 @@
+step "`testCallerInfoWithFluentAPI` now also expects its own name as the source method of the `LogRecord`. Before, it checked only the source class for `logger.atDebug().log(\"hello\")`. The test now fails if JUL records another method name, such as an SLF4J internal helper. The JDK14 adapter gets this call through `LocationAwareLogger.log`, so the test does not run `logViaPublicSLF4JLoggerAPI`." {
+    file "slf4j-jdk14/src/test/java/org/slf4j/issue/CallerInfoTest.java" {
+        in fn testCallerInfoWithFluentAPI {
+            add { assertEquals("testCallerInfoWithFluentAPI", logRecod.getSourceMethodName()); }
+        }
+    }
+}

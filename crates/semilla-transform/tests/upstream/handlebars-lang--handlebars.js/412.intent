@@ -1,0 +1,298 @@
+step "Emit one generated function for block programs that have equal opcodes. Before, each block body in a template became its own `programN` function, also when two bodies were the same. The comparison ignores nested block bodies, so it can also merge programs that differ." {
+    step "`equals` returns true when both programs have the same number of opcodes, with the same names and strictly equal arguments. A `pushProgram` argument is a number that each parent counts from 0, and `equals` does not compare `children`. So `{{#b}}x{{/b}}` and `{{#b}}y{{/b}}` inside two different blocks compare as equal." {
+        file "lib/handlebars/compiler/compiler.js" { add { equals: function(other) { … } } }
+    }
+    step "`matchExistingProgram` returns the index of the first compiled program that equals the child, or `undefined`. The new `environments` list belongs to the shared context, so the search covers all nesting levels of one template." {
+        file "lib/handlebars/compiler/compiler.js" {
+            add { environments: [] }
+            add { matchExistingProgram: function(child) { … } }
+        }
+    }
+    step "On a match, the child takes the index and the name of the existing program and is not compiled. Its nested blocks are not compiled either, so a wrong match renders the nested content of the first program. Without a match, the child compiles as before and enters `environments` after its compilation." {
+        file "lib/handlebars/compiler/compiler.js" {
+            add { var index = this.matchExistingProgram(child); }
+            wrap { this.context.programs.push(''); … this.context.programs[index] = compiler.compile(child, options, this.context); } => {
+                if (index == null) {
+                    …
+                    this.context.environments[index] = child;
+                } else {
+                    child.index = index;
+                    child.name = 'program' + index;
+                }
+            }
+            replace { var index = this.context.programs.length; } => { index = this.context.programs.length; }
+        }
+    }
+}
+
+step "Join consecutive appends into one `buffer += a + b` statement in the generated code. Before, only an escaped value and the content directly after it shared a statement." {
+    step "For a template or block with more than one statement, `appendToBuffer` returns an object with the bare expression in `content`. Before, it returned the string `buffer += …;`. Its `toString` gives that old string, so callers that concatenate the result still get the same code. A simple program still gets a `return …;` string." {
+        file "lib/handlebars/compiler/compiler.js" {
+            replace { return "buffer += " + $..rest; } => {
+                return {
+                    appendToBuffer: true,
+                    content: string,
+                    toString: function() { return "buffer += " + $..rest; }
+                };
+            }
+        }
+    }
+    step "`mergeSource` collects adjacent append objects and writes them as one statement before the next other line. Appends at the very end of the source would be lost. This does not occur here, because `createFunctionContext` ends each program that uses the buffer with `return buffer;`." {
+        file "lib/handlebars/compiler/compiler.js" {
+            add { mergeSource: function() { … } }
+            add { var source = this.mergeSource(); }
+            rewrite { this.source.join("\n  ") } => { source }
+        }
+    }
+    step "`appendEscaped` no longer looks ahead for an `appendContent` opcode to join it, because `mergeSource` now does this. `nextOpcode` and `eat` stay but have no caller in `lib`." {
+        file "lib/handlebars/compiler/compiler.js" {
+            remove { var opcode = this.nextOpcode(), extra = ""; }
+            remove { if(opcode && opcode.opcode === 'appendContent') { … } }
+            replace { "escapeExpression(" + this.popStack() + ")" + extra } => { "escapeExpression(" + this.popStack() + ")" }
+        }
+    }
+    step "`eat` loses its parameter, which it never used." {
+        file "lib/handlebars/compiler/compiler.js" {
+            replace { eat: function(opcode) { $..body } } => { eat: function() { $..body } }
+        }
+    }
+}
+
+step "Keep pushed expressions inline until their use, instead of an assignment to a `stackN` variable for each one. The generated code then nests expressions and needs fewer temporary variables." {
+    step "A new `inlineStack` holds expressions that have no variable yet. `push` adds the expression there and returns it. `pushStackLiteral` also uses this stack, and now returns the `Literal` object instead of the raw item." {
+        file "lib/handlebars/compiler/compiler.js" {
+            add { this.inlineStack = []; } after { this.compileStack = []; }
+            replace { this.pushStack(expr); } => { this.inlineStack.push(expr); return expr; }
+            replace { this.compileStack.push(new Literal(item)); return item; } => { return this.push(new Literal(item)); }
+        }
+    }
+    step "Context lookups, data lookups, known helper calls, and partial calls now push an inline expression. Before, each one was assigned to a stack variable." {
+        file "lib/handlebars/compiler/compiler.js" {
+            rewrite { this.pushStack(this.nameLookup($..a)) } => { this.push(this.nameLookup($..a)) }
+            replace { this.pushStack(helper.name + $..a) } => { this.push(helper.name + $..a) }
+            replace { this.pushStack("self.invokePartial(" + $..a) } => { this.push("self.invokePartial(" + $..a) }
+        }
+    }
+    step "`flushInline` empties the inline stack in order. It gives each expression a stack variable and moves each literal to `compileStack` unchanged. `pushStack` flushes first, so the entries keep their order. It emits an assignment only when it receives an item." {
+        file "lib/handlebars/compiler/compiler.js" {
+            add { flushInline: function() { … } } before { popStack: function() { … } }
+            add { this.flushInline(); } before { var stack = this.incrStack(); }
+            replace { $assign:stmt this.compileStack.push(stack); } => { if (item) { $assign } this.compileStack.push(stack); }
+        }
+    }
+    step "`popStack` and `topStack` read the inline stack first and use `compileStack` only when the inline stack is empty." {
+        step "`isInline` returns the length of the inline stack, so an empty stack counts as false. With the new `wrapped` parameter set, both functions return the `Literal` object instead of its value." {
+            file "lib/handlebars/compiler/compiler.js" {
+                add { isInline: function() { … } } before { popStack: function() { … } }
+                rewrite { item instanceof Literal } => { !wrapped && (item instanceof Literal) }
+            }
+        }
+        step "`popStack` takes the last entry of the active stack. It lowers `stackSlot` only for a variable from `compileStack`." {
+            file "lib/handlebars/compiler/compiler.js" {
+                replace { popStack: function() { $..body } } => { popStack: function(wrapped) { $..body } }
+                replace { var item = this.compileStack.pop(); } => {
+                    var inline = this.isInline(),
+                        item = (inline ? this.inlineStack : this.compileStack).pop();
+                }
+                wrap { this.stackSlot--; } => { if (!inline) { … } }
+            }
+        }
+        step "`topStack` reads the last entry of the active stack and leaves it there." {
+            file "lib/handlebars/compiler/compiler.js" {
+                replace { topStack: function() { $..body } } => { topStack: function(wrapped) { $..body } }
+                replace { var item = this.compileStack[this.compileStack.length - 1]; } => {
+                    var stack = (this.isInline() ? this.inlineStack : this.compileStack),
+                        item = stack[stack.length - 1];
+                }
+            }
+        }
+    }
+    step "`nextStack` becomes a call of `pushStack` with no item, which reserves a variable and emits no assignment. It loses its unused parameter. `incrStack` still returns the name of the new slot, now through `topStackName`." {
+        file "lib/handlebars/compiler/compiler.js" {
+            replace { nextStack: function(skipCompileStack) { var name = this.incrStack(); this.compileStack.push(name); return name; } } => { nextStack: function() { return this.pushStack(); } }
+            add { topStackName: function() { $body } } after { incrStack: function() { … } } { move { return "stack" + this.stackSlot; } to $body }
+            add { return this.topStackName(); } after { if(this.stackSlot > this.stackVars.length) { … } }
+        }
+    }
+    step "`append` flushes the inline stack first, because the code that it emits uses the value up to three times. An inline expression there would be evaluated more than once." {
+        file "lib/handlebars/compiler/compiler.js" {
+            add { this.flushInline(); } before { var local = this.popStack(); }
+        }
+    }
+    step "`replaceStack` now builds one inline expression when the top entry is inline." {
+        step "For an inline expression it pushes `((stackN = top),item)`, where `stackN` is the current slot, or a new one when no slot is in use. For an inline literal it uses the literal value directly and assigns nothing." {
+            file "lib/handlebars/compiler/compiler.js" {
+                replace { var stack = this.topStack(), item = $result; } => {
+                    var prefix = '',
+                        inline = this.isInline(),
+                        stack;
+
+                    // If we are currently inline then we want to merge the inline statement into the
+                    // replacement statement via ','
+                    if (inline) {
+                        var top = this.popStack(true);
+
+                        if (top instanceof Literal) {
+                            // Literals do not need to be inlined
+                            stack = top.value;
+                        } else {
+                            // Get or create the current stack name for use by the inline
+                            var name = this.stackSlot ? this.topStackName() : this.incrStack();
+
+                            prefix = '(' + this.push(name) + ' = ' + top + '),';
+                            stack = this.topStack();
+                        }
+                    } else {
+                        stack = this.topStack();
+                    }
+
+                    var item = $result;
+                }
+            }
+        }
+        step "Before the push of the result, `popStack` runs when either stack still has an entry. After a literal, which is already off the stack, this would remove an unrelated entry. An entry that is not inline still gets an assignment statement. It gets a new variable when its name does not start with `stack`, where the old test was a name that starts with `depth`." {
+            file "lib/handlebars/compiler/compiler.js" {
+                replace {
+                    // Prevent modification of the context depth variable. Through replaceStack
+                    if (/^depth/.test(stack)) { $..next }
+                    this.source.push(stack + " = " + item + ";");
+                } => {
+                    if (inline) {
+                        if (this.inlineStack.length || this.compileStack.length) {
+                            this.popStack();
+                        }
+                        this.push('(' + prefix + item + ')');
+                    } else {
+                        // Prevent modification of the context depth variable. Through replaceStack
+                        if (!/^stack/.test(stack)) { $..next }
+                        this.source.push(stack + " = (" + prefix + item + ");");
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Write the hash arguments of a mustache as one object literal. Before, the generated code created an empty object in a stack variable and then assigned each key in its own statement." {
+    step "The opcode for a mustache with no hash is now `emptyHash` instead of `pushHash`." {
+        step "`emptyHash` is the old `pushHash` function. It now pushes `{}` as a literal, so an empty hash needs no stack variable. In `stringParams` mode it still sets `hashTypes` to `{}`." {
+            file "lib/handlebars/compiler/compiler.js" {
+                replace { pushHash: function() { $..body } } => { emptyHash: function() { $..body } }
+                replace { this.push('{}') } => { this.pushStackLiteral('{}') }
+            }
+        }
+        step "Both parameter setups emit `emptyHash` when the mustache has no hash. `block` emits it before `blockValue` and `ambiguousBlockValue`." {
+            file "lib/handlebars/compiler/compiler.js" {
+                rewrite { if(mustache.hash) { $..a } else { this.opcode('pushHash'); } } => { if(mustache.hash) { $..a } else { this.opcode('emptyHash'); } }
+                replace { this.opcode('pushHash'); this.opcode('blockValue'); } => { this.opcode('emptyHash'); this.opcode('blockValue'); }
+                replace { this.opcode('pushHash'); this.opcode('ambiguousBlockValue'); } => { this.opcode('emptyHash'); this.opcode('ambiguousBlockValue'); }
+            }
+        }
+    }
+    step "For a hash with pairs, `pushHash` now only starts two lists in the compiler, `values` and `types`. The new last opcode `popHash` pushes the object literal built from `values`. In `stringParams` mode it also sets `hashTypes` from `types` in one assignment." {
+        file "lib/handlebars/compiler/compiler.js" {
+            add { pushHash: function() { … } } after { pushHash: function() { … } }
+            add { popHash: function() { … } } before { pushString: function(string) { … } }
+            add { this.opcode('popHash'); }
+        }
+    }
+    step "`assignToHash` collects the pair in the compiler and emits no code. The comment above it still describes the old stack behavior." {
+        step "The value goes into the `values` list as `'key': (value)`. The old code emitted an assignment to the hash variable." {
+            file "lib/handlebars/compiler/compiler.js" {
+                replace { var hash = this.topStack(); } => { var hash = this.hash; }
+                replace { this.source.push(hash + "['" + key + "'] = " + value + ";") } => { hash.values.push("'" + key + "': (" + value + ")") }
+            }
+        }
+        step "In `stringParams` mode, the type of the value goes into the `types` list. The old code emitted an assignment to `hashTypes`." {
+            step "`type` is now declared for both modes and stays undefined outside `stringParams` mode." {
+                file "lib/handlebars/compiler/compiler.js" {
+                    replace { var value = this.popStack(); } => { var value = this.popStack(), type; }
+                    replace { var type = this.popStack(); } => { type = this.popStack(); }
+                }
+            }
+            step "A pair is added to `types` only when `type` has a value." {
+                file "lib/handlebars/compiler/compiler.js" {
+                    remove { this.source.push("hashTypes['" + key + "'] = " + type + ";"); }
+                    add { if (type) { hash.types.push("'" + key + "': " + type); } } after { var hash = this.topStack(); }
+                }
+            }
+        }
+    }
+}
+
+step "Stop the use of the `foundHelper` variable in the generated code. The helper lookup now goes into a stack variable. The comment at the top of `compiler.js` still describes the `foundHelper` register." {
+    step "`invokeHelper` pushes the lookup and replaces it with an inline call: the helper if it exists, else `helperMissing`. The choice at runtime stays the same." {
+        file "lib/handlebars/compiler/compiler.js" {
+            remove { this.register('foundHelper', helper.name); }
+            replace { this.pushStack("foundHelper ? foundHelper.call(" + helper.callParams + ") " + ": helperMissing.call(" + helper.helperMissingParams + ")"); } => {
+                this.push(helper.name);
+                this.replaceStack(function(name) {
+                    return name + ' ? ' + name + '.call(' +
+                        helper.callParams + ") " + ": helperMissing.call(" +
+                        helper.helperMissingParams + ")";
+                });
+            }
+        }
+    }
+    step "`invokeAmbiguous` emits `if (stackN = helpers.name)` and calls the helper through `stackN`. Without a helper, the `else` branch still reads the name from the context." {
+        file "lib/handlebars/compiler/compiler.js" {
+            remove { this.register('foundHelper', helperName); }
+            replace { 'if (foundHelper) { ' + nextStack + ' = foundHelper.call(' + helper.callParams + '); }' } => { 'if (' + nextStack + ' = ' + helperName + ') { ' + nextStack + ' = ' + nextStack + '.call(' + helper.callParams + '); }' }
+        }
+    }
+}
+
+step "Store the helper options in an `options` variable of the generated code when two calls can use them. Before, the generated code repeated the full object literal in each call." {
+    step "With `useRegister`, `setupParams` assigns the object to `options` and passes that name. Without it, the literal stays in the call." {
+        file "lib/handlebars/compiler/compiler.js" {
+            replace { setupParams: function(paramSize, params) { $..body } } => { setupParams: function(paramSize, params, useRegister) { $..body } }
+            replace { params.push("{" + $..rest); } => {
+                options = "{" + $..rest;
+                if (useRegister) {
+                    this.register('options', options);
+                    params.push('options');
+                } else {
+                    params.push(options);
+                }
+            }
+        }
+    }
+    step "`setupHelper` passes its new `missingParams` flag to `setupParams` as `useRegister`. It builds `helperMissingParams` only when the flag is set." {
+        file "lib/handlebars/compiler/compiler.js" {
+            replace { setupHelper: function(paramSize, name) { $..body } } => { setupHelper: function(paramSize, name, missingParams) { $..body } }
+            replace { this.setupParams(paramSize, params) } => { this.setupParams(paramSize, params, missingParams) }
+            replace { helperMissingParams: $list } => { helperMissingParams: missingParams && $list }
+        }
+    }
+    step "`invokeHelper` always uses the variable, for the helper call and the `helperMissing` call." {
+        file "lib/handlebars/compiler/compiler.js" {
+            replace { this.lastHelper = this.setupHelper($..args) } => { this.lastHelper = this.setupHelper($..args, true) }
+        }
+    }
+    step "An ambiguous mustache uses the variable only when it opens a block." {
+        step "`ambiguousMustache` sets `isBlock` when it receives a program or an inverse, and passes it as a new argument of the `invokeAmbiguous` opcode." {
+            file "lib/handlebars/compiler/compiler.js" {
+                replace { var id = mustache.id, name = id.parts[0]; } => {
+                    var id = mustache.id,
+                        name = id.parts[0],
+                        isBlock = program != null || inverse != null;
+                }
+                replace { this.opcode('invokeAmbiguous', name) } => { this.opcode('invokeAmbiguous', name, isBlock) }
+            }
+        }
+        step "`invokeAmbiguous` receives that argument as `helperCall` and passes it to `setupHelper`. A new comment names the `{}` literal as the hash value." {
+            file "lib/handlebars/compiler/compiler.js" {
+                replace { invokeAmbiguous: function(name) { $..body } } => { invokeAmbiguous: function(name, helperCall) { $..body } }
+                replace { this.pushStackLiteral('{}'); } => {
+                    this.pushStackLiteral('{}');    // Hash value
+                }
+                replace { this.setupHelper(0, name) } => { this.setupHelper(0, name, helperCall) }
+            }
+        }
+    }
+    step "`ambiguousBlockValue` passes the `options` variable from `invokeAmbiguous` to `blockHelperMissing` instead of a second literal. In `stringParams` mode, that object is built before `emptyHash` resets `hashTypes`. So `blockHelperMissing` now gets an undefined or earlier `hashTypes`, where it got `{}` before." {
+        file "lib/handlebars/compiler/compiler.js" {
+            add { params[params.length-1] = 'options'; }
+        }
+    }
+}

@@ -1,0 +1,62 @@
+step "Add `detail::disjunction`, a logical OR over type traits. It is `std::disjunction` when `__cpp_lib_logical_traits` is at least 201510. Otherwise the header defines its own version, which is false for an empty list." {
+    file "include/mapbox/variant.hpp" {
+        replace { template <typename T, typename... Types> struct convertible_type; } => {
+            #if __cpp_lib_logical_traits >= 201510L
+
+            using std::disjunction;
+
+            #else
+
+            template <typename...>
+            struct disjunction : std::false_type {};
+
+            template <typename B1>
+            struct disjunction<B1> : B1 {};
+
+            template <typename B1, typename B2>
+            struct disjunction<B1, B2> : std::conditional<B1::value, B1, B2>::type {};
+
+            template <typename B1, typename... Bs>
+            struct disjunction<B1, Bs...> : std::conditional<B1::value, B1, disjunction<Bs...>>::type {};
+
+            #endif
+
+            template <typename T, typename... Types>
+            struct convertible_type;
+        }
+    }
+}
+
+step "Move the uniqueness test for implicit conversion from `value_traits` into `convertible_type`. `value_traits::index` keeps its result: a type with no direct match is accepted only when exactly one alternative is convertible." {
+    file "include/mapbox/variant.hpp" {
+        step "At the first convertible alternative, `convertible_type` now returns `invalid_value` if any later alternative is also convertible. Before, it returned the index of that first alternative." {
+            in struct convertible_type {
+                replace { sizeof...(Types) } => { disjunction<std::is_convertible<T, Types>...>::value ? invalid_value : sizeof...(Types) }
+            }
+        }
+        step "`value_traits` now takes the `convertible_type` index directly when there is no direct match. It no longer counts the convertible alternatives first." {
+            in struct value_traits {
+                replace { count_convertibles<value_type, Types...>::value == 1 ? $index : invalid_value } => { $index }
+            }
+        }
+        step "Remove the `count_convertibles` template, which did that count." {
+            remove { template <typename T, typename... Types> struct count_convertibles; }
+            remove { template <typename T, typename First, typename... Types> struct count_convertibles<T, First, Types...> { … }; }
+            remove { template <typename T> struct count_convertibles<T> { … }; }
+        }
+    }
+}
+
+step "The `variant` assertion against reference alternatives now uses `disjunction` instead of `static_none_of`. It still rejects any reference type. Its message now suggests `std::reference_wrapper` instead of `std::reference`." {
+    file "include/mapbox/variant.hpp" {
+        replace { detail::static_none_of<std::is_reference, Types...>::value } => { !detail::disjunction<std::is_reference<Types>...>::value }
+        text "std::reference?" => "std::reference_wrapper?"
+        remove { template <template <typename> class Predicate, typename... Ts> struct static_none_of … { }; }
+    }
+}
+
+step "Remove `detail::static_all_of`, which was unused." {
+    file "include/mapbox/variant.hpp" {
+        remove { template <template <typename> class Predicate, typename... Ts> struct static_all_of … { }; }
+    }
+}

@@ -1,0 +1,380 @@
+step "Ignore generated files. Git now skips Python build output, caches, logs, virtual environments, `.env`, and the project files of editors such as `.idea`." {
+    add file ".gitignore"
+}
+
+step "Bubble sort becomes the function `bubble_sort` in `bubble_sort.py`. An import of `BubbleSort` or `simple_bubble_sort` fails after this change." {
+    step "The sort always makes `length` passes over the list. Before, it stopped after the first pass with no swap. It still sorts the list in place and returns it, so the result is the same." {
+        file "BubbleSort.py" => "bubble_sort.py" {
+            rename fn simple_bubble_sort => bubble_sort
+            in fn simple_bubble_sort {
+                rename local int_list => collection
+                rename local count => length
+                replace {
+                    swapped = True
+                    while (swapped):
+                        swapped = False
+                        $..loop
+                } => {
+                    for i in range(length):
+                        $..loop
+                }
+                replace {
+                    if ($greater):
+                        $..swap
+                        swapped = True
+                } => {
+                    if $greater:
+                        $..swap
+                }
+            }
+        }
+    }
+    step "The new module docstring gives the commands for the doctests and for a manual run. The function docstring says that `bubble_sort` returns the same collection in ascending order. Three doctests check a list with duplicates, an empty list, and negative numbers." {
+        file "BubbleSort.py" {
+            doc file "BubbleSort.py"
+            doc fn simple_bubble_sort
+        }
+    }
+    step "The bubble sort script runs from the `__main__` block. Its function `main` is gone." {
+        file "BubbleSort.py" {
+            step "`bubble_sort.py` imports `sys` only when it runs directly. The \"Bubble Sort\" banner is gone. The new `print_function` import makes `print` a function in Python 2 too." {
+                move { import sys } to before { print('==== Bubble Sort ====\n') }
+                add { from __future__ import print_function }
+                remove { print('==== Bubble Sort ====\n') }
+            }
+            step "The bubble sort script expects commas between the numbers, not spaces. It accepts one number, which it refused before. A bad number now causes a `ValueError` traceback, where the old script printed the error and ended normally. The output is the list with no label." {
+                in fn main {
+                    comment "Python 2's" => "# For python 2.x and 3.x compatibility: 3.x has not raw_input builtin\n# otherwise 2.x's input builtin function is too \"smart\""
+                }
+                inline fn main into { main() } {
+                    replace {
+                        try:
+                            print("Enter numbers separated by spaces:")
+                            s = input_function()
+                            inputs = list(map(int, s.split(' ')))
+                            if len(inputs) < 2:
+                                print('No Enough values to sort!')
+                                raise Exception
+                        except Exception as e:
+                            print(e)
+                        else:
+                            sorted_input = simple_bubble_sort(inputs)
+                            print('\nSorted list (min to max): {}'.format(sorted_input))
+                    } => {
+                        user_input = input_function('Enter numbers separated by coma:\n')
+                        unsorted = [int(item) for item in user_input.split(',')]
+                        print(bubble_sort(unsorted))
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Insertion sort becomes the function `insertion_sort` in `insertion_sort.py`. An import of `InsertionSort` or `simple_insertion_sort` fails after this change." {
+    step "The outer loop starts at index 0, not 1. The added pass writes the first item back to its own place, so the result is the same. The sort still changes the list in place and returns it." {
+        file "InsertionSort.py" => "insertion_sort.py" {
+            rename fn simple_insertion_sort => insertion_sort
+            in fn simple_insertion_sort {
+                rename local int_list => collection
+                rename local count => length
+                rename local temp => current_item
+                replace { range(1, count) } => { range(length) }
+                replace {
+                    while($larger):
+                        $..body
+                } => {
+                    while $larger:
+                        $..body
+                }
+            }
+        }
+    }
+    step "`insertion_sort.py` gets its first docstrings. The three doctests of `insertion_sort` expect ascending order for duplicates and negative numbers, and `[]` for an empty list." {
+        file "InsertionSort.py" {
+            doc file "InsertionSort.py"
+            doc fn simple_insertion_sort
+        }
+    }
+    step "The code of `main` in the insertion sort file moves into the `__main__` block. An importer can no longer call `main`." {
+        file "InsertionSort.py" {
+            step "An import of `insertion_sort.py` does not load `sys`, because only the script part needs it. The script no longer prints the \"Insertion Sort\" banner. `print` is now a function in Python 2 as well." {
+                move { import sys } to before { print('==== Insertion Sort ====\n') }
+                add { from __future__ import print_function }
+                remove { print('==== Insertion Sort ====\n') }
+            }
+            step "Input for insertion sort is now separated by commas instead of spaces. The minimum of two numbers is gone. The script does not catch errors now, so a bad number gives a `ValueError` traceback. It prints the sorted list without the text \"Sorted list (min to max)\"." {
+                in fn main {
+                    comment "Python 2's" => "# For python 2.x and 3.x compatibility: 3.x has not raw_input builtin\n# otherwise 2.x's input builtin function is too \"smart\""
+                }
+                inline fn main into { main() } {
+                    replace {
+                        try:
+                            print("Enter numbers separated by spaces:")
+                            s = input_function()
+                            inputs = list(map(int, s.split(' ')))
+                            if len(inputs) < 2:
+                                print('No Enough values to sort!')
+                                raise Exception
+                        except Exception as e:
+                            print(e)
+                        else:
+                            sorted_input = simple_insertion_sort(inputs)
+                            print('\nSorted list (min to max): {}'.format(sorted_input))
+                    } => {
+                        user_input = input_function('Enter numbers separated by coma:\n')
+                        unsorted = [int(item) for item in user_input.split(',')]
+                        print(insertion_sort(unsorted))
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Linear search becomes the function `linear_search` in `linear_search.py`. An import of `LinearSearch` or `sequential_search` fails after this change." {
+    step "The function returns the index of the first match, or `None` when no item matches. Before, it printed the result and always returned `None`." {
+        file "LinearSearch.py" => "linear_search.py" {
+            rename fn sequential_search => linear_search
+            in fn sequential_search {
+                rename local alist => sequence
+                replace {
+                    for index, item in $items:
+                        if $found:
+                            print("Found target {} at index {}".format(target, index))
+                            break
+                    else:
+                        print("Not found")
+                } => {
+                    for index, item in $items:
+                        if $found:
+                            return index
+                    return None
+                }
+            }
+        }
+    }
+    step "The module and `linear_search` get docstrings. Four doctests search for the first, the last, a middle, and a missing item. The function docstring wrongly says \"binary search\" and \"sorted collection\". The code is a linear scan and needs no order." {
+        file "LinearSearch.py" {
+            doc file "LinearSearch.py"
+            doc fn sequential_search
+        }
+    }
+    step "The linear search file loses `main`. The `__main__` block now reads the input, calls `linear_search`, and prints the answer." {
+        file "LinearSearch.py" {
+            step "The `sys` import moves into the `__main__` block of the linear search file. The \"Linear Search\" banner goes away. The file now uses the `print` function of Python 3 in Python 2." {
+                move { import sys } to before { print('==== Linear Search ====\n') }
+                add { from __future__ import print_function }
+                remove { print('==== Linear Search ====\n') }
+            }
+            step "The script splits the list at commas, not spaces. A bad number or target now ends it with a `ValueError` traceback, where the old script printed the error. The script now prints the result itself. Its text says \"positions\", but it gives only the first index." {
+                in fn main {
+                    comment "Python 2's" => "# For python 2.x and 3.x compatibility: 3.x has not raw_input builtin\n# otherwise 2.x's input builtin function is too \"smart\""
+                }
+                inline fn main into { main() } {
+                    replace {
+                        try:
+                            print("Enter numbers separated by spaces")
+                            s = input_function()
+                            inputs = list(map(int, s.split(' ')))
+                            target = int(input_function('\nEnter a number to be found in list: '))
+                        except Exception as e:
+                            print(e)
+                        else:
+                            sequential_search(inputs, target)
+                    } => {
+                        user_input = input_function('Enter numbers separated by coma:\n')
+                        sequence = [int(item) for item in user_input.split(',')]
+                        target_input = input_function(
+                            'Enter a single number to be found in the list:\n'
+                        )
+                        target = int(target_input)
+                        result = linear_search(sequence, target)
+                        if result is not None:
+                            print('{} found at positions: {}'.format(target, result))
+                        else:
+                            print('Not found')
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Merge sort moves to `merge_sort.py` and no longer prints its progress. The function name stays, but an import of `MergeSort` fails after this change." {
+    step "`merge_sort` still sorts the list in place and returns it. The merge order is the same." {
+        file "MergeSort.py" => "merge_sort.py" {
+            in fn merge_sort {
+                step "The parameter `alist` is now `collection`, so a call with `alist=` fails." {
+                    rename local alist => collection
+                    rename local mid => midpoint
+                }
+                step "The function no longer prints a \"Splitting\" and a \"Merging\" line for each call." {
+                    remove { print("Splitting ", alist) }
+                    remove { print("Merging ", alist) }
+                }
+                step "Each half is now the return value of the recursive call. Before, the calls sorted the two slices in place and ignored the return value." {
+                    replace { left_half = alist[:mid] } => { left_half = merge_sort(collection[:midpoint]) }
+                    replace { right_half = alist[mid:] } => { right_half = merge_sort(collection[midpoint:]) }
+                    remove { merge_sort(left_half) }
+                    remove { merge_sort(right_half) }
+                }
+                step "The function reads the length of the list and of each half once, before the loops. These lengths do not change during the merge." {
+                    step "The length of the full list goes into `length`." {
+                        add { length = len(collection) } before { if len(alist) > 1: … }
+                        rewrite { len(alist) } => { length }
+                    }
+                    step "The lengths of the halves go into `left_length` and `right_length`. The three indexes get one assignment each." {
+                        replace { i = j = k = 0 } => {
+                            i = 0
+                            j = 0
+                            k = 0
+                            left_length = len(left_half)
+                            right_length = len(right_half)
+                        }
+                        rewrite { len(left_half) } => { left_length }
+                        rewrite { len(right_half) } => { right_length }
+                    }
+                }
+            }
+        }
+    }
+    step "The module and `merge_sort` now have docstrings. Doctests call `merge_sort` with `[0, 5, 3, 2, 2]`, `[]`, and `[-2, -5, -45]`, and check the returned list." {
+        file "MergeSort.py" {
+            doc file "MergeSort.py"
+            doc fn merge_sort
+        }
+    }
+    step "`merge_sort.py` has no `main` function. The same work now happens directly in its `__main__` block." {
+        file "MergeSort.py" {
+            step "Only a direct run of `merge_sort.py` imports `sys`. That run starts with the input prompt, not with the \"Merge Sort\" banner. The `print_function` import is new." {
+                move { import sys } to before { print('==== Merge Sort ====\n') }
+                add { from __future__ import print_function }
+                remove { print('==== Merge Sort ====\n') }
+            }
+            step "A user of the merge sort script must now type commas, not spaces, between the numbers. A single number is valid input now. Invalid input is no longer caught and printed: Python shows a `ValueError` traceback. The result line is only the sorted list." {
+                in fn main {
+                    comment "Python 2's" => "# For python 2.x and 3.x compatibility: 3.x has not raw_input builtin\n# otherwise 2.x's input builtin function is too \"smart\""
+                }
+                inline fn main into { main() } {
+                    replace {
+                        try:
+                            print("Enter numbers separated by spaces:")
+                            s = input_function()
+                            inputs = list(map(int, s.split(' ')))
+                            if len(inputs) < 2:
+                                print('No Enough values to sort!')
+                                raise Exception
+                        except Exception as e:
+                            print(e)
+                        else:
+                            sorted_input = merge_sort(inputs)
+                            print('\nSorted list (min to max): {}'.format(sorted_input))
+                    } => {
+                        user_input = input_function('Enter numbers separated by coma:\n')
+                        unsorted = [int(item) for item in user_input.split(',')]
+                        print(merge_sort(unsorted))
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Quick sort moves to `quick_sort.py` and gets a new algorithm. The function name stays, but an import of `QuickSort` fails after this change. The new `quick_sort` can lose items such as NaN, which are not smaller than, equal to, or greater than the pivot." {
+    step "`quick_sort` takes only the list, without the bounds `p` and `r`. It splits the items into smaller, equal, and greater lists around the first item. For two or more items it returns a new list and leaves the input unsorted. Before, it sorted the input in place with `partition` and the last item as pivot." {
+        file "QuickSort.py" => "quick_sort.py" {
+            replace fn quick_sort
+            remove fn partition
+        }
+    }
+    step "The new docstring of the module gives the commands. The docstring of `quick_sort` promises \"the same collection\", which is true only for a list with less than two items. Its three doctests check only the returned value." {
+        file "QuickSort.py" {
+            doc file "QuickSort.py"
+        }
+    }
+    step "The quick sort script no longer goes through `main`. Its `__main__` block calls `quick_sort` with the list only." {
+        file "QuickSort.py" {
+            step "The top of `quick_sort.py` imports `print_function` in place of `sys`. The `__main__` block imports `sys` and prints no \"Quick Sort\" banner." {
+                move { import sys } to before { print('==== Quick Sort ====\n') }
+                add { from __future__ import print_function }
+                remove { print('==== Quick Sort ====\n') }
+            }
+            step "The quick sort script splits its input at commas, not spaces. A number that `int` cannot read now ends the script with a `ValueError` traceback. Before, the script printed that error. The label before the sorted list is gone." {
+                in fn main {
+                    comment "Python 2's" => "# For python 2.x and 3.x compatibility: 3.x has not raw_input builtin\n# otherwise 2.x's input builtin function is too \"smart\""
+                }
+                inline fn main into { main() } {
+                    replace {
+                        try:
+                            print("Enter numbers separated by spaces")
+                            s = input_function()
+                            inputs = list(map(int, s.split(' ')))
+                        except Exception as e:
+                            print(e)
+                        else:
+                            sorted_input = quick_sort(inputs, 0, len(inputs) - 1)
+                            print('\nSorted list (min to max): {}'.format(sorted_input))
+                    } => {
+                        user_input = input_function('Enter numbers separated by coma:\n')
+                        unsorted = [int(item) for item in user_input.split(',')]
+                        print(quick_sort(unsorted))
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The binary search functions no longer check that their input is sorted. Only the script checks it now." {
+    step "`binary_search` and `binary_search_std_lib` accept an unsorted collection and can return a wrong result for it. Before, they raised `ValueError`." {
+        file "binary_seach.py" {
+            in fn binary_search { remove { assert_sorted(sorted_collection) } }
+            in fn binary_search_std_lib { remove { assert_sorted(sorted_collection) } }
+        }
+    }
+    step "The two docstrings now warn that the result for an unsorted collection is unpredictable. The doctests that expected `ValueError` for `[5, 2, 1, 5]` are gone." {
+        file "binary_seach.py" {
+            doc fn binary_search
+            doc fn binary_search_std_lib
+        }
+    }
+    step "The check `assert_sorted` is now `__assert_sorted`, below the search functions. Its code is the same. Its docstring and its two doctests use the new name." {
+        file "binary_seach.py" {
+            move { def assert_sorted(…): … } to after { def binary_search_std_lib(…): … } {
+                rename fn assert_sorted => __assert_sorted
+                doc fn assert_sorted
+            }
+        }
+    }
+    step "The script checks the numbers before it asks for the target. For unsorted numbers it exits with status 1 and the message \"Sequence must be sorted to apply binary search\". Before, it asked for the target and then ended with a `ValueError` traceback." {
+        file "binary_seach.py" {
+            add {
+                try:
+                    __assert_sorted(collection)
+                except ValueError:
+                    sys.exit('Sequence must be sorted to apply binary search')
+            }
+        }
+    }
+    step "The doctest commands in the module docstring now name `binary_search.py`, not `selection_sort.py`. The file is still `binary_seach.py`, so the commands do not find it." {
+        file "binary_seach.py" {
+            text "-m doctest -v selection_sort.py" => "-m doctest -v binary_search.py"
+        }
+    }
+}
+
+step "The parameter `sortable` of `selection_sort` is now `collection`. The algorithm and the result stay the same, but a call with `sortable=` fails." {
+    file "selection_sort.py" {
+        in fn selection_sort {
+            rename local sortable => collection
+        }
+        text ":param sortable:" => ":param collection:"
+    }
+}
+
+step "The module docstring of `selection_sort.py` now also gives the command to run the script by hand." {
+    file "selection_sort.py" {
+        doc file "selection_sort.py"
+    }
+}

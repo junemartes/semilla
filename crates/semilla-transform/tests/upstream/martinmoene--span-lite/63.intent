@@ -1,0 +1,15 @@
+step "Replace more direct non-negative checks with `detail::is_positive` to fix gcc 10 `-Wtype-limits` warnings. The helper tests `x >= 0` only when `std11::is_signed` reports a signed type. Without type traits, that trait misses signed types such as `long long`. The changed checks then accept negative values of those types." {
+    file "include/nonstd/span.hpp" {
+        step "The helper is not `constexpr`, so in C++14 and later, compile-time evaluation that reaches a new call now fails. For the constructor and the subviews, this applies when precondition checks are enabled. For `at`, it applies when exceptions are enabled." {
+            step "The constructor from pointer and count uses the helper for a non-null pointer. A null pointer still requires a zero count." {
+                replace { count >= 0 } => { detail::is_positive( count ) }
+            }
+            step "The static and runtime `first`, `last` and `subspan` use the helper for each offset and count. The upper bounds do not change. The message says gcc 10 does not yet warn for the template arguments." {
+                rewrite { 0 <= $x } => { detail::is_positive( $x ) }
+            }
+            step "With exceptions enabled, `at` uses the negated helper before it compares `idx` with `size()`." {
+                replace { idx < 0 } => { !detail::is_positive( idx ) }
+            }
+        }
+    }
+}

@@ -1,0 +1,35 @@
+step "`CharSequenceReader.skip` now limits `n` to the remaining length before it moves the index. Before, it added `n` to the index first, so an index above 0 and a huge `n` overflowed the `long` sum. The reader then moved backward and returned a negative count. After `ab` of `abc`, `skip(Long.MAX_VALUE)` returned -1." {
+    file "src/main/java/org/apache/commons/io/input/CharSequenceReader.java" {
+        in fn skip {
+            replace {
+                final int dest = (int) Math.min(end(), idx + n);
+                final int count = dest - idx;
+                idx = dest;
+            } => {
+                final int count = (int) Math.min(n, end() - idx);
+                idx += count;
+            }
+        }
+    }
+}
+
+step "New tests check `skip` with large counts and after the source sequence shrinks. Of the 12 new test cases, 6 reach the old overflow. The other 6 cover behavior that the old code already had." {
+    file "src/test/java/org/apache/commons/io/input/CharSequenceReaderTest.java" {
+        step "The new parameterized tests need these JUnit imports." {
+            add { import org.junit.jupiter.params.ParameterizedTest; }
+            add { import org.junit.jupiter.params.provider.ValueSource; }
+        }
+        step "After a `StringBuilder` shrinks below the index, `skip(Long.MAX_VALUE)` must return 0 and `read` must return EOF. When the builder grows again, reading continues at the old index. The early return for this case is unchanged code." {
+            add fn testSkipAfterSequenceShrinks
+        }
+        step "After two characters of `abcde`, `skip` must return 3 and reach EOF, and a second `skip` must return 0. `reset` must still return to the mark. The counts are `Integer.MAX_VALUE`, `Long.MAX_VALUE - 1` and `Long.MAX_VALUE`." {
+            add fn testSkipLargeCount
+        }
+        step "For `abc` with constructor starts 0 to 4, `skip(Long.MAX_VALUE)` must return the remaining length, or 0 for starts 3 and 4. The reader must then be at EOF." {
+            add fn testSkipLargeCountFromStart
+        }
+        step "The reader covers only `abcde` inside `xabcdey`. After one read, `skip` must return 4 and stop at the end bound. A second `skip` must return 0, and `reset` must return to `b`. The test uses the same three large counts." {
+            add fn testSkipLargeCountInSubSequence
+        }
+    }
+}

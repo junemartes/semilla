@@ -1,0 +1,7 @@
+step "`uv__iou_get_sqe` now uses every slot of the io_uring submission ring, so the 64-entry ring holds 64 unconsumed entries instead of 63. The old test compared masked indexes and returned `NULL` with one slot still free. The new test reports a full ring only when `tail - head` equals the ring size, `mask + 1`. As before, a full ring makes `uv__iou_fs_*` return 0, so `fs.c` uses the thread pool." {
+    file "src/unix/linux.c" {
+        in fn uv__iou_get_sqe {
+            replace { (head & mask) == ((tail + 1) & mask) } => { tail - head == mask + 1 }
+        }
+    }
+}

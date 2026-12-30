@@ -1,0 +1,23 @@
+step "Python 3 dictionaries have no `iteritems()`, so the Sphinx extension now calls `items()`. This affects both loops of the `jinjafilters` and `jinjatests` directives and the member scan of `jinjanodes`. On Python 2, `items()` returns a list copy instead of an iterator." {
+    file "docs/jinjaext.py" {
+        rewrite { $m.iteritems() } => { $m.items() }
+    }
+}
+
+step "For an abstract node class, `jinjanodes` now selects public, non-inherited members with `isinstance(name, collections.Callable)` instead of `callable(name)`. Python 3.0 and 3.1 have no `callable()` builtin. `collections.Callable` does not exist before Python 2.6 or from Python 3.10. On those versions, the member check now raises `AttributeError`." {
+    file "docs/jinjaext.py" {
+        add { import collections } before { import os }
+        in fn jinja_nodes {
+            replace { callable(name) } => { isinstance(name, collections.Callable) }
+        }
+    }
+}
+
+step "`inject_toc` now advances its title iterator with `next(titleiter)` instead of `titleiter.next()`, which Python 3 iterators do not have. The imported `jinja2.utils.next` is the builtin where it exists, and otherwise calls `x.next()`. `setup` does not connect `inject_toc`, because that line is still commented out." {
+    file "docs/jinjaext.py" {
+        add { from jinja2.utils import next } after { from jinja2 import Environment, FileSystemLoader }
+        in fn inject_toc {
+            rewrite { titleiter.next() } => { next(titleiter) }
+        }
+    }
+}

@@ -1,0 +1,86 @@
+step "Turn the old `addHashSlotKey(byte[])` body into a private `recordKey(Object)` helper. It adds the key to the tracked list and clears the cached hash slots, as before." {
+    file "src/main/java/redis/clients/jedis/CommandArguments.java" {
+        replace {
+            final CommandArguments addHashSlotKey(byte[] key) {
+                keys.add(key);
+                // Invalidate cached hash slots since keys have changed
+                cachedHashSlots = null;
+                return this;
+            }
+        } => {
+            private CommandArguments recordKey(Object key) {
+                keys.add(key);
+                cachedHashSlots = null;
+                return this;
+            }
+        } unlike { keys . add ( key ) }: "the helper comes from the byte[] body; the equal String body now calls it"
+    }
+}
+step "For a `byte[]` key, `key()` now records the array of the wire argument, which `RawableFactory` already copied. Before, it recorded the caller's array, so a reused buffer changed the tracked key and its hash slot. With client-side caching, the server invalidation then missed the entry, and the cache kept the stale value." {
+    file "src/main/java/redis/clients/jedis/CommandArguments.java" {
+        in fn key {
+            replace {
+                byte[] raw = (byte[]) key;
+                args.add(RawableFactory.from(raw));
+                addHashSlotKey(raw);
+            } => {
+                Rawable raw = RawableFactory.from((byte[]) key);
+                args.add(raw);
+                recordKey(raw.getRaw());
+            }
+        }
+    }
+}
+step "`addHashSlotKey(byte[])`, which records a key only for routing, now records a copy of the array. A caller that changes its buffer after this call no longer changes the tracked key or its slot. Cluster `SCAN` passes its binary `MATCH` pattern here, while `ScanParams` still holds the caller's array. A `null` array now throws `NullPointerException` in this call, also where no slot is computed." {
+    file "src/main/java/redis/clients/jedis/CommandArguments.java" {
+        add {
+            /**
+             * Records a routing-only key that is not transmitted. Copied so the recorded key never aliases
+             * a caller-owned array.
+             */
+            final CommandArguments addHashSlotKey(byte[] key) {
+                return recordKey(Arrays.copyOf(key, key.length));
+            }
+        } before { final CommandArguments addHashSlotKey(byte[] key) { … } }
+    }
+}
+step "The other paths now call `recordKey` and record the same object as before. These are the `Rawable` and `String` branches of `key()` and `addHashSlotKey(String)`." {
+    file "src/main/java/redis/clients/jedis/CommandArguments.java" {
+        replace {
+            CommandArguments addHashSlotKey(String key) {
+                keys.add(key);
+                // Invalidate cached hash slots since keys have changed
+                cachedHashSlots = null;
+                return this;
+            }
+        } => { CommandArguments addHashSlotKey(String key) { return recordKey(key); } }
+        in fn key {
+            replace {
+                // Extract raw bytes for hash slot computation to avoid ClassCastException in getKeyHashSlots()
+                addHashSlotKey(raw.getRaw());
+            } => { recordKey(raw.getRaw()); }
+            replace { String raw = (String) key; $add; addHashSlotKey(raw); } => { String raw = (String) key; $add; recordKey(raw); }
+        }
+    }
+}
+step "Add tests that change the caller's buffer after the key is recorded." {
+    step "Import `assertArrayEquals` and `JedisClusterCRC16` for the new assertions." {
+        file "src/test/java/redis/clients/jedis/CommandArgumentsTest.java" {
+            add { import static org.junit.jupiter.api.Assertions.assertArrayEquals; }
+            add { import redis.clients.jedis.util.JedisClusterCRC16; }
+        }
+    }
+    step "For `key(byte[])`, the test expects the wire argument, the tracked key and the hash slot to still match `foo`." {
+        file "src/test/java/redis/clients/jedis/CommandArgumentsTest.java" {
+            add fn binaryKeyIsNotAliasedToTheCallerArray
+        }
+    }
+    step "For `addHashSlotKey(byte[])`, the test expects the tracked key and the hash slot to still match `foo`." {
+        file "src/test/java/redis/clients/jedis/CommandArgumentsTest.java" {
+            add fn routingOnlyBinaryKeyIsNotAliasedToTheCallerArray
+        }
+    }
+    step "A new test caches a `GET` entry in `TestCache` and then changes the key buffer. It expects `deleteByRedisKeys` for `foo` to evict the entry. It uses no server." {
+        add file "src/test/java/redis/clients/jedis/csc/CacheInvalidationKeyAliasingTest.java"
+    }
+}

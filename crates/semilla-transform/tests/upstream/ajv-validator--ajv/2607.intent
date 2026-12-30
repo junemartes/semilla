@@ -1,0 +1,13 @@
+step "`ajv.formats` now has no prototype, so a name such as `toString` no longer finds an inherited `Object.prototype` member. Before, a `$data` format with such a name could call that member, which could throw or accept the data. Now that name is an unknown format, which fails `$data` validation unless `strictSchema` is `false`. A static schema format with that name now throws at compile time, or logs a warning when `strictSchema` is `false`." {
+    file "lib/core.ts" {
+        replace { readonly formats: $type = {} } => { readonly formats: $type = Object.create(null) }
+    }
+}
+step "A new spec compiles a schema that takes the format name from the data with `$data`. It checks that seven `Object.prototype` names do not make validation throw. It also checks that `hasOwnProperty`, `toString` and `constructor` make validation return `false`." {
+    add file "spec/issues/format_prototype_pollution.spec.ts"
+}
+step "The TypeScript configuration now sets `skipLibCheck`, so the compiler no longer type-checks declaration files. The pull request gives no reason for this." {
+    file "tsconfig.json" changed {
+        replace "\"resolveJsonModule\": true" => "\"resolveJsonModule\": true,\n    \"skipLibCheck\": true"
+    }
+}

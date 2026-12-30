@@ -1,0 +1,16 @@
+step "When `WIN32` is defined, `util.h` now gets its 64-bit integer types from the new `win32port.h` instead of `<stdint.h>`. The pull request says that older MSVC versions, such as 2005, have no `<stdint.h>`." {
+    step "The new header declares only `int64_t` and `uint64_t`, as `long long` types. It declares no other `<stdint.h>` name." {
+        add file "src/win32port.h"
+    }
+    step "The condition applies to each compiler that has `WIN32` defined, not only to old MSVC. It tests `WIN32`, not `_WIN32`. Without `WIN32`, `util.h` includes `<stdint.h>` as before." {
+        file "src/util.h" {
+            wrap { #include <stdint.h> } => {
+                #ifdef WIN32
+                #include "win32port.h"
+                #else
+                …
+                #endif
+            }
+        }
+    }
+}

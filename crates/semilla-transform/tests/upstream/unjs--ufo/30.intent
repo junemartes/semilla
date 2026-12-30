@@ -1,0 +1,76 @@
+step "`hasTrailingSlash` gets a `queryParams` flag that defaults to `false`. By default it now only tests whether the whole input ends with `/`. Thus `foo/?123` gave `true` before and gives `false` now. With `true`, it keeps the old test, which finds a final `/` or `/?` anywhere." {
+    file "src/utils.ts" {
+        in fn hasTrailingSlash {
+            add { queryParams: boolean = false }
+            add { if (!queryParams) { return input.endsWith('/') } }
+        }
+    }
+}
+
+step "`withoutTrailingSlash` gets the same `queryParams` flag, so by default it no longer handles a query string. `withBase`, `withoutBase` and `isSamePath` do not pass the flag, so they get the new default." {
+    step "By default, it removes one `/` only from the very end of the input, and returns `/` for an empty result. Thus `foo/?123` now stays unchanged, but it became `foo?123` before. `isSamePath('/a/?x', '/a?x')` changes from `true` to `false`." {
+        file "src/utils.ts" {
+            in fn withoutTrailingSlash {
+                add { queryParams: boolean = false }
+                add { if (!queryParams) { return (hasTrailingSlash(input) ? input.slice(0, -1) : input) || '/' } } before { if (…) { … } }
+            }
+        }
+    }
+    step "With `true`, it runs the old logic, so it passes `true` to `hasTrailingSlash`. That logic still has a fault: for `/a?next=/?b` it removes the `a` from the path." {
+        file "src/utils.ts" {
+            in fn withoutTrailingSlash {
+                replace { hasTrailingSlash(input) } => { hasTrailingSlash(input, true) }
+            }
+        }
+    }
+}
+
+step "`withTrailingSlash` gets the same `queryParams` flag, so by default it treats a query string as ordinary text. `joinURL` does not pass the flag, so `joinURL('/a?x=1', 'b')` now gives `/a?x=1/b`, not `/a/?x=1b`. `resolveURL('/a%3Fx', 'b')` now gives `/a%3Fx/b`, not `/a/%3Fxb`." {
+    step "By default, it appends `/` to the end of an input that does not end with `/`. Thus `foo?123` now gives `foo?123/`, not `foo/?123`. `foo/?123` now gives `foo/?123/`, but it stayed unchanged before." {
+        file "src/utils.ts" {
+            in fn withTrailingSlash {
+                add { queryParams: boolean = false }
+                add { if (!queryParams) { return input.endsWith('/') ? input : (input + '/') } } before { if (…) { … } }
+            }
+        }
+    }
+    step "With `true`, it runs the old logic, which puts the `/` before the `?`. A `/` at the end of the query still counts, so `/a?x=/` gets no slash on its path." {
+        file "src/utils.ts" {
+            in fn withTrailingSlash {
+                replace { hasTrailingSlash(input) } => { hasTrailingSlash(input, true) }
+            }
+        }
+    }
+}
+
+step "The tests now cover both values of `queryParams` for the two functions." {
+    step "The existing `withTrailingSlash` tests move to the `queryParams: true` group and pass `true`, with the same expected values. Its `falsy value` test still passes no argument." {
+        file "test/trailing-slash.test.ts" {
+            replace { 'withTrailingSlash' } => { 'withTrailingSlash, queryParams: true' }
+            replace { withTrailingSlash(input) } => { withTrailingSlash(input, true) }
+        }
+    }
+    step "A new `withTrailingSlash` group checks the default. It expects `foo?123/` for `foo?123` and `foo/?123/` for `foo/?123`." {
+        file "test/trailing-slash.test.ts" {
+            add { describe('withTrailingSlash, queryParams: false', …) } before { describe('withTrailingSlash', …) }
+        }
+    }
+    step "The existing `withoutTrailingSlash` group now checks the default. Its expected value for `foo/?123` changes from `foo?123` to `foo/?123`." {
+        file "test/trailing-slash.test.ts" {
+            replace { 'withoutTrailingSlash' } => { 'withoutTrailingSlash, queryParams: false' }
+            replace { 'foo/?123': 'foo?123' } => { 'foo/?123': 'foo/?123' }
+        }
+    }
+    step "A new `withoutTrailingSlash` group passes `true` and expects `foo?123` for `foo/?123`. Its `falsy value` test passes no argument." {
+        file "test/trailing-slash.test.ts" {
+            add { describe('withoutTrailingSlash, queryParams: true', …) } after { describe('withoutTrailingSlash', …) }
+        }
+    }
+}
+
+step "The README adds one example with `queryParams` set to `true` for each of the two functions. It does not say that the default behavior changed." {
+    file "README.md" changed {
+        insert "```ts\n// Result: /path/?query=true\nwithTrailingSlash('/path?query=true', true)\n```\n\n" before "### `withoutTrailingSlash`"
+        insert "```ts\n// Result: /path?query=true\nwithoutTrailingSlash('/path/?query=true', true)\n```\n\n" before "### `cleanDoubleSlashes`"
+    }
+}

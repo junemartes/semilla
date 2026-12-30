@@ -1,0 +1,5 @@
+step "The crypto price tracker's script metadata now requires Python `>=3.15`, as `pyproject.toml` does, instead of `>=3.11`. The unparenthesized `except httpx2.RequestError, ValueError, KeyError` needs Python 3.14 or later. The new minimum also excludes 3.14, although the pull request text names 3.14 as the minimum. The change does not include the `maths/zellers_congruence.py` edit that the text describes." {
+    file "web_programming/crypto_price_tracker.py" {
+        text ">=3.11" => ">=3.15"
+    }
+}

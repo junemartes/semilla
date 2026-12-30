@@ -1,0 +1,20 @@
+step "Stop `add` events from `set` getting a stale `options.index` left by removals. Before, a non-silent `set` without `at` that removed models passed the last removed model's old index to each `add` listener." {
+    file "backbone.js" {
+        // `_removeModels` now deletes `options.index` after its loop when it got at least one model and `silent` is not set.
+        // The `remove` listeners still get the index of their model, because they run inside the loop.
+        // After a removal without `at`, the later `add`, `sort`, and `update` events of `set` no longer get an index.
+        // The `update` event of a direct `remove` call also no longer gets one.
+        // An `options.index` from the caller is also deleted, even when the collection has none of the given models.
+        add { if (models.length > 0 && !options.silent) delete options.index; } before { return removed; }
+    }
+}
+
+step "Add a test that expects `options.index` to be undefined in each `add` event of a `set` that also removes models." {
+    file "test/collection.js" {
+        // `_.each` returns its input, so `models` holds the strings `a` to `d`, not the models that the callback builds.
+        // The test drops the first string, appends a model with id `e`, and passes the list to `set`.
+        // `set` finds none of these entries, so it removes all four old models and adds four new ones.
+        // The test does not count the assertions, so it does not check how many `add` events fire.
+        add { QUnit.test('#3961 - add events sends options.index that correspond to wrong index', …); }
+    }
+}

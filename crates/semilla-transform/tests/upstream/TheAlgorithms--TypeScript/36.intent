@@ -1,0 +1,7 @@
+step "The new export `MergeSort` returns the input numbers in ascending order as a new array, without a change to the input. It splits at `ceil(length / 2)` and recurses on both halves only when the first half has two or more items. The new export `merge` joins two sorted arrays. On equal values it takes the item from `low` first." {
+    add file "Sorts/MergeSort.ts"
+}
+
+step "Add a Jest test for `MergeSort` with random numbers from 0 up to 10000. It uses arrays of 10, 200 and 40000 items. Each result must strictly equal a copy that the built-in sort puts in numeric order. The test has no direct case for empty or one-item inputs." {
+    add file "Sorts/test/MergeSort.test.ts"
+}

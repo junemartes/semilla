@@ -1,0 +1,100 @@
+step "`@Exclusion` accepts an optional `ExclusionOptions` argument with a `deferrable` value. It passes the value to the metadata args. Without options, the value is `undefined`." {
+    step "The new `ExclusionOptions` interface has one optional field, `deferrable`, of type `DeferrableType`. That type is `INITIALLY IMMEDIATE` or `INITIALLY DEFERRED`. `src/index.ts` gets no export for this interface." {
+        add file "src/decorator/options/ExclusionOptions.ts"
+        file "src/decorator/Exclusion.ts" {
+            add { import { ExclusionOptions } from "./options/ExclusionOptions" }
+        }
+    }
+    step "Both public overloads take the options as a new last argument: after `expression`, or after `name` and `expression`." {
+        file "src/decorator/Exclusion.ts" {
+            replace { function Exclusion(expression: string): ClassDecorator & PropertyDecorator } => { function Exclusion(expression: string, options?: ExclusionOptions): ClassDecorator & PropertyDecorator }
+            replace { function Exclusion(name: string, expression: string): ClassDecorator & PropertyDecorator } => { function Exclusion(name: string, expression: string, options?: ExclusionOptions): ClassDecorator & PropertyDecorator }
+        }
+    }
+    step "The second argument is now the expression only when it is a string. Otherwise the first argument is the expression and the second is the options. Before, an empty second string made the first argument the expression. Now `(name, \"\")` throws `Exclusion expression is required`." {
+        file "src/decorator/Exclusion.ts" {
+            in fn Exclusion {
+                replace { maybeExpression?: string } => { expressionOrOptions?: string | ExclusionOptions, maybeOptions?: ExclusionOptions }
+                add { const hasName = typeof expressionOrOptions === "string" } before { const name = … }
+                replace { const name = maybeExpression ? nameOrExpression : undefined } => { const name = hasName ? nameOrExpression : undefined }
+                replace { const expression = maybeExpression ? maybeExpression : nameOrExpression } => { const expression = hasName ? expressionOrOptions : nameOrExpression }
+                add { const options = hasName ? maybeOptions : expressionOrOptions } after { const expression = … }
+                add { deferrable: options ? options.deferrable : undefined }
+            }
+        }
+    }
+}
+
+step "An entity schema can also set `deferrable` on an exclusion. `EntitySchemaTransformer` copies it into the metadata args." {
+    file "src/entity-schema/EntitySchemaExclusionOptions.ts" {
+        add { import { DeferrableType } from "../metadata/types/DeferrableType" }
+        add { deferrable?: DeferrableType }
+    }
+    file "src/entity-schema/EntitySchemaTransformer.ts" {
+        add { deferrable: exclusion.deferrable }
+    }
+}
+
+step "The `deferrable` value goes from the metadata args through `ExclusionMetadata` to `TableExclusion`." {
+    step "`ExclusionMetadataArgs` and `ExclusionMetadata` get an optional `deferrable` field. The `ExclusionMetadata` constructor copies it from the args." {
+        file "src/metadata-args/ExclusionMetadataArgs.ts" {
+            add { import { DeferrableType } from "../metadata/types/DeferrableType" }
+            add { deferrable?: DeferrableType }
+        }
+        file "src/metadata/ExclusionMetadata.ts" {
+            add { import { DeferrableType } from "./types/DeferrableType" }
+            in class ExclusionMetadata { add { deferrable?: DeferrableType } }
+            add { this.deferrable = options.args.deferrable }
+        }
+    }
+    step "`TableExclusion` and `TableExclusionOptions` get an optional `deferrable` string. The constructor, `clone()` and `create()` from metadata keep it." {
+        file "src/schema-builder/options/TableExclusionOptions.ts" {
+            add { deferrable?: string }
+        }
+        file "src/schema-builder/table/TableExclusion.ts" {
+            in class TableExclusion { add { deferrable?: string } }
+            add { this.deferrable = options.deferrable }
+            in fn clone { add { deferrable: this.deferrable } }
+            in fn create { add { deferrable: exclusionMetadata.deferrable } }
+        }
+    }
+}
+
+step "The PostgreSQL query runner now adds `DEFERRABLE <value>` to an exclusion constraint that has `deferrable` set. Without the value, the SQL stays the same. It still does not set `deferrable` on a `TableExclusion` that it loads from the database. The constraint name does not depend on `deferrable`, so schema sync does not detect a change of only this value." {
+    file "src/driver/postgres/PostgresQueryRunner.ts" {
+        step "The exclusion constraints inside the table creation SQL get the clause." {
+            replace { return `CONSTRAINT "${exclusionName}" EXCLUDE ${exclusion.expression}` } => {
+                let constraint = `CONSTRAINT "${exclusionName}" EXCLUDE ${exclusion.expression}`
+                if (exclusion.deferrable)
+                    constraint += ` DEFERRABLE ${exclusion.deferrable}`
+                return constraint
+            }
+        }
+        step "`createExclusionConstraintSql` adds the clause to its `ALTER TABLE ... ADD CONSTRAINT` query." {
+            in fn createExclusionConstraintSql {
+                replace {
+                    return new Query(`ALTER TABLE ${this.escapePath(table)} ADD CONSTRAINT "${
+                        exclusionConstraint.name
+                    }" EXCLUDE ${exclusionConstraint.expression}`,)
+                } => {
+                    let sql = `ALTER TABLE ${this.escapePath(table)} ADD CONSTRAINT "${
+                        exclusionConstraint.name
+                    }" EXCLUDE ${exclusionConstraint.expression}`
+                    if (exclusionConstraint.deferrable)
+                        sql += ` DEFERRABLE ${exclusionConstraint.deferrable}`
+                    return new Query(sql)
+                }
+            }
+        }
+    }
+}
+
+step "New PostgreSQL-only tests check that deferred exclusion constraints accept a temporary overlap inside a transaction." {
+    step "`Booking` excludes overlapping `from`/`to` ranges with `INITIALLY DEFERRED`. `Schedule` excludes overlapping `start`/`end` ranges with `INITIALLY IMMEDIATE`. The other tests in this folder load `entity/*`, so they now load these two entities too." {
+        add file "test/functional/deferrable/entity/Booking.ts"
+        add file "test/functional/deferrable/entity/Schedule.ts"
+    }
+    step "The first test saves two overlapping bookings, fixes one before commit, and expects both rows. The second test runs `SET CONSTRAINTS ALL DEFERRED` first. It then does the same with two schedules." {
+        add file "test/functional/deferrable/deferrable-exclusion.test.ts"
+    }
+}

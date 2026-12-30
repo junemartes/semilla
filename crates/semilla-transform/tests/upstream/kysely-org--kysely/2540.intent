@@ -1,0 +1,114 @@
+step "A commit that fails without marking the transaction aborted or committed now leaves the status `'unknown'`. Before, the status went back to `'active'`, although the database might have ended the transaction. PostgreSQL does this when a deferred constraint fails at `COMMIT`, and later queries then autocommit." {
+    file "src/kysely.ts" {
+        step "The status type gets the new value `'unknown'`." {
+            in interface ControlledTransactionState {
+                replace { status: $..a | 'aborted' } => { status: $..a | 'aborted' | 'unknown' }
+            }
+        }
+        step "`commit` still throws the driver error and keeps the connection. An aborted or committed error still ends the transaction and releases the connection, as before. In the unknown state, `isCommitted` and `isRolledBack` are both `false`." {
+            in fn commit in class ControlledTransaction {
+                remove { transactionState.status = 'active' }
+                add { if (transactionState.status === 'committing') { … } }
+            }
+        }
+        step "The documentation of `commit` says that only `rollback` is allowed after such a failure. It does not mention that `provideConnection` still works." {
+            doc fn commit in class ControlledTransaction
+        }
+    }
+}
+
+step "In the unknown state, queries, streams and another `commit` fail with `Transaction is in an unknown state`. Before this change, a retry of the failed commit was possible." {
+    file "src/kysely.ts" {
+        in fn assertNotCommittedOrRolledBack {
+            add { if (transactionState.status === 'unknown') { … } }
+        }
+    }
+}
+
+step "`savepoint`, `rollbackToSavepoint` and `releaseSavepoint` now check the status before they ask for the connection. `provideConnection` lets the unknown state pass, so without this check they would reach the driver." {
+    file "src/kysely.ts" {
+        in fn savepoint in class ControlledTransaction {
+            add { assertNotCommittedOrRolledBack(this.#props.transactionState) }
+        }
+        in fn rollbackToSavepoint in class ControlledTransaction {
+            add { assertNotCommittedOrRolledBack(this.#props.transactionState) }
+        }
+        in fn releaseSavepoint in class ControlledTransaction {
+            add { assertNotCommittedOrRolledBack(this.#props.transactionState) }
+        }
+    }
+}
+
+step "`rollback` accepts the unknown state, so the caller can end the transaction and release the connection. It still rejects each other state that is not `'active'`." {
+    file "src/kysely.ts" {
+        in fn rollback in class ControlledTransaction {
+            replace {
+                assertNotCommittedOrRolledBack(transactionState)
+                transactionState.status = 'rolling back'
+            } => {
+                if (transactionState.status !== 'unknown') {
+                    assertNotCommittedOrRolledBack(transactionState)
+                }
+                transactionState.status = 'rolling back'
+            }
+        }
+    }
+}
+
+step "`provideConnection` of the transaction executor still runs its consumer in the unknown state. The pull request says that MikroORM calls it to wait for an idle connection before a rollback. An aborted or committed error from the consumer does not change the unknown state or release the connection." {
+    file "src/kysely.ts" {
+        in fn provideConnection in class NotCommittedOrRolledBackAssertingExecutor {
+            step "The check before the connection request skips the unknown state." {
+                in stmt { try } {
+                    wrap { assertNotCommittedOrRolledBack(this.#transactionState) } => {
+                        if (this.#transactionState.status !== 'unknown') { … }
+                    }
+                }
+            }
+            step "The check after the connection arrives now skips `'unknown'` in addition to `'committing'`." {
+                add { const { status } = this.#transactionState } before { if (this.#transactionState.status !== 'committing') { … } }
+                replace { this.#transactionState.status !== 'committing' } => { status !== 'committing' && status !== 'unknown' }
+            }
+        }
+    }
+}
+
+step "The tests now expect a failed commit to block a retry, a query and a savepoint. They expect `provideConnection` and `rollback` to still work." {
+    file "test/node/src/controlled-transaction.test.ts" {
+        step "The retry test is renamed to expect rejection. The second `execute` fails with the unknown state error, the driver commits only once, and the connection stays held." {
+            replace { 'should allow retrying a failed commit' } => { 'should reject retrying a failed commit' }
+            replace {
+                const commandStub = sandbox.stub(driver, 'commitTransaction')
+                commandStub.onFirstCall().rejects(commandError)
+                commandStub.onSecondCall().resolves()
+            } => {
+                const commandStub = sandbox
+                    .stub(driver, 'commitTransaction')
+                    .rejects(commandError)
+            }
+            replace {
+                await completion.execute()
+                expect(commandStub.calledTwice).to.be.true
+                expect(releaseSpy.calledOnce).to.be.true
+            } => {
+                await expect(completion.execute()).to.be.rejectedWith(
+                    'Transaction is in an unknown state',
+                )
+                expect(commandStub.calledOnce).to.be.true
+                expect(releaseSpy.notCalled).to.be.true
+            }
+        }
+        step "A new test checks that a select after the failed commit is rejected and never reaches the connection." {
+            add { it('should reject queries after a failed commit', …) } after { it('should allow retrying a failed commit', …) }
+        }
+        step "A new test checks that `savepoint` is rejected and the driver method is not called. No new test covers `rollbackToSavepoint` or `releaseSavepoint`." {
+            add { it('should reject savepoints after a failed commit', …) } after { it('should allow retrying a failed commit', …) }
+        }
+        step "A new test checks that `provideConnection` still calls its consumer after the failed commit." {
+            add { it('should provide the connection after a failed commit', …) } after { it('should allow retrying a failed commit', …) }
+        }
+        step "A new test checks that `rollback` calls the driver, releases the connection once and sets `isRolledBack`." {
+            add { it('should allow rolling back after a failed commit', …) } after { it('should allow retrying a failed commit', …) }
+        }
+    }
+}

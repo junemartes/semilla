@@ -1,0 +1,13 @@
+step "The entry points `lib/ajv.ts`, `lib/2019.ts`, `lib/2020.ts` and `lib/jtd.ts` now also export their main class by name. TypeScript users can write a named import, which avoids the default import that is hard to use with ESM and NodeNext. The names are `Ajv`, `Ajv2019`, `Ajv2020`, and `Ajv` for JTD. The default exports stay." {
+    file "lib/ajv.ts", "lib/2019.ts", "lib/2020.ts", "lib/jtd.ts" {
+        rewrite { class $name extends AjvCore { $..body } } => { export class $name extends AjvCore { $..body } }
+    }
+}
+step "Each of these entry points now sets its class as a property of itself, under the class name. The existing `module.exports = exports = …` line replaces the CommonJS export object with the class. So the new line is necessary for the named export to exist at run time. For example, `require(\"ajv\").Ajv` was `undefined` before and now is the class." {
+    file "lib/ajv.ts", "lib/2019.ts", "lib/2020.ts", "lib/jtd.ts" {
+        rewrite { module.exports = exports = $name; } => {
+            module.exports = exports = $name;
+            module.exports.$name = $name;
+        }
+    }
+}

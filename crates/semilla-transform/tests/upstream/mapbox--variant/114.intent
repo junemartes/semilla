@@ -1,0 +1,63 @@
+step "A value whose type is not an alternative now converts only when exactly one alternative accepts it. Before, `variant` chose the first convertible alternative in the list. A value of an exact alternative type behaves as before. No added test checks that an ambiguous value is rejected." {
+    file "include/mapbox/variant.hpp" {
+        step "The new trait `count_convertibles` counts the alternatives that `T` converts to implicitly. It counts a repeated alternative each time." {
+            // `convertible_type<T>` does not change. It is here only to place the new code and its blank lines.
+            replace {
+template <typename T>
+struct convertible_type<T>
+{
+    static constexpr std::size_t index = invalid_value;
+};
+            } => {
+template <typename T>
+struct convertible_type<T>
+{
+    static constexpr std::size_t index = invalid_value;
+};
+
+
+template <typename T, typename... Types>
+struct count_convertibles;
+
+template <typename T, typename First, typename... Types>
+struct count_convertibles<T, First, Types...>
+{
+    static constexpr std::size_t value = (std::is_convertible<T, First>::value ? 1 : 0) + count_convertibles<T,Types...>::value;
+};
+
+template <typename T>
+struct count_convertibles<T>
+{
+    static constexpr std::size_t value = 0;
+};
+            }
+        }
+        step "For a type that is not an alternative, `value_traits::index` is now `invalid_value` when several alternatives match. The converting constructor then drops out of overload resolution, so code such as `variant<long, char> v = 5.0;` no longer compiles. Assigning such a value also fails to compile, because `operator=` builds a temporary `variant` from it." {
+            replace { static constexpr std::size_t index = is_direct ? direct_index : $c; } => { static constexpr std::size_t index = is_direct ? direct_index : count_convertibles<value_type, Types...>::value == 1
+        ? $c : invalid_value; }
+        }
+    }
+}
+
+step "The issue 21 test no longer builds its `variant<t1, t2>` from `42`, because `int` converts to both `t1` and `t2`." {
+    file "test/t/issue21.cpp" {
+        step "The test now builds a `t1` named `obj` first. It then copies `obj` into the variant as an exact alternative type." {
+            replace { variant_type v{42}; } => { t1 obj{42}; variant_type v = obj; }
+        }
+        step "`t1` gets a copy constructor that increments `count`. The copy into the variant then balances its destructor, so the final `count == 0` check still holds." {
+            in struct t1 { add { t1(t1 const& rhs) : value(rhs.value) { ++count; } } }
+        }
+    }
+}
+
+step "The first-type conversion test now initializes `variant<long, char>` with `5l` instead of `5.0`, because `double` converts to both alternatives. `5l` is an exact `long`, so the test no longer exercises a conversion, although its name and comment still say so." {
+    file "test/t/variant.cpp" {
+        replace {
+            variant_type var = 5.0; // converted to long
+            REQUIRE($a);
+        } => {
+            variant_type var = 5l; // converted to long
+            REQUIRE($a);
+        }
+    }
+}

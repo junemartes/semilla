@@ -1,0 +1,9 @@
+step "The new `badger_backup` command uses the existing `KV.Backup` to write the database at `--dir` to a file, by default `badger.bak`. The file comment says that older versions are included, but `KV.Backup` writes only the newest version of each key. `os.Create` empties an existing backup file before the backup, so a later error leaves a partial file. An existing empty directory opens as a new database, so a wrong `--dir` can give an empty backup." {
+    // `--dir` is required. It is also the value directory when `--value-dir` is empty.
+    // The open uses the default options, not read-only mode. It fails while another process holds the directory lock.
+    // The backup omits deleted keys, internal Badger keys and CAS counters.
+    // Each record is an 8-byte little-endian length, then a protobuf `KVPair` with key, value and user metadata.
+    // `log.Fatal` and `y.Check` exit without the deferred closes.
+    // The command does not call `f.Sync` and ignores the error of `f.Close`.
+    add file "cmd/badger_backup/main.go"
+}

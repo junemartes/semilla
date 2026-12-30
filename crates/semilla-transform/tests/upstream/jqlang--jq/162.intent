@@ -1,0 +1,133 @@
+step "The decoder now steps over bad UTF-8 and reports it as codepoint -1. Before, it returned NULL at a bad sequence, so each caller's loop stopped there. It now returns NULL only when the input pointer equals the end." {
+    file "jv_unicode.c" {
+        step "The result goes to the renamed parameter once, after all checks. At the end of input, the function no longer writes any local or output value." {
+            in fn jvp_utf8_next {
+                replace { int* codepoint } => { int* codepoint_ret }
+                add { assert(in <= end); } before { if (in == end) { … } }
+                remove { codepoint = 0; }
+                add { int codepoint = -1; } after { if (in == end) { … } }
+                add { assert(length > 0); *codepoint_ret = codepoint; } before { return in + length; }
+            }
+        }
+        step "ASCII takes a fast path. An invalid lead byte or a stray continuation byte consumes one byte. A sequence cut off by the end consumes all remaining bytes, even bytes that are not continuation bytes. A missing continuation byte stops the sequence before that byte, so the next call decodes it." {
+            in fn jvp_utf8_next {
+                replace {
+                    if ($keep1 || $keep2) {
+                        *codepoint = -1;
+                        return 0;
+                    }
+                    *codepoint = $keep3;
+                    for (int i=1; i<length; i++) {
+                        int ch = (unsigned char)in[i];
+                        if (utf8_coding_length[(unsigned char)in[i]] != UTF8_CONTINUATION_BYTE){
+                            *codepoint = -1;
+                            return 0;
+                        }
+                        *codepoint = (*codepoint << 6) | (ch & 0x3f);
+                    }
+                } => {
+                    if ((first & 0x80) == 0) {
+                        /* Fast-path for ASCII */
+                        codepoint = first;
+                        length = 1;
+                    } else if ($keep1) {
+                        /* Bad single byte - either an invalid byte or an out-of-place continuation byte */
+                        length = 1;
+                    } else if ($keep2) {
+                        /* String ends before UTF8 sequence ends */
+                        length = end - in;
+                    } else {
+                        codepoint = $keep3;
+                        for (int i=1; i<length; i++) {
+                            unsigned ch = (unsigned char)in[i];
+                            if (utf8_coding_length[ch] != UTF8_CONTINUATION_BYTE){
+                                /* Invalid UTF8 sequence - not followed by the right number of continuation bytes */
+                                codepoint = -1;
+                                length = i;
+                                break;
+                            }
+                            codepoint = (codepoint << 6) | (ch & 0x3f);
+                        }
+                        if (codepoint < utf8_first_codepoint[length]) {
+                            /* Overlong UTF8 sequence */
+                            codepoint = -1;
+                        }
+                        if (0xD800 <= codepoint && codepoint <= 0xDFFF) {
+                            /* Surrogate codepoints can't be encoded in UTF8 */
+                            codepoint = -1;
+                        }
+                        if (codepoint > 0x10FFFF) {
+                            /* Outside Unicode range */
+                            codepoint = -1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+step "The decoder now returns -1 for overlong forms, surrogates, and values above 0x10FFFF. Before, it did not check the decoded value. A lone low surrogate from a JSON \\u escape therefore becomes U+FFFD in the string. The overlong check needs a new table of the smallest codepoint for each sequence length." {
+    step "The generator writes the new table. It now ends a table by its real length, so it no longer requires 256 entries." {
+        file "gen_utf8_tables.py" {
+            in fn print_table {
+                remove { assert len(t) == 256 }
+                replace { i + 16 < 256 } => { i + 16 < len(t) }
+            }
+            add { print_table("int", "utf8_first_codepoint", [0, 0x0, 0x80, 0x800, 0x10000]) } after { print_table("unsigned char", "utf8_coding_bits", table(1)) }
+        }
+    }
+    step "The committed header gets the same five-entry table." {
+        file "jv_utf8_tables.h" {
+            add var utf8_first_codepoint
+        }
+    }
+}
+step "The validity check gets a new name and a declaration in the header. It returns 0 when any decoded codepoint is -1, and 1 otherwise, also for empty input." {
+    step "The function jvp_utf8_verify is now jvp_utf8_is_valid. The header declares it, so jv.c can call it." {
+        file "jv_unicode.c" {
+            rename fn jvp_utf8_verify => jvp_utf8_is_valid
+        }
+        file "jv_unicode.h" {
+            add { int jvp_utf8_is_valid(const char* in, const char* end); } after { const char* jvp_utf8_next(const char* in, const char* end, int* codepoint); }
+        }
+    }
+    step "The loop returns 0 at the first -1. The final result is now the constant 1, so the local needs no initial value." {
+        file "jv_unicode.c" {
+            in fn jvp_utf8_verify {
+                replace { int codepoint = 0; } => { int codepoint; }
+                replace { return codepoint != -1; } => { return 1; }
+            }
+        }
+    }
+}
+step "Strings built from raw bytes now replace bad UTF-8 with U+FFFD. Before, they kept the bytes unchanged. Valid input is still copied byte for byte." {
+    file "jv.c" {
+        step "The new helper decodes the input and encodes it again, with U+FFFD for each bad sequence. It reserves three output bytes for each input byte." {
+            add fn jvp_string_copy_replace_bad
+            add comment "/* Assumes valid UTF8 */" before { static jv_nontrivial jvp_string_new(const char* data, uint32_t length) { … } }
+        }
+        step "jv_string_sized, and so jv_string, uses the helper for invalid input. jv_load_file in raw mode and --raw-input build strings from reads of at most 4096 bytes. A valid character split between two reads therefore turns into U+FFFD characters." {
+            in fn jv_string_sized {
+                replace { j.val.nontrivial = $keep2; } => {
+                    j.val.nontrivial = jvp_utf8_is_valid(str, str+len) ?
+                        $keep2 :
+                        jvp_string_copy_replace_bad(str, len);
+                }
+            }
+        }
+        step "jv_string_append_buf checks each appended buffer on its own. It repairs an invalid buffer in a temporary string and concatenates that string." {
+            in fn jv_string_append_buf {
+                wrap { jvp_string_append(&a.val.nontrivial, buf, len); } => {
+                    if (jvp_utf8_is_valid(buf, buf+len)) {
+                        …
+                    } else {
+                        jv b;
+                        b.kind = JV_KIND_STRING;
+                        b.val.nontrivial = jvp_string_copy_replace_bad(buf, len);
+                        a = jv_string_concat(a, b);
+                    }
+                }
+            }
+        }
+    }
+}

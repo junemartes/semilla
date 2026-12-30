@@ -1,0 +1,201 @@
+step "The float and double comparison asserts now fail when the difference between expected and actual is NaN or infinite. Before, several such comparisons passed. An infinite expected value never equals anything now, not even the same infinity." {
+    step "The array asserts test `diff * 0.0f != 0.0f` before the tolerance. The product is zero for a finite `diff` and NaN for a NaN or infinite one. Before, `diff > tol` was false for a NaN `diff`, so a NaN element on either side passed. An infinite expected element also passed against any actual value, because the tolerance was infinite or the difference was NaN." {
+        file "src/unity.c" {
+            in fn UnityAssertEqualFloatArray {
+                add comment "//This first part of this condition will catch any NaN or Infinite values" before { if (diff > tol) { … } }
+            }
+            in fn UnityAssertEqualDoubleArray {
+                add comment "//This first part of this condition will catch any NaN or Infinite values" before { if (diff > tol) { … } }
+            }
+            rewrite { if (diff > tol) { $..body } } => { if ((diff * 0.0f != 0.0f) || (diff > tol)) { $..body } }
+        }
+    }
+    step "`UnityAssertFloatsWithin` now rejects an infinite difference, which passed before when the delta was also infinite. So `TEST_ASSERT_EQUAL_FLOAT` with an infinite expected value now fails against a finite value or the opposite infinity. A NaN difference failed before and still fails. A NaN `delta` with a finite difference failed before and now passes, because `pos_delta < diff` is false for NaN." {
+        file "src/unity.c" {
+            in fn UnityAssertFloatsWithin {
+                comment "NOTE: This comparison is deliberately" => "//This first part of this condition will catch any NaN or Infinite values"
+                replace { !(pos_delta >= diff) } => { (diff * 0.0f != 0.0f) || (pos_delta < diff) }
+            }
+        }
+    }
+    step "`UnityAssertDoublesWithin` gets the same condition. Before, it had only `pos_delta < diff`, so each NaN difference passed. `TEST_ASSERT_EQUAL_DOUBLE` therefore accepted a NaN on either side. It also accepted an infinite expected value against any actual value." {
+        file "src/unity.c" {
+            in fn UnityAssertDoublesWithin {
+                add comment "//This first part of this condition will catch any NaN or Infinite values" before { if (pos_delta < diff) { … } }
+                replace { if (pos_delta < diff) { $..body } } => { if ((diff * 0.0f != 0.0f) || (pos_delta < diff)) { $..body } }
+            }
+        }
+    }
+    step "New tests expect the comparison asserts to fail for NaN and infinite inputs. No test covers a NaN `delta`." {
+        file "test/testunity.c" {
+            step "`TEST_ASSERT_EQUAL_FLOAT` must fail when expected is NaN and actual is finite, NaN, or infinite. The old code already failed these cases." {
+                add fn testFloatsNotEqualExpectedNaN
+                add fn testFloatsNotEqualBothNaN
+                add fn testFloatsNotEqualNaNInf
+            }
+            step "`TEST_ASSERT_EQUAL_FLOAT` must fail for infinity against NaN, a finite value against infinity, and two equal infinities. The old code already failed these cases." {
+                add fn testFloatsNotEqualInfNaN
+                add fn testFloatsNotEqualActualInf
+                add fn testFloatsNotEqualBothInf
+            }
+            step "`TEST_ASSERT_EQUAL_FLOAT` must fail for an infinite expected value against `321.642f` and against negative infinity. The old code passed both comparisons." {
+                add fn testFloatsNotEqualExpectedInf
+                add fn testFloatsNotEqualPlusMinusInf
+            }
+            step "`TEST_ASSERT_EQUAL_DOUBLE` must fail when either side is NaN and the other is finite, and when both are NaN. The old code passed all three." {
+                add fn testDoublesNotEqualActualNaN
+                add fn testDoublesNotEqualExpectedNaN
+                add fn testDoublesNotEqualBothNaN
+            }
+            step "`TEST_ASSERT_EQUAL_DOUBLE` must fail for infinity against NaN in both orders, and for two equal infinities. The old code passed all three." {
+                add fn testDoublesNotEqualInfNaN
+                add fn testDoublesNotEqualNaNInf
+                add fn testDoublesNotEqualBothInf
+            }
+            step "`TEST_ASSERT_EQUAL_DOUBLE` must fail for infinity against a finite value in both orders, and for opposite infinities. The old code failed only the case with an infinite actual value." {
+                add fn testDoublesNotEqualActualInf
+                add fn testDoublesNotEqualExpectedInf
+                add fn testDoublesNotEqualPlusMinusInf
+            }
+            step "`TEST_ASSERT_EQUAL_FLOAT_ARRAY` must fail for two arrays with the same content when the second element is NaN or positive infinity. The old code passed both." {
+                add fn testNotEqualFloatArraysNaN after { void testNotEqualFloatArraysNegative3(void) { … } }
+                add fn testNotEqualFloatArraysInf after { void testNotEqualFloatArraysNegative3(void) { … } }
+            }
+            step "`TEST_ASSERT_EQUAL_DOUBLE_ARRAY` must fail in the same two cases. The old code passed both." {
+                add fn testNotEqualDoubleArraysNaN
+                add fn testNotEqualDoubleArraysInf
+            }
+        }
+    }
+}
+
+step "New asserts check that a float is positive infinity, negative infinity, or NaN. The comparison asserts cannot accept these values." {
+    step "These strings name the expected value in the failure text. The new float and double functions print them only in verbose builds." {
+        file "src/unity.c" {
+            add var UnityStrInf
+            add var UnityStrNegInf
+            add var UnityStrNaN
+        }
+    }
+    step "Each function fails the test when `actual` is not the named value. The infinity checks compare with `1.0f / 0.0f` or `-1.0f / 0.0f`, so the opposite infinity and NaN fail. The NaN check fails when `actual == actual`. Without `UNITY_FLOAT_VERBOSE`, the failure text is the generic ` Values Not Within Delta `." {
+        file "src/unity.c" {
+            add fn UnityAssertFloatIsInf
+            add fn UnityAssertFloatIsNegInf
+            add fn UnityAssertFloatIsNaN
+        }
+    }
+    step "The header declares the three functions unless `UNITY_EXCLUDE_FLOAT` is defined." {
+        file "src/unity_internals.h" {
+            add { void UnityAssertFloatIsInf(…); }
+            add { void UnityAssertFloatIsNegInf(…); }
+            add { void UnityAssertFloatIsNaN(…); }
+        }
+    }
+    step "The internal macros have two definitions, selected by `UNITY_EXCLUDE_FLOAT`." {
+        file "src/unity_internals.h" {
+            step "With `UNITY_EXCLUDE_FLOAT`, each macro fails the test with \"Unity Floating Point Disabled\". It drops the message of the caller." {
+                add { #define UNITY_TEST_ASSERT_FLOAT_IS_INF(actual, line, message) UNITY_TEST_FAIL((UNITY_LINE_TYPE)line, "Unity Floating Point Disabled") } after { #define UNITY_TEST_ASSERT_EQUAL_FLOAT_ARRAY(expected, actual, num_elements, line, message) UNITY_TEST_FAIL(…) }
+                add { #define UNITY_TEST_ASSERT_FLOAT_IS_NEG_INF(actual, line, message) UNITY_TEST_FAIL((UNITY_LINE_TYPE)line, "Unity Floating Point Disabled") } after { #define UNITY_TEST_ASSERT_EQUAL_FLOAT_ARRAY(expected, actual, num_elements, line, message) UNITY_TEST_FAIL(…) }
+                add { #define UNITY_TEST_ASSERT_FLOAT_IS_NAN(actual, line, message) UNITY_TEST_FAIL((UNITY_LINE_TYPE)line, "Unity Floating Point Disabled") } after { #define UNITY_TEST_ASSERT_EQUAL_FLOAT_ARRAY(expected, actual, num_elements, line, message) UNITY_TEST_FAIL(…) }
+            }
+            step "Without it, each macro casts `actual` to `_UF` and calls the new function." {
+                add { #define UNITY_TEST_ASSERT_FLOAT_IS_INF(actual, line, message) UnityAssertFloatIsInf((_UF)(actual), (message), (UNITY_LINE_TYPE)line) } after { #define UNITY_TEST_ASSERT_EQUAL_FLOAT_ARRAY(expected, actual, num_elements, line, message) UnityAssertEqualFloatArray(…) }
+                add { #define UNITY_TEST_ASSERT_FLOAT_IS_NEG_INF(actual, line, message) UnityAssertFloatIsNegInf((_UF)(actual), (message), (UNITY_LINE_TYPE)line) } after { #define UNITY_TEST_ASSERT_EQUAL_FLOAT_ARRAY(expected, actual, num_elements, line, message) UnityAssertEqualFloatArray(…) }
+                add { #define UNITY_TEST_ASSERT_FLOAT_IS_NAN(actual, line, message) UnityAssertFloatIsNaN((_UF)(actual), (message), (UNITY_LINE_TYPE)line) } after { #define UNITY_TEST_ASSERT_EQUAL_FLOAT_ARRAY(expected, actual, num_elements, line, message) UnityAssertEqualFloatArray(…) }
+            }
+        }
+    }
+    step "`unity.h` offers the three float asserts to test authors. They take only the value and pass a NULL message." {
+        file "src/unity.h" {
+            add macro TEST_ASSERT_FLOAT_IS_INF
+            add macro TEST_ASSERT_FLOAT_IS_NEG_INF
+            add macro TEST_ASSERT_FLOAT_IS_NAN
+        }
+    }
+    step "The `_MESSAGE` forms also take a text that the failure output appends. The pull request text says that these forms are not included, but the change adds them." {
+        file "src/unity.h" {
+            add macro TEST_ASSERT_FLOAT_IS_INF_MESSAGE
+            add macro TEST_ASSERT_FLOAT_IS_NEG_INF_MESSAGE
+            add macro TEST_ASSERT_FLOAT_IS_NAN_MESSAGE
+        }
+    }
+    step "New tests call the asserts without a message." {
+        file "test/testunity.c" {
+            step "The asserts must pass for `2.0f / 0.0f`, `-3.0f / 0.0f`, and `0.0f / 0.0f`." {
+                add fn testFloatIsInf
+                add fn testFloatIsNan
+            }
+            step "Each assert must fail for a finite value." {
+                add fn testFloatIsNotInf
+                add fn testFloatIsNotNegInf
+                add fn testFloatIsNotNan
+            }
+            step "The NaN assert must fail for infinity, and the infinity assert must fail for NaN." {
+                add fn testFloatInfIsNotNan
+                add fn testFloatNanIsNotInf
+            }
+        }
+    }
+}
+
+step "New asserts check that a double is positive infinity, negative infinity, or NaN. Their macros call the float functions, so a value is narrowed to `_UF` before the check." {
+    step "The three functions check a `_UD` value in the same way as the float versions. No macro and no test calls them. With `UNITY_DOUBLE_VERBOSE` they would print the actual value as a `float`." {
+        file "src/unity.c" {
+            add fn UnityAssertDoubleIsInf
+            add fn UnityAssertDoubleIsNegInf
+            add fn UnityAssertDoubleIsNaN
+        }
+    }
+    step "The header declares them unless `UNITY_EXCLUDE_DOUBLE` is defined. That is the default without `UNITY_INCLUDE_DOUBLE`." {
+        file "src/unity_internals.h" {
+            add { void UnityAssertDoubleIsInf(…); }
+            add { void UnityAssertDoubleIsNegInf(…); }
+            add { void UnityAssertDoubleIsNaN(…); }
+        }
+    }
+    step "The internal double macros report a disabled feature or run a float check. `UNITY_EXCLUDE_DOUBLE` selects the definition." {
+        file "src/unity_internals.h" {
+            step "With `UNITY_EXCLUDE_DOUBLE`, each macro fails the test with \"Unity Double Precision Disabled\". It drops the message of the caller." {
+                add { #define UNITY_TEST_ASSERT_DOUBLE_IS_INF(actual, line, message) UNITY_TEST_FAIL((UNITY_LINE_TYPE)line, "Unity Double Precision Disabled") } after { #define UNITY_TEST_ASSERT_EQUAL_DOUBLE_ARRAY(expected, actual, num_elements, line, message) UNITY_TEST_FAIL(…) }
+                add { #define UNITY_TEST_ASSERT_DOUBLE_IS_NEG_INF(actual, line, message) UNITY_TEST_FAIL((UNITY_LINE_TYPE)line, "Unity Double Precision Disabled") } after { #define UNITY_TEST_ASSERT_EQUAL_DOUBLE_ARRAY(expected, actual, num_elements, line, message) UNITY_TEST_FAIL(…) }
+                add { #define UNITY_TEST_ASSERT_DOUBLE_IS_NAN(actual, line, message) UNITY_TEST_FAIL((UNITY_LINE_TYPE)line, "Unity Double Precision Disabled") } after { #define UNITY_TEST_ASSERT_EQUAL_DOUBLE_ARRAY(expected, actual, num_elements, line, message) UNITY_TEST_FAIL(…) }
+            }
+            step "Without it, each macro casts `actual` to `_UF` and calls the float function, not the new double function. With the default `float` type, a finite double such as `1e300` becomes infinite and passes the infinity check. The macros do not compile when `UNITY_EXCLUDE_FLOAT` is also defined, because `_UF` is then missing." {
+                add { #define UNITY_TEST_ASSERT_DOUBLE_IS_INF(actual, line, message) UnityAssertFloatIsInf((_UF)(actual), (message), (UNITY_LINE_TYPE)line) } after { #define UNITY_TEST_ASSERT_EQUAL_DOUBLE_ARRAY(expected, actual, num_elements, line, message) UnityAssertEqualDoubleArray(…) }
+                add { #define UNITY_TEST_ASSERT_DOUBLE_IS_NEG_INF(actual, line, message) UnityAssertFloatIsNegInf((_UF)(actual), (message), (UNITY_LINE_TYPE)line) } after { #define UNITY_TEST_ASSERT_EQUAL_DOUBLE_ARRAY(expected, actual, num_elements, line, message) UnityAssertEqualDoubleArray(…) }
+                add { #define UNITY_TEST_ASSERT_DOUBLE_IS_NAN(actual, line, message) UnityAssertFloatIsNaN((_UF)(actual), (message), (UNITY_LINE_TYPE)line) } after { #define UNITY_TEST_ASSERT_EQUAL_DOUBLE_ARRAY(expected, actual, num_elements, line, message) UnityAssertEqualDoubleArray(…) }
+            }
+        }
+    }
+    step "The public double asserts exist in each configuration. In the default one, where double support is off, each call fails the test." {
+        file "src/unity.h" {
+            add macro TEST_ASSERT_DOUBLE_IS_INF after { #define TEST_ASSERT_EQUAL_DOUBLE_ARRAY(expected, actual, num_elements) … }
+            add macro TEST_ASSERT_DOUBLE_IS_NEG_INF after { #define TEST_ASSERT_EQUAL_DOUBLE_ARRAY(expected, actual, num_elements) … }
+            add macro TEST_ASSERT_DOUBLE_IS_NAN after { #define TEST_ASSERT_EQUAL_DOUBLE_ARRAY(expected, actual, num_elements) … }
+        }
+    }
+    step "The double asserts get `_MESSAGE` forms too, which the pull request text also leaves out. The failure output appends the text of the caller when double support is on." {
+        file "src/unity.h" {
+            add macro TEST_ASSERT_DOUBLE_IS_INF_MESSAGE
+            add macro TEST_ASSERT_DOUBLE_IS_NEG_INF_MESSAGE
+            add macro TEST_ASSERT_DOUBLE_IS_NAN_MESSAGE
+        }
+    }
+    step "The new tests pass `float` constants, so they do not show the narrowing." {
+        file "test/testunity.c" {
+            step "The double asserts must accept both infinities and NaN, computed as `float` divisions by zero." {
+                add fn testDoubleIsInf
+                add fn testDoubleIsNan
+            }
+            step "The double asserts must reject `2.0f`, `-999.876f`, and `234.9f`. All three values fit in a `float`." {
+                add fn testDoubleIsNotInf
+                add fn testDoubleIsNotNegInf
+                add fn testDoubleIsNotNan
+            }
+            step "`TEST_ASSERT_DOUBLE_IS_NAN` must reject infinity. `TEST_ASSERT_DOUBLE_IS_INF` must reject NaN." {
+                add fn testDoubleInfIsNotNan
+                add fn testDoubleNanIsNotInf
+            }
+        }
+    }
+}

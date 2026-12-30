@@ -1,0 +1,224 @@
+step "Build the existing XChaCha20-Poly1305 functions on the ChaCha20-Poly1305 functions. The output, the return values, and the failure results stay the same." {
+    file "src/libsodium/crypto_aead/xchacha20poly1305/sodium/aead_xchacha20poly1305.c" {
+        step "The file now calls HChaCha20 and the ChaCha20-Poly1305 AEAD. It no longer calls Poly1305, the XChaCha20 stream, or the 16-byte compare directly." {
+            replace { #include "crypto_onetimeauth_poly1305.h"
+                #include "crypto_stream_xchacha20.h"
+                #include "crypto_verify_16.h" } => { #include "crypto_aead_chacha20poly1305.h"
+                #include "crypto_core_hchacha20.h" }
+        }
+        step "Encryption derives the subkey `k2` from `k` and the first 16 nonce bytes. It passes `k2` and the last 8 nonce bytes to `crypto_aead_chacha20poly1305_encrypt_detached`. HChaCha20 now runs once for each call, not once in each of the two stream calls. The function clears `k2` before it returns, which the XChaCha20 stream functions did not do." {
+            in fn crypto_aead_xchacha20poly1305_encrypt_detached {
+                replace {
+                    crypto_onetimeauth_poly1305_state state;
+                    unsigned char                     block0[64U];
+                    unsigned char                     slen[8U];
+
+                    (void) nsec;
+                    crypto_stream_xchacha20(block0, sizeof block0, npub, k);
+                    crypto_onetimeauth_poly1305_init(&state, block0);
+                    sodium_memzero(block0, sizeof block0);
+
+                    crypto_onetimeauth_poly1305_update(&state, ad, adlen);
+                    STORE64_LE(slen, (uint64_t) adlen);
+                    crypto_onetimeauth_poly1305_update(&state, slen, sizeof slen);
+
+                    crypto_stream_xchacha20_xor_ic(c, m, mlen, npub, 1U, k);
+
+                    crypto_onetimeauth_poly1305_update(&state, c, mlen);
+                    STORE64_LE(slen, (uint64_t) mlen);
+                    crypto_onetimeauth_poly1305_update(&state, slen, sizeof slen);
+
+                    crypto_onetimeauth_poly1305_final(&state, mac);
+                    sodium_memzero(&state, sizeof state);
+
+                    if (maclen_p != NULL) {
+                        *maclen_p = crypto_aead_xchacha20poly1305_ABYTES;
+                    }
+                    return 0;
+                } => {
+                    int ret;
+                    unsigned char k2[crypto_core_hchacha20_OUTPUTBYTES];
+
+                    crypto_core_hchacha20(k2, npub, k, NULL);
+                    ret = crypto_aead_chacha20poly1305_encrypt_detached(c,
+                              mac, maclen_p, m, mlen, ad, adlen, nsec,
+                              npub + crypto_core_hchacha20_INPUTBYTES, k2);
+                    sodium_memzero(k2, crypto_core_hchacha20_OUTPUTBYTES);
+                    return ret;
+                }
+            }
+        }
+        step "Decryption derives the same subkey and calls `crypto_aead_chacha20poly1305_decrypt_detached`. A wrong tag still gives -1 and fills a non-NULL `m` with zeros. A NULL `m` still only verifies the tag. HChaCha20 runs once instead of twice when the tag is correct and `m` is not NULL." {
+            in fn crypto_aead_xchacha20poly1305_decrypt_detached {
+                replace {
+                    crypto_onetimeauth_poly1305_state state;
+                    unsigned char                     block0[64U];
+                    unsigned char                     slen[8U];
+                    unsigned char                     computed_mac[crypto_aead_xchacha20poly1305_ABYTES];
+                    unsigned long long                mlen;
+                    int                               ret;
+
+                    (void) nsec;
+                    crypto_stream_xchacha20(block0, sizeof block0, npub, k);
+                    crypto_onetimeauth_poly1305_init(&state, block0);
+                    sodium_memzero(block0, sizeof block0);
+
+                    crypto_onetimeauth_poly1305_update(&state, ad, adlen);
+                    STORE64_LE(slen, (uint64_t) adlen);
+                    crypto_onetimeauth_poly1305_update(&state, slen, sizeof slen);
+
+                    mlen = clen;
+                    crypto_onetimeauth_poly1305_update(&state, c, mlen);
+                    STORE64_LE(slen, (uint64_t) mlen);
+                    crypto_onetimeauth_poly1305_update(&state, slen, sizeof slen);
+
+                    crypto_onetimeauth_poly1305_final(&state, computed_mac);
+                    sodium_memzero(&state, sizeof state);
+
+                    (void) sizeof(int[sizeof computed_mac == 16U ? 1 : -1]);
+                    ret = crypto_verify_16(computed_mac, mac);
+                    sodium_memzero(computed_mac, sizeof computed_mac);
+                    if (m == NULL) {
+                        return ret;
+                    }
+                    if (ret != 0) {
+                        memset(m, 0, mlen);
+                        return -1;
+                    }
+                    crypto_stream_xchacha20_xor_ic(m, c, mlen, npub, 1U, k);
+
+                    return 0;
+                } => {
+                    int ret;
+                    unsigned char k2[crypto_core_hchacha20_OUTPUTBYTES];
+
+                    crypto_core_hchacha20(k2, npub, k, NULL);
+                    ret = crypto_aead_chacha20poly1305_decrypt_detached(m,
+                              nsec, c, clen, mac, ad, adlen,
+                              npub + crypto_core_hchacha20_INPUTBYTES, k2);
+                    sodium_memzero(k2, crypto_core_hchacha20_OUTPUTBYTES);
+                    return ret;
+                }
+            }
+        }
+    }
+}
+
+step "Add a public XChaCha20-Poly1305 variant that works with libraries that have only the IETF ChaCha20-Poly1305. The tag covers padded data with both lengths at the end, unlike the tag of the existing functions. A non-empty message from one variant therefore fails the tag check of the other. The change adds no test for the new functions." {
+    file "src/libsodium/crypto_aead/xchacha20poly1305/sodium/aead_xchacha20poly1305.c" {
+        step "Detached encryption derives `k2` with HChaCha20 from `k` and the first 16 nonce bytes. The 12-byte IETF nonce is four zero bytes, then the last 8 bytes of `npub`. The IETF function pads the associated data and the ciphertext to 16 bytes in the tag input." {
+            add fn crypto_aead_xchacha20poly1305_ietf_encrypt_detached
+        }
+        step "Combined encryption writes the 16-byte tag after the ciphertext. It aborts when `mlen` is more than `UINT64_MAX - 16`, as the existing function does." {
+            copy fn crypto_aead_xchacha20poly1305_encrypt to crypto_aead_xchacha20poly1305_ietf_encrypt {
+                rewrite { crypto_aead_xchacha20poly1305_ABYTES } => { crypto_aead_xchacha20poly1305_ietf_ABYTES }
+                replace { crypto_aead_xchacha20poly1305_encrypt_detached } => { crypto_aead_xchacha20poly1305_ietf_encrypt_detached }
+            }
+        }
+        step "Detached decryption derives the same subkey and the same 12-byte nonce. A wrong tag gives -1 and fills a non-NULL `m` with zeros. A NULL `m` only verifies the tag." {
+            add fn crypto_aead_xchacha20poly1305_ietf_decrypt_detached
+        }
+        step "Combined decryption reads the tag from the last 16 bytes of `c`. An input shorter than 16 bytes gives -1. On each failure, a non-NULL `mlen_p` receives 0." {
+            copy fn crypto_aead_xchacha20poly1305_decrypt to crypto_aead_xchacha20poly1305_ietf_decrypt {
+                rewrite { crypto_aead_xchacha20poly1305_ABYTES } => { crypto_aead_xchacha20poly1305_ietf_ABYTES }
+                replace { crypto_aead_xchacha20poly1305_decrypt_detached } => { crypto_aead_xchacha20poly1305_ietf_decrypt_detached }
+            }
+        }
+        step "Four functions return the sizes of the variant at run time." {
+            step "The key size is 32 bytes. The public nonce size is 24 bytes." {
+                add fn crypto_aead_xchacha20poly1305_ietf_keybytes
+                add fn crypto_aead_xchacha20poly1305_ietf_npubbytes
+            }
+            step "The secret nonce size is 0 bytes. The functions do not use `nsec`. The tag size is 16 bytes." {
+                add fn crypto_aead_xchacha20poly1305_ietf_nsecbytes
+                add fn crypto_aead_xchacha20poly1305_ietf_abytes
+            }
+        }
+    }
+    file "src/libsodium/include/sodium/crypto_aead_xchacha20poly1305.h" {
+        step "The header defines the four sizes and exports the size functions. The values equal those of the existing variant: key 32, secret nonce 0, public nonce 24, tag 16." {
+            replace { size_t crypto_aead_xchacha20poly1305_abytes(void); } => {
+                size_t crypto_aead_xchacha20poly1305_abytes(void);
+
+                #define crypto_aead_xchacha20poly1305_ietf_KEYBYTES 32U
+                SODIUM_EXPORT
+                size_t crypto_aead_xchacha20poly1305_ietf_keybytes(void);
+
+                #define crypto_aead_xchacha20poly1305_ietf_NSECBYTES 0U
+                SODIUM_EXPORT
+                size_t crypto_aead_xchacha20poly1305_ietf_nsecbytes(void);
+
+                #define crypto_aead_xchacha20poly1305_ietf_NPUBBYTES 24U
+                SODIUM_EXPORT
+                size_t crypto_aead_xchacha20poly1305_ietf_npubbytes(void);
+
+                #define crypto_aead_xchacha20poly1305_ietf_ABYTES 16U
+                SODIUM_EXPORT
+                size_t crypto_aead_xchacha20poly1305_ietf_abytes(void);
+            }
+        }
+        step "The header exports the four encrypt and decrypt functions. The two decrypt functions have `warn_unused_result`, so a supporting compiler warns when a caller ignores the result. Each size macro also gets an alias with `IETF` in capital letters." {
+            replace {
+                int crypto_aead_xchacha20poly1305_decrypt_detached(…)
+                    __attribute__ ((warn_unused_result));
+            } => {
+                int crypto_aead_xchacha20poly1305_decrypt_detached(…)
+                    __attribute__ ((warn_unused_result));
+
+                SODIUM_EXPORT
+                int crypto_aead_xchacha20poly1305_ietf_encrypt(unsigned char *c,
+                    unsigned long long *clen_p,
+                    const unsigned char *m,
+                    unsigned long long mlen,
+                    const unsigned char *ad,
+                    unsigned long long adlen,
+                    const unsigned char *nsec,
+                    const unsigned char *npub,
+                    const unsigned char *k);
+
+                SODIUM_EXPORT
+                int crypto_aead_xchacha20poly1305_ietf_decrypt(unsigned char *m,
+                    unsigned long long *mlen_p,
+                    unsigned char *nsec,
+                    const unsigned char *c,
+                    unsigned long long clen,
+                    const unsigned char *ad,
+                    unsigned long long adlen,
+                    const unsigned char *npub,
+                    const unsigned char *k)
+                    __attribute__ ((warn_unused_result));
+
+                SODIUM_EXPORT
+                int crypto_aead_xchacha20poly1305_ietf_encrypt_detached(unsigned char *c,
+                    unsigned char *mac,
+                    unsigned long long *maclen_p,
+                    const unsigned char *m,
+                    unsigned long long mlen,
+                    const unsigned char *ad,
+                    unsigned long long adlen,
+                    const unsigned char *nsec,
+                    const unsigned char *npub,
+                    const unsigned char *k);
+
+                SODIUM_EXPORT
+                int crypto_aead_xchacha20poly1305_ietf_decrypt_detached(unsigned char *m,
+                    unsigned char *nsec,
+                    const unsigned char *c,
+                    unsigned long long clen,
+                    const unsigned char *mac,
+                    const unsigned char *ad,
+                    unsigned long long adlen,
+                    const unsigned char *npub,
+                    const unsigned char *k)
+                    __attribute__ ((warn_unused_result));
+
+                /* Aliases */
+
+                #define crypto_aead_xchacha20poly1305_IETF_KEYBYTES  crypto_aead_xchacha20poly1305_ietf_KEYBYTES
+                #define crypto_aead_xchacha20poly1305_IETF_NSECBYTES crypto_aead_xchacha20poly1305_ietf_NSECBYTES
+                #define crypto_aead_xchacha20poly1305_IETF_NPUBBYTES crypto_aead_xchacha20poly1305_ietf_NPUBBYTES
+                #define crypto_aead_xchacha20poly1305_IETF_ABYTES    crypto_aead_xchacha20poly1305_ietf_ABYTES
+            }
+        }
+    }
+}

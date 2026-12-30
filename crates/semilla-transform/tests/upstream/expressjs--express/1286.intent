@@ -1,0 +1,22 @@
+step "`res.cookie` now puts `s:` before the signed value when `options.signed` is set. Before, the signed value had no prefix. The pull request says that the prefix lets `req.signedCookies` populate properly. Unsigned cookies do not change." {
+    file "lib/response.js" {
+        wrap { utils.sign(val, secret) } => { 's:' + … }
+    }
+}
+
+step "The `res.cookie` tests now expect the `s:` prefix in signed cookies." {
+    step "The signed JSON cookie test now expects the value `s:j:{\"name\":\"tobi\"}`. The prefix comes before the `j:` JSON marker." {
+        file "test/res.cookie.js" {
+            in stmt { val.user.should.equal } { replace { 'j:{"name":"tobi"}' } => { 's:j:{"name":"tobi"}' } }
+        }
+    }
+    step "The signed string cookie test now expects `name=s%3Atobi.…` in the `Set-Cookie` header. The `:` of the prefix is URL-encoded as `%3A`." {
+        file "test/res.cookie.js" {
+            replace { ['name=tobi.xJjV2iZ6EI7C8E5kzwbfA9PVLl1ZR07UTnuTgQQ4EnQ; Path=/'] } => { ['name=s%3Atobi.xJjV2iZ6EI7C8E5kzwbfA9PVLl1ZR07UTnuTgQQ4EnQ; Path=/'] }
+        }
+    }
+}
+
+step "A new test file checks that `req.signedCookies` returns cookies that `res.cookie` signed. One test sends a signed object and expects the parsed object back. A second test sends a signed string. Both tests build the `Cookie` header by calling `res.cookie` on `app.response` with a stub `req.secret`." {
+    add file "test/req.signedCookies.js"
+}

@@ -1,0 +1,18 @@
+step "When the adapter has its own SSL context, `proxy_manager_for` now also passes it as `proxy_ssl_context`. urllib3 uses it for the TLS connection to an HTTPS proxy, which before did not get pip's context, for example truststore's. This breaks `https://` requests through a SOCKS proxy with a context: urllib3's pool key rejects the new argument with `TypeError`. With `--client-cert`, later HTTPS proxy handshakes can offer the client certificate, because urllib3 loads it into the shared context." {
+    file "src/pip/_internal/network/session.py" {
+        in fn proxy_manager_for in class _SSLContextAdapterMixin {
+            add { proxy_kwargs.setdefault("proxy_ssl_context", self._ssl_context) }
+        }
+    }
+}
+
+step "Two new tests call `proxy_manager_for` on the session's `https://` adapter with an HTTPS proxy URL, without network traffic. With a `PipSession` SSL context, both `proxy_ssl_context` and the pool's `ssl_context` must be that object. Without one, `proxy_ssl_context` must be `None`. No test covers a SOCKS proxy." {
+    file "tests/unit/test_network_session.py" {
+        in use pip._internal.network.session { add { HTTPAdapter } }
+        add class TestSSLContextAdapterMixinProxy
+    }
+}
+
+step "A bugfix news entry announces that truststore stays active during the first connection to an HTTPS proxy." {
+    add file "news/13465.bugfix.rst"
+}

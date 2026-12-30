@@ -1,0 +1,118 @@
+step "Add two opt-in options to `RmqOptions` for a graceful close of the RabbitMQ server. `gracefulShutdown` defaults to `false`, so `close()` still waits for no handler by default. `gracePeriod` limits the wait for the handlers in milliseconds, with a default of 10000. It has no effect without `gracefulShutdown`." {
+    file "packages/microservices/interfaces/microservice-configuration.interface.ts" {
+        in interface RmqOptions {
+            add { gracefulShutdown?: boolean }
+            add { gracePeriod?: number }
+        }
+    }
+}
+
+step "Let overlapping calls of `ServerRMQ.close()` share one close, with or without `gracefulShutdown`. Before, each call closed the channel and the connection itself. The second call could then close the connection while the first waited for its channel, and the first never settled." {
+    file "packages/microservices/server/server-rmq.ts" {
+        step "`close()` returns the promise in `pendingClose`, or starts a close when there is none. The field becomes `null` when that close settles, so a later call closes again. All overlapping callers get the same result, also a rejection." {
+            add { private pendingClose: Promise<void> | null = null; }
+            add fn close before { public async close(): Promise<void> { … } }
+        }
+        step "The old `close()` becomes the private method `closeChannelAndConnection()`. It still closes the channel before the connection. It still throws the first failure and logs the other one." {
+            replace { public async close(): Promise<void> { $..body } } => { private async closeChannelAndConnection(): Promise<void> { $..body } }
+        }
+    }
+}
+
+step "Keep the consumer that the server must cancel at close. `consumer` holds the raw channel and the consumer tag of the last completed setup." {
+    step "`setupChannel()` stores the tag from the reply of `consume()`, so the cancel also works when no `consumerTag` is configured. After a reconnection, the new channel and tag replace the old ones. `setupChannel()` now throws when `consume()` resolves to `undefined`." {
+        file "packages/microservices/server/server-rmq.ts" {
+            add { protected consumer: { channel: Channel; consumerTag: string } | null = null; }
+            in fn setupChannel {
+                replace { await channel.consume($..args); } => {
+                    // The broker names the consumer when no "consumerTag" is configured
+                    const { consumerTag } = await channel.consume($..args);
+                }
+                add { this.consumer = { channel, consumerTag }; }
+            }
+        }
+    }
+    step "The server forgets the consumer when a close ends, also when that close fails. `start()` clears it too, so a new `listen()` does not use a consumer of an earlier start." {
+        file "packages/microservices/server/server-rmq.ts" {
+            in stmt { try { … } finally { … } } { add { this.consumer = null; } before { this.pendingEventListeners = []; } }
+            in fn start { add { this.consumer = null; } after { this.channel = null; } }
+        }
+    }
+    step "The existing `consume()` mocks of two spec files now return a consumer tag. They returned `undefined`, which the new code cannot destructure." {
+        file "packages/microservices/test/server/server-factory.spec.ts", "packages/microservices/test/server/server-rmq.spec.ts" {
+            rewrite { consume: vi.fn() } => { consume: vi.fn(() => ({ consumerTag: 'amq.ctag-test' })) }
+        }
+    }
+}
+
+step "Do not start a consumer on a server that is closing or closed. The connection manager runs the channel setup again on each reconnection, so a reconnection during the close could start a new consumer. This applies with and without `gracefulShutdown`." {
+    file "packages/microservices/server/server-rmq.ts" {
+        step "`isClosing` becomes `true` at the start of a close and stays `true` after it. Only `start()` sets it to `false`, so `listen()` after `close()` consumes again." {
+            add { protected isClosing = false; }
+            add { this.isClosing = true; } before { try { … } finally { … } }
+            in fn start { add { this.isClosing = false; } before { this.server = await this.createClient(); } }
+        }
+        step "`setupChannel()` returns at its start when the server is closing. It checks again just before `consume()`, because a close can start while the queue is set up. Both returns skip the callback, so a `listen()` that a close interrupts here does not report a result." {
+            in fn setupChannel {
+                add { if (this.isClosing) { … } } before { const noAssert = …; }
+                add { if (this.isClosing) { … } } after { await channel.prefetch(…); }
+            }
+        }
+    }
+}
+
+step "With `gracefulShutdown`, let the running handlers finish before `ServerRMQ` closes its channel and connection. Before, a running request handler lost its reply with `noAck: true`. With `noAck: false`, the broker delivered the unacknowledged message again." {
+    file "packages/microservices/server/server-rmq.ts" {
+        step "The close first cancels the consumer, then waits for the handlers for at most `gracePeriod`. The wait includes the publish of the last reply. A handler that runs longer loses its channel, as before. The server skips both actions when `consumer` is `null`, for example while the first `consume()` call still waits for the broker." {
+            add { const consumer = this.consumer; }
+            add { if (consumer && this.getOptionsProp(this.options, 'gracefulShutdown')) { … } }
+        }
+        step "`stopReceivingMessages()` waits until the broker confirms the cancel, and `gracePeriod` does not limit this wait. It ignores each error of the cancel without a log, for example from a closed channel. The close then continues with the wait for the handlers." {
+            add fn stopReceivingMessages
+        }
+    }
+}
+
+step "Test the new close of `ServerRMQ` with mocks." {
+    file "packages/microservices/test/server/server-rmq.spec.ts" {
+        step "A server that closes and listens again must call `consume()` a second time and call the second callback once." {
+            add { it('should consume again', …); }
+        }
+        step "Without `gracefulShutdown`, `close()` must neither cancel the consumer nor wait. After `close()`, `setupChannel()` must not assert the queue, consume, or call its callback." {
+            add { it('should not cancel the consumer nor wait without "gracefulShutdown"', …); }
+            add { it('should not set the channel up, and so consume, once it is closing', …); }
+        }
+        step "With `gracefulShutdown`, the order must be cancel, wait, channel close, connection close. A failed cancel must not stop the close, and `gracePeriod` must reach the wait. A server without a consumer and a second `close()` must not wait. Overlapping calls must close the channel once and must not close the connection before the channel." {
+            add { describe('with "gracefulShutdown"', …); }
+        }
+        step "These tests run the real `setupChannel()` before or during a graceful close. The close must cancel the tag from the broker, and only the last consumer after a reconnection. A close during the setup, or a cancel by the broker during the close, must not start a consumer." {
+            add { describe('and the server is closed with "gracefulShutdown"', …); }
+        }
+    }
+}
+
+step "Test the graceful close against a real RabbitMQ broker." {
+    file "integration/microservices/e2e/graceful-shutdown.spec.ts" {
+        step "Each RabbitMQ test gets a queue with a random name. A request that stays in a queue thus cannot reach the server of a later test. The broker deletes a queue after 60 seconds without use." {
+            add const RMQ_URL after { const sleep = …; }
+            add const createRmqOptions after { const sleep = …; }
+            add { import { randomUUID } from 'crypto'; }
+        }
+        step "The five shared tests of Redis, NATS, and MQTT now also run for RabbitMQ." {
+            step "The new `RMQ` entry gives a function as its `connection`. The setup of each test calls it to get new options, and uses the plain objects of the other transports as they are." {
+                add { { name: 'RMQ', transport: Transport.RMQ, connection: createRmqOptions } }
+                replace { ({ transport, connection }) => { $..body } } => { ({ transport, connection: getConnection }) => { $..body } }
+                add { let connection: Record<string, unknown>; }
+            }
+            step "`beforeEach` sets `connection` before it creates the client, so the client and the server use the same queue. The comment on a request during the close now names RabbitMQ: such a request stays unanswered." {
+                add { connection = typeof getConnection === 'function' ? getConnection() : getConnection; }
+                text "Redis and MQTT leave the request unanswered, NATS rejects it for lack\nof a subscriber. Either way it must not reach the server that is\nclosing." => "Redis, MQTT and RabbitMQ leave the request unanswered, NATS rejects it\nfor lack of a subscriber. Either way it must not reach the server that\nis closing."
+            }
+        }
+        step "Two new tests use `noAck: false` and a handler that acknowledges its message after 500 ms. In the first, the client must get the reply, and the queue must be empty after the close. In the second, two overlapping `app.close()` calls must settle within 5 seconds, and the client must get the reply." {
+            add { describe('RMQ transport (graceful shutdown) with "noAck: false"', …); } after { describe.each(…)(…); }
+            add { import { connect } from 'amqplib'; }
+            in use "@nestjs/microservices" { add { Ctx }; add { Payload }; add { RmqContext } }
+        }
+    }
+}

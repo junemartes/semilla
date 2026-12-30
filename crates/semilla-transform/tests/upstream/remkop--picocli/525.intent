@@ -1,0 +1,125 @@
+step "A parameter of a `@Command` method can now have the `@Mixin` annotation. Before, `@Mixin` was legal on fields only, so such a parameter did not compile." {
+    file "src/main/java/picocli/CommandLine.java" {
+        step "The target of `@Mixin` now includes `PARAMETER` as well as `FIELD`." {
+            in trait Mixin { replace { ElementType.FIELD } => { {ElementType.FIELD, ElementType.PARAMETER} } }
+        }
+        step "A method parameter with `@Mixin` is no longer an argument itself. Without this condition, `validateMixin` rejects each such parameter with a `DuplicateOptionAnnotationsException`. A parameter with `@Mixin` and also `@Option` or `@Parameters` still gets this exception." {
+            in fn isArgSpec {
+                replace { isMethodParameter() } => { (isMethodParameter() && !isMixin()) }
+            }
+        }
+        step "A mixin parameter does not use a position index, the same as an `@Option` parameter. In `f(@Mixin M m, int[] x)`, `x` starts at index 0. The count ignores positional parameters inside the mixin, so their indexes can overlap with those of the method." {
+            in fn initFromMethodParameters {
+                replace { param.isAnnotationPresent(Option.class) } => { param.isAnnotationPresent(Option.class) || param.isAnnotationPresent(Mixin.class) }
+            }
+        }
+    }
+}
+
+step "`argValues()` now returns one value for each method parameter when the mixins come from parameters. A mixin parameter receives the mixin object, not the separate values of its options. Without mixins, the result is the same as before. A mixin without arguments that `addMixin` adds to a method command now makes the method call fail." {
+    file "src/main/java/picocli/CommandLine.java" {
+        in fn argValues {
+            step "The array length starts at the number of all options and positional parameters. Each mixin then changes it. A mixin with no arguments makes it larger by one." {
+                add { Map<Class<?>, CommandSpec> allMixins = null; int argsLength = args.size(); } before { int shift = mixinStandardHelpOptions() ? 2 : 0; }
+                replace { args.size() - shift } => { argsLength }
+                step "A loop over the mixins now finds the shift. The standard help mixin removes its two options, as before. Each other mixin counts as one value in place of all its arguments. It goes into a map with the class of its object as key." {
+                    replace { int shift = mixinStandardHelpOptions() ? 2 : 0; } => { int shift = 0; }
+                    add { for (Map.Entry<String, CommandSpec> mixinEntry : mixins.entrySet()) { … } } after { int shift = mixinStandardHelpOptions() ? 2 : 0; }
+                }
+            }
+            step "With a mixin in the map, a second loop goes through the parameter types of the method. A type in the map takes the mixin object and skips the arguments of that mixin. Each other type takes the next argument value." {
+              step "The lookup compares exact classes and removes the entry that it finds. Two mixin parameters of one type share one entry, so the second parameter gets a wrong value or causes an `IndexOutOfBoundsException`. When a factory returns a subclass of the parameter type, the lookup does not find the mixin for that parameter." {
+                wrap { for (int i = 0; i < values.length; i++) { … } } => {
+                    if (allMixins == null) {
+                        …
+                    } else {
+                        int argIndex = shift;
+                        Class<?>[] methodParams = ((Method) userObject).getParameterTypes();
+                        for (int i = 0; i < methodParams.length; i++) {
+                            final Class<?> param = methodParams[i];
+                            CommandSpec mixin = allMixins.remove(param);
+                            if (mixin == null) {
+                                values[i] = args.get(argIndex++).getValue();
+                            } else {
+                                values[i] = mixin.userObject;
+                                argIndex += mixin.args.size();
+                            }
+                        }
+                    }
+                }
+              }
+            }
+        }
+    }
+}
+
+step "Subcommands from `@Command` methods now use the factory of the parent command. Before, they always used a new `DefaultFactory`. The factory creates the mixin objects, and also the converters and other classes that the annotations of the method name." {
+    file "src/main/java/picocli/CommandLine.java" {
+        step "The new public overload `addMethodSubcommands(IFactory)` takes the old body and passes the factory to each `CommandLine`. It still throws `UnsupportedOperationException` when the user object is a `Method`." {
+            add {
+                public CommandSpec addMethodSubcommands(IFactory factory) {
+                    $check
+                    $loop
+                    return this;
+                }
+            } {
+                move { if (userObject() instanceof Method) { … } } to $check
+                move { for (Method method : getCommandMethods(userObject().getClass(), null)) { … } } to $loop {
+                    replace { new CommandLine(method) } => { new CommandLine(method, factory) }
+                }
+            }
+        }
+        step "`addMethodSubcommands()` stays public and calls the overload with a new `DefaultFactory`, so its result does not change." {
+            add { addMethodSubcommands(new DefaultFactory()); }
+            text "@see #addSubcommand(String, CommandLine)\n@since 3.6.0" => "@see #addMethodSubcommands(IFactory)\n@see #addSubcommand(String, CommandLine)\n@since 3.6.0"
+        }
+        step "The automatic registration of command methods passes the factory that it received." {
+            in fn initSubcommands {
+                replace { parent.addMethodSubcommands() } => { parent.addMethodSubcommands(factory) }
+            }
+        }
+    }
+}
+
+step "New tests cover mixin parameters in the model, in the argument values, and in the method call." {
+    file "src/test/java/picocli/CommandLineCommandMethodTest.java" {
+        step "Four tests build a command from a method with a mixin parameter: alone, after a positional parameter, after an option, and first. Each test expects one mixin. They find the mixin by its default name, for example `arg0`, and check the class of its object." {
+            add { import picocli.CommandLine.Mixin; }
+            step "`SomeMixin` has the options `-a` and `-b`. The methods of `UnannotatedClassWithMixinParameters` give the four parameter orders." {
+                add class SomeMixin
+                add class UnannotatedClassWithMixinParameters
+            }
+            step "Each test reads one of these methods. The three methods with an `int[]` parameter give one positional parameter. The two methods with the option `-y` give three options, because the mixin adds two." {
+                add fn testAnnotateMethod_mixinParameter
+                add fn testAnnotateMethod_positionalAndMixinParameter
+                add fn testAnnotateMethod_positionalAndOptionsAndMixinParameter
+                add fn testAnnotateMethod_mixinParameterFirst
+            }
+        }
+        step "Four tests parse arguments and check the values from `argValues()`. They then call the method with these values, and again through `RunLast`, and expect the same result." {
+            step "The method `sum` takes an option, a mixin, and an `int[]`. The result is 22." {
+                add class UnannotatedClassWithMixinAndOptionsAndPositionals
+                add fn testUnannotatedCommandWithMixin
+            }
+            step "The parent command and its subcommand `sum` both use `SomeMixin`. The values of `-a` and `-b` before and after `sum` stay separate, and the result is 30." {
+                add class AnnotatedClassWithMixinParameters
+                add fn testAnnotatedSubcommandWithDoubleMixin
+            }
+            step "One method takes two mixins of different types. The result is 15. No test gives one method two mixins of one type." {
+                add class OtherMixin
+                add class AnnotatedClassWithMultipleMixinParameters
+                add fn testAnnotatedMethodMultipleMixinsSubcommandWithDoubleMixin
+            }
+            step "One method takes an option and a mixin with no options. The result is 3. The test casts the second value to `EmptyMixin` but does not check that it is not null." {
+                add class EmptyMixin
+                add class AnnotatedClassWithMultipleEmptyParameters
+                add fn testAnnotatedMethodMultipleMixinsSubcommandWithEmptyMixin
+            }
+        }
+    }
+    file "src/test/java/picocli/CommandLineMixinTest.java" {
+        step "The mixin of a method subcommand is a local class that `DefaultFactory` cannot create. The test passes an `InnerClassFactory` to the parent and finds the mixin object in the subcommand `sub`, so it checks that the factory reaches the subcommand." {
+            add fn testAddMixinMustBeValidCommand_SubCommandMethod
+        }
+    }
+}

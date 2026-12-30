@@ -1,0 +1,24 @@
+step "A child flag with the same name as a parent persistent flag is now a local flag of the child. Before, child help omitted it and listed the parent flag under `Global Flags`. The child flag is the one that execution uses." {
+    step "`LocalFlags` now skips a flag only when it is the same flag object as the parent's, or is already listed. Before, a matching name was enough to skip it. `InheritedFlags` therefore no longer returns the shadowed parent flag. `NonInheritedFlags`, which calls `LocalFlags`, now returns the child flag, also when that flag is persistent. A set, non-persistent shadowing flag now stops subcommand completion, unless the root uses `TraverseChildren`." {
+        file "command.go" {
+            in fn LocalFlags {
+                replace { $a == nil } => { f != $a } where $a == { c.parentsPflags.Lookup(f.Name) }
+                add comment "// Add the flag if it is not a parent PFlag, or it shadows a parent PFlag" before { if c.lflags.Lookup(f.Name) == nil && … { … } }
+            }
+        }
+    }
+    step "The skipped test `TestOverwrittenFlag` now runs, renamed to `TestChildFlagShadowsParentPersistentFlag`. It expects the child's `intf` in `LocalFlags` and not in `InheritedFlags`." {
+        file "command_test.go" {
+            rename fn TestOverwrittenFlag => TestChildFlagShadowsParentPersistentFlag
+            in fn TestOverwrittenFlag {
+                remove { t.Skip() }
+                text "overwritten" => "shadowed"
+            }
+        }
+    }
+    step "A new test runs `help child` with a child flag `foo` that shadows the parent's `foo`. It expects the child's `foo` under `Flags` and only `bar` under `Global Flags`." {
+        file "command_test.go" {
+            add fn TestHelpCommandExecutedOnChildWithFlagThatShadowsParentFlag
+        }
+    }
+}

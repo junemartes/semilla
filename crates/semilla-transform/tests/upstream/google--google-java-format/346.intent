@@ -1,0 +1,5 @@
+step "Repeat the comment about trailing `\\` next to the `replace` call that handles it, to explain that call. The same comment above the test case array stays, and no code changes. The call changes only the input in `parameters[0]`, not the expected output." {
+    file "core/src/test/java/com/google/googlejavaformat/java/ImportOrdererTest.java" {
+        add comment "// If a line ends with \\ then we remove the \\ and don't append a \\n. That allows us to check\n// some parsing edge cases." before { parameters[0] = parameters[0].replace("\\\n", ""); }
+    }
+}

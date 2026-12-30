@@ -1,0 +1,23 @@
+step "Path building for a dump entry now accepts inode numbers that are negative as a Java `int`. These are unsigned values of 2^31 or more. Before, `getPath` threw `IndexOutOfBoundsException` when its walk up the parents found such a number in the directory map. Separately, `DumpArchiveUtil.decode` changes only its indentation." {
+    file "src/main/java/org/apache/commons/compress/archivers/dump/DumpArchiveInputStream.java" {
+        step "`getPath` records visited inodes in a `HashSet<Integer>`, because `BitSet` rejects a negative index. A repeated inode still throws `DumpArchiveException`." {
+            in fn getPath {
+                replace { final BitSet visited = new BitSet(); } => {
+                    // INO entries are unsigned (uint32_t)
+                    final Set<Integer> visited = new HashSet<>();
+                }
+                replace { visited.get(i) } => { visited.contains(i) }
+                replace { visited.set(i) } => { visited.add(i) }
+            }
+        }
+        step "The imports change from `BitSet` to `HashSet` and `Set`." {
+            add { import java.util.HashSet; }
+            add { import java.util.Set; }
+            remove { import java.util.BitSet; }
+        }
+    }
+}
+
+step "The new test `Compress712Test` reads a crafted archive from a byte array, entry by entry. It expects the loop to throw `DumpArchiveException` or a subclass. The fix adds no new `throw`, so this exception comes from a check that the code already had." {
+    add file "src/test/java/org/apache/commons/compress/archivers/dump/Compress712Test.java"
+}

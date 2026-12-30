@@ -1,0 +1,302 @@
+step "Remove the filtered view. `view<A>().exclude<B>()` no longer compiles, and the library has no replacement for it. A caller must test the excluded components in the loop, for example with `has`." {
+    step "`View` takes the component types directly, not two `std::tuple` lists for the types and the filters. The specialization for one component still handles `view<A>()`." {
+        file "src/registry.hpp" {
+            step "The specialization for more than one component loses the parameter pack `Filters`." {
+                remove { typename... Filters }
+                replace { std::tuple<Type, Types...>, std::tuple<Filters...> } => { Type, Types... }
+            }
+            step "The specialization for one component and the alias `Registry::view_type` follow the same form." {
+                replace { std::tuple<Type>, std::tuple<> } => { Type }
+                replace { std::tuple<Comp...>, std::tuple<> } => { Comp... }
+            }
+        }
+    }
+    step "Both views lose the public `exclude` function and the public alias template `view_type` that named its result. `Registry::view_type` stays." {
+        file "src/registry.hpp" {
+            rewrite { template<typename... Comp> view_type<Comp...> exclude() noexcept { return view_type<Comp...>{pool, mask}; } } => { }
+            remove { template<typename... Comp> using view_type = View<pool_type, std::tuple<Type, Types...>, std::tuple<Comp...>>; }
+            remove { template<typename... Comp> using view_type = View<pool_type, std::tuple<Type>, std::tuple<Comp...>>; }
+        }
+    }
+    step "The header no longer includes `<tuple>`. A file that got `<tuple>` only through `registry.hpp` must include it itself." {
+        file "src/registry.hpp" { remove { #include <tuple> } }
+    }
+    step "The two tests of `exclude` go with the function. They covered a filter on a single component view and on a multi component view." {
+        file "test/registry.cpp" {
+            remove { TEST(DefaultRegistry, ViewSingleComponentWithExclude) { … } } unlike fn TEST: "this test covers `exclude`; ViewMultipleComponent is an old test that stays"
+            remove { TEST(DefaultRegistry, ViewMultipleComponentWithExclude) { … } } unlike fn TEST: "this test covers `exclude`; ViewMultipleComponent is an old test that stays"
+        }
+    }
+    step "The README drops the filtered view from its example program, from the list of views, and from the API text. The sentence above the list still says that there are three kinds of view, but the list now has two." {
+        file "README.md" changed {
+            delete "    std::cout << \"filtered component view\" << std::endl;\n\n    for(auto entity: ecs.view<Position>().exclude<Velocity>()) {\n        std::cout << (ecs.has<Position>(entity)) << \"/\" << (ecs.has<Velocity>(entity)) << std::endl;\n    }\n\n"
+            delete "* The _filtered view_.\n"
+            delete "A filtered view is nothing more than a multi component view with an additional set of components that act as filters.<br/>\nUsers can create filtered views either from a single component view or from a multi component view by means of the `exclude` member function:\n\n```cpp\nauto view = registry.view<Position>().exclude<Velocity>();\n\nfor(auto entity: view) {\n    // do whatever you want with your entities\n}\n```\n\n"
+        }
+    }
+}
+
+step "Views iterate forward, from the first entity of the pool to the last. Before, they went from the last to the first. If a loop removes the current entity, the pool moves its last entity, not yet visited, into the slot that the iterator leaves. The loop keeps its old end and reads past the live entities, but the README still allows this removal." {
+    step "The iterator of the multi component view stops at the new member `last`. Its constructor and `operator++` skip entities that do not match, until `pos` equals `last`. `operator++` has no guard at the end: an increment of an end iterator reads `entities` out of range. Before, it did nothing there." {
+        file "src/registry.hpp" {
+            in class ViewIterator {
+                replace {
+                    ViewIterator(pool_type &pool, const entity_type *entities, typename pool_type::size_type pos, mask_type *mask) noexcept
+                        : pool{pool}, entities{entities}, pos{pos}, mask{mask}
+                    {
+                        if(this->pos) { while(!valid() && --this->pos); }
+                    }
+                } => {
+                    ViewIterator(const mask_type &bitmask, const entity_type *entities, const mask_type *mask, size_type pos, size_type last) noexcept
+                        : bitmask{bitmask}, entities{entities}, mask{mask}, pos{pos}, last{last}
+                    {
+                        while(this->pos != last && !valid()) { ++this->pos; }
+                    }
+                }
+                replace { if(pos) { while(--pos && !valid()); } } => {
+                    ++pos;
+                    while(pos != last && !valid()) { ++pos; }
+                }
+                replace {
+                    pool_type &pool;
+                    const entity_type *entities;
+                    typename pool_type::size_type pos;
+                    mask_type *mask;
+                } => {
+                    const mask_type bitmask;
+                    const entity_type *entities;
+                    const mask_type *mask;
+                    size_type pos;
+                    size_type last;
+                }
+            }
+        }
+    }
+    step "`begin()` of the multi component view starts at 0 and `end()` is at `size`. Both pass `size` as the limit and the required component bits in place of the pool." {
+        file "src/registry.hpp" {
+            replace { ViewIterator{pool, entities, size, mask} } => { ViewIterator{bitmask, entities, mask, 0, size} }
+            replace { ViewIterator{pool, entities, 0, mask} } => { ViewIterator{bitmask, entities, mask, size, size} }
+        }
+    }
+    step "The single component view swaps its limits: `begin()` is at 0 and `end()` is at the pool size. Its `operator++` adds 1 to `pos` and still has no check for the end." {
+        file "src/registry.hpp" {
+            in struct ViewIterator { replace { --pos; } => { ++pos; } }
+            replace {
+                iterator_type begin() const noexcept {
+                    return ViewIterator{pool.template entities<Type>(), $size};
+                }
+
+                iterator_type end() const noexcept {
+                    return ViewIterator{pool.template entities<Type>(), 0};
+                }
+            } => {
+                iterator_type begin() const noexcept {
+                    return ViewIterator{pool.template entities<Type>(), 0};
+                }
+
+                iterator_type end() const noexcept {
+                    return ViewIterator{pool.template entities<Type>(), $size};
+                }
+            }
+        }
+    }
+    step "In both iterators, `pos` is now the index of the current entity. Before, it was that index plus 1." {
+        file "src/registry.hpp" { rewrite { *(entities+pos-1) } => { entities[pos] } }
+    }
+    step "Two iterators of a multi component view are equal when `pos` and `entities` are equal. The comparison no longer includes the `mask` pointer. In the single component view only the order of the two tests changes." {
+        file "src/registry.hpp" {
+            in class ViewIterator { replace { other.entities == entities && other.pos == pos && other.mask == mask } => { other.pos == pos && other.entities == entities } }
+            in struct ViewIterator { replace { other.entities == entities && other.pos == pos } => { other.pos == pos && other.entities == entities } }
+        }
+    }
+    step "The view tests now increment `begin()` while an entity matches, before the entities lose their components. Before, they did it after `registry.reset()`, on an empty view. No test covers an increment on an empty view any more." {
+        file "test/registry.cpp" {
+            move { ASSERT_NO_THROW(registry.view<char>().begin()++); ASSERT_NO_THROW(++registry.view<char>().begin()); } to before { auto view = registry.view<char>(); }
+            move { ASSERT_NO_THROW((registry.view<int, char>().begin()++)); ASSERT_NO_THROW((++registry.view<int, char>().begin())); } to before { auto view = registry.view<int, char>(); }
+        }
+    }
+}
+
+step "The multi component view tests an entity with one mask comparison. The entity matches when its mask contains every required bit. Before, the iterator tested the bits of the component types one at a time." {
+    step "`valid()` compares the entity mask, limited to `bitmask`, with `bitmask`. It reads the entity at `pos`, not at `pos-1`." {
+        file "src/registry.hpp" { in class ViewIterator { replace fn valid } }
+    }
+    step "The constructor sets the bit of each component type of the view in the new member `bitmask`. It still selects the smallest pool of these types for the iteration. It takes the pool and the mask as `const`." {
+        file "src/registry.hpp" {
+            replace {
+                explicit View(pool_type &pool, mask_type *mask) noexcept
+                    : entities{pool.template entities<Type>()},
+                      size{pool.template size<Type>()},
+                      pool{pool},
+                      mask{mask}
+                {
+                    using accumulator_type = int[];
+                    accumulator_type accumulator = { 0, (prefer<Types>(), 0)... };
+                    (void)accumulator;
+                }
+            } => {
+                explicit View(const pool_type &pool, const mask_type *mask) noexcept
+                    : entities{pool.template entities<Type>()},
+                      pool{pool},
+                      mask{mask},
+                      size{pool.template size<Type>()}
+                {
+                    using accumulator_type = int[];
+                    bitmask.set(ident<Components...>.template get<Type>());
+                    accumulator_type types = { 0, (bitmask.set(ident<Components...>.template get<Types>()), 0)... };
+                    accumulator_type pref = { 0, (prefer<Types>(), 0)... };
+                    (void)types, (void)pref;
+                }
+            }
+            replace {
+                const entity_type *entities;
+                size_type size;
+                pool_type &pool;
+                mask_type *mask;
+            } => {
+                const entity_type *entities;
+                const pool_type &pool;
+                const mask_type *mask;
+                size_type size;
+                mask_type bitmask;
+            }
+        }
+    }
+}
+
+step "The single component view needs only the pool. Its public constructor changes from `View(pool, mask)` to `View(pool)`." {
+    step "The view no longer stores the entity masks, which only `exclude` used. It holds the pool as a `const` reference." {
+        file "src/registry.hpp" {
+            replace {
+                explicit View(pool_type &pool, mask_type *mask) noexcept
+                    : pool{pool}, mask{mask}
+                {}
+            } => {
+                explicit View(const pool_type &pool) noexcept
+                    : pool{pool}
+                {}
+            }
+            replace {
+                private:
+                pool_type &pool;
+                mask_type *mask;
+            } => {
+                private:
+                const pool_type &pool;
+            }
+        }
+    }
+    step "`Registry::view` becomes two overloads that `std::enable_if_t` selects by the number of components. The overload for one component passes only the pool. The overload for two or more also passes the entity masks, as before. The header includes `<type_traits>` for `std::enable_if_t`." {
+        file "src/registry.hpp" {
+            replace {
+                template<typename... Comp>
+                view_type<Comp...> view() noexcept {
+                    return view_type<Comp...>{pool, entities.data()};
+                }
+            } => {
+                template<typename... Comp>
+                std::enable_if_t<(sizeof...(Comp) == 1), view_type<Comp...>>
+                view() noexcept { return view_type<Comp...>{pool}; }
+
+                template<typename... Comp>
+                std::enable_if_t<(sizeof...(Comp) > 1), view_type<Comp...>>
+                view() noexcept { return view_type<Comp...>{pool, entities.data()}; }
+            }
+            add { #include <type_traits> }
+        }
+    }
+}
+
+step "Both views declare `ViewIterator` first and define it after the public aliases `iterator_type` and `size_type`. The aliases keep their meaning and stay public, and the iterators can now use the short name `size_type`." {
+    file "src/registry.hpp" {
+        step "In the multi component view, the iterator class and `prefer` stay private." {
+            replace {
+                class ViewIterator $body;
+                $prefer
+                public:
+                $iterator_type
+                $size_type
+            } => {
+                class ViewIterator;
+                public:
+                $iterator_type
+                $size_type
+                private:
+                class ViewIterator $body;
+                $prefer
+                public:
+            }
+        }
+        step "In the single component view, the private alias `mask_type` goes too, because the view has no mask any more." {
+            replace {
+                using mask_type = std::bitset<sizeof...(Components)+1>;
+                struct ViewIterator $body;
+                public:
+                $iterator_type
+                $size_type
+            } => {
+                struct ViewIterator;
+                public:
+                $size_type
+                $iterator_type
+                private:
+                struct ViewIterator $body;
+                public:
+            }
+        }
+        step "The iterator of the single component view takes and stores its position as `size_type`." {
+            in struct ViewIterator { rewrite { typename pool_type::size_type pos } => { size_type pos } }
+        }
+    }
+}
+
+step "Add four benchmarks in which only some of the 10M entities have all the components of the view. Each one prints the time of one loop and asserts nothing. The view selects the smaller `Position` pool, and each entity in it matches. So these loops do not measure the cost of skipped entities." {
+    step "In the two benchmarks for two components, all entities have `Velocity`. They are copies of `IterateTwoComponents10M`." {
+        file "test/benchmark.cpp" {
+            step "`IterateTwoComponents10MHalf` assigns `Position` to every second entity." { copy { TEST(DefaultRegistry, IterateTwoComponents10M) { … } } {
+                replace { IterateTwoComponents10M } => { IterateTwoComponents10MHalf }
+                text "two components" => "two components, half of the entities have all the components"
+                replace { registry.create<Position, Velocity>(); } => {
+                    auto entity = registry.create<Velocity>();
+                    if(i % 2) { registry.assign<Position>(entity); }
+                }
+            } }
+            step "`IterateTwoComponents10MOne` assigns `Position` only to the entity of loop index 5000000." { copy { TEST(DefaultRegistry, IterateTwoComponents10M) { … } } {
+                replace { IterateTwoComponents10M } => { IterateTwoComponents10MOne }
+                text "two components" => "two components, only one entity has all the components"
+                replace { registry.create<Position, Velocity>(); } => {
+                    auto entity = registry.create<Velocity>();
+                    if(i == 5000000L) { registry.assign<Position>(entity); }
+                }
+            } }
+        }
+    }
+    step "In the two benchmarks for ten components, all entities have the nine components other than `Position`. They are copies of `IterateTenComponents10M`." {
+        file "test/benchmark.cpp" {
+            step "In `IterateTenComponents10MHalf`, every second entity also gets `Position`, so half of the entities have all ten components." { copy { TEST(DefaultRegistry, IterateTenComponents10M) { … } } {
+                replace { IterateTenComponents10M } => { IterateTenComponents10MHalf }
+                text "ten components" => "ten components, half of the entities have all the components"
+                replace { registry.create<Position, Velocity, Comp1, Comp2, Comp3, Comp4, Comp5, Comp6, Comp7, Comp8>(); } => {
+                    auto entity = registry.create<Velocity, Comp1, Comp2, Comp3, Comp4, Comp5, Comp6, Comp7, Comp8>();
+                    if(i % 2) { registry.assign<Position>(entity); }
+                }
+            } }
+            step "In `IterateTenComponents10MOne`, a single entity, at loop index 5000000, also gets `Position` and has all ten components." { copy { TEST(DefaultRegistry, IterateTenComponents10M) { … } } {
+                replace { IterateTenComponents10M } => { IterateTenComponents10MOne }
+                text "ten components" => "ten components, only one entity has all the components"
+                replace { registry.create<Position, Velocity, Comp1, Comp2, Comp3, Comp4, Comp5, Comp6, Comp7, Comp8>(); } => {
+                    auto entity = registry.create<Velocity, Comp1, Comp2, Comp3, Comp4, Comp5, Comp6, Comp7, Comp8>();
+                    if(i == 5000000L) { registry.assign<Position>(entity); }
+                }
+            } }
+        }
+    }
+}
+
+step "Release builds use `-O2`. Before, they used `-O3`." {
+    file "CMakeLists.txt" changed "-O3 -DRELEASE" => "-O2 -DRELEASE"
+}
+
+step "Remove a disabled line that set the flags `-Wextra -Weffc++`. It was a comment, so the build does not change." {
+    file "CMakeLists.txt" changed { delete "# set(CMAKE_CXX_FLAGS ${CMAKE_CXX_FLAGS} \"-Wextra -Weffc++\")\n" }
+}

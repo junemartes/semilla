@@ -1,0 +1,8 @@
+step "In `tkinter/__init__.pyi`, write `float` before `int` in parameter annotations that had the reverse order. The accepted types stay the same, because only the order of union members changes. The pull request gives rule Y070 as the reason." {
+    file "stdlib/tkinter/__init__.pyi" {
+        // Each `int | float` union, also with more members after it and inside `tuple[…]`.
+        rewrite { int | float } => { float | int }
+        // The `text` parameter of `Button.__init__` and `Button.configure`, where `str` comes first.
+        rewrite { str | int | float } => { str | float | int }
+    }
+}

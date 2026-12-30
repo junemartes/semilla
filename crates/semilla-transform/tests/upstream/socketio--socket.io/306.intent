@@ -1,0 +1,126 @@
+step "A namespace can have its own authorization function, set with the new public method `authorization(fn)`. The default is `false`, which accepts each client. The method returns the namespace, so a caller can chain `.on(…)`. The name in the code is `authorization`, not `auth` as in the title of the pull request." {
+    file "lib/namespace.js" {
+        in fn SocketNamespace { add { this.auth = false; } }
+        add {
+            /**
+             * Sets authorization for this namespace
+             *
+             * @api public
+             */
+
+            SocketNamespace.prototype.authorization = …;
+        } after { SocketNamespace.prototype.socket = …; }
+    }
+}
+
+step "The new private method `authorize` asks the function of the namespace if a client can connect. The function gets the handshake data and a callback `(err, authorized)`. With no function, `authorize` accepts the client synchronously. The method passes only `err` and `authorized` on, so a third callback argument with new handshake data is lost." {
+    file "lib/namespace.js" {
+        add {
+            /**
+             * Performs authentication.
+             *
+             * @param Object client request data
+             * @api private
+             */
+
+            SocketNamespace.prototype.authorize = …;
+        } after { SocketNamespace.prototype.handleDisconnect = …; }
+    }
+}
+
+step "A `connect` packet now joins the client to a namespace only after `authorize` accepts it, except when its endpoint is `''`. Before, each `connect` packet joined at once. Only `connect` has this check: `handlePacket` still processes the other packet types of a rejected client." {
+    file "lib/namespace.js" {
+        in const handlePacket {
+            step "The join code moves without a change of its order into the local function `connect`: join, publish, echo packet, `connection` event. It uses `self` in place of `this`, because a plain call `connect()` does not set `this` to the namespace." {
+                add { function connect () { $..join }; } before { switch (packet.type) { … } } { move {
+                    this.manager.onJoin(sessid, this.name);
+                    this.store.publish('join', sessid, this.name);
+                    // packet echo
+                    socket.packet({ type: 'connect' });
+                    // emit connection event
+                    self.emit('connection', socket);
+                } to $join {
+                    rewrite { this } => { self }
+                } }
+            }
+            step "When `authorize` accepts the client, the server stores and publishes the handshake data again, then joins the client. `newData` is always undefined here, so only changes made to the data object in place are kept." {
+                step "A packet with the endpoint `''` joins with no authorization. The manager opens the main namespace with a packet that has no endpoint, and `undefined == ''` is false, so that packet does go through `authorize`. After a refusal there, a client can still join the main namespace: its own `connect` packet decodes to the endpoint `''`. If that client disconnects before it joins any namespace, `onClientDisconnect` throws a `TypeError`." {
+                in arm { 'connect' } { add {
+                    if (packet.endpoint == '') {
+                        connect();
+                    } else {
+                        var manager = this.manager
+                          , handshakeData = manager.handshaken[sessid];
+
+                        this.authorize(handshakeData, function (err, authorized, newData) {
+                            if (err) return error(err);
+
+                            if (authorized) {
+                                manager.onHandshake(sessid, newData || handshakeData);
+                                self.store.publish('handshake', sessid, newData || handshakeData);
+                                connect();
+                            } else {
+                                error('unauthorized');
+                            }
+                        });
+                    }
+                } before { break; } }
+                }
+            }
+            step "When the function gives an error or refuses the client, the server logs a warning and sends an `error` packet for the namespace. A refusal has the reason `unauthorized`. The parser knows only three fixed reasons, so any other error arrives at the client as the index `-1`, without its text." {
+                add { function error (err) { … }; } before { switch (packet.type) { … } }
+            }
+        }
+    }
+}
+
+step "The WebSocket test client moves from the WebSocket transport test to `test/common.js`, so that the new namespace test can use it too. Its behavior stays the same." {
+    step "`WSClient`, its methods, and the `websocket` helper move together. The client reads the protocol number from `io`, the name of the module in `common.js`. `websocket` becomes an implicit global, as `client` and `create` are, so the transport test calls it without an import." {
+        file "test/transports.websocket.test.js" {
+            move { function WSClient (port, sid) … function websocket (cl, sid) { … }; } to file "test/common.js" after { create = … } {
+                replace { sio.protocol } => { io.protocol }
+                replace { function websocket ($..p) { $..b }; } => { websocket = function ($..p) { $..b }; }
+            }
+        }
+    }
+    step "The `WebSocket` import moves with the client. The transport test also loses the `HTTPClient` variable, which it did not use." {
+        file "test/transports.websocket.test.js" {
+            replace {
+                var sio = $a
+                  , should = $b
+                  , HTTPClient = should.HTTPClient
+                  , WebSocket = require('../support/node-websocket-client/lib/websocket').WebSocket
+                  , parser = $c
+                  , ports = $d;
+            } => {
+                var sio = $a
+                  , should = $b
+                  , parser = $c
+                  , ports = $d;
+            }
+        }
+        file "test/common.js" {
+            replace {
+                var io = $a
+                  , parser = $b
+                  , http = $c
+                  , https = $d;
+            } => {
+                var io = $a
+                  , parser = $b
+                  , http = $c
+                  , https = $d
+                  , WebSocket = require('../support/node-websocket-client/lib/websocket').WebSocket;
+            }
+        }
+    }
+    step "The export of `WSClient` goes away. It had no effect, because the test table replaced `module.exports` later in the same file." {
+        file "test/transports.websocket.test.js" {
+            remove { module.exports = exports = WSClient; }
+        }
+    }
+}
+
+step "Four new tests connect a WebSocket client to the namespace `/a`. The client connects when there is no authorization function, and when the function accepts it. A property that the function adds to the handshake data is visible in `socket.handshake`. When the function refuses, the client gets an `error` packet with the reason `unauthorized`. In that test, the `connection` listener throws if it runs." {
+    add file "test/namespace.test.js"
+}

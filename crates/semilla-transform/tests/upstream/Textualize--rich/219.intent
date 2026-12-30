@@ -1,0 +1,39 @@
+step "Six docstrings change from raw to normal strings and double each backslash before `n`. Their `__doc__` value stays the same, with a backslash and `n`." {
+    step "The `Console.print` and `Console.log` docstrings keep the same text for the default of `end`." {
+        file "rich/console.py" {
+            in class Console {
+                doc fn print
+                doc fn log
+            }
+        }
+    }
+    step "The `Segment.get_line_length` and `Segment.get_shape` docstrings keep the same text about newline characters." {
+        file "rich/segment.py" {
+            in class Segment {
+                doc fn get_line_length
+                doc fn get_shape
+            }
+        }
+    }
+    step "The `Text` class and `Text.split` docstrings keep the same text for the defaults of `end` and `separator`." {
+        file "rich/text.py" {
+            doc class Text
+            in class Text { doc fn split }
+        }
+    }
+}
+
+step "Two docstrings drop the `r` prefix but keep `\\\\n` in the source. Their `__doc__` value now has one backslash before `n` instead of two." {
+    file "rich/rule.py" {
+        doc class Rule
+    }
+    file "rich/text.py" {
+        in class Text { doc fn assemble }
+    }
+}
+
+step "The `Console._collect_renderables` docstring was not raw, so its `\\n` put a line break inside the quoted default of `end`. It now uses `\\\\n`, so `__doc__` shows a backslash and `n`. The change also removes a trailing space on that line." {
+    file "rich/console.py" {
+        in class Console { doc fn _collect_renderables }
+    }
+}

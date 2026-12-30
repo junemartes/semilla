@@ -1,0 +1,51 @@
+step "Add a test module for how setuptools handles `MANIFEST.in`. Before, only `test_manifest_template_is_read` in `test_egg_info.py` covered it, with one `recursive-include` line. No production code changes. The module tests the full `egg_info` command and the `FileList` class directly." {
+    step "Create the module with its imports. Its docstring still says `sdist tests`, the text of `test_sdist.py`, although the tests run `egg_info` and `FileList`." {
+        add file "setuptools/tests/test_manifest.py"
+    }
+    step "Take the setup data from `test_sdist.py`." {
+        step "The test project is now named `app` and has the one package `app`. It has no `package_data`, so the setup data does not put the `.txt` files of the package in the manifest." {
+            copy const SETUP_ATTRS in file "setuptools/tests/test_sdist.py" to SETUP_ATTRS in file "setuptools/tests/test_manifest.py" {
+                replace { 'name': 'sdist_test' } => { 'name': 'app' }
+                replace { 'packages': ['sdist_test'] } => { 'packages': ['app'] }
+                remove { 'package_data': {'sdist_test': ['*.txt']} }
+            }
+        }
+        step "The text of the generated `setup.py` keeps its form and prints the new `SETUP_ATTRS`." {
+            copy const SETUP_PY in file "setuptools/tests/test_sdist.py" to SETUP_PY in file "setuptools/tests/test_manifest.py"
+        }
+    }
+    step "Copy two helpers from `test_sdist.py` that no test in the new module uses." {
+        step "`py3_only` marks a test as an expected failure on Python 2. No test here has this mark." {
+            copy const py3_only in file "setuptools/tests/test_sdist.py" to py3_only in file "setuptools/tests/test_manifest.py"
+        }
+        step "`quiet` replaces stdout and stderr with buffers during a `with` block. Nothing calls it here, so the `egg_info` runs do not hide their output." {
+            copy fn quiet in file "setuptools/tests/test_sdist.py" to quiet in file "setuptools/tests/test_manifest.py" {
+                comment "Cannot use context manager because of Python 2.4" => ""
+            }
+        }
+    }
+    step "Add the shared helpers of the new tests." {
+        step "`make_local_path` replaces each `/` with `os.sep`, so the expected paths also fit Windows. `touch` creates an empty file, or empties an existing one." {
+            file "setuptools/tests/test_manifest.py" {
+                add fn make_local_path
+                add fn touch
+            }
+        }
+        step "`default_files` is the set of files that the tests expect for each `MANIFEST.in`, also an empty one. It has `README.rst`, `MANIFEST.in`, `setup.py`, `app/__init__.py`, and four files of `app.egg-info`." {
+            file "setuptools/tests/test_manifest.py" { add const default_files }
+        }
+        step "`TempDirTestCase` makes a temporary directory the current directory before each test. After the test it restores the old directory and deletes the temporary one." {
+            file "setuptools/tests/test_manifest.py" { add class TempDirTestCase }
+        }
+    }
+    step "Test the file list that `egg_info` makes for a small project on disk. Each test writes one `MANIFEST.in`, or none, and compares the full set of files. An extra file therefore fails a test, as a missing file does." {
+        step "An empty `MANIFEST.in` must give only `default_files`, and a missing one the same set without `MANIFEST.in`. The other tests cover `include`, `exclude`, `graft`, `prune`, `global-include`, and `global-exclude`. They expect that `include app/*` does not reach files in `app/static`. They also expect that `include *.rst` matches the hidden file `.hidden.rst`." {
+            file "setuptools/tests/test_manifest.py" { add class TestManifestTest }
+        }
+    }
+    step "Test the setuptools `FileList` with tests adapted from distutils. The purpose is to show when a setuptools change breaks parity with distutils. During each test, the class replaces `log.Log._log` to record the log calls, and restores it afterwards." {
+        step "The tests run every template action, on real files and on lists of names. An action with no argument, or the unknown action `blarg`, must raise `DistutilsTemplateError`. A pattern with no match must leave the list as it is and log a warning. The check that `*` matches all files reads only `allfiles`, which the test itself sets, and not the selected `files`." {
+            file "setuptools/tests/test_manifest.py" { add class TestFileListTest }
+        }
+    }
+}

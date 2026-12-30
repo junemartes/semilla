@@ -1,0 +1,15 @@
+step "`setComponentProps` now calls `componentWillReceiveProps` only when `component.base` is set, so a newly constructed, unattached component skips it. Before, every call ran the hook, including the one for the first render; calls on an attached component still run it. A component built onto an existing DOM node gets that node as `base` first, so its first render still calls the hook. A recycled component instance keeps its old `base`, so it also still gets the call when it is mounted again." {
+    file "src/vdom/component.js" {
+        in fn setComponentProps {
+            wrap { hook(component, 'componentWillReceiveProps', …); } => {
+                if (component.base) {
+                    …
+                }
+            }
+        }
+    }
+}
+
+step "A new browser test file checks when `componentWillUpdate` and `componentWillReceiveProps` run. Both hooks must not run on the initial render of a new component, and must run when a parent passes new props. `componentWillUpdate` must also run after `setState`, and must receive `{i: 1}` and `{}` in the parent case. One test checks the order `componentWillReceiveProps`, `componentWillUpdate`, `componentDidUpdate`; no test covers an existing DOM node or a recycled instance." {
+    add file "test/browser/lifecycle.js"
+}

@@ -1,0 +1,5 @@
+step "Remove the unused `http` and `https` imports from `lib/manager.js`. The rest of the file does not use these names, so the behavior of the manager stays the same. The change also deletes the empty line at the top of the file." {
+    file "lib/manager.js" {
+        replace { var http = require('http'), https = require('https'), fs = require('fs'), $..rest; } => { var fs = require('fs'), $..rest; }
+    }
+}

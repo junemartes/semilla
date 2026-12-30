@@ -1,0 +1,47 @@
+step "Ordinary and module-qualified lookups in `CombinedTypeSolver` now share one private method for cache access, solver traversal, exception filtering, and result caching. Each lookup keeps its old cache key and calls the same method on each child solver." {
+    file "javaparser-symbol-solver-core/src/main/java/com/github/javaparser/symbolsolver/resolution/typesolvers/CombinedTypeSolver.java" {
+        step "The cache and solver loop of `tryToSolveTypeInModule` moves to the new private `solveWithCache`. It takes the cache key and a `lookup` function, which it calls on each child solver instead of the fixed module call." {
+            add { import java.util.function.Function; }
+            add fn solveWithCache
+            in fn tryToSolveTypeInModule {
+                move { Optional<SymbolReference<ResolvedReferenceTypeDeclaration>> cachedType = … return unsolvedSymbol; }
+                    to fn solveWithCache {
+                        replace { SymbolReference<ResolvedReferenceTypeDeclaration> res = $call; } => { SymbolReference<ResolvedReferenceTypeDeclaration> res = lookup.apply(ts); }
+                    }
+            }
+        }
+        step "`tryToSolveTypeInModule` now only calls `solveWithCache`. It passes the same `<module>.Type` cache key as before and a lambda with the old child call." {
+            in fn tryToSolveTypeInModule {
+                remove { String cacheName = createModuleTypeName(moduleQualifiedName, simpleTypeName); }
+                add { return solveWithCache(createModuleTypeName(moduleQualifiedName, simpleTypeName), ts -> $a); }
+                    { move { ts.tryToSolveTypeInModule(moduleQualifiedName, simpleTypeName) } to $a }
+            }
+        }
+        step "`tryToSolveType` drops its own copy of this logic. It calls `solveWithCache` with `name` as the cache key and a lambda that calls `tryToSolveType`." {
+            replace fn tryToSolveType
+        }
+    }
+}
+
+step "New tests in `CombinedTypeSolverTest` check the lookup, caching, and exception behavior of the shared method." {
+    file "javaparser-symbol-solver-testing/src/test/java/com/github/javaparser/symbolsolver/resolution/typesolvers/CombinedTypeSolverTest.java" {
+        step "The private `LookupMode` enum and `lookup` helper let one test run the ordinary or the module lookup. The helper always asks for `Example`, and the module mode uses `example.module`." {
+            add enum LookupMode
+            add fn lookup
+            add { import org.junit.jupiter.params.provider.EnumSource; }
+        }
+        step "In both modes, the first solved result wins and a repeated lookup returns that same instance. The test expects one call to the first child, then one to the second, and none to the third." {
+            add fn lookupUsesFirstSolvedResultAndCachesIt
+            add { import org.mockito.InOrder; }
+        }
+        step "In both modes, a repeated unsolved lookup returns the cached instance without a second child call. After `add` of a solver that solves the name, the lookup asks the first child again and returns the solved result." {
+            add fn unsolvedLookupIsCachedUntilSolverIsAdded
+        }
+        step "In module mode, the default handler rethrows the child's `UnsupportedOperationException` and does not call the next child. After a switch to `IGNORE_UNSUPPORTED_OPERATION`, the same lookup returns the next child's result, so the failure was not cached." {
+            add fn moduleLookupAppliesExceptionPolicy
+        }
+        step "The ordinary lookup of `Example` and its lookups in two modules use separate cache entries. Each of the three returns its own result, and the child gets each call only once in two rounds." {
+            add fn ordinaryAndModuleLookupsHaveSeparateCacheEntries
+        }
+    }
+}

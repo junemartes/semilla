@@ -1,0 +1,45 @@
+step "A `new` call on a spy or stub now records the returned instance in `thisValues`, if that object passes `instanceof` for the proxy. Before, the entry stayed the `this` that the proxy received, so `calledOn(instance)` was false. A returned object that fails this check, or a thrown error, leaves the old entry. A spy call like `Parent.call(child)`, with `child instanceof Parent`, now records a new `Parent` instance, not `child`." {
+    step "The new branch overwrites the last `thisValues` entry of the proxy and of each matching fake. If the constructor calls the same proxy again, the last entry belongs to that inner call. The outer instance then replaces the inner value, and the outer entry keeps the old `this`. The `instanceof` check also accepts an older instance that the constructor returns." {
+        file "src/sinon/proxy-invoke.js" {
+            in fn invoke {
+                replace { if (
+                        typeof returnValue !== "object" &&
+                        typeof returnValue !== "function"
+                ) {
+                        returnValue = thisValue;
+                } } => { if (
+                        typeof returnValue !== "object" &&
+                        typeof returnValue !== "function"
+                ) {
+                        returnValue = thisValue;
+                } else if (returnValue instanceof this) {
+                        // The bound construction ran the constructor on a new
+                        // instance, not on the `this` handed to the proxy, which
+                        // is discarded when the proxy returns an object. Record
+                        // the instance the constructor actually ran on (and the
+                        // caller receives) so thisValues and calledOn reflect it.
+                        // A constructor returning an unrelated object keeps the
+                        // original thisValue: that object was never the
+                        // constructor's `this`.
+                        this.thisValues[this.thisValues.length - 1] = returnValue;
+                        forEach(matchings, function (matching) {
+                                matching.thisValues[matching.thisValues.length - 1] =
+                                        returnValue;
+                        });
+                } }
+            }
+        }
+    }
+}
+
+step "A new `.thisValues` test spies on a function constructor and calls it with `new`. It checks that `thisValues[0]` is the instance and that `calledOn(instance)` is true. It reads `counter` and `getCounter()` through `thisValues[0]`, and reads `counter` again after a second `inc()`." {
+    file "test/src/spy-test.js" {
+        add { it("is the created instance when spying on a constructor", …); }
+    }
+}
+
+step "A new `.thisValues` test spies on an ES class and calls it with `new`. It checks that `thisValues[0]` is the instance and has `counter` 1 after `inc()`. It also checks that `calledOn(instance)` and `calledWithNew()` are true." {
+    file "test/src/spy-test.js" {
+        add { it("is the created instance when spying on a class constructor", …); }
+    }
+}

@@ -1,0 +1,247 @@
+step "Add the bool flag `death_test_core_dumps`, which defaults to true. The environment variable `GTEST_DEATH_TEST_CORE_DUMPS=0` changes the default to false." {
+    file "googletest/include/gtest/gtest-death-test.h" {
+        add { GTEST_DECLARE_bool_(death_test_core_dumps); }
+    }
+    file "googletest/src/gtest-death-test.cc" {
+        add { GTEST_DEFINE_bool_(death_test_core_dumps, …); }
+    }
+}
+step "When the flag is false, a death test child disables its core dumps before the death test statement. Windows and Fuchsia do not do this. The goal is that expected crashes do not spend time on core files or core handlers. With the default true, the child keeps its settings." {
+    step "Include the headers for `rlimit` and, on Linux, `prctl`. Fuchsia does not include `sys/resource.h`." {
+        file "googletest/src/gtest-death-test.cc" {
+            add { #include <sys/prctl.h> }
+            add { #ifndef GTEST_OS_FUCHSIA
+                  #include <sys/resource.h>
+                  #endif }
+        }
+    }
+    step "The new helper does nothing if `getrlimit` fails. On Linux, it sets the soft core limit to 1, which also stops piped core handlers. If the Linux hard limit is 0, it instead calls `prctl(PR_SET_DUMPABLE, 0)`, where defined. On other platforms, it sets the soft limit to 0." {
+        file "googletest/src/gtest-death-test.cc" {
+            add { #ifdef RLIMIT_CORE
+                  static void DisableCoreDumpsInDeathTestChild() { … }
+                  #endif }
+        }
+    }
+    step "A `fast` style child calls the helper soon after `fork`. The parent reads the flag before the `fork`." {
+        file "googletest/src/gtest-death-test.cc" {
+            in fn NoExecDeathTest::AssumeRole {
+                replace {
+                    FlushInfoLog();
+                    const pid_t child_pid = fork();
+                } => {
+                    FlushInfoLog();
+                    #ifdef RLIMIT_CORE
+                    const bool disable_core_dumps = !GTEST_FLAG_GET(death_test_core_dumps);
+                    #endif
+                    const pid_t child_pid = fork();
+                }
+                replace {
+                    set_write_fd(pipe_fd[1]);
+                } => {
+                    set_write_fd(pipe_fd[1]);
+                    #ifdef RLIMIT_CORE
+                    if (disable_core_dumps) {
+                        DisableCoreDumpsInDeathTestChild();
+                    }
+                    #endif
+                }
+            }
+        }
+    }
+    step "A `threadsafe` style child reads its own flag value and calls the helper when it reaches the death test. Code that the child runs before that point keeps the inherited core dump settings." {
+        file "googletest/src/gtest-death-test.cc" {
+            in fn ExecDeathTest::AssumeRole {
+                replace {
+                    set_write_fd(flag->write_fd());
+                    return EXECUTE_TEST;
+                } => {
+                    set_write_fd(flag->write_fd());
+                    #ifdef RLIMIT_CORE
+                    if (!GTEST_FLAG_GET(death_test_core_dumps)) {
+                        DisableCoreDumpsInDeathTestChild();
+                    }
+                    #endif
+                    return EXECUTE_TEST;
+                }
+            }
+        }
+    }
+}
+step "New death tests cover both styles with the flag false and true. They are not built on Windows, on Fuchsia, or without `RLIMIT_CORE`." {
+    file "googletest/test/googletest-death-test-test.cc" {
+        step "Include the headers that the new tests use." {
+            add { #ifndef GTEST_OS_FUCHSIA
+                  #include <sys/resource.h>
+                  #endif }
+            add { #include <sys/prctl.h> }
+        }
+        step "With the flag false, the child must see a soft core limit of 1 on Linux, else 0. With the flag true, the child must keep the soft limit that the parent set. The false case also checks that the parent limit stays the same. When the hard limit is too small for these checks, only Linux checks the dumpable state." {
+            add { #if !defined(GTEST_OS_WINDOWS) && !defined(GTEST_OS_FUCHSIA) && \
+                      defined(RLIMIT_CORE)
+                  class ScopedCoreLimitRestore { … };
+                  void AssertCoreDumpsDisabledInDeathTestChild(const char* style) { … }
+                  void AssertCoreDumpsPreservedWhenFlagTrue(const char* style) { … }
+                  TEST(DeathTestCoreDumpsDeathTest, DisablesCoreDumpsInFastStyle) { … }
+                  TEST(DeathTestCoreDumpsDeathTest, DisablesCoreDumpsInThreadSafeStyle) { … }
+                  TEST(DeathTestCoreDumpsDeathTest, PreservesCoreDumpsWhenEnabledInFastStyle) { … }
+                  TEST(DeathTestCoreDumpsDeathTest, PreservesCoreDumpsWhenEnabledInThreadSafeStyle) { … }
+                  #endif } before { void DieWithMessage(const char* message) { … } }
+        }
+    }
+}
+step "`GTestFlagSaver` now saves and restores `death_test_core_dumps`." {
+    step "The constructor saves the flag value in a new member, and the destructor writes it back." {
+        file "googletest/src/gtest-internal-inl.h" {
+            in class GTestFlagSaver {
+                replace {
+                    color_ = GTEST_FLAG_GET(color);
+                    death_test_style_ = GTEST_FLAG_GET(death_test_style);
+                } => {
+                    color_ = GTEST_FLAG_GET(color);
+                    death_test_core_dumps_ = GTEST_FLAG_GET(death_test_core_dumps);
+                    death_test_style_ = GTEST_FLAG_GET(death_test_style);
+                }
+                replace {
+                    GTEST_FLAG_SET(color, color_);
+                    GTEST_FLAG_SET(death_test_style, death_test_style_);
+                } => {
+                    GTEST_FLAG_SET(color, color_);
+                    GTEST_FLAG_SET(death_test_core_dumps, death_test_core_dumps_);
+                    GTEST_FLAG_SET(death_test_style, death_test_style_);
+                }
+                replace {
+                    std::string color_;
+                    std::string death_test_style_;
+                } => {
+                    std::string color_;
+                    bool death_test_core_dumps_;
+                    std::string death_test_style_;
+                }
+            }
+        }
+    }
+    step "The flag saver test starts with true, expects true in the next check, and then sets false." {
+        file "googletest/test/gtest_unittest.cc" {
+            in class GTestFlagSaverTest {
+                replace {
+                    GTEST_FLAG_SET(catch_exceptions, false);
+                    GTEST_FLAG_SET(death_test_use_fork, false);
+                } => {
+                    GTEST_FLAG_SET(catch_exceptions, false);
+                    GTEST_FLAG_SET(death_test_core_dumps, true);
+                    GTEST_FLAG_SET(death_test_use_fork, false);
+                }
+                replace {
+                    EXPECT_STREQ("auto", GTEST_FLAG_GET(color).c_str());
+                    EXPECT_FALSE(GTEST_FLAG_GET(death_test_use_fork));
+                } => {
+                    EXPECT_STREQ("auto", GTEST_FLAG_GET(color).c_str());
+                    EXPECT_TRUE(GTEST_FLAG_GET(death_test_core_dumps));
+                    EXPECT_FALSE(GTEST_FLAG_GET(death_test_use_fork));
+                }
+                replace {
+                    GTEST_FLAG_SET(color, "no");
+                    GTEST_FLAG_SET(death_test_use_fork, true);
+                } => {
+                    GTEST_FLAG_SET(color, "no");
+                    GTEST_FLAG_SET(death_test_core_dumps, false);
+                    GTEST_FLAG_SET(death_test_use_fork, true);
+                }
+            }
+        }
+    }
+}
+step "GoogleTest now parses `--gtest_death_test_core_dumps` from the command line." {
+    step "`ParseGoogleTestFlag` handles the new flag name." {
+        file "googletest/src/gtest.cc" {
+            in fn ParseGoogleTestFlag {
+                replace {
+                    GTEST_INTERNAL_PARSE_FLAG(color);
+                    GTEST_INTERNAL_PARSE_FLAG(death_test_style);
+                } => {
+                    GTEST_INTERNAL_PARSE_FLAG(color);
+                    GTEST_INTERNAL_PARSE_FLAG(death_test_core_dumps);
+                    GTEST_INTERNAL_PARSE_FLAG(death_test_style);
+                }
+            }
+        }
+    }
+    step "The parse test helpers now set, expect, and compare the new field, which defaults to true." {
+        file "googletest/test/gtest_unittest.cc" {
+            in struct Flags {
+                replace {
+                    catch_exceptions(false),
+                    death_test_use_fork(false)
+                } => {
+                    catch_exceptions(false),
+                    death_test_core_dumps(true),
+                    death_test_use_fork(false)
+                }
+                add fn DeathTestCoreDumps
+                replace {
+                    bool catch_exceptions;
+                    bool death_test_use_fork;
+                } => {
+                    bool catch_exceptions;
+                    bool death_test_core_dumps;
+                    bool death_test_use_fork;
+                }
+            }
+            in class ParseFlagsTest {
+                replace {
+                    GTEST_FLAG_SET(catch_exceptions, false);
+                    GTEST_FLAG_SET(death_test_use_fork, false);
+                } => {
+                    GTEST_FLAG_SET(catch_exceptions, false);
+                    GTEST_FLAG_SET(death_test_core_dumps, true);
+                    GTEST_FLAG_SET(death_test_use_fork, false);
+                }
+                replace {
+                    EXPECT_EQ(expected.catch_exceptions, GTEST_FLAG_GET(catch_exceptions));
+                    EXPECT_EQ(expected.death_test_use_fork,
+                              GTEST_FLAG_GET(death_test_use_fork));
+                } => {
+                    EXPECT_EQ(expected.catch_exceptions, GTEST_FLAG_GET(catch_exceptions));
+                    EXPECT_EQ(expected.death_test_core_dumps,
+                              GTEST_FLAG_GET(death_test_core_dumps));
+                    EXPECT_EQ(expected.death_test_use_fork,
+                              GTEST_FLAG_GET(death_test_use_fork));
+                }
+            }
+        }
+    }
+    step "A new test checks that `--gtest_death_test_core_dumps=0` sets the flag to false and is removed from `argv`." {
+        file "googletest/test/gtest_unittest.cc" {
+            add { TEST_F(ParseFlagsTest, DeathTestCoreDumpsFalse) { … } } after { TEST_F(ParseFlagsTest, CatchExceptions) { … } } unlike fn TEST_F: "a new test for the new flag; it only has the usual shape of a parse test, and the old test stays"
+        }
+    }
+    step "The environment variable test now checks on Linux that the value `0` overrides the default `1`." {
+        file "googletest/test/googletest-env-var-test.py" {
+            in fn testEnvVarAffectsFlag { add { TestFlag('death_test_core_dumps', '0', '1') } }
+        }
+        file "googletest/test/googletest-env-var-test_.cc" {
+            in fn PrintFlag { add { if (strcmp(flag, "death_test_core_dumps") == 0) { … } } }
+        }
+    }
+}
+step "The `--help` text now documents the new flag." {
+    step "The text lists `--gtest_death_test_core_dumps=0` where death tests are supported, except on Windows." {
+        file "googletest/src/gtest.cc" {
+            replace {
+                "death_test_use_fork@D\n"
+            } => {
+                "death_test_core_dumps=0@D\n"
+                "      Don't generate core dumps in death test child processes.\n"
+                "  @G--" GTEST_FLAG_PREFIX_
+                "death_test_use_fork@D\n"
+            }
+        }
+    }
+    step "The help test checks that the flag name is present or absent under the same conditions as the other death test flags." {
+        file "googletest/test/gtest_help_test.py" {
+            add { DEATH_TEST_CORE_DUMPS_FLAG = FLAG_PREFIX + 'death_test_core_dumps' }
+            add { self.assertIn(DEATH_TEST_CORE_DUMPS_FLAG, output) }
+            add { self.assertNotIn(DEATH_TEST_CORE_DUMPS_FLAG, output) }
+        }
+    }
+}

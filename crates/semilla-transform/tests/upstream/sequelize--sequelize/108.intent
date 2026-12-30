@@ -1,0 +1,49 @@
+step "Add `validate()` to model instances. It checks each attribute value against the rules of its field with the `validator` library. The caller must call it: `save()`, `create()`, and `updateAttributes()` do not, so they still write invalid values." {
+    step "Add the runtime dependency `validator`, pinned to version 0.3.5. `lib/model.js` loads it at the top, so each user of sequelize now needs the package." {
+        file "package.json" changed {
+            insert ",\n    \"validator\": \"=0.3.5\"" after "\"lingo\": \"=0.0.4\""
+        }
+        file "lib/model.js" {
+            replace { var Utils = $u, Mixin = $m } => { var Utils = $u, Mixin = $m, Validator = require("validator") }
+        }
+    }
+    step "`validate()` returns `null` when no rule fails. Otherwise it returns an object that maps each failed field to an array with one message per failed rule." {
+        step "The `args` of a rule go to the library function, and a value that is not an array becomes the only argument. The `msg` of a rule is its failure message. Without a `msg`, the message is the text of the library plus `: ` and the field name. An unknown rule name is no validation failure: `validate()` throws `Invalid validator function: <name>`." {
+            file "lib/model.js" { add { Model.prototype.validate = function() { … } } }
+        }
+    }
+}
+
+step "Take the rules of a field from the `validate` key of its attribute definition. Before, sequelize ignored this key." {
+    step "Each instance starts with no rules in `validators`. The new public method `setValidators(attribute, validators)` replaces all rules of one attribute." {
+        file "lib/model.js" {
+            add { this.validators = {} }
+            add { Model.prototype.setValidators = function(attribute, validators) { … } }
+        }
+    }
+    step "`build()` gives the `validate` object of each attribute to the new instance, also when the caller passed a value for that attribute. The instance keeps a reference to the object in the definition, not a copy." {
+        file "lib/model-factory.js" {
+            in stmt { ModelFactory.prototype.build = } {
+                add { if (self.rawAttributes.hasOwnProperty(name) && self.rawAttributes[name].hasOwnProperty('validate')) { … } } after { if(typeof instance[name] == 'undefined') { … } }
+            }
+        }
+    }
+}
+
+step "Store the model option `validate` as `validate` on the model factory, with `{}` as the default. No code in the repository reads it, so rules in the model options have no effect." {
+    file "lib/model-factory.js" { add { this.validate = this.options.validate || {} } }
+}
+
+step "Put braces around the assignment of the default value in `build()`. The behavior stays the same." {
+    file "lib/model-factory.js" {
+        in stmt { ModelFactory.prototype.build = } {
+            wrap { value = self.rawAttributes[name].defaultValue } => { { … } }
+        }
+    }
+}
+
+step "Test 32 validators of the library through `User.build({ name: … }).validate()`. A bad value must return exactly `{ name: [msg] }` with the custom `msg`, and a good value must return `null`. No test covers the default message, an unknown validator name, or a field with two failed rules." {
+    step "The test wraps most samples with `new Array(sample)`, which reads a number as a length. The sample `0` of `notNull` (pass) and of `isNull` (fail) gives an empty array, so the test checks nothing for it. The fail sample `22` of `isArray` gives 22 empty slots, so the test never checks the number 22." {
+        file "spec/model.spec.js" { add { describe('Model Validation', function() { … }); } after { describe('Model', function() { … }) } }
+    }
+}

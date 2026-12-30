@@ -1,0 +1,38 @@
+step "The code generator gets its own doc comment builder for the `require` package. `require` functions return no value, so their comments must not show a bool result." {
+    step "`requireComment` deletes the bool result sentence, with or without its period. It turns each `if cond {` block into `cond` and the body lines, all at the indent of the `if`. It drops blank body lines. A block ends at the first line that starts with `}` after any indent, so nested blocks and `else` branches convert wrongly." {
+        file "_codegen/main.go" { add fn requireComment }
+    }
+    step "`CommentRequire` changes each `assert.` in the doc text to `require.`, as the template did before. It then applies `requireComment`." {
+        file "_codegen/main.go" { add fn CommentRequire }
+        file "require/require.go.tmpl" changed "{{ replace .Comment \"assert.\" \"require.\"}}" => "{{.CommentRequire}}"
+    }
+    step "`CommentRequireWithoutT` changes each `assert.X(t, ` call to `a.X(`. Before, the forward template changed only calls to the documented function itself. It then applies `requireComment`." {
+        file "_codegen/main.go" { add fn CommentRequireWithoutT }
+        file "require/require_forward.go.tmpl" changed "{{.CommentWithoutT \"a\"}}" => "{{.CommentRequireWithoutT \"a\"}}"
+    }
+}
+
+step "In the regenerated code, the 12 HTTP assertions and their `Assertions` methods no longer say that they return whether the assertion passed." {
+    file "require/require.go", "require/require_forward.go" {
+        text "\n\nReturns whether the assertion was successful (true) or not (false)." => ""
+    }
+}
+
+step "The regenerated examples of `NoError`, `NoErrorf`, `NotEmpty` and `NotEmptyf` no longer use a `require` or `Assertions` call as an `if` condition. The call and the former body lines are now consecutive statements." {
+    step "The package functions now show `require.X(t, …)` followed by `require.Equal(t, …)`." {
+        file "require/require.go" {
+            text "(ie. no error).\n\nactualObj, err := SomeFunction()\nif require.NoError(t, err) {\nrequire.Equal(t, expectedObj, actualObj)\n}" => "(ie. no error).\n//\n//\tactualObj, err := SomeFunction()\n//\trequire.NoError(t, err)\n//\trequire.Equal(t, expectedObj, actualObj)"
+            text "(ie. no error).\n\nactualObj, err := SomeFunction()\nif require.NoErrorf(t, err, \"error message %s\", \"formatted\") {\nrequire.Equal(t, expectedObj, actualObj)\n}" => "(ie. no error).\n//\n//\tactualObj, err := SomeFunction()\n//\trequire.NoErrorf(t, err, \"error message %s\", \"formatted\")\n//\trequire.Equal(t, expectedObj, actualObj)"
+            text "if require.NotEmpty(t, obj) {\nrequire.Equal(t, \"two\", obj[1])\n}" => "require.NotEmpty(t, obj)\n//\trequire.Equal(t, \"two\", obj[1])"
+            text "if require.NotEmptyf(t, obj, \"error message %s\", \"formatted\") {\nrequire.Equal(t, \"two\", obj[1])\n}" => "require.NotEmptyf(t, obj, \"error message %s\", \"formatted\")\n//\trequire.Equal(t, \"two\", obj[1])"
+        }
+    }
+    step "The `Assertions` methods now show `a.X(…)` followed by `a.Equal(…)`. Before, the second line was `assert.Equal(t, …)`." {
+        file "require/require_forward.go" {
+            text "(ie. no error).\n\nactualObj, err := SomeFunction()\nif a.NoError(err) {\nassert.Equal(t, expectedObj, actualObj)\n}" => "(ie. no error).\n//\n//\tactualObj, err := SomeFunction()\n//\ta.NoError(err)\n//\ta.Equal(expectedObj, actualObj)"
+            text "(ie. no error).\n\nactualObj, err := SomeFunction()\nif a.NoErrorf(err, \"error message %s\", \"formatted\") {\nassert.Equal(t, expectedObj, actualObj)\n}" => "(ie. no error).\n//\n//\tactualObj, err := SomeFunction()\n//\ta.NoErrorf(err, \"error message %s\", \"formatted\")\n//\ta.Equal(expectedObj, actualObj)"
+            text "if a.NotEmpty(obj) {\nassert.Equal(t, \"two\", obj[1])\n}" => "a.NotEmpty(obj)\n//\ta.Equal(\"two\", obj[1])"
+            text "if a.NotEmptyf(obj, \"error message %s\", \"formatted\") {\nassert.Equal(t, \"two\", obj[1])\n}" => "a.NotEmptyf(obj, \"error message %s\", \"formatted\")\n//\ta.Equal(\"two\", obj[1])"
+        }
+    }
+}

@@ -1,0 +1,66 @@
+step "ImGui_ImplDX11_RenderDrawLists now saves each device context state that it changes and restores it after drawing. Before, it left its own state bound and set only the input layout and both shaders to NULL. It releases each COM reference that a Get call returns, so the saved objects do not leak." {
+    file "examples/directx11_example/imgui_impl_dx11.cpp" {
+        in fn ImGui_ImplDX11_RenderDrawLists {
+            step "Scissor rectangles: save up to the D3D11 maximum number, then restore the count that the context returned." {
+                add { UINT oldNumScissorRects = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; … g_pd3dDeviceContext->RSGetScissorRects(&oldNumScissorRects, oldScissorRects); }
+                add { g_pd3dDeviceContext->RSSetScissorRects(oldNumScissorRects, oldScissorRects); } before { g_pd3dDeviceContext->PSSetShader(NULL, NULL, 0); }
+            }
+            step "Pixel shader resource in slot 0, which the draw loop overwrites with each texture: save it, restore it and release it." {
+                add { ID3D11ShaderResourceView* pOldPSSRV0; g_pd3dDeviceContext->PSGetShaderResources(0, 1, &pOldPSSRV0); }
+                add { g_pd3dDeviceContext->PSSetShaderResources(0, 1, &pOldPSSRV0); if (pOldPSSRV0) pOldPSSRV0->Release(); } before { g_pd3dDeviceContext->PSSetShader(NULL, NULL, 0); }
+            }
+            step "Rasterizer state: save it, set it again after drawing and release the saved reference." {
+                add { ID3D11RasterizerState* pOldRS; g_pd3dDeviceContext->RSGetState(&pOldRS); }
+                add { g_pd3dDeviceContext->RSSetState(pOldRS); if (pOldRS) pOldRS->Release(); } before { g_pd3dDeviceContext->PSSetShader(NULL, NULL, 0); }
+            }
+            step "Blend state: save it with its blend factor and sample mask, restore all three and release the state." {
+                add { ID3D11BlendState* pOldBlendState; … g_pd3dDeviceContext->OMGetBlendState(&pOldBlendState, oldBlendFactor, &oldSampleMask); }
+                add { g_pd3dDeviceContext->OMSetBlendState(pOldBlendState, oldBlendFactor, oldSampleMask); if (pOldBlendState) pOldBlendState->Release(); } before { g_pd3dDeviceContext->PSSetShader(NULL, NULL, 0); }
+            }
+            step "Pixel shader sampler in slot 0, which ImGui replaces with its font sampler: save it, restore it and release it." {
+                add { ID3D11SamplerState* pOldPSSampler; g_pd3dDeviceContext->PSGetSamplers(0, 1, &pOldPSSampler); }
+                add { g_pd3dDeviceContext->PSSetSamplers(0, 1, &pOldPSSampler); if (pOldPSSampler) pOldPSSampler->Release(); } before { g_pd3dDeviceContext->PSSetShader(NULL, NULL, 0); }
+            }
+            step "Pixel shader: restore the previous shader and its class instances instead of NULL. Release the shader and each returned instance."
+ {
+                add { ID3D11PixelShader* pOldPS; … g_pd3dDeviceContext->PSGetShader(&pOldPS, pOldPSInstances, &oldNumPSInstances); }
+                replace { g_pd3dDeviceContext->PSSetShader(NULL, NULL, 0); } => { g_pd3dDeviceContext->PSSetShader(pOldPS, pOldPSInstances, oldNumPSInstances); }
+                add { if (pOldPS) pOldPS->Release(); for (UINT i = 0; i < oldNumPSInstances; i++) if (pOldPSInstances[i]) pOldPSInstances[i]->Release(); } after { g_pd3dDeviceContext->PSSetShader(NULL, NULL, 0); }
+            }
+            step "Vertex shader constant buffer in slot 0, which ImGui replaces with its projection matrix buffer: save, restore and release it." {
+                add { ID3D11Buffer* pOldVSCBV; g_pd3dDeviceContext->VSGetConstantBuffers(0, 1, &pOldVSCBV); }
+                add { g_pd3dDeviceContext->VSSetConstantBuffers(0, 1, &pOldVSCBV); if (pOldVSCBV) pOldVSCBV->Release(); } before { g_pd3dDeviceContext->VSSetShader(NULL, NULL, 0); }
+            }
+            step "Vertex shader: save up to 256 class instances with it. After the draw, bind the caller's vertex shader again, not NULL, then drop all these references." {
+                add { ID3D11VertexShader* pOldVS; … g_pd3dDeviceContext->VSGetShader(&pOldVS, pOldVSInstances, &oldNumVSInstances); }
+                replace { g_pd3dDeviceContext->VSSetShader(NULL, NULL, 0); } => { g_pd3dDeviceContext->VSSetShader(pOldVS, pOldVSInstances, oldNumVSInstances); }
+                add { if (pOldVS) pOldVS->Release(); for (UINT i = 0; i < oldNumVSInstances; i++) if (pOldVSInstances[i]) pOldVSInstances[i]->Release(); } before { g_pd3dDeviceContext->IASetInputLayout(NULL); }
+            }
+            step "Primitive topology, which ImGui sets to a triangle list: save it and restore it." {
+                add { D3D11_PRIMITIVE_TOPOLOGY oldPrimitiveTopology; g_pd3dDeviceContext->IAGetPrimitiveTopology(&oldPrimitiveTopology); }
+                add { g_pd3dDeviceContext->IASetPrimitiveTopology(oldPrimitiveTopology); } before { g_pd3dDeviceContext->IASetInputLayout(NULL); }
+            }
+            step "Index buffer: save it with its format and offset, restore it and release it." {
+                add { ID3D11Buffer* pOldIndexBuffer; … g_pd3dDeviceContext->IAGetIndexBuffer(&pOldIndexBuffer, &oldIndexBufferFormat, &oldIndexBufferOffset); }
+                add { g_pd3dDeviceContext->IASetIndexBuffer(pOldIndexBuffer, oldIndexBufferFormat, oldIndexBufferOffset); if (pOldIndexBuffer) pOldIndexBuffer->Release(); } before { g_pd3dDeviceContext->IASetInputLayout(NULL); }
+            }
+            step "Vertex buffer in slot 0: save it with its stride and offset, restore it and release it." {
+                add { ID3D11Buffer* pOldVertexBuffer; … g_pd3dDeviceContext->IAGetVertexBuffers(0, 1, &pOldVertexBuffer, &oldVertexBufferStride, &oldVertexBufferOffset); }
+                add { g_pd3dDeviceContext->IASetVertexBuffers(0, 1, &pOldVertexBuffer, &oldVertexBufferStride, &oldVertexBufferOffset); if (pOldVertexBuffer) pOldVertexBuffer->Release(); } before { g_pd3dDeviceContext->IASetInputLayout(NULL); }
+            }
+            step "Input layout: restore the previous layout instead of NULL and release it. The restore now comes after the shaders and buffers." {
+                add { ID3D11InputLayout* pOldInputLayout; g_pd3dDeviceContext->IAGetInputLayout(&pOldInputLayout); }
+                move { g_pd3dDeviceContext->IASetInputLayout(NULL); } to after { g_pd3dDeviceContext->VSSetShader(NULL, NULL, 0); } {
+                    replace { g_pd3dDeviceContext->IASetInputLayout(NULL); } => { g_pd3dDeviceContext->IASetInputLayout(pOldInputLayout); }
+                    // The "Restore modified state" comment does not move: it stays at the start of the restore code.
+                    comment "Restore modified state" => ""
+                }
+                add { if (pOldInputLayout) pOldInputLayout->Release(); } after { g_pd3dDeviceContext->IASetInputLayout(NULL); }
+            }
+            step "Viewports: save and restore them, so the ImGui display-size viewport does not stay set after the function." {
+                add { UINT oldNumViewports = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; … g_pd3dDeviceContext->RSGetViewports(&oldNumViewports, oldViewports); }
+                add { g_pd3dDeviceContext->RSSetViewports(oldNumViewports, oldViewports); } after { g_pd3dDeviceContext->IASetInputLayout(NULL); }
+            }
+        }
+    }
+}

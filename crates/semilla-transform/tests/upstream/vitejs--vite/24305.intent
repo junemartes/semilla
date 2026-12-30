@@ -1,0 +1,25 @@
+step "Bundled dev now keeps the `?query` and `#fragment` on the URL of an emitted asset. Before, `url(./icon.svg#clock)` pointed to the whole SVG file. Build output does not change." {
+    file "packages/vite/src/node/plugins/asset.ts" {
+        in fn resolveBuiltAsset {
+            step "Bundled dev appends the postfix of the asset id to the output file name, before it builds the URL." {
+                replace { toOutputFilePathInJSForBundledDev(environment, outputFilename) } => { toOutputFilePathInJSForBundledDev(environment, outputFilename + postfix) }
+            }
+            step "Bundled dev now also removes `no-inline` from the postfix, as build already did. For example, `?no-inline&foo=bar` becomes `?foo=bar`." {
+                replace { environment.config.command === 'build' && $test } => { $test }
+            }
+        }
+    }
+}
+
+step "The asset tests for these URLs lose the `bundled-dev/todo` tag, so they no longer count as known failures in bundled dev. Their assertions do not change." {
+    file "playground/assets/__tests__/assets.spec.ts", "playground/assets/__tests__/encoded-base/assets-encoded-base.spec.ts", "playground/assets/__tests__/relative-base/assets-relative-base.spec.ts", "playground/assets/__tests__/runtime-base/assets-runtime-base.spec.ts", "playground/assets/__tests__/url-base/assets-url-base.spec.ts" {
+        step "The SVG fragment tests for `img` and CSS `url()` are untagged in all five spec files. The main spec also untags the alias, multiple-postfix `?no-inline`, and two dynamic `new URL` `?abc` tests." {
+            rewrite { test($name, bundledDevTodo('bundled dev drops the postfix (`?query` / `#fragment`) from emitted asset URLs'), $body) } => { test($name, $body) }
+        }
+    }
+    file "playground/assets/__tests__/encoded-base/assets-encoded-base.spec.ts", "playground/assets/__tests__/relative-base/assets-relative-base.spec.ts", "playground/assets/__tests__/runtime-base/assets-runtime-base.spec.ts", "playground/assets/__tests__/url-base/assets-url-base.spec.ts" {
+        step "The four base-option specs drop the `bundledDevTodo` import, which they no longer use." {
+            in use "~utils" { rewrite { bundledDevTodo } => { } }
+        }
+    }
+}

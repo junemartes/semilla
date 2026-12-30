@@ -1,0 +1,43 @@
+step "A `%TAG` directive whose handle scans as a lone `!`, such as `%TAG ! prefix`, no longer panics. The old check read `s[1]`, past the end of the one-byte slice. The new check lets `!` pass and still rejects other handles with no closing `!`." {
+    file "scannerc.go" {
+        in fn yaml_parser_scan_tag_handle {
+            replace { !(s[0] == '!' && s[1] == 0) } => { string(s) != "!" }
+        }
+    }
+}
+
+step "The tag URI scanner now tracks whether a tag exists with a boolean, not with a `length` counter. The old counter skipped `%` escapes. So a URI made only of escapes, with no `head`, failed with \"did not find expected tag URI\". The scanner now accepts it." {
+    file "scannerc.go" {
+        in fn yaml_parser_scan_tag_uri {
+            step "`hasTag` starts as true when `head` is not empty, and each pass of the scan loop sets it, also for a `%` escape. The empty-tag error now tests this flag." {
+                replace { length := len(head) } => { hasTag := len(head) > 0 }
+                remove { length++ }
+                in stmt { for is_alpha(…) } { add { hasTag = true } after { if parser.unread < 1 && !yaml_parser_update_buffer(parser, 1) { … } } }
+                replace { length == 0 } => { !hasTag }
+                comment "Check if the tag is non-empty" => ""
+            }
+            step "The copy of `head` without its first `!` now runs only when `head` has more than one byte. The copied bytes are the same as before." {
+                replace { length > 0 } => { len(head) > 1 }
+            }
+        }
+    }
+}
+
+step "A new error case declares the handle `!%79!` in a `%TAG` directive. It expects \"did not find expected whitespace\", because the handle scan stops at `%`. The old code panicked on this input. No added case covers a URI made only of escapes." {
+    file "decode_test.go" {
+        add { {"%TAG !%79! tag:yaml.org,2002:\n---\nv: !%79!int '1'", "yaml: did not find expected whitespace"} }
+    }
+}
+
+step "`TestUnmarshal` now logs the index and the input of each case before it runs the case. A failure or panic can then be traced to its input." {
+    file "decode_test.go" {
+        in fn TestUnmarshal {
+            replace { for _, item := range unmarshalTests { $..b } } => {
+                for i, item := range unmarshalTests {
+                    c.Logf("test %d: %q", i, item.data)
+                    $..b
+                }
+            }
+        }
+    }
+}

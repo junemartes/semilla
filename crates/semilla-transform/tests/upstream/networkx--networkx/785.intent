@@ -1,0 +1,31 @@
+step "A <key> with yfiles.type now takes its name from yfiles.type and the type 'yfiles'. Before, the reader used yfiles.type only when attr.type was absent. Now yfiles.type also overrides attr.type and attr.name." {
+    file "networkx/readwrite/graphml.py" {
+        in fn find_graphml_keys {
+            move { k.get('yfiles.type') } => { yfiles_type } to let yfiles_type before { if attr_type is None: … } { replace { 'yfiles.type' } => { "yfiles.type" } }
+            replace { if attr_type is None: $..b } => {
+                if yfiles_type is not None:
+                    $..b
+            }
+        }
+    }
+}
+
+step "For a <key> with no attr.type and no yfiles.type, the reader now warns with the key id and uses the type 'string'. A key with attr.name is then accepted, where before it raised NetworkXError. A key without attr.name gets the warning and still raises NetworkXError." {
+    file "networkx/readwrite/graphml.py" {
+        in fn find_graphml_keys {
+            add {
+                if attr_type is None:
+                    attr_type = "string"
+                    warnings.warn("No key type for id %s. Using string"%attr_id)
+            } before { if attr_name is None: … }
+        }
+    }
+}
+
+step "The NetworkXError for a key with no name now gives the key id. The message changes from 'Unknown key type in file.' to 'Unknown key for id %s in file.'." {
+    file "networkx/readwrite/graphml.py" {
+        in fn find_graphml_keys {
+            replace { "Unknown key type in file." } => { "Unknown key for id %s in file."%attr_id }
+        }
+    }
+}

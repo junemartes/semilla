@@ -1,0 +1,6 @@
+step "Add the exported function `radiansToDegrees`, which returns `radians * 180 / Math.PI` without rounding or input checks. Its doc comment calls the input an integer, but the function takes any `number`. The doc examples give 45 and 90 for 0.7853 and 1.5708, but the real results are only close. The second example also misspells the name as `radiansTiDegrees`." {
+    add file "Maths/RadiansToDegrees.ts"
+}
+step "Add a test for `radiansToDegrees` with the inputs 0, π/4, and π/2. It expects 0, 45, and 90 with `toBe`, so each result must match exactly." {
+    add file "Maths/test/RadiansToDegrees.test.ts"
+}

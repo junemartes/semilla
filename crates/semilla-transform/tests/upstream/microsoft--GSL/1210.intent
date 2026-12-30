@@ -1,0 +1,13 @@
+step "`std::hash` now works for `not_null` and `strict_not_null` of `std::shared_ptr` or `std::unique_ptr`, because `U` is now `element_type`. Before, `get()` made `U` a const reference, which selected the deleted specialization. However, `not_null<int* const>` now loses its hash, because `U` keeps the `const` that `get()` dropped. A custom type that uses `not_null_hash` with the default `U` now needs an `element_type` member." {
+    file "include/gsl/pointers" changed "decltype(std::declval<const T&>().get())" => "typename T::element_type"
+}
+step "A new comment says that `T` is conceptually a pointer, so a reference type cannot violate the `std::hash` requirements. In this template, `T` is the wrapper, and `U` is the type that `std::hash` receives." {
+    file "include/gsl/pointers" changed {
+        insert "// T is conceptually a pointer so we don't have to worry about it being a reference and violating std::hash requirements\n" before "template <class T, class U = decltype"
+    }
+}
+step "`TestStdHash` now also hashes a non-const and a const `not_null<std::shared_ptr<int>>` that hold `x`. Both hashes must equal the `std::shared_ptr<int>` hash of `x`. The hash of the non-const one must differ from the hash of a second pointer `y`." {
+    file "tests/notnull_tests.cpp" {
+        add { { auto x = std::make_shared<int>(42); … } }
+    }
+}

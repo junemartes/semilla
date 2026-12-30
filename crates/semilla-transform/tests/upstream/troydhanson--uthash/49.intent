@@ -1,0 +1,10 @@
+step "Six hash macros now read the key through a pointer to const. Before, their casts removed `const` from a const key pointer, and the compiler complained. The computed hash values stay the same." {
+    file "src/uthash.h" {
+        step "`HASH_BER`, `HASH_SAX`, `HASH_FNV` and `HASH_OAT` now cast `key` to `const char*` instead of `char*`." {
+            rewrite { char *$p=(char*)(key); } => { const char *$p=(const char*)(key); }
+        }
+        step "`HASH_JEN` and `HASH_SFH` now cast `key` to `const unsigned char*` instead of `unsigned char*`." {
+            rewrite { unsigned char *$p=(unsigned char*)(key); } => { unsigned const char *$p=(unsigned const char*)(key); }
+        }
+    }
+}

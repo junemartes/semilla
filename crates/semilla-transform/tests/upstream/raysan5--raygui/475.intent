@@ -1,0 +1,51 @@
+step "A build can replace the allocator macros only as a full set. The default macros and `stdlib.h` now apply only when none of the three is defined." {
+    file "src/raygui.h" {
+        step "The three default macros move from the public part of the header into the implementation part. A file that includes `raygui.h` without `RAYGUI_IMPLEMENTATION` no longer gets them. Such a file that uses them, for example through a generated style header, must now define them itself." {
+            remove { #ifndef RAYGUI_MALLOC … #endif }
+            // The section header "Defines and Macros" stays. It now stands directly above the log comment.
+            text "// Simple log system" => "//----------------------------------------------------------------------------------\n// Defines and Macros\n//----------------------------------------------------------------------------------\n// Simple log system"
+            remove { #ifndef RAYGUI_CALLOC … #endif }
+            remove { #ifndef RAYGUI_FREE … #endif }
+        }
+        step "The implementation part now selects the allocators. If only one or two of the three macros are defined, compilation stops with an `#error`. Before, each missing macro got its own default. If none is defined, the header includes `stdlib.h` and maps them to `malloc`, `calloc`, and `free`. A build with all three custom macros no longer gets `stdlib.h` from `raygui.h`." {
+            // The new block goes before the `__cplusplus` block. That block does not change.
+            replace {
+                #ifdef __cplusplus
+                    #define RAYGUI_CLITERAL(name) name
+                #else
+                    #define RAYGUI_CLITERAL(name) (name)
+                #endif
+            } => {
+                // Allow custom memory allocators
+                #if defined(RAYGUI_MALLOC) || defined(RAYGUI_CALLOC) || defined(RAYGUI_FREE)
+                    #if !defined(RAYGUI_MALLOC) || !defined(RAYGUI_CALLOC) || !defined(RAYGUI_FREE)
+                        #error "RAYGUI: if RAYGUI_MALLOC, RAYGUI_CALLOC, or RAYGUI_FREE is customized, all three must be customized"
+                    #endif
+                #else
+                    $include
+                    $malloc
+                    $calloc
+                    $free
+                #endif
+
+                #ifdef __cplusplus
+                    #define RAYGUI_CLITERAL(name) name
+                #else
+                    #define RAYGUI_CLITERAL(name) (name)
+                #endif
+            } {
+                file "src/raygui.h" {
+                    move { #include <stdlib.h> } to $include
+                    move { #define RAYGUI_MALLOC(sz) malloc(sz) } to $malloc
+                    move { #define RAYGUI_CALLOC(n,sz) calloc(n,sz) } to $calloc
+                    move { #define RAYGUI_FREE(p) free(p) } to $free
+                }
+            }
+        }
+    }
+}
+step "The comment on the `stdio.h` include now names `vsprintf()` instead of `vsnprintf()`. This makes the comment wrong, because `TextFormat()` still calls `vsnprintf()`." {
+    file "src/raygui.h" {
+        text "snprintf(), vsnprintf()" => "snprintf(), vsprintf()"
+    }
+}

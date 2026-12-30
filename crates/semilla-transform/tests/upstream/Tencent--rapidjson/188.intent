@@ -1,0 +1,26 @@
+step "`MemoryPoolAllocator` now allocates nothing when you construct it without a user buffer. It makes its first heap allocations when it first needs a chunk." {
+    file "include/rapidjson/allocators.h" {
+        step "The constructor with `chunkSize` no longer adds a first chunk. `Capacity()` of a new allocator now returns 0, not the chunk size. A first request larger than the chunk size now gets one chunk of the requested size, with no unused chunk before it." {
+            remove { AddChunk(chunk_capacity_); }
+        }
+        step "If the caller gave no `BaseAllocator`, `AddChunk` now creates it instead of the constructor. This also covers the user-buffer constructor, which never created one. Before, a request that did not fit in that buffer made `AddChunk` call `Malloc` through a null pointer." {
+            move { if (!baseAllocator_) … ; } to before { ChunkHeader* chunk = …; }
+        }
+    }
+}
+
+step "If the caller gives no allocator, `internal::Stack` now creates one at the first expansion, not in the constructor. Before that expansion, such a stack holds a null `allocator_`, and `GetAllocator()` dereferences it. A moved-from stack now creates a new owned allocator on `Push`, even if it used a caller's allocator before. Before this change, that `Push` called `Realloc` through a null pointer." {
+    file "include/rapidjson/internal/stack.h" {
+        wrap { newCapacity = initialCapacity_; } => { {
+            if (!allocator_)
+                ownAllocator_ = allocator_ = RAPIDJSON_NEW(Allocator());
+            …
+        } }
+        move { if (!allocator_) … ; } to fn Expand { rename ownAllocator => ownAllocator_ }    }
+}
+
+step "The private member `Stack::ownAllocator` is now `ownAllocator_`, with the same `_` suffix as the other members." {
+    file "include/rapidjson/internal/stack.h" {
+        rewrite { ownAllocator } => { ownAllocator_ } except in stmt { if (!allocator_) }
+    }
+}

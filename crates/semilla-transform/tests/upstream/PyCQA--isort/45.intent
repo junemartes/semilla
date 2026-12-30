@@ -1,0 +1,54 @@
+step "`SortImports` now removes all blank or whitespace-only lines at the end of the output it returns and writes, then adds one newline. Before, this final step did not exist, so the result could end with no newline or with blank lines. This also applies to input with no imports. If no non-blank line remains, the result is an empty string with no newline." {
+    file "isort/isort.py" {
+        in fn __init__ {
+            add { while self.out_lines and self.out_lines[-1].strip() == "": … } before { self.output = "\n".join(self.out_lines) }
+            add { self.out_lines.append("") } before { self.output = "\n".join(self.out_lines) }
+        }
+    }
+}
+step "The tests now match the new end of the result." {
+    file "test_isort.py" {
+        step "These tests now expect exactly one newline at the end of the output. Their inputs do not change." {
+            in fn test_happy_path { replace { "import myproject.test" } => { "import myproject.test\n" } }
+            in fn test_sort_on_number { replace { "import lib10" } => { "import lib10\n" } }
+            in fn test_line_length { replace { "                         lib21, lib22)" } => { "                         lib21, lib22)\n" } }
+            in fn test_output_modes {
+                rewrite { "                         lib22)" } => { "                         lib22)\n" }
+                replace { "    lib18, lib20, lib21, lib22" } => { "    lib18, lib20, lib21, lib22\n" }
+                replace { ")" } => { ")\n" }
+            }
+            in fn test_custom_indent { replace { "  lib20, lib21, lib22" } => { "  lib20, lib21, lib22\n" } }
+            in fn test_remove_imports { replace { "import lib5" } => { "import lib5\n" } }
+        }
+        step "`test_length_sort` now passes input that ends with one newline. It expects output that ends with one newline." {
+            in fn test_length_sort {
+                replace { "import medium_sizeeeeeeeeeeeeea" } => { "import medium_sizeeeeeeeeeeeeea\n" }
+                replace { "import looooooooooooooooooooooooooooooooooooooong" } => { "import looooooooooooooooooooooooooooooooooooooong\n" }
+            }
+        }
+        step "`test_convert_hanging` now passes hanging-indent input that ends with a newline. It expects the grid output to end with one newline." {
+            in fn test_convert_hanging {
+                replace { "    lib18, lib20, lib21, lib22" } => { "    lib18, lib20, lib21, lib22\n" }
+                replace { "                         lib22)" } => { "                         lib22)\n" }
+            }
+        }
+        step "`test_skip` now passes input that ends with seven newlines after the `isort:skip` line. It expects only one newline there in the output." {
+            in fn test_skip {
+                in let test_input { replace { "import sys  # isort:skip this import needs to be placed here" } => { "import sys  # isort:skip this import needs to be placed here\n\n\n\n\n\n\n" } }
+                in stmt { assert } { replace { "import sys  # isort:skip this import needs to be placed here" } => { "import sys  # isort:skip this import needs to be placed here\n" } }
+            }
+        }
+        step "`test_force_to_top` now passes input that ends with a newline. It expects output that ends with one newline." {
+            in fn test_force_to_top {
+                replace { "import lib1" } => { "import lib1\n" }
+                replace { "import lib6" } => { "import lib6\n" }
+            }
+        }
+        step "`test_add_imports` now passes input that ends with a blank line, and adds two imports as before. It expects output that ends with one newline." {
+            in fn test_add_imports {
+                replace { "import lib1" } => { "import lib1\n\n" }
+                replace { "import lib7" } => { "import lib7\n" }
+            }
+        }
+    }
+}

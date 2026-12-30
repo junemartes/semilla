@@ -1,0 +1,139 @@
+step "Make the qualifier a part of the name of a receiver parameter, so that `LexicalPreservingPrinter` can change `O.this` in `I(O O.this)`. Before, the tokens `O` and `.` belonged to the parameter, and the name owned only `this`. The pull request text says that most changes of a qualified receiver threw an exception or printed wrong code." {
+    step "The parser gives the name `O.this` a range from the first token of its qualifier to `this`. `getRange()` and `getTokenRange()` of this name change for each caller of the parser. A receiver `this` without a qualifier keeps its range of one token. With `storeTokens` off, both forms still have no range." {
+        file "javaparser-core/src/main/javacc/java.jj" changed {
+            replace "    { return new Name(tokenRange(), ret, token.image); }" => "    // The qualifier is a part of the name\n    { return new Name(ret == null ? tokenRange() : range(ret, token()), ret, token.image); }" after "\"this\"\n"
+        }
+    }
+    step "The concrete syntax model gives an `IDENTIFIER` attribute with the text `this` the token type `THIS`. Before, it was `IDENTIFIER`, which did not match the keyword token of the source code. Each other text keeps the type `IDENTIFIER`." {
+        file "javaparser-core/src/main/java/com/github/javaparser/printer/concretesyntaxmodel/CsmAttribute.java" {
+            in fn getTokenType {
+                in arm { IDENTIFIER } {
+                    replace { return $type; } => {
+                        // The name of a receiver parameter is a keyword in the source code
+                        return "this".equals(text) ? GeneratedJavaParserConstants.THIS : $type;
+                    }
+                }
+            }
+        }
+    }
+    step "`Issue5421Test` checks the token range of `O.this` and of `this`. A parse without stored tokens must succeed and give no range. The other tests check the exact printed code after one change of the type, name, qualifier, annotations, or comment. No test covers `O . this` with spaces, where the pull request text says that a removed qualifier leaves two spaces." {
+        add file "javaparser-core-testing/src/test/java/com/github/javaparser/printer/lexicalpreservation/Issue5421Test.java"
+    }
+}
+
+step "`JavaToken.Kind.isPrimitive()` returns true for `BOOLEAN`. Before, it returned false for this one primitive type. In `Difference`, the removal of a primitive type now accepts a `boolean` token, where it threw an `UnsupportedOperationException`." {
+    file "javaparser-core/src/main/java/com/github/javaparser/JavaToken.java" {
+        in fn isPrimitive { replace { this == BYTE } => { this == BOOLEAN || this == BYTE } }
+    }
+    file "javaparser-core-testing/src/test/java/com/github/javaparser/JavaTokenTest.java" { add fn booleanKindIsPrimitive }
+}
+
+step "Refuse a change of a parent whose child was replaced before `LexicalPreservingPrinter.setup`. Before, `Difference` skipped the tokens of the old child, which the parent still owned. The pull request text says that this printed wrong code or threw a different exception. A qualified receiver also used this skip, and no longer needs it because its name now owns all its tokens." {
+    step "`applyKeptDiffElement` throws an `IllegalStateException` when a kept child meets an identifier token or a primitive type token. The message names the child and the token of the source code. Each other token, such as a space or an unexpected semicolon, stays and only `originalIndex` advances. The keyword `void` is such a token, so it does not cause this exception." {
+        file "javaparser-core/src/main/java/com/github/javaparser/printer/lexicalpreservation/Difference.java" {
+            in fn applyKeptDiffElement {
+                remove { if (originalElement.isWhiteSpaceOrComment()) { originalIndex++; } else if (originalElement.isIdentifier() && isNodeWithTypeArguments(kept)) … }
+                add { if (originalElement.isIdentifier() || originalElement.isPrimitive()) … originalIndex++; } unlike { ( CsmChild ) kept . getElement }: "the new code reads the kept child for the exception message; the removed helper read it to split a qualified type name"
+            }
+            doc fn applyKeptDiffElement
+        }
+    }
+    step "The helpers that counted the tokens to skip have no caller left. They handled type arguments, qualified names, and arrays." {
+        file "javaparser-core/src/main/java/com/github/javaparser/printer/lexicalpreservation/Difference.java" {
+            step "These helpers examined the kept child." {
+                remove fn getArrayLevel
+                remove fn isArrayType
+                remove fn isTypeWithFullyQualifiedName
+                remove fn isNodeWithTypeArguments
+            }
+            step "These helpers counted the tokens of the source code to skip, or tested a token kind for this count." {
+                remove { private int getIndexToNextTokenElement(TokenTextElement element, DifferenceElement kept) { … } }
+                remove { private int getIndexToNextTokenElement(TokenTextElement element, int nestedDiamondOperator) { … } }
+                remove fn getIndexToNextTokenElementInArrayType
+                remove fn isDiamondOperator
+                remove fn isBracket
+            }
+            step "Only the removed helpers used these imports." {
+                remove { import com.github.javaparser.JavaToken; }
+                remove { import com.github.javaparser.JavaToken.Kind; }
+                remove { import com.github.javaparser.ast.NodeList; }
+                remove { import com.github.javaparser.ast.nodeTypes.NodeWithTypeArguments; … import com.github.javaparser.printer.concretesyntaxmodel.CsmElement; }
+            }
+        }
+    }
+    step "The Javadoc of `setup` states the limit and shows the correct order of the calls. A change made before `setup` is not observed, and the original code is printed without a warning. This silent case stays when the parent has no later change. The text also says that `setup` refuses a created node without a range, which it already did." {
+        file "javaparser-core/src/main/java/com/github/javaparser/printer/lexicalpreservation/LexicalPreservingPrinter.java" {
+            text "if you want to preserve the original formatting.\n" => "if you want to preserve the original formatting.\n\nThe text of each node is read in the tokens of the parsed source code. A change made before this call is not in\nthese tokens, and it is not observed: the original code is printed instead, without any warning. The parent of a\nnode replaced before this call may also refuse the next changes with an {@link IllegalStateException}, because the\ntext of its new child is not found in the source code. A created node, which has no range, is refused at once.\n\n<pre>{@code\nCompilationUnit cu = StaticJavaParser.parse(code);\nLexicalPreservingPrinter.setup(cu);\n// change the tree here, not before the setup\nString changedCode = LexicalPreservingPrinter.print(cu);\n}</pre>\n"
+        }
+    }
+    step "`ChangeBeforeSetupTest` replaces the type of a parameter before `setup` and then calls `setVarArgs(true)`. It expects the exact exception message for the original types `List<String>`, `java.lang.Object`, `int[]`, and `boolean`. The same change of `List<String>` after `setup` must print `List<Long>...`." {
+        add file "javaparser-core-testing/src/test/java/com/github/javaparser/printer/lexicalpreservation/ChangeBeforeSetupTest.java"
+    }
+}
+
+step "`Difference` uses the existing `IndentationContext` and `IndentationCalculator` instead of its own copies of this logic. The indentation of the printed code stays the same." {
+    file "javaparser-core/src/main/java/com/github/javaparser/printer/lexicalpreservation/Difference.java" {
+        step "The field `indentation` is an `IndentationContext` that starts with a copy of the indentation of the node. Its `increase()` and `decrease()` replace `addIndent()` and `removeIndent()`. They still add four spaces, or remove up to four elements." {
+            step "The field has the new type and a Javadoc." {
+                replace { private final List<TextElement> indentation; } => { private final IndentationContext indentation; }
+                doc field indentation
+                replace { this.indentation = $start; } => { this.indentation = new IndentationContext($start); }
+            }
+            step "The two places that apply an added indentation or unindentation call the context." {
+                rewrite { addIndent(); } => { indentation.increase(); }
+                rewrite { removeIndent(); } => { indentation.decrease(); }
+            }
+            step "The old helpers and their import go away." {
+                remove fn addIndent
+                remove fn removeIndent
+                remove { import com.github.javaparser.GeneratedJavaParserConstants; }
+            }
+        }
+        step "`processIndentation` and `adjustIndentation` read the field instead of a parameter that always received this field." {
+            step "`processIndentation` becomes private. With no line break in the given elements, it returns a copy of the current indentation instead of the mutable list." {
+                replace { List<TextElement> processIndentation(List<TextElement> indentation, List<TextElement> prevElements) { $..body } } => { private List<TextElement> processIndentation(List<TextElement> prevElements) { $..body } }
+                in fn processIndentation {
+                    replace { if (eolIndex < 0) return indentation; } => { if (eolIndex < 0) return indentation.getCurrent(); }
+                    replace { indentation = $found; return indentation; } => { return $found; }
+                    comment "as is if no EOL element was found" => ""
+                }
+                text "after the last line break" => "after the last line break, or the current indentation if there is no line break"
+            }
+            step "`adjustIndentation` loses the parameter and gets a comment that states its result." {
+                in fn adjustIndentation { remove { List<TextElement> indentation } }
+                add comment "/*\n     * Writes the missing indentation of the line that starts at the given index, one level less in front of a right brace\n     * or of an unindentation. Returns the index that follows this indentation.\n     */" before { private int adjustIndentation(…) { … } }
+            }
+            step "The callers no longer pass the field." {
+                rewrite { processIndentation(indentation, $elements) } => { processIndentation($elements) }
+                rewrite { adjustIndentation(indentation, $..rest) } => { adjustIndentation($..rest) }
+            }
+        }
+        step "`IndentationCalculator.enforceIndentation` removes the extra spaces and tabs after a deletion, with the same count and the same returned index. The removed code threw an `IllegalStateException` for a negative index. The new call does not check this, but the callers never pass a negative index." {
+            step "The two entry points call the calculator. `considerEnforcingIndentation` becomes private." {
+                rewrite { considerIndentation(nodeText, nodeTextIndex, $kept) } => { IndentationCalculator.enforceIndentation(nodeText, nodeTextIndex, $kept) }
+                add { private } before { int considerEnforcingIndentation(…) { … } }
+                add comment "/*\n     * Removes the spaces and tabs before/after the position of the deleted element, when only spaces or tabs are written\n     * between the start of the line and this position. Otherwise, only those that follow the position are removed.\n     */" before { private int considerRemovingIndentation(…) { … } }
+            }
+            step "The local copy of the algorithm goes away." {
+                remove fn considerIndentation
+                remove class EnforcingIndentationContext
+                remove fn removeExtraCharacters
+                remove fn defineEnforcingIndentationContext
+            }
+        }
+        step "The one caller of `indentationBlock` calls `IndentationCalculator.createIndentationBlock` directly." {
+            inline fn indentationBlock into { indentationBlock() } { replace { return $block; } => { $block } }
+        }
+    }
+}
+
+step "Remove code of `Difference` that has no effect." {
+    file "javaparser-core/src/main/java/com/github/javaparser/printer/lexicalpreservation/Difference.java" {
+        step "The assignment in `cleanTheLineOfLeftOverSpace` gave `originalIndex` its old value again, because the result of `originalIndex--` is the value before the decrement." {
+            remove { originalIndex = originalIndex > 0 ? originalIndex-- : 0; }
+        }
+        step "The private method `isSpaceOrTabElement` had no caller." {
+            remove fn isSpaceOrTabElement
+        }
+    }
+}

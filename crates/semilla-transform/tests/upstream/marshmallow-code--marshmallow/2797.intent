@@ -1,0 +1,25 @@
+step "A hook with `pass_original=True` and `pass_many=False` now keeps the items that an earlier hook appended. Before, with `many=True`, `zip` stopped at the shorter list and silently dropped them from the result." {
+    step "`_invoke_processors` now pairs items with originals through `zip_longest`. An item past the end of the originals gets `None` as its original. This applies to each load and dump hook of this kind." {
+        file "src/marshmallow/schema.py" {
+            add { from itertools import zip_longest }
+        }
+    }
+    step "Pairing is still by position, so an earlier insert, removal, or reorder before the end gives wrong originals. When earlier hooks removed items, the hook now also runs for each extra original, with `None` as the item, and the result grows. A one-shot iterator is already used up when `post_dump` or `post_load` runs. With `many=True`, such a hook now gets `None` originals, where the result was empty before." {
+        file "src/marshmallow/schema.py" {
+            in fn _invoke_processors in class Schema {
+                replace { zip(data, original_data) } => { zip_longest(data, original_data) }
+            }
+        }
+    }
+    step "The new test for issue 1755 loads one item with `many=True`, and a `pass_many=True` `post_load` hook appends `{\"foo\": 42}`. The second hook asserts that this item has `None` as its original. It also asserts that the loaded item and its original are `{\"foo\": 24}`. The load must return both items." {
+        file "tests/test_decorators.py" {
+            add fn test_post_load_method_that_appends_to_data
+        }
+    }
+}
+
+step "The changelog announces the fix under bug fixes. It names issue 1755 and thanks the reporter." {
+    file "CHANGELOG.rst" changed {
+        insert "- Correctly handle multiple `@post_load <marshmallow.post_load>` methods where one method appends to\n  the data and another passes ``pass_original=True`` (:issue:`1755`).\n  Thanks :user:`ghostwheel42` for reporting.\n" after "with a ``field_name`` argument (:issue:`2170`). Thanks :user:`matejsp` for reporting.\n"
+    }
+}

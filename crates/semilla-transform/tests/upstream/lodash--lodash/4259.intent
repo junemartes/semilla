@@ -1,0 +1,5 @@
+step "`findLast` calls `isArrayLike` on each call, but its module did not import it. Thus each call threw a `ReferenceError`, unless a global had that name. The module now imports it from `./isArrayLike.js`. A `null` or `undefined` collection now reaches `Object.keys`, which throws a `TypeError`." {
+    file "findLast.js" {
+        add { import isArrayLike from './isArrayLike.js' }
+    }
+}

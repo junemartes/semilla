@@ -1,0 +1,29 @@
+step "A column can now be mapped to `java.time.ZoneOffset`. This change adds no argument factory. The existing `JavaTimeZoneIdArgumentFactory` for `ZoneId` already binds a `ZoneOffset`, which is a subclass." {
+    file "core/src/main/java/org/jdbi/v3/core/mapper/JavaTimeMapperFactory.java" {
+        step "The new method reads the column as a string and parses it with `ZoneOffset.of`. SQL NULL gives `null`. A string that is not a valid offset, such as a region ID, makes `ZoneOffset.of` throw." {
+            add { import java.time.ZoneOffset; }
+            add fn getZoneOffset
+        }
+        step "The factory registers the method for `ZoneOffset.class`. The class Javadoc now lists `ZoneOffset` as a supported type." {
+            add { ZoneOffset.class, (r, i, ctx) -> getZoneOffset(r, i) }
+            doc class JavaTimeMapperFactory
+        }
+    }
+}
+
+step "New H2 tests store `ZoneId` and `ZoneOffset` values in a `varchar` column and map them back. Two tests expect the bound value again. Two tests bind a typed `null` and expect `null`. The test values avoid the system default zone ID and its current offset." {
+    add file "core/src/test/java/org/jdbi/v3/core/TestJavaTimeZones.java"
+}
+
+step "The release notes announce the support for `java.time.ZoneOffset`." {
+    file "RELEASE_NOTES.md" changed {
+        insert "- Add support for `java.time.ZoneOffset`\n" after "- Add support for `java.time.OffsetTime`\n"
+    }
+}
+
+step "Two blank lines in old release notes lose their trailing spaces. The visible text does not change." {
+    file "RELEASE_NOTES.md" changed {
+        delete "  " after "BeanMapper\n"
+        delete " " after "ResultIterator\n"
+    }
+}

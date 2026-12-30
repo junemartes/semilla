@@ -1,0 +1,27 @@
+step "In a block map, a key with a tag or an anchor now uses the long `?` form, also when the key is a scalar. Before, a tagged block map or sequence key got its `:` line but no `?`. Flow maps and properties on values do not change." {
+    step "`BlockMapPrepareNode` now sets the long key when a key begins with a tag or an anchor, as for block collections. A loaded document that is emitted again also gets `?` where the emitter writes a tag or anchor on a block map key." {
+        file "src/emitter.cpp" {
+            in fn Emitter::BlockMapPrepareNode {
+                replace { child == EmitterNodeType::BlockMap }
+                    => { child == EmitterNodeType::BlockMap || child == EmitterNodeType::Property }
+            }
+        }
+    }
+    step "A new test expects `? !innerMap`, the indented `key: value`, and then `: outerValue` for a tagged block map key." {
+        file "test/integration/emitter_test.cpp" {
+            add { TEST_F(EmitterTest, TaggedBlockMapAsKey) { … } } after { TEST_F(EmitterTest, BlockMapAsKey) { … } } unlike fn TEST_F: "a new test of a tagged map key; BlockMapAsKey stays for the untagged one"
+        }
+    }
+    step "A new test expects `? !innerList`, the indented `- listItem`, and then `: outerValue` for a tagged block sequence key." {
+        file "test/integration/emitter_test.cpp" {
+            add { TEST_F(EmitterTest, TaggedBlockListAsKey) { … } } before { TEST_F(EmitterTest, AliasAndAnchor) { … } } unlike fn TEST_F: "a new test of a tagged sequence key; the similar old test stays"
+        }
+    }
+    step "`VerbatimTagInBlockMap` now expects the long form for a tagged scalar key. The old expected text was `!<!foo> bar: !<!waz> baz`." {
+        file "test/integration/emitter_test.cpp" {
+            in fn TEST_F {
+                replace { ExpectEmit("!<!foo> bar: !<!waz> baz"); } => { ExpectEmit("? !<!foo> bar\n: !<!waz> baz"); }
+            }
+        }
+    }
+}

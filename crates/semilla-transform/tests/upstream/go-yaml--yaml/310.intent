@@ -1,0 +1,248 @@
+step "`resolve` now recognizes timestamps and returns a `time.Time` with the tag `!!timestamp`. Before, a plain value such as `2015-01-01` resolved to a `!!str` string." {
+    file "resolve.go" {
+        step "`parseTimestamp` accepts four layouts: RFC3339 with `T` or `t`, a space separator without a time zone, and a date alone. Months, days, hours, minutes and seconds can have one digit. A value without a time zone becomes a time in UTC. Other YAML forms, such as `2001-12-14 21:59:43.10 -5`, are not recognized." {
+            add { "time" } after { "strings" }
+            add var allowedTimestampFormats
+            add fn parseTimestamp
+        }
+        step "`resolve` tries a timestamp before a number, but only for a value with no tag or with the tag `!!timestamp`. A value that is not a timestamp continues to the number checks." {
+            in fn resolve {
+                add { if tag == "" || tag == yaml_TIMESTAMP_TAG { … } } before { plain := strings.Replace(in, "_", "", -1) }
+                comment "Int, float, or timestamp." => "// Int, float, or timestamp.\n// Only try values as a timestamp if the value is unquoted or there's an explicit\n// !!timestamp tag."
+                comment "XXX Handle timestamps here." => ""
+            }
+        }
+        step "An explicit `!!timestamp` tag is now resolved. If the value does not parse, decoding fails with `cannot decode … as a !!timestamp`, also for `string` and `interface{}` targets. Before, `resolve` returned the text of such a value without a check." {
+            in fn resolvableTag { add { yaml_TIMESTAMP_TAG } after { yaml_NULL_TAG } }
+        }
+    }
+}
+
+step "The decoder stores a resolved timestamp in a `time.Time`, and keeps text for an `interface{}` target. For other targets that implement `encoding.TextUnmarshaler`, it now passes each non-null scalar to `UnmarshalText`." {
+    file "decode.go" {
+        in fn scalar {
+            step "If the resolved value has exactly the type of the target, the decoder sets it directly. A `time.Time` target thus accepts all four layouts. A quoted value without a tag stays a string, so it still goes to `time.Time.UnmarshalText`, which accepts only RFC3339." {
+                add {
+                    if resolvedv := reflect.ValueOf(resolved); out.Type() == resolvedv.Type() {
+                        // We've resolved to exactly the type we want, so use that.
+                        out.Set(resolvedv)
+                        return true
+                    }
+                } before { if s, ok := resolved.(string); ok && out.CanAddr() { … } }
+            }
+            step "`UnmarshalText` now also gets values that resolve to a number, a boolean or a timestamp. It receives the source text of the value, or the decoded bytes for `!!binary`. Before, a value such as `1` did not reach `UnmarshalText`. The decoder set it by the target's kind, or recorded a type error and continued. If `UnmarshalText` rejects the value now, decoding stops with its error." {
+                replace {
+                    if s, ok := resolved.(string); ok && out.CanAddr() {
+                        if u, ok := $x; ok {
+                            err := u.UnmarshalText([]byte(s))
+                            $..rest
+                        }
+                    }
+                } => {
+                    // Perhaps we can use the value as a TextUnmarshaler to
+                    // set its value.
+                    if out.CanAddr() {
+                        u, ok := $x
+                        if ok {
+                            var text []byte
+                            if tag == yaml_BINARY_TAG {
+                                text = []byte(resolved.(string))
+                            } else {
+                                // We let any value be unmarshaled into TextUnmarshaler.
+                                // That might be more lax than we'd like, but the
+                                // TextUnmarshaler itself should bowl out any dubious values.
+                                text = []byte(n.value)
+                            }
+                            err := u.UnmarshalText(text)
+                            $..rest
+                        }
+                    }
+                }
+            }
+            step "An `interface{}` target gets the source text of a timestamp as a string, also with an explicit `!!timestamp` tag. This keeps the old result for code that decodes timestamps into `interface{}`." {
+                replace {
+                    if resolved == nil { $..zero } else { $..set }
+                } => {
+                    if resolved == nil { $..zero } else if tag == yaml_TIMESTAMP_TAG {
+                        // It looks like a timestamp but for backward compatibility
+                        // reasons we set it as a string, so that code that unmarshals
+                        // timestamp-like values into interface{} will continue to
+                        // see a string and not a time.Time.
+                        out.Set(reflect.ValueOf(n.value))
+                    } else { $..set }
+                }
+            }
+            step "The new `reflect.Struct` case sets a value of the same type as the target. It never succeeds, because the type check before the `switch` already handles the same condition and returns." {
+                add { case reflect.Struct: … } before { case reflect.Ptr: … }
+            }
+        }
+    }
+}
+
+step "`decoder.scalar` returns `true` at each successful assignment instead of setting the named result `good`. A value that no case accepts still records a type error and returns `false`." {
+    file "decode.go" {
+        in fn scalar {
+            step "The result loses its name, and each `good = true` becomes `return true`." {
+                replace { (good bool) } => { bool }
+                rewrite { good = true } => { return true }
+            }
+            step "The string case becomes two separate `if` statements, because the first one now returns. The results are the same." {
+                replace {
+                    if tag == yaml_BINARY_TAG { $..a } else if resolved != nil { $..b }
+                } => {
+                    if tag == yaml_BINARY_TAG { $..a }
+                    if resolved != nil { $..b }
+                }
+            }
+            step "The end of the function is reached only on failure, so it calls `terror` without a condition." {
+                replace {
+                    if !good { $..b }
+                    return good
+                } => {
+                    $..b;
+                    return false
+                }
+            }
+        }
+    }
+}
+
+step "The encoder writes a `time.Time` as a plain scalar with an explicit tag: `!!timestamp 2015-02-24T18:19:39Z`. Before, it wrote the text without a tag." {
+    step "`marshal` skips `MarshalText` for a `time.Time` value and sends it to `timev`. A `time.Time` that `MarshalYAML` returns also goes to `timev`; before, it was written as `{}`. The type switch does not match a `*time.Time`. A pointer still goes through `MarshalText`, so it becomes a double-quoted string without the `!!timestamp` tag." {
+        file "encode.go" {
+            in fn marshal {
+                replace {
+                    if m, ok := iface.(Marshaler); ok { $..a } else if m, ok := iface.(encoding.TextMarshaler); ok { $..b }
+                } => {
+                    switch m := iface.(type) {
+                    case Marshaler:
+                        $..a;
+                    case time.Time:
+                        // Although time.Time implements TextMarshaler,
+                        // we don't want to treat it as a string for YAML
+                        // purposes because YAML has special support for
+                        // timestamps.
+                    case encoding.TextMarshaler:
+                        $..b
+                    }
+                }
+                wrap { e.structv(tag, in) } => {
+                    if in.Type() == timeType {
+                        e.timev(tag, in)
+                    } else {
+                        …
+                    }
+                }
+            }
+        }
+        file "decode.go" { add { timeType = reflect.TypeOf(time.Time{}) } }
+    }
+    step "`timev` formats the time with `time.RFC3339Nano` and uses the tag `!!timestamp` when the caller gives no tag." {
+        file "encode.go" { add fn timev }
+    }
+}
+
+step "The conversion of invalid UTF-8 to `!!binary` moves from `resolve` to `stringv`. `resolve` now returns `!!str` with the unchanged text for each value that it does not recognize." {
+    step "`resolve` no longer validates UTF-8 or encodes base64. The removed `!!binary` branch had no effect, because `resolve` returns earlier for that tag." {
+        file "resolve.go" {
+            remove { "unicode/utf8" }
+            in fn resolve {
+                remove { if tag == yaml_BINARY_TAG { … } }
+                replace {
+                    if utf8.ValidString(in) { $..str }
+                    return yaml_BINARY_TAG, encodeBase64(in)
+                } => { $..str }
+            }
+        }
+    }
+    step "`stringv` still writes an untagged invalid UTF-8 string as `!!binary` base64. With an explicit `!!str` tag, such a string now fails instead, but no caller in the package passes a tag. An untagged string is still double-quoted when its plain form would resolve to another type or looks like a base 60 float. This now includes strings that look like timestamps, such as `2015-01-01`, which were plain before." {
+        file "encode.go" {
+            add { "unicode/utf8" } after { "time" }
+            in fn stringv {
+                replace {
+                    rtag, rs := resolve("", s)
+                    if rtag == yaml_BINARY_TAG {
+                        if tag == "" || tag == yaml_STR_TAG {
+                            tag = rtag
+                            s = rs.(string)
+                        } else if tag == yaml_BINARY_TAG { $..explicit } else { $..invalid }
+                    }
+                } => {
+                    canUsePlain := true
+                    switch {
+                    case !utf8.ValidString(s):
+                        if tag == yaml_BINARY_TAG { $..explicit }
+                        if tag != "" { $..invalid }
+                        // It can't be encoded directly as YAML so use a binary tag
+                        // and encode it as base64.
+                        tag = yaml_BINARY_TAG
+                        s = encodeBase64(s)
+                    case tag == "":
+                        // Check to see if it would resolve to a specific
+                        // tag when encoded unquoted. If it doesn't,
+                        // there's no need to quote it.
+                        rtag, _ := resolve("", s)
+                        canUsePlain = rtag == yaml_STR_TAG && !isBase60Float(s)
+                    }
+                }
+                replace {
+                    if tag == "" && (rtag != yaml_STR_TAG || isBase60Float(s)) { $..quoted } else if strings.Contains(s, "\n") { $..literal } else { $..plain }
+                } => {
+                    // Note: it's possible for user code to emit invalid YAML
+                    // if they explicitly specify a tag and a string containing
+                    // text that's incompatible with that tag.
+                    switch {
+                    case strings.Contains(s, "\n"):
+                        $..literal;
+                    case canUsePlain:
+                        $..plain;
+                    default:
+                        $..quoted
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The decode tests check the new timestamp rules and separate them from the `TextUnmarshaler` support." {
+    file "decode_test.go" {
+        step "The two `TextUnmarshaler` cases decode into a new test type that stores the received text. They used `net.IP` and `time.Time` before. The timestamp case now checks that the type receives the source text." {
+            replace { map[string]net.IP{"a": net.IPv4(1, 2, 3, 4)} } => { map[string]textUnmarshaler{"a": textUnmarshaler{S: "1.2.3.4"}} }
+            replace { map[string]time.Time{"a": time.Unix(1424801979, 0).In(time.UTC)} } => { map[string]textUnmarshaler{"a": textUnmarshaler{"2015-02-24T18:19:39Z"}} }
+            step "`textUnmarshaler.UnmarshalText` stores its input in the field `S` and never fails. The `net` import goes, because the old `net.IP` case was its only use." {
+                add struct textUnmarshaler
+                add fn UnmarshalText
+                remove { "net" }
+            }
+        }
+        step "New cases decode into `time.Time` and `interface{}`." {
+            in var unmarshalTests {
+                step "Five untagged values decode to a `time.Time`: a date, RFC3339 with a fraction, one-digit fields, a lower-case `t`, and a space separator without a zone." {
+                    add { { "a: 2015-01-01\n", … } … { "a: 2015-02-24 18:19:39\n", … } } after { { "a: 2015-02-24T18:19:39Z\n", … } }
+                }
+                step "Six cases check tags and quotes. `!!timestamp` gives a `time.Time` with and without quotes. An `interface{}` target gets the string `2015-01-01` for `!!str`, for a quoted value, and for explicit and implicit timestamps. Two cases for unsupported forms stay in comments." {
+                    add { { "a: !!str 2015-01-01", … } … { "a: 2015-01-01", … } } after { { "a: 2015-02-24T18:19:39Z\n", … } }
+                }
+            }
+        }
+        step "`TestUnmarshal` prints the decode error when the value comparison fails." {
+            in fn TestUnmarshal { replace { DeepEquals, item.value } => { DeepEquals, item.value, Commentf("error: %v", err) } }
+        }
+    }
+}
+
+step "The encode tests check the new output." {
+    file "encode_test.go" {
+        step "A `time.Time` must now give `!!timestamp 2015-02-24T18:19:39Z`. The input is the same instant, now written with `time.Date` in UTC." {
+            replace { time.Unix(1424801979, 0) } => { time.Date(2015, 2, 24, 18, 19, 39, 0, time.UTC) }
+            replace { "a: 2015-02-24T18:19:39Z\n" } => { "a: !!timestamp 2015-02-24T18:19:39Z\n" }
+        }
+        step "A new case checks that a string that looks like a timestamp is written in double quotes." {
+            add { { map[string]string{"a": "2015-02-24T18:19:39Z"}, … } }
+        }
+        step "The log line of `TestMarshal` uses `:` instead of `.` after the test number." {
+            in fn TestMarshal { replace { "test %d. %q" } => { "test %d: %q" } }
+        }
+    }
+}

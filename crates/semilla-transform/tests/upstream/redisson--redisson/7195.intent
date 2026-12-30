@@ -1,0 +1,74 @@
+step "Bound each startup wait in MasterSlaveConnectionManager.doConnect, so that a setup that never completes cannot hold the lazyConnect latch and block all callers. Single, replicated and sentinel modes also run this method. With a minimumIdleSize of 0, a slow setup that takes longer than connectTimeout now fails, also if it could succeed later." {
+    file "redisson/src/main/java/org/redisson/connection/MasterSlaveConnectionManager.java" {
+        in fn doConnect {
+            step "Wait for the master entry at most connectTimeout × max(1, masterConnectionMinimumIdleSize) ms, computed as long to prevent int overflow. Before, a size of 0 used join() with no limit. With size 0, a failed setup now gives a RedisConnectionException that wraps an ExecutionException; before, the outer catch unwrapped the CompletionException of join(). With size 0, an interrupt now sets the interrupt flag again and throws." {
+                replace {
+                    if (config.getMasterConnectionMinimumIdleSize() == 0) {
+                        masterFuture.join();
+                    } else {
+                        masterFuture.get($timeout*$size, $unit);
+                    }
+                } => {
+                    // bound the wait even when minimumIdleSize == 0; an unbounded join() never completes the lazyConnect latch if master entry setup stalls, parking all callers
+                    masterFuture.get((long) $timeout * Math.max(1, $size), $unit);
+                }
+            }
+            step "Apply the same limit to the slave balancer, with slaveConnectionMinimumIdleSize. This wait still runs only when slaves are in use. With size 0, a failed balancer setup now reaches the caller as a RedisConnectionException that wraps an ExecutionException, and an interrupt sets the interrupt flag again and throws." {
+                replace {
+                    if (config.getSlaveConnectionMinimumIdleSize() == 0) {
+                        fs.join();
+                    } else {
+                        fs.get($timeout*$size, $unit);
+                    }
+                } => {
+                    // bound the wait even when minimumIdleSize == 0; an unbounded join() never completes the lazyConnect latch if the slave balancer stalls, parking all callers
+                    fs.get((long) $timeout * Math.max(1, $size), $unit);
+                }
+            }
+        }
+    }
+}
+
+step "Bound the wait for each seed node in ReplicatedConnectionManager.doConnect, so that a half-open seed cannot block startup and all callers that wait for it." {
+    file "redisson/src/main/java/org/redisson/connection/ReplicatedConnectionManager.java" {
+        in fn doConnect {
+            step "Wait at most connectTimeout ms for each seed, instead of join() with no limit. A timeout is collected like other connection errors and the loop tries the next seed. The loop waits for one seed at a time, so the waits for stalled seeds add up. A failed connection is now collected as an ExecutionException, not a CompletionException." {
+                replace { connectionFuture.toCompletableFuture().join() } => { connectionFuture.toCompletableFuture().get(config.getConnectTimeout(), TimeUnit.MILLISECONDS) }
+                add comment "// bound the wait; an unbounded join() on a half-open seed never completes the lazyConnect latch, parking all callers" before { connection = …; }
+            }
+            step "An interrupt now ends the wait; before, join() did not react to it. Set the interrupt flag again and collect the InterruptedException. The loop does not stop, so a later seed that is not yet connected fails at once." {
+                add { catch (InterruptedException e) { … } } before { catch (Exception e) { … } }
+            }
+        }
+    }
+}
+
+step "Test that MasterSlaveConnectionManager.doConnect fails with a timeout when the master setup never completes and masterConnectionMinimumIdleSize is 0. No new test stalls the slave balancer." {
+    file "redisson/src/test/java/org/redisson/connection/MasterSlaveConnectionManagerTest.java" {
+        step "Add a helper that builds a manager whose Redis clients never finish resolveAddr()." {
+            add fn buildStuckConnectionManager
+        }
+        step "With connectTimeout 100 ms, expect a RedisConnectionException with a TimeoutException cause. A preemptive 10 s limit fails the test instead of letting it hang." {
+            add fn testDoConnectBoundsWaitWhenMinimumIdleSizeIsZero
+            add { import java.time.Duration; }
+            add { import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively; }
+        }
+    }
+}
+
+step "Test that ReplicatedConnectionManager.doConnect fails with a timeout when its only seed never connects." {
+    file "redisson/src/test/java/org/redisson/connection/ReplicatedConnectionManagerTest.java" {
+        step "Add a static helper that builds a ReplicatedConnectionManager with mocked clients: resolveAddr() never completes, so the connection to the seed never finishes." {
+            add fn buildStuckManager
+            add { import mockit.Invocation; … import mockit.MockUp; }
+            add { import org.redisson.api.NodeType; }
+        }
+        step "With connectTimeout 100 ms, expect a RedisConnectionException with a TimeoutException cause, within a preemptive limit of 10 s." {
+            add fn testDoConnectBoundsWaitWhenSeedConnectionStalls
+            add { import org.redisson.client.RedisConnectionException; }
+            add { import java.time.Duration; }
+            add { import java.util.concurrent.TimeoutException; }
+            add { import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively; }
+        }
+    }
+}

@@ -1,0 +1,30 @@
+step "Number literals had no text colour in the rrt style. Now all number literal types inherit orange #ff6600." {
+    file "styles/rrt.go" {
+        add { chroma.LiteralNumber: "#ff6600" }
+    }
+}
+step "Symbol string literals now use orange #ff6600. Before, they inherited the light blue #87ceeb of other strings." {
+    file "styles/rrt.go" {
+        add { chroma.LiteralStringSymbol: "#ff6600" }
+    }
+}
+step "The background entry now sets the default text colour #f8f8f2 on the black background. Before, it set no text colour. As a result, the synthesised line number colour changes from #7f7f7f to #7c7c79." {
+    file "styles/rrt.go" {
+        replace { " bg:#000000" } => { "#f8f8f2 bg:#000000" }
+    }
+}
+step "The existing colour entries change order in the map literal. This order change has no effect on the style, because the literal is a Go map." {
+    step "The preprocessor comment, comment, keyword type and keyword entries now come first, in that order." {
+        file "styles/rrt.go" {
+            move { chroma.CommentPreproc: "#e5e5e5" } to before { chroma.Comment: "#00ff00" }
+            move { chroma.KeywordType: "#ee82ee" } to after { chroma.Comment: "#00ff00" }
+        }
+    }
+    step "The function, constant and variable name entries now come after the string entry, just before the background." {
+        file "styles/rrt.go" {
+            move { chroma.NameFunction: "#ffff00" } to after { chroma.LiteralString: "#87ceeb" }
+            move { chroma.NameConstant: "#7fffd4" } to before { chroma.Background: " bg:#000000" }
+            move { chroma.NameVariable: "#eedd82" } to before { chroma.Background: " bg:#000000" }
+        }
+    }
+}

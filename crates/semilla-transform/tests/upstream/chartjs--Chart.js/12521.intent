@@ -1,0 +1,290 @@
+step "A dataset that names a scale now decides the axis of that scale before the first letter of the id does. Before, the first letter won: `ramazan` bound by `yAxisID` became an `r` axis, and `yFoo` bound by `xAxisID` became a `y` axis. An exact id `x`, `y` or `r`, the `axis` option and the `position` option still win over the binding. A side effect: with `{ramazan: {}, y: {}}` and one dataset on `ramazan`, a second dataset without `yAxisID` moves from `y` to `ramazan`." {
+    file "src/core/core.config.js" {
+        step "`determineAxis` takes one options object and the bound axis, not a list of option objects. It tries `axis`, `position`, the binding, and then what the scale's type gives. An id that nothing decides now always throws the documented message. Before, it threw a `TypeError` when the type had no entry in `defaults.scales`, for example with no `type`." {
+            in fn determineAxis {
+                replace { ...scaleOptions } => { scaleOptions, boundAxis }
+                replace {
+                    for (const opts of scaleOptions) {
+                        const axis = opts.axis
+                            || axisFromPosition(opts.position)
+                            || id.length > 1 && idMatchesAxis(id[0].toLowerCase());
+                        $..test }
+                } => {
+                    const axis = scaleOptions.axis
+                        || axisFromPosition(scaleOptions.position)
+                        || boundAxis
+                        || axisFromType(id, scaleOptions.type);
+                    $..test }
+            }
+            doc fn determineAxis
+        }
+        step "The binding lookup also reads `rAxisID`, so a radar scale with the id `foo` can be bound. It returns the axis letter, or `undefined` when no dataset names the id. The first dataset that names the id decides. If that dataset names the id for several axes, the order is `x`, `y`, `r`." {
+            in fn retrieveAxisFromDatasets {
+                replace {
+                    if (config.data && config.data.datasets) {
+                        const boundDs = config.data.datasets.filter((d) => $bound);
+                        if (boundDs.length) {
+                            return getAxisFromDataset(id, 'x', boundDs[0]) || getAxisFromDataset(id, 'y', boundDs[0]);
+                        }
+                    }
+                } => {
+                    const datasets = config.data && config.data.datasets || [];
+                    const dataset = datasets.find((d) => $bound || d.rAxisID === id);
+                }
+                remove { return {}; }
+            }
+            add { if (dataset) { return ['x', 'y', 'r'].find((axis) => $names); } } after { if (config.data && config.data.datasets) { … } } {
+                move { dataset[axis + 'AxisID'] === id } to $names
+            }
+            remove fn getAxisFromDataset
+        }
+        step "The scale merge no longer passes the defaults of the type, because `determineAxis` reads them itself." {
+            in fn mergeScaleConfig {
+                remove { defaults.scales[scaleConf.type] }
+            }
+        }
+    }
+}
+
+step "The scale's type now limits the first letter of the id. An unbound `ramazan: {type: 'linear'}` was an `r` axis and now throws the documented message. An unbound `xFoo: {type: 'radialLinear'}` was an `x` axis and is now an `r` axis." {
+    step "`_isRadialScale` is true for a scale, or the prototype of a scale class, that has a `getPointPositionForValue` method. The class does not have to extend `RadialLinearScale`. The result is false for `undefined` and for a property that is not a function." {
+        file "src/helpers/helpers.core.ts" { add fn _isRadialScale }
+        file "etc/chart.js-helpers.api.md" changed {
+            insert "// @public
+export function _isRadialScale(scale: {
+    getPointPositionForValue?: unknown;
+} | undefined): boolean;
+
+" before "// @public (undocumented)
+interface LabelItem {"
+        }
+    }
+    file "src/core/core.config.js" {
+        step "The first-letter test moves out of `determineAxis` and still ignores case and ids of one character. A letter `r` now counts only for a radial type, and `x` or `y` only for a type that is not radial. With no `type`, or a type that is not registered yet, the letter decides as before." {
+            add { function axisFromFirstLetter(id, scaleClass) { const axis = $letter; … } } {
+                move { id.length > 1 && idMatchesAxis(id[0].toLowerCase()) } to $letter
+            }
+        }
+        step "After the first letter come `axis` and `position` in `defaults.scales[type]`, then `r` for a registered radial type. An unbound `rFoo` whose custom type is not radial and declares `axis: 'x'` is now an `x` axis. Before, the letter made it `r`." {
+            add fn axisFromType
+        }
+        step "The config module now reads the registry to find the class of a type. `registry.scales.get` returns `undefined` for an unknown type and does not throw." {
+            add { import registry from './core.registry.js' }
+            in use "../helpers/helpers.core.js" { add { _isRadialScale } }
+        }
+    }
+}
+
+step "The filler plugin uses `_isRadialScale` for its two inline tests of `getPointPositionForValue`. The result is the same for each scale that has it as a method. A value that is not a function no longer counts as radial." {
+    step "A radial index scale still leaves the clip area unchanged." {
+        file "src/plugins/plugin.filler/filler.drawing.js" {
+            in use "../../helpers/index.js" { add { _isRadialScale } }
+            in fn clipToIndexBounds { replace { iScale.getPointPositionForValue } => { _isRadialScale(iScale) } }
+        }
+    }
+    step "A radial scale still gets the circular boundary, and each other scale the linear one." {
+        file "src/plugins/plugin.filler/filler.target.js" {
+            in use "../../helpers/index.js" { add { _isRadialScale } }
+            in fn computeBoundary { replace { scale.getPointPositionForValue } => { _isRadialScale(scale) } }
+        }
+    }
+}
+
+step "The user documentation states the new order of the axis decision." {
+    step "The `axis` row of the cartesian options names `position`, the dataset binding and the first letter. It omits the limit and the defaults of the type, and links to the full list." {
+        file "docs/axes/cartesian/_common.md" changed {
+            replace "this is inferred from the first character of the ID which should be `'x'` or `'y'`." => "it is decided by `position`, then by the dataset that names the scale in `xAxisID` or `yAxisID`, then by the first character of the ID. [more...](../index.md#the-axis-of-a-scale)"
+        }
+    }
+    step "The axes page gets the section \"The axis of a scale\" and an example that binds `rate` with `yAxisID`." {
+            step "The section lists the seven steps, the test for a radial type and the error message. It recommends `axis` or `position` for each id other than `x`, `y` and `r`. It does not say that an unregistered type limits nothing." {
+                file "docs/axes/index.md" changed { insert "
+## The axis of a scale
+
+The axis of a scale in `options.scales` is the first of these that applies:
+
+1. The ID, when it is exactly `'x'`, `'y'` or `'r'`.
+2. The `axis` option.
+3. The `position` option: `'top'` and `'bottom'` give `'x'`, `'left'` and `'right'` give `'y'`.
+4. The first dataset that names the ID: `xAxisID` gives `'x'`, `yAxisID` gives `'y'` and `rAxisID` gives `'r'`.
+5. The first letter of the ID, `'x'`, `'y'` or `'r'`, when the scale's `type` allows it: a first letter `'r'` counts when the scale has no `type` or a radial one, and `'x'` or `'y'` when it has no `type` or one that is not radial.
+6. `axis` or `position` in the defaults of the scale's `type`.
+7. `'r'`, when the scale's `type` is radial.
+
+A scale type is radial when its scales have a `getPointPositionForValue` method. When nothing applies, creating the chart fails with \"Cannot determine type of 'myScale' axis. Please provide 'axis' or 'position' option.\"
+
+It is recommended to give `axis` or `position` to every scale whose ID is not `'x'`, `'y'` or `'r'`.
+" before "
+Some examples:
+" }
+            }
+            step "The new example has a scale `rate` that starts with `r` and is vertical because the dataset names it in `yAxisID`." {
+                file "docs/axes/index.md" changed { insert "The following chart will have scales `'x'` and `'rate'`, and `'rate'` is a vertical axis because the dataset binds it with `yAxisID`:
+
+```js
+let chart = new Chart(ctx, {
+  type: 'line',
+  data: {
+    datasets: [{
+      yAxisID: 'rate'
+    }]
+  },
+  options: {
+    scales: {
+      rate: {
+        type: 'linear'
+      }
+    }
+  }
+});
+```
+
+" before "The following chart will have `'r'` scale:
+" }
+            }
+    }
+    step "The page says that a dataset without an axis id uses the first scale in the order of `options.scales`. This order is not new, but a binding can now make an earlier scale the first one of an axis." {
+        file "docs/axes/index.md" changed "the first scale for that axis is used. If" => "the first scale for that axis is used, in the order of `options.scales`. If"
+    }
+    step "The radar example had `scales` at the top level of the config, where Chart.js ignores it. The example now has it under `options`." {
+        file "docs/axes/index.md" changed "  scales: {
+    myScale: {
+      axis: 'r'
+" => "  options: {
+    scales: {
+      myScale: {
+        axis: 'r'
+      }
+"
+    }
+    step "The JSDoc of `CartesianScaleOptions.axis` gives the full order and links to the new section. The type of the option does not change." {
+        file "src/types/index.d.ts" { in interface CartesianScaleOptions { doc field axis } }
+    }
+}
+
+step "The new specs check the order of the axis decision and the radial test." {
+    file "test/specs/core.config.spec.js" {
+        step "The helper builds the full text of the documented error, so the failure specs compare the exact message." {
+            add const noAxisMessage
+        }
+        step "The helper checks that a pixel coordinate is finite for each point of a dataset. A wrong axis gave `null` coordinates in issue #11640." {
+            add fn pointsAreFinite
+        }
+    }
+    step "Specs for the changed results cover bindings by each of the three ids, the type limit, and defaults of a custom type. They expect the exact message for an unbound `ramazan: {type: 'linear'}` and for `foo: {}`. A scale added to `chart.options.scales` follows the same rules at `chart.update()`. A dataset without `yAxisID` goes to `ramazan` when that scale is listed before `y`." {
+        step "Other specs pin kept results: `axis` wins over `position`, both win over the type, and the first letter ignores case. A type registered after construction does not limit the letter. A scale stays vertical when its dataset changes from `yAxisID` to `xAxisID`. A scale created before its dataset keeps the first-letter axis `r`, so that order of work is not fixed here." {
+            add file "test/specs/core.config.spec.js"
+        }
+    }
+    step "The helper specs expect true for the radial scale, its prototype and a class written from scratch with the method. They expect false for cartesian scales, `{}`, `undefined` and a `getPointPositionForValue` that is a number." {
+        file "test/specs/helpers.core.spec.js" {
+            add { describe('_isRadialScale', …); }
+        }
+    }
+}
+
+step "The design documents of `rework-options` follow the code of piece P7. The design had dropped the defaults of the type from the order, but custom types that declare an axis there depend on them." {
+    step "The order in D8 and its reasons now include the defaults of the type." {
+            step "`axis` or `position` in `defaults.scales[type]` comes after the first letter and before `r` for a radial type. An axis from there is final: no later update decides it again." {
+                file "openspec/changes/rework-options/design.md" changed {
+                insert "`axis` or `position` in the defaults of the scale's type (`defaults.scales[type]`), " before "`r` when the scale's type is radial. An id that nothing decides"
+                insert "The type's defaults decide as on master, where they are the last argument of `determineAxis`: a custom type registered with `defaults: {axis: 'x'}` gives its axis to an id that nothing before decides (`test/specs/core.scale.spec.js` relies on it). They are read from `defaults.scales[type]`, which `registerDefaults` fills with the parent class's defaults and which a user can change at run time, not from the class. A type with defaults but no registered class still reads them. No built-in type declares an axis or a position that gives one (`radialLinear` declares `position: 'chartArea'`). An axis from the type's defaults is final, as `axis` and `position` are, not provisional like a first letter.
+
+" before "One helper answers whether a scale is radial"
+                }
+            }
+            step "The rejected alternative is now to drop the defaults, no longer to let them declare an axis. The review note on D8 says that the radial step comes after the defaults." {
+                file "openspec/changes/rework-options/design.md" changed {
+                replace "- *Let the type's defaults declare an axis* (the first draft's last step): no built-in type declares one and nothing asked for it." => "- *Drop the type's defaults from the order*: it breaks custom scale types that declare their axis in their defaults, which works on master."
+                replace "The last step of the order, an `axis` declared by the type's defaults, is replaced by \"`r` when the type is radial\"." => "\"`r` when the type is radial\" is added as the last step of the order, after the type's defaults (D17)."
+                }
+            }
+            step "The contract for P16 says that only an axis from the first letter is provisional." {
+                file "openspec/changes/rework-options/design.md" changed {
+                insert " Only an axis from the id's first letter is provisional; one from the type's defaults is final, like `axis` and `position`." after "and the default position of the axis decided then."
+            }
+        }
+    }
+    step "The new section D17 records why the defaults stay in the order. The new section D18 records the maintainer's decision on pull requests from contributors." {
+        file "openspec/changes/rework-options/design.md" changed {
+            insert "### D17. What building P7 changed (26 November 2026)
+
+- **The type's defaults stay in the axis order (D8).** D15 replaced them with \"`r` when the type is radial\" on the grounds that no built-in type declares an axis, but `determineAxis` reads `defaults.scales[type]` on master and a custom type registered with `defaults: {axis: 'x'}` gets that axis, which `test/specs/core.scale.spec.js` checks. They now come after the type-limited first letter and before \"`r` when the type is radial\". They are read from `defaults.scales[type]`, as on master, and the radial test and the limit use the registered class. An unbound `rFoo` of a custom type that is not radial and declares `axis: 'x'` is an x axis, where master gives `r`.
+- **An axis from the type's defaults is final (P16's contract):** like `axis` and `position`, it is not decided again at an update.
+- `determineAxis(id, scaleOptions, boundAxis)` reads the type from the scale's options, so the limit and the defaults step live in it, and the two calls in `core.controller.js` still return the stored `axis`.
+
+### D18. The maintainer's decisions (26 November 2026)
+
+- **Contributors' pull requests that allow maintainer edits (D11):** P1 (#12268), P2 (#12388) and P6 (#12334) are built by the maintainers on the authors' branches, with the author's commit kept and a comment that says what changed, instead of asking the authors first. This replaces \"Ask the author\" in tasks 1.2 and 6.2. P4 (#11105) does not allow maintainer edits and stays with its author.
+
+" before "### D19. What building P10 changed"
+        }
+    }
+    step "The `scale-axis` specification puts the defaults of the type into the required order. A new scenario requires a horizontal axis for an unbound `rFoo` whose type is not radial and declares `axis: 'x'`. The failing `ramazan` scenario now says that the defaults of `linear` declare no axis." {
+        file "openspec/changes/rework-options/specs/scale-axis/spec.md" changed {
+            insert "the axis of `axis` or `position` in the defaults of the scale's type; " before "`r` when the scale's type is radial. When none applies"
+            insert " (a type whose defaults declare no axis)" before ", no `axis`, no `position`, and no dataset names it
+- **THEN** creating the chart fails"
+            insert "#### Scenario: A type that declares its axis
+
+- **WHEN** a registered scale type that is not radial has `axis: 'x'` in its defaults, and an unbound scale `rFoo` with no `axis` and no `position` has that type
+- **THEN** `rFoo` is a horizontal axis
+
+" before "#### Scenario: The same scale, bound
+"
+        }
+    }
+    step "The task list marks the seven tasks of P7 as done and changes the text of four of them." {
+            step "The spec for `ramazan: {type: 'linear'}` bound by `yAxisID` moves from the specs that pass on master to the specs that fail there." {
+                file "openspec/changes/rework-options/tasks.md" changed {
+                replace "- [ ] 7.1" => "- [x] 7.1"
+                insert "`ramazan: {type: 'linear'}` bound as `yAxisID` is a y axis; " before "`xAxisID: 'yFoo'` gives `x`;"
+                replace "- [ ] 7.2" => "- [x] 7.2"
+                delete "`ramazan: {type: 'linear'}` bound as `yAxisID` is a y axis; "
+                }
+            }
+            step "Task 7.4 says that `determineAxis` finds the class and the defaults by the type. It also asks for a spec of a custom type that declares its axis." {
+                file "openspec/changes/rework-options/tasks.md" changed {
+                replace "- [ ] 7.4" => "- [x] 7.4"
+                replace " and the class registered for the chart's `type` of the scale, when there is one. The" => ", and `determineAxis` reads the scale's `type` to look up the registered class (the limit and the radial step) and `defaults.scales[type]` (the type's `axis` or `position`, after the first letter). The"
+                insert " Spec that a custom type that is not radial and declares `axis` in its defaults gives that axis to an unbound `ramazan` (`y`) and `rFoo` (`x`)." after "Add `rAxisID` to the binding lookup."
+                }
+            }
+            step "Task 7.7 asks for one more release note: a custom type that is not radial gives its declared axis to an id that starts with `r`." {
+                file "openspec/changes/rework-options/tasks.md" changed {
+                replace "- [ ] 7.7" => "- [x] 7.7"
+                insert "; a scale whose id starts with `r` and whose custom type is not radial takes the axis its type declares" after "whose `type` is of the other kind needs `axis` or `position`"
+                }
+            }
+            step "Tasks 7.3, 7.5 and 7.6 change only their check box." {
+                file "openspec/changes/rework-options/tasks.md" changed {
+                replace "- [ ] 7.3" => "- [x] 7.3"
+                replace "- [ ] 7.5" => "- [x] 7.5"
+                replace "- [ ] 7.6" => "- [x] 7.6"
+            }
+        }
+    }
+}
+
+step "The plan for pull requests from contributors changes, with no relation to the axis code. Maintainers now edit the author's branch without asking first when the author allows it. They keep the author's commit and comment what changed." {
+    step "D11 names #12268, #12388 and #12334 as the pull requests that allow such edits. #11105 does not allow them. The maintainers rebuild it only when its author does not answer." {
+        file "openspec/changes/rework-options/design.md" changed {
+            replace "not by a second pull request. When an author does not answer, the piece" => "not by a second pull request. #12268, #12388 and #12334 allow maintainer edits: the maintainers make the changes on the author's branch, keep the author's commit and comment what changed, without asking the author first (D18). #11105 does not allow them and stays with its author; when the author does not answer, the piece"
+        }
+    }
+    step "Tasks 1.2 and 6.2 no longer say to ask the author. The requested code changes stay the same." {
+            step "Task 1.2 covers the defaults paths of #12268." {
+                file "openspec/changes/rework-options/tasks.md" changed {
+                replace "Ask the author to add them, to make the walk" => "On the author's branch (maintainer edits, the author's commit kept), add them, make the walk"
+                replace "throws the same error), to check the name `route` defines and its target name, and to skip" => "throws the same error), check the name `route` defines and its target name, and skip"
+                insert " Comment on the pull request what changed." after "rebase onto master after #12499."
+                }
+            }
+            step "Task 6.2 covers the bar base of #12334." {
+                file "openspec/changes/rework-options/tasks.md" changed {
+                replace "Ask the author to replace the read" => "On the author's branch (maintainer edits, the author's commit kept), replace the read"
+                insert " Comment on the pull request what changed." after "with the scopes `configure()` uses."
+            }
+        }
+    }
+}

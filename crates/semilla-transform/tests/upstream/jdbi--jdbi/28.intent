@@ -1,0 +1,10 @@
+step "Add the public abstract class VoidHandleCallback for handle work with no result. It implements HandleCallback<Void>, so a subclass writes only execute(handle) with no return statement." {
+    step "The final withHandle calls execute and then returns null. An exception from execute leaves withHandle unchanged, and DBI.withHandle wraps it in CallbackFailedException." {
+        add file "src/main/java/org/skife/jdbi/v2/tweak/VoidHandleCallback.java"
+    }
+}
+step "Add the public abstract class VoidTransactionCallback for transaction work with no result. It implements TransactionCallback<Void>, so a subclass writes only execute(handle, status)." {
+    step "The final inTransaction calls execute and then returns null. The Javadoc of execute promises a CallbackFailedException that wraps the thrown exception. Through DBI.inTransaction, a TransactionFailedException sits between that wrapper and a checked exception. A direct Handle.inTransaction call throws TransactionFailedException for checked exceptions and rethrows runtime exceptions unchanged." {
+        add file "src/main/java/org/skife/jdbi/v2/VoidTransactionCallback.java"
+    }
+}

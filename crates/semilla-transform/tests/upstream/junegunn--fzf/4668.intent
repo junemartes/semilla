@@ -1,0 +1,7 @@
+step "On SIGHUP, fzf now takes the SIGTERM quit path, which kills the preview command and exits with code 130. Before, fzf did not catch SIGHUP, so the preview command could keep running. During a foreground `execute` action, fzf quits only after that command ends. Because Go's `signal.Notify` re-enables an ignored SIGHUP, fzf started under `nohup` now also quits." {
+    file "src/terminal.go" {
+        in fn Loop {
+            add { syscall.SIGHUP } after { syscall.SIGTERM }
+        }
+    }
+}

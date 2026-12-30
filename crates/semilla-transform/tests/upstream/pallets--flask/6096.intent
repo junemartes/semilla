@@ -1,0 +1,44 @@
+step "`Flask.run` now reads an IPv6 address in `SERVER_NAME` correctly. With no `host` or `port` argument, `[::1]:8080` gives host `::1` and port `8080`. Before, it split at the first colon and raised `ValueError`." {
+    step "`urlsplit` now parses `SERVER_NAME`, and the host loses its IPv6 brackets and becomes lowercase. A port that is not a number from 0 to 65535 raises `ValueError`. An IPv6 address without brackets, such as `::1`, also raises it. Both errors now occur even when the caller passes `port`, which skipped the port conversion before." {
+        file "src/flask/app.py" {
+            add { from urllib.parse import urlsplit } after { from urllib.parse import quote as _url_quote }
+            in fn run {
+                replace { sn_host, _, sn_port = server_name.partition(":") } => {
+                    server_url = urlsplit(f"//{server_name}")
+                    sn_host = server_url.hostname
+                    sn_port = server_url.port
+                }
+            }
+        }
+    }
+    step "The port from `SERVER_NAME` is now an integer or `None`. The `is not None` test keeps port 0, and a missing port still gives 5000." {
+        file "src/flask/app.py" {
+            in fn run {
+                replace { elif sn_port: port = int(sn_port) } => { elif sn_port is not None: port = sn_port }
+            }
+        }
+    }
+    step "`run_simple` now receives `host` without the `t.cast` to `str`. The value at run time does not change." {
+        file "src/flask/app.py" {
+            in fn run { replace { t.cast(str, host) } => { host } }
+        }
+    }
+    step "A new case of `test_run_from_config` checks that `SERVER_NAME` `[::1]:8080` runs on host `::1` and port 8080." {
+        file "tests/test_basic.py" {
+            add { (None, None, "[::1]:8080", "::1", 8080) }
+        }
+    }
+}
+
+step "`session_transaction` now stores the session cookie under the correct domain for an IPv6 host. Before, a host such as `[::1]:8000` gave the cookie domain `[`." {
+    step "The domain is now the hostname of `request.host_url`, without port and IPv6 brackets. It is `localhost` when that URL has no hostname." {
+        file "src/flask/testing.py" {
+            in fn session_transaction {
+                replace { ctx.request.host.partition(":")[0] } => { urlsplit(ctx.request.host_url).hostname or "localhost" }
+            }
+        }
+    }
+    step "The new test sets a session value in a transaction on `http://[::1]:8000/`. It checks that a following request to that URL reads `42`." {
+        file "tests/test_testing.py" { add fn test_session_transaction_ipv6 }
+    }
+}

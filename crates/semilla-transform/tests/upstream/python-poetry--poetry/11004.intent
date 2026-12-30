@@ -1,0 +1,170 @@
+step "Move the download code from `poetry.utils.helpers` to the new module `poetry.utils.download`. `import poetry.utils.helpers` then no longer loads `requests` or the authenticator. The CLI entry point `poetry.console.application` imports `helpers` for `directory` and `ensure_path`, so each command paid for these imports at startup. The message describes imports at the point of use inside `helpers`, but the code makes a separate module instead." {
+    step "Move `HTTPRangeRequestSupportedError`, `download_file`, and `Downloader`. Their signatures, the progress output, and the resume logic stay the same." {
+        file "src/poetry/utils/helpers.py" {
+            move { class HTTPRangeRequestSupportedError(Exception): … } to file "src/poetry/utils/download.py"
+            move { def download_file(…) -> None: … } to file "src/poetry/utils/download.py"
+            move { class Downloader: … } to file "src/poetry/utils/download.py"
+        }
+    }
+    step "Move the imports that only this code uses. `ConnectionError` is still the class of `requests` in the `except` clause of the retry loop, not the Python builtin. The message says that `ChunkedEncodingError`, `ConnectionError`, `atomic_open`, and `get_default_authenticator` stay importable from `helpers`. They do not: attribute access there now raises `AttributeError`, and `from poetry.utils.helpers import …` raises `ImportError`." {
+        file "src/poetry/utils/helpers.py" {
+            move { from contextlib import suppress } to file "src/poetry/utils/download.py"
+            move { from functools import cached_property } to file "src/poetry/utils/download.py"
+            step "Move the runtime imports of `requests`, the authenticator, and the timeout." {
+                move {
+                    from requests.exceptions import ChunkedEncodingError
+                    from requests.exceptions import ConnectionError
+                    from requests.utils import atomic_open
+                } to file "src/poetry/utils/download.py"
+                move { from poetry.utils.authenticator import get_default_authenticator } to file "src/poetry/utils/download.py"
+                move { from poetry.utils.constants import REQUESTS_TIMEOUT } to file "src/poetry/utils/download.py"
+            }
+            step "Move the `Authenticator` import out of the `TYPE_CHECKING` block. It becomes a runtime import." {
+                move { from poetry.utils.authenticator import Authenticator } to file "src/poetry/utils/download.py"
+            }
+        }
+    }
+    step "Keep the imports of `Response` and `Session` under `TYPE_CHECKING` in the new module." {
+        file "src/poetry/utils/download.py" {
+            add {
+                if TYPE_CHECKING:
+                    from collections.abc import Iterator
+                    from pathlib import Path
+                    $..types
+            } {
+                file "src/poetry/utils/helpers.py" {
+                    move {
+                        from requests import Response
+                        from requests import Session
+                    } to $types
+                }
+            }
+        }
+    }
+    step "Write the two remaining imports of the new module, `annotations` and `TYPE_CHECKING`." {
+        add file "src/poetry/utils/download.py"
+    }
+}
+
+step "Use the default authenticator in `Downloader` only when `session` is `None`. Before, `session or …` also replaced a session object that is false in a boolean context." {
+    file "src/poetry/utils/helpers.py" {
+        in class Downloader {
+            replace { self._session = session or get_default_authenticator() } => {
+                if session is None:
+                    session = get_default_authenticator()
+                self._session = session
+            }
+        }
+    }
+}
+
+step "Import the download names from `poetry.utils.download` in the modules that use them. Poetry itself thus does not cause the new deprecation warning." {
+    file "src/poetry/installation/executor.py" {
+        move { from poetry.utils.helpers import Downloader } to before { from poetry.utils.env import EnvCommandError } {
+            replace { helpers } => { download }
+        }
+    }
+    file "src/poetry/packages/direct_origin.py", "src/poetry/repositories/http_repository.py" {
+        rewrite { from poetry.utils.helpers import download_file } => { from poetry.utils.download import download_file }
+    }
+    file "src/poetry/repositories/http_repository.py", "tests/repositories/test_http_repository.py" {
+        rewrite { from poetry.utils.helpers import HTTPRangeRequestSupportedError } => { from poetry.utils.download import HTTPRangeRequestSupportedError }
+    }
+}
+
+step "Keep the three moved names available from `poetry.utils.helpers`, but deprecate them there. `dir()` of the module no longer lists them, although the message says that `dir()` is unchanged." {
+    step "Add a module `__getattr__`, which Python calls only for a name that `helpers` does not define. For a moved name it emits a `DeprecationWarning` that names the new location. It then imports `poetry.utils.download` and returns the same object. Any other name raises `AttributeError`." {
+        file "src/poetry/utils/helpers.py" {
+            add { import warnings }
+            add const _DEPRECATED_DOWNLOAD_EXPORTS
+            add fn __getattr__
+        }
+    }
+    step "Check that each of the three names gives the `DeprecationWarning` and the same object as in `poetry.utils.download`." {
+        file "tests/utils/test_helpers.py" { add fn test_deprecated_helpers_download_reexports }
+    }
+    step "Check that an unknown attribute of `helpers` raises `AttributeError`." {
+        file "tests/utils/test_helpers.py" { add fn test_unknown_helpers_attribute_still_raises_attribute_error }
+    }
+}
+
+step "Check that the import of `poetry.console.application` in a new Python process does not load `requests` or `urllib3`. The test reads `sys.modules` of that process as JSON." {
+    file "tests/console/test_application.py" {
+        step "Import the modules that start the process and read its output." {
+            add { import json }
+            add { import subprocess }
+            add { import sys }
+        }
+        step "Add the test. It fails when any module that the entry point imports loads one of the two packages again." {
+            add fn test_no_slow_imports_when_importing_the_cli_entrypoint
+        }
+    }
+}
+
+step "Move the download tests to the new file `tests/utils/test_download.py` and add two retry tests." {
+    step "Move the seven tests of `download_file` and `Downloader`. Their inputs and expectations stay the same." {
+        file "tests/utils/test_helpers.py" {
+            step "These tests cover a normal download, an invalid `Content-Length`, and the resume after an incomplete response." {
+                move { def test_download_file(…) -> None: … } to file "tests/utils/test_download.py"
+                move { def test_downloader_with_invalid_content_length(…) -> None: … } to file "tests/utils/test_download.py"
+                move { def test_download_file_recover_from_error(…) -> None: … } to file "tests/utils/test_download.py"
+            }
+            step "These tests cover a failure with no range support and a failure before the first full chunk." {
+                move { def test_download_file_fail_when_no_range(…) -> None: … } to file "tests/utils/test_download.py"
+                move { def test_download_file_fail_when_first_chunk_failed(…) -> None: … } to file "tests/utils/test_download.py"
+            }
+            step "These tests cover `raise_accepts_ranges` and the default authenticator." {
+                move { def test_download_file_raise_accepts_ranges(…) -> None: … } to file "tests/utils/test_download.py"
+                move { def test_downloader_uses_authenticator_by_default(…) -> None: … } to file "tests/utils/test_download.py"
+            }
+        }
+    }
+    step "Check which errors `Downloader` retries. After one failure with `ConnectionError`, `ChunkedEncodingError`, or `SSLError` of `requests`, the download completes on the second response. `ValueError` and `AttributeError` reach the caller." {
+        file "tests/utils/test_download.py" { add fn test_downloader_retries_only_the_resumable_requests_errors }
+    }
+    step "Check the retry limit. When each response fails with `ConnectionError` and `max_retries` is 2, the error reaches the caller after three attempts." {
+        file "tests/utils/test_download.py" { add fn test_downloader_stops_after_max_retries }
+    }
+    step "Move the imports of these tests." {
+        file "tests/utils/test_helpers.py" {
+            step "Move the runtime imports." {
+                move { import base64 } to file "tests/utils/test_download.py"
+                move { import re } to file "tests/utils/test_download.py"
+                move { import responses } to file "tests/utils/test_download.py"
+                move { from typing import Any } to file "tests/utils/test_download.py"
+                move { from requests.exceptions import ChunkedEncodingError } to file "tests/utils/test_download.py"
+            }
+        }
+        step "Keep the types of the request callbacks under `TYPE_CHECKING`. `Config` now comes from `poetry.config.config`, not from `tests.conftest`." {
+            file "tests/utils/test_download.py" {
+                add {
+                    if TYPE_CHECKING:
+                        from collections.abc import Iterator
+                        from pathlib import Path
+                        $..request
+                        from poetry.config.config import Config
+                        from tests.types import FixtureDirGetter
+                        $..response
+                } {
+                    file "tests/utils/test_helpers.py" {
+                        move { from requests import PreparedRequest } to $request
+                        move { from tests.types import HttpResponse } to $response
+                    }
+                }
+            }
+            file "tests/utils/test_helpers.py" { remove { from tests.conftest import Config } }
+        }
+    }
+    step "Import the three download names in `test_helpers.py` from the new module. The deprecation test compares against them." {
+        file "tests/utils/test_helpers.py" {
+            replace { from poetry.utils.helpers import Downloader } => { from poetry.utils.download import Downloader }
+            replace { from poetry.utils.helpers import HTTPRangeRequestSupportedError } => { from poetry.utils.download import HTTPRangeRequestSupportedError }
+            move { from poetry.utils.helpers import download_file } to before { from poetry.utils.helpers import directory } {
+                replace { helpers } => { download }
+            }
+        }
+    }
+    step "Write the other runtime imports of the new test file, which include the three names under test from `poetry.utils.download`." {
+        add file "tests/utils/test_download.py"
+    }
+}

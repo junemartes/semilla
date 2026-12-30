@@ -1,0 +1,15 @@
+step "The `ESLintCircularFixesWarning` message now ends with a link to the circular fixes troubleshooting page. Before, the message had no link. The warning type and the first two sentences of the message stay the same. The example output on that page does not change, so it shows the message without the link." {
+    file "lib/services/warning-service.js" {
+        in fn emitCircularFixesWarning {
+            replace { `Circular fixes detected while fixing ${filename}. It is likely that you have conflicting rules in your configuration.` }
+                => { `Circular fixes detected while fixing ${filename}. It is likely that you have conflicting rules in your configuration. For more information, visit https://eslint.org/docs/latest/use/troubleshooting/circular-fixes` }
+        }
+    }
+}
+
+step "The `emitCircularFixesWarning` test now expects the message with the link. It still requires exactly one `process.emitWarning` call with the type `ESLintCircularFixesWarning`." {
+    file "tests/lib/services/warning-service.js" {
+        replace { `Circular fixes detected while fixing ${filename}. It is likely that you have conflicting rules in your configuration.` }
+            => { `Circular fixes detected while fixing ${filename}. It is likely that you have conflicting rules in your configuration. For more information, visit https://eslint.org/docs/latest/use/troubleshooting/circular-fixes` }
+    }
+}

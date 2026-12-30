@@ -1,0 +1,14 @@
+step "`split_template_path`, `FileSystemLoader`, and `PackageLoader` now use `os.sep` instead of `os.path.sep`. Both names hold the same string in the standard library, so their behavior stays the same. The uses of `os.path.altsep`, `os.path.pardir`, and `os.path.curdir` do not change." {
+    file "src/jinja2/loaders.py" {
+        rewrite { os.path.sep } => { os.sep }
+    }
+}
+step "In the zip branch of `PackageLoader.list_templates`, the `prefix` assignment loses its outer parentheses and fits on one line. The value of `prefix` stays the same." {
+    file "src/jinja2/loaders.py" {
+        in class PackageLoader {
+            in fn list_templates {
+                replace { prefix = ($a) } => { prefix = $a }
+            }
+        }
+    }
+}

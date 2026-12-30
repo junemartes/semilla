@@ -1,0 +1,65 @@
+step "`StreamReadConstraints` gets the public accessor `getMaxBigIntegerScale()`. It returns the fixed limit 100_000 on the scale magnitude for `BigDecimal` to `BigInteger` conversion. Before, callers could not read this private constant. No builder setting changes it." {
+    file "src/main/java/tools/jackson/core/StreamReadConstraints.java" {
+        add fn getMaxBigIntegerScale
+    }
+}
+
+step "`validateBigIntegerScale()` now rejects a scale of `Integer.MIN_VALUE`. Before, `Math.abs()` returned a negative value for it, so this scale passed the check. The method now widens the scale to `long` before `Math.abs()`." {
+    file "src/main/java/tools/jackson/core/StreamReadConstraints.java" {
+        in fn validateBigIntegerScale {
+            in let absScale { replace { int } => { long } }
+            replace { Math.abs(scale) } => { Math.abs((long) scale) }
+            add comment "// 15-Sep-2026, tatu: [core#1715] Widen to `long`: `Math.abs(Integer.MIN_VALUE)`\n//    is itself negative, and would slip past the check below" before { final int absScale = …; }
+        }
+    }
+}
+
+step "The scale check gets its limit from the accessor and names the accessor in its failure message." {
+    step "The check now calls `getMaxBigIntegerScale()` instead of reading the constant. The method is not final, so a subclass override now changes the enforced limit." {
+        file "src/main/java/tools/jackson/core/StreamReadConstraints.java" {
+            in fn validateBigIntegerScale {
+                replace { MAX_BIGINT_SCALE_MAGNITUDE } => { getMaxBigIntegerScale() }
+            }
+        }
+    }
+    step "The `StreamConstraintsException` message now ends with \"(100000, from `StreamReadConstraints.getMaxBigIntegerScale()`)\". Before, it ended with \"(100000)\"." {
+        file "src/main/java/tools/jackson/core/StreamReadConstraints.java" {
+            in fn validateBigIntegerScale {
+                replace { "BigDecimal scale (%d) magnitude exceeds the maximum allowed (%d)", scale, limit }
+                    => { "BigDecimal scale (%d) magnitude exceeds the maximum allowed (%d, from %s)", scale, limit, _constrainRef("getMaxBigIntegerScale") }
+            }
+        }
+    }
+    step "`PerfBigDecimalToInteger968Test` now expects the new suffix for both scales, -25000000 and 25000000." {
+        file "src/test/java/tools/jackson/core/unittest/dos/PerfBigDecimalToInteger968Test.java" {
+            text "(100000)" => "(100000, from `StreamReadConstraints.getMaxBigIntegerScale()`)"
+        }
+    }
+}
+
+step "The Javadoc of `validateBigIntegerScale()` had a broken first sentence. It now says that a scale magnitude above the maximum causes a `StreamConstraintsException`." {
+    file "src/main/java/tools/jackson/core/StreamReadConstraints.java" {
+        doc fn validateBigIntegerScale
+    }
+}
+
+step "A new test checks that the default limit is 100_000 and that scales of plus and minus the limit pass. It expects a failure for limit + 1, -(limit + 1), `Integer.MAX_VALUE` and `Integer.MIN_VALUE`. Each failure message must contain the scale and the accessor name." {
+    step "`StreamReadConstraintsDefaultsTest` gets the test `maxBigIntegerScale()` with these checks." {
+        file "src/test/java/tools/jackson/core/unittest/constraints/StreamReadConstraintsDefaultsTest.java" {
+            add fn maxBigIntegerScale
+        }
+    }
+    step "The file imports `StreamConstraintsException`, `assertTrue` and `fail` for the new test." {
+        file "src/test/java/tools/jackson/core/unittest/constraints/StreamReadConstraintsDefaultsTest.java" {
+            add { import tools.jackson.core.exc.StreamConstraintsException; }
+            add { import static org.junit.jupiter.api.Assertions.assertTrue; }
+            add { import static org.junit.jupiter.api.Assertions.fail; }
+        }
+    }
+}
+
+step "The release notes announce the new accessor under issue #1715. The entry does not mention the `Integer.MIN_VALUE` fix or the new message text." {
+    file "release-notes/VERSION" changed {
+        insert "#1715: Add `StreamReadConstraints.getMaxBigIntegerScale()` accessor for maximum\n  `BigDecimal` scale magnitude convertible to `BigInteger`.\n (fix by @cowtowncoder, w/ Claude code)\n" after "UTF8JsonGenerator`\n (contributed by @pjfanning, w/ Claude code)\n"
+    }
+}

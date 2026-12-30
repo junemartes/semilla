@@ -1,0 +1,40 @@
+step "Omit the element type of nested composite literals in four test files, as `gofmt -s` does. Go takes the omitted type from the enclosing slice or map literal, so each test keeps the same inputs and expected values. No library code changes." {
+    step "In the lexer tests and the query lexer tests, each expected token in a `[]token` literal drops its `token` type name. The inner `Position` keeps its name. The expected positions, token types and texts stay the same." {
+        file "lexer_test.go", "querylexer_test.go" {
+            rewrite { token{Position{$line, $col}, $type, $text} } => { {Position{$line, $col}, $type, $text} }
+        }
+    }
+    step "In the parser tests, the expected values drop the types that their enclosing literals already give." {
+        file "parser_test.go" {
+            step "The rows of the expected `[][]int64` and `[][]string` values become untyped literals. Their element types come from the outer slice type." {
+                in fn TestArrayNested {
+                    rewrite { []int64{$..row} } => { {$..row} }
+                }
+                in fn TestArrayNestedStrings {
+                    rewrite { []string{$..row} } => { {$..row} }
+                }
+            }
+            step "The expected value for `[[[]]]` becomes `{{{}}}` under its `[][][]interface{}` type. The outer slice still has one element. That element still holds one empty, non-nil slice." {
+                in fn TestNestedEmptyArrays {
+                    replace { [][][]interface{}{[][]interface{}{$inner}} } => { [][][]interface{}{{$inner}} }
+                    replace { []interface{}{} } => { {} }
+                }
+            }
+            step "The one expected inline table in the `points` slice drops its `map[string]interface{}` type. It still expects `x` as 1 and `y` as 2, both `int64`." {
+                in fn TestExampleInlineGroupInArray {
+                    replace { map[string]interface{}{"x": $x, "y": $y} } => { {"x": $x, "y": $y} }
+                }
+            }
+            step "The values of the `map[string]Position` literals in the four document position tests drop the `Position` type name. Each key still expects the same line and column." {
+                rewrite { Position{$line, $col} } => { {$line, $col} }
+            }
+        }
+    }
+    step "The three invalid positions that `TestInvalid` loops over drop the `Position` type name. The test still expects `Invalid()` to return true when the line, the column, or both are 0." {
+        file "position_test.go" {
+            in fn TestInvalid {
+                rewrite { Position{$line, $col} } => { {$line, $col} }
+            }
+        }
+    }
+}

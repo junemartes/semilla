@@ -1,0 +1,33 @@
+step "The new `--exit-zero` flag makes a scan with reported results exit with status 0. Without the flag, such a scan still exits with status 1. Exits with status 2 for setup errors do not check the flag." {
+    step "`main` defines `--exit-zero` as a switch that is off by default. A `.bandit` file cannot set it, because `main` does not read it from the file options." {
+        file "bandit/cli/main.py" {
+            in fn main {
+                add { parser.add_argument('--exit-zero', …) }
+            }
+        }
+    }
+    step "The final exit status is 1 only when the filtered result count is above 0 and `args.exit_zero` is false. The report is written before this check, so the flag does not change it." {
+        file "bandit/cli/main.py" {
+            in fn main {
+                replace { if $a > 0: … } => { if ($a > 0 and not args.exit_zero): … }
+            }
+        }
+    }
+}
+
+step "A new test runs `main` with `--exit-zero` and a mocked result count of 1. It expects `SystemExit` to match `0`. Its inline comment wrongly says that it asserts code 1." {
+    file "tests/unit/cli/test_main.py" {
+        add fn test_main_exit_with_results_and_with_exit_zero_flag
+    }
+}
+
+step "The README usage text and the man page list `--exit-zero` in the synopsis and describe it in the options." {
+    file "README.rst" changed {
+        insert "[--exit-zero] " before "[--version]"
+        insert "      --exit-zero           exit with 0, even with results found\n" before "      --version             show"
+    }
+    file "doc/source/man/bandit.rst" changed {
+        insert "[--exit-zero] " before "[--version]"
+        insert "  --exit-zero           exit with 0, even with results found\n" before "  --version             show"
+    }
+}

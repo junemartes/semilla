@@ -1,0 +1,18 @@
+step "With `FS.Compress`, a compressed copy of a half-copied or quickly replaced file could stay in use. This happened when the original's mod time moved less than one second. FS now compresses the file again when the original is newer by at least one microsecond." {
+    file "fs.go" {
+        step "The staleness limit drops from one second to one microsecond, both for compressed files that FS opens and for disk copies it reuses. A hand-made compressed file that is a few milliseconds older than its original is now stale. On the OS filesystem, FS tries to delete such a file found under `Root`. It then serves the original uncompressed if it is over 8 MiB, compresses poorly, or FS lacks write access." {
+            in fn isCompressedFileStale {
+                replace { time.Second } => { time.Microsecond }
+            }
+        }
+        step "The comment now says that FS copies the original's mod time and that the filesystem may drop nanoseconds. However, if only the compressed file's filesystem keeps whole seconds, an unchanged original can look newer by almost a second. FS then treats the compressed file as stale and compresses again on each new open." {
+            text "Only re-create the compressed file if there was more than a second between the mod times.\nOn macOS the gzip seems to truncate the nanoseconds in the mod time causing the original file\nto look newer than the gzipped file." => "The compressed file gets the mod time of the original, but the filesystem\nmay drop the nanoseconds. A bigger difference means that the original changed\nafter it was compressed, for example since it was still being copied."
+        }
+    }
+}
+
+step "A new test requests half of a file with gzip, then the full file with a mod time 500 ms later. It expects each response to decompress to the current content. The old one-second limit would return the half file the second time." {
+    file "fs_test.go" {
+        add fn TestFSCompressedWhileCopied
+    }
+}

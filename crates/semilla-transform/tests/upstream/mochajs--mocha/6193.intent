@@ -1,0 +1,32 @@
+step "The package now declares its entry point with `main` instead of an `exports` map, so `require` can again resolve subpaths without a file extension. Under the old `./*` pattern, `require('mocha/lib/reporters/base')` pointed to a file that does not exist." {
+    file "package.json" changed {
+        replace "\"exports\": {\n    \".\": \"./index.js\",\n    \"./*\": \"./*\"\n  }," => "\"main\": \"./index.js\","
+    }
+}
+step "The entry point test moves its setup into the helper `invokeNodeWithLinkedMocha`, so that several tests can use it. The helper runs Node.js with the given arguments in a temporary directory that links the repository as `node_modules/mocha`. It returns the process result and removes the directory, also when the run fails. The root test still checks exit code 0, both exported functions, and no DEP0151 warning." {
+    file "test/integration/package-entrypoint.spec.cjs" {
+        move { const repoRoot = … finally { … } } => {
+            const result = await invokeNodeWithLinkedMocha([
+                "--input-type=module",
+                "-e",
+                "import {describe, it} from 'mocha'; console.log(typeof describe, typeof it);",
+            ]);
+            expect(result.code, "to be", 0);
+            expect(result.output, "to contain", "function function");
+            expect(result.output, "not to contain", "DEP0151");
+        } to fn invokeNodeWithLinkedMocha {
+            replace { const result = await new Promise($p); expect(result.code, "to be", 0); expect(result.output, "to contain", "function function"); expect(result.output, "not to contain", "DEP0151"); } => { return await new Promise($p); }
+            replace { ["--input-type=module", "-e", "import {describe, it} from 'mocha'; console.log(typeof describe, typeof it);"] } => { args }
+        } unlike { expect(result.output, …) }: "not new: the root test keeps its three assertions, which now follow the helper call"
+    }
+}
+step "A new test checks that `require.resolve` finds `mocha/lib/reporters/base` and `mocha/lib/stats-collector` without a file extension. It expects exit code 0 and the message `resolved deep subpaths`. The old `exports` map fails this case." {
+    file "test/integration/package-entrypoint.spec.cjs" {
+        add { it("should resolve deep subpaths without a file extension", …); } after { it("should resolve the package root without DEP0151 warnings", …); } unlike { expect(result.code, …) }: "a new assertion of a new test; the root test keeps its own"
+    }
+}
+step "A second new test checks that the same two subpaths still resolve with the `.js` extension. It expects exit code 0 and the message `resolved deep subpaths`." {
+    file "test/integration/package-entrypoint.spec.cjs" {
+        add { it("should resolve deep subpaths with a file extension", …); } after { it("should resolve the package root without DEP0151 warnings", …); } unlike { expect(result.code, …) }: "a new assertion of a new test; the root test keeps its own"
+    }
+}

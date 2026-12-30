@@ -1,0 +1,189 @@
+step "`new-pane` and `split-window` now share one exec function in `cmd-split-window.c`. Each command keeps its own entry, name, and alias. The message says that the code merges into `cmd-new-pane.c`, but the change deletes that file." {
+    step "The `new-pane` entry moves to `cmd-split-window.c` and runs `cmd_split_window_exec`." {
+        file "cmd-new-pane.c" {
+            move { const struct cmd_entry cmd_new_pane_entry = … } to file "cmd-split-window.c" {
+                step "`-x` and `-y` now set the size, `-X` and `-Y` set the position, and `-w` is an unknown flag. `-h` no longer takes a height, so `new-pane -h 10` now reads `10` as the shell command. `-l` now takes a value. Before, the parser gave it none, so `-l` without `-f` always failed." {
+                    replace { "bc:de:fF:h:Iklm:p:PR:s:S:t:w:x:y:Z" } => { "bc:de:fF:hIkl:m:M:p:PR:s:S:t:x:X:y:Y:vZ" }
+                }
+                step "The usage text names the new flags. It has no space before `[-y`, `[-t`, and `[shell-command`, so these parts touch the text before them." {
+                    replace { "[-F format] [-l size] [-m message] " "[-R inactive-border-style] [-s style] [-S active-border-style] " CMD_TARGET_PANE_USAGE " [shell-command [argument ...]]" } => { "[-F format] [-l size] [-m message] [-M mode] " "[-R inactive-border-style] [-s style] " "[-S active-border-style] [-x width] [-X x-position]" "[-y length] [-Y y-position]" CMD_TARGET_PANE_USAGE "[shell-command [argument ...]]" }
+                }
+                replace { cmd_new_pane_exec } => { cmd_split_window_exec }
+            }
+        }
+    }
+    step "The build no longer compiles `cmd-new-pane.c`. The rest of the file goes away: its exec function duplicated the pane creation of `split-window`, and its default `-P` format was the same text as `SPLIT_WINDOW_TEMPLATE`." {
+        remove file "cmd-new-pane.c"
+        file "Makefile.am" changed { delete "\tcmd-new-pane.c \\\n" }
+    }
+    step "The comment at the top of the file now covers both commands." {
+        file "cmd-split-window.c" { comment "Split a window (add a new pane)." => "/*\n * Create a new pane.\n */" }
+    }
+}
+step "`split-window` accepts the same flags as `new-pane`. The new ones are `-k`, `-m`, `-M`, `-R`, `-s`, `-S`, `-x`, `-X`, `-y`, and `-Y`. Before, the parser rejected each of them as an unknown flag." {
+    file "cmd-split-window.c" {
+        in var cmd_split_window_entry {
+            replace { "bc:de:fF:hIl:p:Pt:vZ" } => { "bc:de:fF:hIkl:m:M:p:PR:s:S:t:x:X:y:Y:vZ" }
+            step "The usage text is the same as for `new-pane`, with the same three missing spaces." {
+                replace { "[-bdefhIPvZ] [-c start-directory] [-e environment] " "[-F format] [-l size] " CMD_TARGET_PANE_USAGE " [shell-command [argument ...]]" } => { "[-bdefhIklPvZ] [-c start-directory] [-e environment] " "[-F format] [-l size] [-m message] [-M mode] " "[-R inactive-border-style] [-s style] " "[-S active-border-style] [-x width] [-X x-position]" "[-y length] [-Y y-position]" CMD_TARGET_PANE_USAGE "[shell-command [argument ...]]" }
+            }
+        }
+    }
+}
+step "A new flag `-M` selects a floating or a tiled pane for both commands. Without `-M`, `new-pane` still makes a floating pane and `split-window` still makes a tiled pane. The message names this flag `-T` with the values `floating/f` and `tiled/t`, but the code reads `-M` and accepts only `f` and `t`." {
+    file "cmd-split-window.c" {
+        step "`-M` ignores the case of its value. Any other value sets `NONE`, which later stops the command." {
+            add enum new_pane_mode
+            in fn cmd_split_window_exec {
+                add { enum new_pane_mode pane_mode = NONE; } after { u_int count = args_count(args), curval = 0; }
+                add { if (args_has(args, 'M')) { … } else { … } } before { input = (args_has(args, 'I') && count == 0); }
+            }
+        }
+        step "The mode selects the function that makes the layout cell. The mode `NONE` gives the error `unrecognized pane mode` before a pane exists. When a function returns `NULL`, it has already reported the error, and the command fails." {
+            in fn cmd_split_window_exec {
+                replace { struct layout_cell *lc; } => { struct layout_cell *lc = NULL; }
+                add { if (pane_mode == FLOATING) … else if (pane_mode == TILED) … else { … } } before { sc.item = item; }
+                add { if (lc == NULL) return (CMD_RETURN_ERROR); } before { sc.item = item; }
+            }
+        }
+        step "Only the floating mode sets `SPAWN_FLOATING`. When the start of the `-I` input fails, only a tiled pane has its layout cell closed. Each command did the same before for its own kind of pane." {
+            in fn cmd_split_window_exec {
+                replace { flags = 0; } => { flags = pane_mode == FLOATING ? SPAWN_FLOATING : 0; }
+                wrap { layout_close_pane(new_wp); } => { if (pane_mode == TILED) … }
+            }
+        }
+    }
+}
+step "The code that splits a tiled pane moves out of the exec function into `cmd_split_window_get_tiled_layout_cell`. The meaning of `-h`, `-f`, `-l`, `-p`, and `-Z` and the error texts stay the same." {
+    file "cmd-split-window.c" {
+        step "The function returns the new cell, or `NULL` after an error. It still refuses a floating target pane, also for `new-pane -M t`." {
+            add fn cmd_split_window_get_tiled_layout_cell
+            in fn cmd_split_window_exec {
+                move { if (wp->flags & PANE_FLOATING) { … } … window_push_zoom(…); } to fn cmd_split_window_get_tiled_layout_cell {
+                    rewrite { return (CMD_RETURN_ERROR); } => { return (NULL); }
+                }
+            }
+        }
+        step "The split itself moves too. When there is no space, the function reports the error and returns the `NULL` cell." {
+            in fn cmd_split_window_exec {
+                move { lc = layout_split_pane(wp, type, size, flags); if (lc == NULL) { … } } to fn cmd_split_window_get_tiled_layout_cell {
+                    replace { if (lc == NULL) { $report:stmt return (CMD_RETURN_ERROR); } } => { if (lc == NULL) $report }
+                }
+            }
+        }
+        step "The variables that only the split needs leave the exec function." {
+            in fn cmd_split_window_exec {
+                move { enum layout_type type; } to fn cmd_split_window_get_tiled_layout_cell
+                replace { int size, flags, input; } => { int flags, input; }
+                replace { u_int count = args_count(args), curval = 0; } => { u_int count = args_count(args); } unlike { u_int count = args_count(args …) }: "the declaration of `split-window` stays and only loses `curval`"
+            }
+        }
+    }
+}
+step "The code that sizes and places a floating pane moves from the old `new-pane` exec function into `cmd_split_window_get_floating_layout_cell`. The default size stays half of the window. `-f` no longer gives the full window size, and `-p` no longer gives a percentage. A floating pane accepts `-f`, `-l`, and `-p` without an error, but its size ignores them." {
+    step "The function returns a cell with no parent, or `NULL` after a bad size or position." {
+        file "cmd-split-window.c" { add fn cmd_split_window_get_floating_layout_cell }
+        file "cmd-new-pane.c" {
+            in fn cmd_new_pane_exec {
+                move { sx = w->sx / 2; sy = w->sy / 2; } to fn cmd_split_window_get_floating_layout_cell in file "cmd-split-window.c" {
+                    add comment "/* Default size. */" before { sx = w->sx / 2; }
+                }
+                move { lc = layout_create_cell(NULL); … lc->sy = sy; } to fn cmd_split_window_get_floating_layout_cell in file "cmd-split-window.c"
+            }
+        }
+    }
+    step "`-x` sets the width and `-y` sets the height. Each now also accepts a percentage of the window size. The minimum falls from 1 to 0." {
+        file "cmd-new-pane.c" {
+            in fn cmd_new_pane_exec {
+                move { if (args_has(args, 'w')) { … } } to fn cmd_split_window_get_floating_layout_cell in file "cmd-split-window.c" {
+                    replace { if (args_has(args, 'w')) { sx = args_strtonum_and_expand(args, 'w', 1, USHRT_MAX, item, &cause); $..r } } => { if (args_has(args, 'x')) { sx = args_percentage_and_expand(args, 'x', 0, USHRT_MAX, w->sx, item, &cause); $..r } }
+                    replace { return (CMD_RETURN_ERROR); } => { return (NULL); }
+                }
+                move { if (args_has(args, 'h')) { … } } to fn cmd_split_window_get_floating_layout_cell in file "cmd-split-window.c" {
+                    replace { if (args_has(args, 'h')) { sy = args_strtonum_and_expand(args, 'h', 1, USHRT_MAX, item, &cause); $..r } } => { if (args_has(args, 'y')) { sy = args_percentage_and_expand(args, 'y', 0, USHRT_MAX, w->sy, item, &cause); $..r } }
+                    replace { return (CMD_RETURN_ERROR); } => { return (NULL); }
+                }
+            }
+        }
+    }
+    step "`-X` and `-Y` set the position and also accept a percentage of the window size. The minimum changes from `SHRT_MIN` to 0, so a negative position is now an error. Without a position, the first pane goes to column 4 and row 2 instead of 5 and 5. Each later pane moves by 4 columns and 2 rows from the last one, and starts again at 4 or 2 past the window edge." {
+        file "cmd-new-pane.c" {
+            in fn cmd_new_pane_exec {
+                step "The last position stays in static variables, so the floating panes of both commands share one sequence. The function saves each position there, also one that comes from `-X` or `-Y`." {
+                    move { int x, y; } to fn cmd_split_window_get_floating_layout_cell in file "cmd-split-window.c"
+                    move { static int last_x = 0, last_y = 0; } to fn cmd_split_window_get_floating_layout_cell in file "cmd-split-window.c"
+                }
+                move { if (args_has(args, 'x')) { … } else { … } } to fn cmd_split_window_get_floating_layout_cell in file "cmd-split-window.c" {
+                    add comment "/* If a position is not defined, it defaults to cascading. */" before { if (args_has(args, 'x')) { … } else { … } }
+                    replace { if (args_has(args, 'x')) { x = args_strtonum_and_expand(args, 'x', SHRT_MIN, SHRT_MAX, item, &cause); $..r } else { if (last_x == 0) { x = 5; } else { x = (last_x += 5); if ($past) x = 5; } } } => { if (args_has(args, 'X')) { x = args_percentage_and_expand(args, 'X', 0, USHRT_MAX, w->sx, item, &cause); $..r } else if (last_x == 0) x = 4; else { x = (last_x += 4); if ($past) x = 4; } }
+                    replace { return (CMD_RETURN_ERROR); } => { return (NULL); }
+                }
+                move { if (args_has(args, 'y')) { … } else { … } } to fn cmd_split_window_get_floating_layout_cell in file "cmd-split-window.c" {
+                    replace { if (args_has(args, 'y')) { y = args_strtonum_and_expand(args, 'y', SHRT_MIN, SHRT_MAX, item, &cause); $..r } else { if (last_y == 0) { y = 5; } else { y = (last_y += 5); if ($past) y = 5; } } } => { if (args_has(args, 'Y')) { y = args_percentage_and_expand(args, 'Y', 0, USHRT_MAX, w->sy, item, &cause); $..r } else if (last_y == 0) y = 2; else { y = (last_y += 2); if ($past) y = 2; } }
+                    replace { return (CMD_RETURN_ERROR); } => { return (NULL); }
+                }
+            }
+        }
+    }
+}
+step "The options for the style and for the pane that stays open move into the shared exec function. They now also work for a tiled pane, with either command. The message says that a separate function holds the style code, but the code is inline." {
+    step "`-s`, `-S`, and `-R` set the pane options after the pane starts. `options_set_string` does not check the style text, so a bad style gives no error here. `-k` keeps the pane open after its command exits, and `-m` also sets the message." {
+        file "cmd-new-pane.c" {
+            in fn cmd_new_pane_exec {
+                move { style = args_get(args, 's'); if (style != NULL) { … } style = args_get(args, 'S'); if (style != NULL) { … } style = args_get(args, 'R'); if (style != NULL) { … } if (args_has(args, 'k') || args_has(args, 'm')) { … } } to fn cmd_split_window_exec in file "cmd-split-window.c"
+            }
+        }
+        file "cmd-split-window.c" { in fn cmd_split_window_exec { replace { const char *template; } => { const char *template, *style; } unlike { const char *template, * }: "the declaration of `split-window` stays and only gains `style`" } }
+    }
+}
+step "The manual now describes the options of both commands under `new-pane`, and `split-window` refers to that entry." {
+    step "The `new-pane` synopsis follows the new flags." {
+        file "tmux.1" changed {
+            replace ".Op Fl bdefIPZ\n" => ".Op Fl bdefhIkPvZ\n"
+            delete ".Op Fl h Ar height\n.Op Fl k\n"
+            insert ".Op Fl M Ar mode\n" after ".Op Fl l Ar size\n.Op Fl m Ar message\n"
+            replace ".Op Fl w Ar width\n.Op Fl x Ar x-position\n.Op Fl y Ar y-position\n" => ".Op Fl x Ar width\n.Op Fl X Ar x-position\n.Op Fl y Ar length\n.Op Fl Y Ar y-position\n"
+        }
+    }
+    step "The text explains `-M` with its values `f` and `t`, and names `f` as the default. The old text about `-w`, `-h`, `-x`, `-y`, `-l`, `-p`, and `-f` for a floating pane goes away. The new text never explains `-p`." {
+        file "tmux.1" changed {
+            replace "Create a new floating pane.\nThe\n.Fl w ,\n.Fl h ,\n.Fl x ,\nand\n.Fl y\noptions set the width, height, and position of the pane; if not given,\nthe pane is sized to half the window dimensions and offset from the\nprevious floating pane.\nThe\n.Fl l\nand\n.Fl p\noptions set the size in lines or as a percentage.\nThe\n.Fl f\noption uses the full window dimensions.\n" => "Create a new pane.\nA\n.Ar mode\nmay be specified with the\n.Fl M\noption and must be followed by one of the following special values:\n.Bl -column \"XXXXX\" -offset indent\n.It Sy \"Value\" Ta Sy \"Meaning\"\n.It Li \"f\" Ta \"floating pane above the current layout\"\n.It Li \"t\" Ta \"tiled into the layout by splitting a pane\"\n.El\n.Pp\nIf no\n.Ar mode\nis specified,\n.Ic f\nis assumed.\nWhen creating a tiled pane, a target pane may be specified with\n.Fl t .\nNote that some options will only affect one\n.Ar mode .\n"
+        }
+    }
+    step "The `-Z` text now says that a zoomed window stays zoomed, but the code requests this zoom only for a tiled pane. The `-k` text now calls the shell command optional. The text for `-s`, `-S`, and `-R` moves in front of `-k` with the same words." {
+        file "tmux.1" changed {
+            replace "zooms if the window is not zoomed.\n.Pp\n" => "zooms if the window is not zoomed, or keeps it zoomed if already zoomed.\n"
+            delete ".Fl s\nsets the style for the pane content.\n.Fl S\nsets the border style when the pane is active and\n.Fl R\nsets the border style when the pane is inactive (see\n.Sx STYLES ) .\n"
+            insert ".Fl s\nsets the style for the pane content.\n.Fl S\nsets the border style when the pane is active and\n.Fl R\nsets the border style when the pane is inactive (see\n.Sx STYLES ) .\n" before ".Fl k\nkeeps the pane open after the shell command"
+            replace "keeps the pane open after the shell command exits and waits for a\nkeypress (any non-mouse key) before closing it.\n" => "keeps the pane open after the optional\n.Ar shell-command\nexits and waits for a keypress (any non-mouse key) before closing it.\n"
+            delete ".Pp\n" after ".Ic remain-on-exit-format\noption for this pane to\n.Ar message .\n"
+        }
+    }
+    step "A new paragraph covers `-x`, `-y`, `-X`, and `-Y` for a floating pane, with percentages of the window size." {
+        file "tmux.1" changed {
+            insert "For floating panes, the following options are availible:\nThe\n.Fl x ,\n.Fl y ,\n.Fl X ,\nand\n.Fl Y\noptions set the width, height, and position of the pane.\nIf not given, the pane is sized to half the window dimensions and offset from\nthe previous floating pane.\nThese four options may be followed by '%' to specify a percentage of the\ncurrent window dimensions.\n.Pp\n" after "will create an empty pane and forward any output from stdin to it.\n.Pp\n"
+        }
+    }
+    step "The `-I` example and the text about `-h`, `-v`, `-l`, `-b`, and `-f` for a tiled split move here from `split-window`. Their words stay the same, and one new line introduces the tiled options." {
+        file "tmux.1" changed {
+            delete "For example:\n.Bd -literal -offset indent\n$ make 2>&1|tmux splitw \\-dI &\n.Ed\n"
+            insert "For example:\n.Bd -literal -offset indent\n$ make 2>&1|tmux splitw \\-dI &\n.Ed\n" before ".Pp\n.Fl s\nsets the style for the pane content.\n"
+            delete ".Fl h\ndoes a horizontal split and\n.Fl v\na vertical split; if neither is specified,\n.Fl v\nis assumed.\nThe\n.Fl l\noption specifies the size of the new pane in lines (for vertical split) or in\ncolumns (for horizontal split);\n.Ar size\nmay be followed by\n.Ql %\nto specify a percentage of the available space.\nThe\n.Fl b\noption causes the new pane to be created to the left of or above\n.Ar target\\-pane .\nThe\n.Fl f\noption creates a new pane spanning the full window height (with\n.Fl h )\nor full window width (with\n.Fl v ) ,\ninstead of splitting the active pane.\n"
+            insert "For tiled panes, the following options are availible:\n.Fl h\ndoes a horizontal split and\n.Fl v\na vertical split; if neither is specified,\n.Fl v\nis assumed.\nThe\n.Fl l\noption specifies the size of the new pane in lines (for vertical split) or in\ncolumns (for horizontal split);\n.Ar size\nmay be followed by\n.Ql %\nto specify a percentage of the available space.\nThe\n.Fl b\noption causes the new pane to be created to the left of or above\n.Ar target\\-pane .\nThe\n.Fl f\noption creates a new pane spanning the full window height (with\n.Fl h )\nor full window width (with\n.Fl v ) ,\ninstead of splitting the active pane.\n" after "will create an empty pane and forward any output from stdin to it.\n.Pp\n"
+        }
+    }
+    step "The `split-window` synopsis is wrong in the new manual. It lists `-H height` and `-w width`, which the parser rejects. It gives `-x` and `-y` as the position, but they set the size, and it leaves out `-X` and `-Y`." {
+        file "tmux.1" changed {
+            replace ".Op Fl bdfhIvPZ\n.Op Fl c Ar start\\-directory\n" => ".Op Fl bdefhIkPvZ\n.Op Fl c Ar start-directory\n"
+            insert ".Op Fl H Ar height\n" before ".Op Fl l Ar size\n.Op Fl t Ar target\\-pane\n.Op Ar shell\\-command"
+            replace ".Op Fl t Ar target\\-pane\n.Op Ar shell\\-command Op Ar argument ...\n" => ".Op Fl m Ar message\n.Op Fl M Ar mode\n.Op Fl p Ar percentage\n.Op Fl R Ar inactive-border-style\n.Op Fl s Ar style\n.Op Fl S Ar active-border-style\n.Op Fl t Ar target-pane\n.Op Fl w Ar width\n.Op Fl x Ar x-position\n.Op Fl y Ar y-position\n.Op Ar shell-command Op Ar argument ...\n" after ".Op Fl l Ar size\n"
+        }
+    }
+    step "The `split-window` text now says that the default is a tiled split, and sends the reader to `new-pane`. The hint to send output to an empty pane with `display-message` goes away and has no new place." {
+        file "tmux.1" changed {
+            replace "Create a new pane by splitting\n.Ar target\\-pane :\n" => "Creates a new pane.\nDefault behavior is to split the pane in a tiled layout.\nShares behavior with\n.Ic new-pane .\n"
+            delete ".Fl Z\nzooms if the window is not zoomed, or keeps it zoomed if already zoomed.\n.Pp\nAn empty\n.Ar shell\\-command\n(\\[aq]\\[aq]) will create a pane with no command running in it.\nOutput can be sent to such a pane with the\n.Ic display\\-message\ncommand.\nThe\n.Fl I\nflag (if\n.Ar shell\\-command\nis not specified or empty)\nwill create an empty pane and forward any output from stdin to it.\n"
+            replace "All other options have the same meaning as for the\n.Ic new\\-window\ncommand.\n" => "See\n.Ic new-pane\nfor more details.\n" before ".Tg swapp\n"
+        }
+    }
+}

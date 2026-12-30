@@ -1,0 +1,22 @@
+step "The doc of `withBase` wrongly promised a trailing slash and now promises that the URL or pathname starts with `base`. The unchanged code returns `input` as it is for an empty or `/` base, or an `input` with a protocol. The next line now says \"starts\" instead of \"start\", but the typo \"aleady\" stays." {
+    file "src/utils.ts" {
+        doc fn withBase
+    }
+}
+
+step "Fix typos and grammar in four other doc comments of `src/utils.ts`. No code changes." {
+    file "src/utils.ts" {
+        step "The doc of `withoutTrailingSlash` now says \"Removes the trailing slash\" and not \"Removes trailing slash\"." {
+            doc fn withoutTrailingSlash
+        }
+        step "The doc of `withTrailingSlash` corrects the spelling \"seccond\" to \"second\"." {
+            doc fn withTrailingSlash
+        }
+        step "The doc of `isNonEmptyURL` now says \"neither empty nor `/`\" and not \"not empty nor `/`\"." {
+            doc fn isNonEmptyURL
+        }
+        step "The doc of `isSamePath` now says \"Check if two paths are equal\" and adds the missing \"if\"." {
+            doc fn isSamePath
+        }
+    }
+}

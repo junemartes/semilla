@@ -1,0 +1,65 @@
+step "Outside an entity, `XML_GetCurrentByteIndex64` now reports the parse position after `XML_ParseBuffer64` or `XML_ResumeParser` returns without an error. Before, it could report the start of an old event. Example: a handler for a 7-byte processing instruction at byte 0 of the prolog suspends the parser. The index after `XML_ParseBuffer64` was 0 and is now 7." {
+    file "expat/lib/xmlparse.c" {
+        step "`isInsideEntity` returns true when an internal, attribute, or value entity is open. Both parts of the fix use it, because the event pointer must stay on the entity reference while the parser reads the entity text." {
+            add fn isInsideEntity
+        }
+        step "`advanceEventPtr` sets `m_eventPtr` to `m_bufferPtr` when it is `NULL` or points into the buffer before `m_bufferPtr`. For `NULL`, the byte index was -1. An `m_eventEndPtr` that is then before `m_eventPtr` moves to the same place. The function changes nothing without a buffer position or inside an open entity." {
+            add fn advanceEventPtr
+        }
+        step "Both functions call `advanceEventPtr` as the last action before the final `return`. The earlier returns skip the call: an error, and a final buffer that the parser reads to its end. When a processing instruction handler suspends the parser in the prolog, `XML_GetCurrentByteCount64` after the call is now 0, not the instruction length." {
+            in fn XML_ParseBuffer64 {
+                add { advanceEventPtr(parser); } after { parser->m_positionPtr = parser->m_bufferPtr; }
+            }
+            in fn XML_ResumeParser {
+                add { advanceEventPtr(parser); } after { parser->m_positionPtr = parser->m_bufferPtr; }
+            }
+        }
+    }
+}
+
+step "When a handler suspends `XML_Parse64` inside an internal entity, the byte index stays at the start of the entity reference. Before, the path that parses the caller's input without a first copy always moved the event to the parse position, after the reference. After a resume, handlers for the rest of the entity text also reported that later index." {
+    file "expat/lib/xmlparse.c" {
+        in fn XML_Parse64 {
+            step "After a parse with no error, the code measures the event before it copies the input. `eventContextSize` is the distance from the event start to the parse position, and `eventLen` is the event length. Both are 0 when no entity is open or `m_eventPtr` is not between `s` and `end`." {
+                add {
+                    const bool eventPtrUseful = …;
+                    const size_t eventContextSize = …;
+                    const size_t eventLen = …;
+                    assert(eventLen <= eventContextSize);
+                } before { switch (parser->m_parsingStatus.parsing) { case XML_SUSPENDED: result = XML_STATUS_SUSPENDED; … } }
+            }
+            step "The copy into the parser buffer now keeps at least `eventContextSize` bytes before the parse position. An event that starts more than `XML_CONTEXT_BYTES` before that position makes the copy larger. In all other cases the copied size is the same as before." {
+                add { const size_t contextSize = …; } before { const size_t bytesToCopy = …; }
+                in let bytesToCopy {
+                    replace { XML_CONTEXT_BYTES > len - nLeftOver } => { contextSize > len - nLeftOver }
+                    replace { XML_CONTEXT_BYTES + nLeftOver } => { contextSize + nLeftOver }
+                }
+            }
+            step "`m_eventPtr` goes `eventContextSize` bytes before `m_bufferPtr`, and `m_eventEndPtr` goes `eventLen` bytes after it. Inside an entity, `XML_GetCurrentByteCount64` thus returns the length of the reference after the call, not 0. Outside an entity both pointers equal `m_bufferPtr`, as before." {
+                add { assert((size_t)(parser->m_bufferPtr - parser->m_buffer) >= eventContextSize); } after { parser->m_parseEndPtr = parser->m_bufferEnd; }
+                in stmt { parser->m_eventPtr = parser->m_bufferPtr; } {
+                    replace { parser->m_bufferPtr } => { parser->m_bufferPtr - eventContextSize }
+                }
+                in stmt { parser->m_eventEndPtr = parser->m_bufferPtr; } {
+                    replace { parser->m_bufferPtr } => { parser->m_eventPtr + eventLen }
+                }
+            }
+        }
+    }
+}
+
+step "A new test checks the exact byte index in each processing instruction handler and after each parse or resume call. It runs only with `g_chunkSize` 0 and with reparse deferral off by default." {
+    file "expat/tests/basic_tests.c" {
+        step "The handler `log_and_stop_pi_handler` appends the current byte index to a `ByteIndexLog`. It then suspends the parser when `suspend` is set. Each entry also records whether the index comes from the handler or from the code after a call." {
+            add { END_TEST struct ByteIndexLogEntry { … }; } after { START_TEST(test_eventptr_after_nonerror_parse_nonfinal_without_suspend) { … } }
+            add struct ByteIndexLog
+            add fn log_and_stop_pi_handler
+        }
+        step "`test_eventptr_fresh` parses three documents, with the instructions in the prolog, in the content, and in an internal entity. Each document runs with `XML_Parse64` and `XML_ParseBuffer64`, with and without suspension. For the entity, each index stays at 51, the start of `&e;`, until the entity ends. A build without `XML_GE` expects no entries from the entity." {
+            add fn test_eventptr_fresh
+            in fn make_basic_test_case {
+                add { tcase_add_test(tc_basic, test_eventptr_fresh); }
+            }
+        }
+    }
+}

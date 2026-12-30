@@ -1,0 +1,47 @@
+step "The `typecheck` dependency group now installs `chardet`, `cryptography`, and `PyOpenSSL`. Pyright can then resolve these third-party imports. The runtime dependencies and extras of the package do not change." {
+    file "pyproject.toml" changed {
+        insert "    \"chardet\",\n    \"cryptography\",\n    \"PyOpenSSL\",\n" after "    \"typing_extensions\",\n"
+    }
+}
+step "Type checkers now see `compat.chardet` as the `chardet` module. At runtime, the value still comes from `_resolve_char_detection()`, so it can be `chardet`, `charset_normalizer`, or `None`." {
+    file "src/requests/compat.py" {
+        add { from typing import TYPE_CHECKING } after { from types import ModuleType }
+        wrap { chardet = _resolve_char_detection() } => {
+            if TYPE_CHECKING:
+                import chardet
+            else:
+                …
+        }
+    }
+}
+step "The changes in `__init__.py` and `help.py` remove suppression comments that covered the third-party imports and the values from them. Only comments change in these statements." {
+    step "`__init__.py` drops the ignores on the `chardet` and `cryptography` imports. It also drops them where `chardet_version` and `cryptography_version` go to the check functions." {
+        file "src/requests/__init__.py" {
+            comment "# type: ignore[import-not-found]" => ""
+            comment "# type: ignore[reportUnknownArgumentType]" => ""
+            comment "# type: ignore[reportMissingImports]" => ""
+            comment "# type: ignore[reportUnknownVariableType]" => ""
+        }
+    }
+    step "`help.py` drops the `import-not-found` ignores on its `chardet`, `cryptography`, and `OpenSSL` imports." {
+        file "src/requests/help.py" {
+            comment "# type: ignore[import-not-found]" => ""
+        }
+    }
+}
+step "`help.py` no longer turns off `reportUnknownMemberType` for the whole file. A new comment ignores this rule on the PyPy version string line. Pyright now applies the rule to the rest of the file, except lines that another ignore comment covers." {
+    file "src/requests/help.py" {
+        comment "# pyright: reportUnknownMemberType=false" => ""
+        add comment "# pyright: ignore[reportUnknownMemberType]" after { implementation_version = f"{pypy.major}.{pypy.minor}.{pypy.micro}" }
+    }
+}
+step "`models.py` removes two more suppression comments. Its runtime code does not change." {
+    file "src/requests/models.py" {
+        step "The `fp is None` branch loses its `reportUnnecessaryComparison` ignore. The note about the defensive check for untyped callers stays." {
+            comment "# type: ignore[reportUnnecessaryComparison]  # defensive check for untyped callers" => "# defensive check for untyped callers"
+        }
+        step "The `pending + chunk` line in `Response` loses its `operator` ignore." {
+            comment "# type: ignore[operator]" => ""
+        }
+    }
+}

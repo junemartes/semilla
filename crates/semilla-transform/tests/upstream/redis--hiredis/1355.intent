@@ -1,0 +1,108 @@
+step "A TLS client can now require a specific identity in the peer certificate through the optional `verify_name` field. Before, a certificate from a trusted CA passed, whatever name it carried. A NULL `verify_name` keeps that behavior." {
+    step "`redisSSLOptions` gets the field `verify_name`, a DNS name or an IP address literal. `redisCreateSSLContext` leaves it NULL. Direct users of `redisSSLOptions` must zero the struct or set the field, because context creation now reads it. The struct grows, so programs that use it directly need a rebuild." {
+        file "hiredis_ssl.h" {
+            add { const char *verify_name; } after { int verify_mode; }
+        }
+    }
+    step "The new error `REDIS_SSL_CTX_VERIFY_NAME_FAILED` reports a requested name that the context cannot enforce. `redisSSLContextGetError` returns a text for it." {
+        file "hiredis_ssl.h" {
+            // The old last value gets a comma. Its comment does not change: the next two statements only keep it in place.
+            replace { REDIS_SSL_CTX_OS_CERT_ADD_FAILED } => { REDIS_SSL_CTX_OS_CERT_ADD_FAILED, /* Failed to add CA certificates obtained from system to the SSL context */
+                REDIS_SSL_CTX_VERIFY_NAME_FAILED /* Failed to set the expected peer certificate name for verification */
+            }
+        }
+        file "hiredis_ssl.h" {
+            comment "Failed to add CA certificates" => ""
+        }
+        file "ssl.c" {
+            in fn redisSSLContextGetError {
+                add { case REDIS_SSL_CTX_VERIFY_NAME_FAILED: return "Failed to set the expected peer certificate name for verification"; }
+            }
+        }
+    }
+    step "The new helper stores the name on the `SSL_CTX`, so OpenSSL checks it during the handshake. An IP literal must match an IP SAN, and each other string is a DNS name for the SAN or CN. A partial-label wildcard such as `f*.example.com` in the certificate does not match. The helper fails for an empty name or without `SSL_VERIFY_PEER`." {
+        file "ssl.c" {
+            add { #include <openssl/x509v3.h> } after { #include <openssl/err.h> }
+            add { #if HIREDIS_SSL_SUPPORTS_VERIFY_NAME
+                  static int redisSSLContextSetVerifyName(…) { … }
+                  #endif }
+        }
+    }
+    step "Context creation applies a non-NULL `verify_name` right after it sets the verify mode. It returns NULL with `REDIS_SSL_CTX_VERIFY_NAME_FAILED` when the helper fails. A build without the feature returns the same error for each non-NULL name." {
+        file "ssl.c" {
+            in fn redisCreateSSLContextWithOptions {
+                replace { SSL_CTX_set_verify(ctx->ssl_ctx, options->verify_mode, NULL); } => { SSL_CTX_set_verify(ctx->ssl_ctx, options->verify_mode, NULL);
+
+    if (options->verify_name) {
+#if HIREDIS_SSL_SUPPORTS_VERIFY_NAME
+        if (!redisSSLContextSetVerifyName(ctx->ssl_ctx, options->verify_name)) {
+            if (error) *error = REDIS_SSL_CTX_VERIFY_NAME_FAILED;
+            goto error;
+        }
+#else
+        /* Peer name verification is compiled out
+         * (HIREDIS_NO_PEER_NAME_VERIFICATION): an explicit verification
+         * request that cannot be honored must fail, not silently degrade to
+         * CA-only validation. */
+        if (error) *error = REDIS_SSL_CTX_VERIFY_NAME_FAILED;
+        goto error;
+#endif
+    } }
+            }
+        }
+    }
+}
+
+step "`ssl.c` no longer builds against OpenSSL older than 1.0.2 by default, because the name check needs the `X509_VERIFY_PARAM` host API. Defining `HIREDIS_NO_PEER_NAME_VERIFICATION` removes the feature on any OpenSSL version and permits the older build." {
+    file "ssl.c" {
+        add macro OPENSSL_1_0_2
+        add { #if defined(HIREDIS_NO_PEER_NAME_VERIFICATION)
+              #define HIREDIS_SSL_SUPPORTS_VERIFY_NAME 0
+              #elif OPENSSL_VERSION_NUMBER >= OPENSSL_1_0_2
+              #define HIREDIS_SSL_SUPPORTS_VERIFY_NAME 1
+              #else
+              #error "redisSSLOptions.verify_name requires OpenSSL 1.0.2 or newer. Build against a \
+newer OpenSSL, or define HIREDIS_NO_PEER_NAME_VERIFICATION to build without peer \
+certificate name verification."
+              #endif }
+    }
+}
+
+step "The header comment now says that `server_name` is only sent as SNI and is not matched against the peer certificate. It directs callers to `verify_name` for that check." {
+    file "hiredis_ssl.h" {
+        text "(SNI) TLS extension." => "(SNI) TLS extension. Note that it is NOT matched against the certificate\nthe peer presents: to bind the connection to a specific peer identity, use\nredisCreateSSLContextWithOptions() with the verify_name option."
+    }
+}
+
+step "The SSL tests now cover `verify_name`. They run only when `--ssl-verify-name` is given, which `test.sh` now does. With `HIREDIS_NO_PEER_NAME_VERIFICATION` defined, the new tests stop at a failed `assert`." {
+    step "`test.c` reads the new `--ssl-verify-name` argument into the test configuration. In the SSL test run, a given value starts the new tests." {
+        file "test.c" {
+            add { const char *verify_name; } after { const char *key; }
+            in fn main {
+                replace { if (argc >= 2 && !strcmp(argv[0],"--ssl-key")) { $..b
+                #endif
+                } else { $..e } } => { if (argc >= 2 && !strcmp(argv[0],"--ssl-key")) { $..b
+                } else if (argc >= 2 && !strcmp(argv[0],"--ssl-verify-name")) { argv++; argc--; cfg.ssl.verify_name = argv[0];
+                #endif
+                } else { $..e } }
+                add { if (cfg.ssl.verify_name) test_ssl_verify_name(cfg); }
+            }
+        }
+    }
+    step "A `PING` must succeed when the expected name is the given DNS name, and when it is the SSL host IP. The connection must fail for `wrong.example.com` and for `10.99.99.99`. Context creation must fail for an empty name, and for a name with `REDIS_SSL_VERIFY_NONE`." {
+        file "test.c" {
+            // The "End of Async polling" comment and test_async_polling do not change. The next two statements keep the comment above the new block.
+            comment "End of Async polling_adapter" => ""
+            replace { static void test_async_polling(struct config config) { $..b } } => { static void test_async_polling(struct config config) { $..b }
+                  /* End of Async polling_adapter driven tests */ }
+            add { #ifdef HIREDIS_TEST_SSL … test_ssl_verify_name(struct config config) { … } #endif }
+        }
+    }
+    step "`test.sh` signs the test certificate with SAN entries for `hiredis.test.example.com` and `127.0.0.1`. It passes that DNS name to the tests as `--ssl-verify-name`." {
+        file "test.sh" changed {
+            insert "    # DNS name carried in the server certificate's SAN, used to exercise peer\n    # name verification (redisSSLOptions.verify_name / --ssl-verify-name).\n    SSL_VERIFY_NAME=hiredis.test.example.com\n\n    cat > ${tmpdir}/ssl-ext.cnf <<EOF\nsubjectAltName = DNS:${SSL_VERIFY_NAME}, IP:127.0.0.1\nEOF\n" after "SSL_KEY=${tmpdir}/redis.key\n"
+            insert "            -extfile ${tmpdir}/ssl-ext.cnf \\\n" before "            -days 365 \\\n            -out ${SSL_CERT}"
+            insert " --ssl-verify-name ${SSL_VERIFY_NAME}" after "--ssl-key ${SSL_KEY}"
+        }
+    }
+}

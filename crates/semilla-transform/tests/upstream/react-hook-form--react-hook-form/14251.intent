@@ -1,0 +1,22 @@
+step "`useWatch` on a whole renamed selection now reads each entry's form value and falls back to that entry's `defaultValue`. Before, the first render ignored form defaults when a `defaultValue` was given. After mount, it ignored the `defaultValue`, so unset fields disappeared." {
+    step "The new `mapEntries` turns the watched array back into an object with the selection's keys, matched by position. It omits an entry whose value is `undefined`." {
+        file "src/logic/createSelect.ts" {
+            add const mapEntries
+        }
+    }
+    step "The hook now passes its watched `value`, one item for each selected field, to `mapEntries`. Before, it read the whole form again and reshaped that with `pick`. `compute` receives the new object. Item selections and explicit name arrays work as before." {
+        file "src/useWatch.ts" {
+            replace { pick(scope, control._getWatch(undefined, _defaultValue.current)) } => { mapEntries(scope, value) }
+            in use "./logic/createSelect" {
+                remove { pick }
+                add { mapEntries }
+            }
+        }
+    }
+}
+
+step "A new test gives `useWatch` a `defaultValue` for `first` and `last`, while the form has a default only for `lastName`. It checks that the first render returns `bill` and `luo`. It then sets `lastName` and `firstName` in turn and checks that each new value appears beside the other entry." {
+    file "src/__tests__/select.test.tsx" {
+        add { it('should keep the useWatch defaultValue of unset fields in a reshaped selection', …); }
+    }
+}

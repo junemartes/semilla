@@ -1,0 +1,106 @@
+step "Add a space after commas in `pkg_resources/__init__.py`. Only the layout changes, so the code behaves as before." {
+    step "In `WorkingSet.add`, space the arguments of the two `entry_keys.setdefault` calls." {
+        file "pkg_resources/__init__.py" changed {
+            replace "setdefault(entry,[])" => "setdefault(entry, [])"
+            replace "setdefault(dist.location,[])" => "setdefault(dist.location, [])"
+        }
+    }
+    step "Space the `('HOMEDRIVE', 'HOMEPATH')` tuple in `get_default_cache`. Space the `replace` arguments in `safe_version` and `to_filename`." {
+        file "pkg_resources/__init__.py" changed {
+            replace "('HOMEDRIVE','HOMEPATH')" => "('HOMEDRIVE', 'HOMEPATH')"
+            replace "replace(' ','.')" => "replace(' ', '.')"
+            replace "replace('-','_')" => "replace('-', '_')"
+        }
+    }
+    step "Space the `compile` arguments in `NullProvider.run_script`. Space the `os.path.join` arguments in `find_on_path`. Space the `hasattr` arguments in `_handle_ns`." {
+        file "pkg_resources/__init__.py" changed {
+            replace "script_filename,'exec'" => "script_filename, 'exec'"
+            replace "join(path_item,'EGG-INFO')" => "join(path_item, 'EGG-INFO')"
+            replace "hasattr(module,'__path__')" => "hasattr(module, '__path__')"
+        }
+    }
+    step "Space the dictionary lookups of the namespace package functions `declare_namespace` and `fixup_namespace_packages`." {
+        file "pkg_resources/__init__.py" changed {
+            replace "setdefault(parent,[])" => "setdefault(parent, [])"
+            replace "setdefault(packageName,[])" => "setdefault(packageName, [])"
+            replace "get(parent,())" => "get(parent, ())"
+        }
+    }
+    step "In `Distribution`, space the `setdefault` call in `_dep_map` and the `get` call in `get_entry_map`. Space the `clone` parameters." {
+        file "pkg_resources/__init__.py" changed {
+            replace "setdefault(extra,[])" => "setdefault(extra, [])"
+            replace "ep_map.get(group,{})" => "ep_map.get(group, {})"
+            replace "clone(self,**kw)" => "clone(self, **kw)"
+        }
+    }
+    step "Space the `*args, **kw` lists of `issue_warning` and `_mkstemp`. This includes the call to `tempfile.mkstemp`." {
+        file "pkg_resources/__init__.py" changed {
+            replace "issue_warning(*args,**kw)" => "issue_warning(*args, **kw)"
+            replace "_mkstemp(*args,**kw):" => "_mkstemp(*args, **kw):"
+            replace "tempfile.mkstemp(*args,**kw)" => "tempfile.mkstemp(*args, **kw)"
+        }
+    }
+}
+
+step "Add the same spacing in `pkg_resources/tests/test_resources.py`. The tests pass the same values and check the same results as before." {
+    step "Space the expected version lists of the sorting, removal, and insertion checks." {
+        file "pkg_resources/tests/test_resources.py" changed {
+            replace "['1.4','1.3-1','1.2']" => "['1.4', '1.3-1', '1.2']"
+            replace "['1.4','1.2']" => "['1.4', '1.2']"
+            replace "['1.9','1.4','1.2']" => "['1.9', '1.4', '1.2']"
+        }
+    }
+    step "Space the `checkFooPkg` signature and the `Distribution` arguments of the tests that build the distribution it checks." {
+        file "pkg_resources/tests/test_resources.py" changed {
+            replace "checkFooPkg(self,d)" => "checkFooPkg(self, d)"
+            replace "project_name=\"FooPkg\",version=\"1.3-1\",py_version=\"2.4\",platform" => "project_name=\"FooPkg\", version=\"1.3-1\", py_version=\"2.4\", platform"
+            replace "('PKG-INFO',\"" => "('PKG-INFO', \""
+        }
+    }
+    step "Space the expected distribution lists of the dependency resolution tests." {
+        file "pkg_resources/tests/test_resources.py" changed {
+            replace "== [Foo,Baz]" => "== [Foo, Baz]"
+            replace "== [Foo,quux]" => "== [Foo, quux]"
+            replace "== [fred,quux,Foo]" => "== [fred, quux, Foo]"
+        }
+    }
+    step "Space the arguments of the `checkRequires` calls for the Twisted requirements." {
+        file "pkg_resources/tests/test_resources.py" changed {
+            replace "d,\"Twisted>=1.5\")" => "d, \"Twisted>=1.5\")"
+            replace "d,\"Twisted>=1.5 ZConfig>=2.0 docutils>=0.3\"" => "d, \"Twisted>=1.5 ZConfig>=2.0 docutils>=0.3\""
+            replace "d,\"Twisted>=1.5 fcgiapp>=0.1\"" => "d, \"Twisted>=1.5 fcgiapp>=0.1\""
+            replace "d,\"Twisted>=1.5 ZConfig>=2.0 docutils>=0.3 fcgiapp>=0.1\"" => "d, \"Twisted>=1.5 ZConfig>=2.0 docutils>=0.3 fcgiapp>=0.1\""
+            replace "[\"docgen\",\"fastcgi\"]" => "[\"docgen\", \"fastcgi\"]"
+            replace "d,\"Twisted>=1.5 fcgiapp>=0.1 ZConfig>=2.0 docutils>=0.3\"" => "d, \"Twisted>=1.5 fcgiapp>=0.1 ZConfig>=2.0 docutils>=0.3\""
+        }
+    }
+    step "Space the test data of the entry point and requirement tests." {
+        file "pkg_resources/tests/test_resources.py" changed {
+            replace "('requires.txt','[x]')" => "('requires.txt', '[x]')"
+            replace "['extra1','extra2']" => "['extra1', 'extra2']"
+            replace "{'xyz':self.submap_str}" => "{'xyz': self.submap_str}"
+            replace "frozenset([\"foo\",\"bar\"])" => "frozenset([\"foo\", \"bar\"])"
+        }
+    }
+    step "Space the loop variables and the input and output pairs of `testYielding`." {
+        file "pkg_resources/tests/test_resources.py" changed {
+            replace "for inp,out in" => "for inp, out in"
+            replace "('x',['x']), ([[]],[]), (' x\\n y', ['x','y'])," => "('x', ['x']), ([[]], []), (' x\\n y', ['x', 'y']),"
+            replace "(['x\\n\\n','y'], ['x','y'])," => "(['x\\n\\n', 'y'], ['x', 'y']),"
+        }
+    }
+    step "Space the local helper `c` of `testVersionEquality` and of `testVersionOrdering`." {
+        file "pkg_resources/tests/test_resources.py" changed {
+            replace "def c(s1,s2):\n            p1, p2 = parse_version(s1),parse_version(s2)\n            assert p1 == p2, (s1,s2,p1,p2)" => "def c(s1, s2):\n            p1, p2 = parse_version(s1), parse_version(s2)\n            assert p1 == p2, (s1, s2, p1, p2)"
+            replace "def c(s1,s2):\n            p1, p2 = parse_version(s1),parse_version(s2)\n            assert p1 < p2, (s1,s2,p1,p2)" => "def c(s1, s2):\n            p1, p2 = parse_version(s1), parse_version(s2)\n            assert p1 < p2, (s1, s2, p1, p2)"
+        }
+    }
+    step "Space the version pairs and the torture loop of `testVersionOrdering`." {
+        file "pkg_resources/tests/test_resources.py" changed {
+            replace "c('2.1','2.1.1')\n        c('2a1','2b0')\n        c('2a1','2.1')" => "c('2.1', '2.1.1')\n        c('2a1', '2b0')\n        c('2a1', '2.1')"
+            replace "c('2.1.0-rc1','2.1.0')\n        c('2.1dev','2.1a0')" => "c('2.1.0-rc1', '2.1.0')\n        c('2.1dev', '2.1a0')"
+            replace "for p,v1 in" => "for p, v1 in"
+            replace "c(v2,v1)" => "c(v2, v1)"
+        }
+    }
+}

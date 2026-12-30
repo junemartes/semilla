@@ -1,0 +1,5 @@
+step "Fix a typo in the doc comment of `disableFilenameBasedTypeAcquisition`: \"infering\" becomes \"inferring\". The type of the property does not change." {
+    file "source/tsconfig-json.d.ts" {
+        text "infering" => "inferring"
+    }
+}

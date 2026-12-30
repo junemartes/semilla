@@ -1,0 +1,251 @@
+step "Arrow uses `datetime.timezone.utc` for UTC where it used `dateutil.tz.tzutc()`. The instant, the offset, and the name `UTC` stay the same. `dst()` of such a value now returns `None`, not `timedelta(0)`. The docstring of `Arrow.dst` still shows `timedelta(0)`." {
+    step "`Arrow` uses the new object as the default zone of the constructor, `utcnow`, `utcfromtimestamp`, `fromdate`, and `fromdatetime` with a naive input. `_get_tzinfo(None)` returns it too. In `humanize`, the `replace(tzinfo=…)` on the current time now has no effect, because that time already has this zone. The `tzinfo` of a default UTC value no longer compares equal to `dateutil.tz.tzutc()`." {
+        file "arrow/arrow.py" {
+            rewrite { dateutil_tz.tzutc() } => { timezone.utc }
+        }
+    }
+    step "`Arrow.utcfromtimestamp` calls `fromtimestamp` with the UTC zone and no longer calls `datetime.utcfromtimestamp`, which Python 3.12 deprecates. The fields of the result stay the same." {
+        file "arrow/arrow.py" {
+            replace { dt_datetime.utcfromtimestamp(timestamp) } => { dt_datetime.fromtimestamp(timestamp, timezone.utc) }
+        }
+    }
+    step "`ArrowFactory.get` with a timestamp and no `tzinfo` passes `timezone.utc` to `fromtimestamp`." {
+        file "arrow/factory.py" {
+            replace { from datetime import date, datetime } => { from datetime import date, datetime, timezone }
+            remove { from dateutil import tz as dateutil_tz }
+            replace { dateutil_tz.tzutc() } => { timezone.utc }
+        }
+    }
+    step "The tokens `ZZ` and `Z` of the formatter use `timezone.utc` for a naive datetime. The output stays `+00:00` and `+0000`." {
+        file "arrow/formatter.py" {
+            replace { from datetime import datetime, timedelta } => { from datetime import datetime, timedelta, timezone }
+            remove { from dateutil import tz as dateutil_tz }
+            replace { dateutil_tz.tzutc() } => { timezone.utc }
+        }
+    }
+    step "The parser returns `timezone.utc` for the expressions `utc`, `UTC`, and `Z`. A parsed timestamp or expanded timestamp gets the same zone." {
+        file "arrow/parser.py" {
+            replace { from datetime import datetime, timedelta } => { from datetime import datetime, timedelta, timezone }
+            rewrite { tz.tzutc() } => { timezone.utc }
+        }
+    }
+}
+
+step "The local zone is now `datetime.now().astimezone().tzinfo`, a fixed offset that is valid at the time of the call. Before, `tzlocal()` computed the offset for each datetime. In a local zone with DST, a value from the other half of the year now gets the wrong offset. `dst()` of such a local value is now always `None`." {
+    step "`Arrow.now()` and `Arrow.fromtimestamp(ts)` without a zone use the fixed offset. For example, with New York as the local zone, a July timestamp read in January shows the winter hour. A later `shift` across a DST change keeps the old offset." {
+        file "arrow/arrow.py" {
+            rewrite { dateutil_tz.tzlocal() } => { dt_datetime.now().astimezone().tzinfo }
+        }
+    }
+    step "`ArrowFactory.now()` without a zone uses the fixed offset." {
+        file "arrow/factory.py" {
+            replace { dateutil_tz.tzlocal() } => { datetime.now().astimezone().tzinfo }
+        }
+    }
+    step "The expression `local` parses to the fixed offset. So `to('local')` applies the offset of today to a value of any date." {
+        file "arrow/parser.py" {
+            replace { tz.tzlocal() } => { datetime.now().astimezone().tzinfo }
+        }
+    }
+}
+
+step "An offset expression such as `+01:00` becomes a `datetime.timezone`, not a dateutil `tzoffset`, so its `dst()` returns `None`. The format token `ZZZ` now prints `UTC+01:00` for it, where it printed nothing before. An offset of 24 hours or more, such as `99:00`, now raises a plain `ValueError` in the parser, not a `ParserError`. Before, the parser returned a zone object that failed on its first use." {
+    file "arrow/parser.py" {
+        replace { tz.tzoffset(None, seconds) } => { timezone(timedelta(seconds=seconds)) }
+    }
+}
+
+step "`TzinfoParser` looks up a zone name with the standard `ZoneInfo` (PEP 615), not with `dateutil.tz.gettz`. The message gives the reason: less reliance on the dateutil zone database. A wall time in a DST gap with `fold=0` now has the offset from before the gap. Dateutil gave the offset from after it." {
+    step "The import takes `zoneinfo`, or `backports.zoneinfo` when the standard module is missing." {
+        file "arrow/parser.py" {
+            replace { from dateutil import tz } => {
+                try:
+                    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+                except ImportError:
+                    from backports.zoneinfo import ZoneInfo, ZoneInfoNotFoundError  # type: ignore[no-redef]
+            }
+        }
+    }
+    step "An unknown name raises `ZoneInfoNotFoundError`, which the code changes to `None`, so the caller still gets a `ParserError`. POSIX strings that `gettz` accepted, such as `UTC+3`, now give this error. An absolute file path now raises a plain `ValueError`, because the code catches only `ZoneInfoNotFoundError`. After 2037, a named zone with DST now gets the summer offset, where dateutil gave the standard offset." {
+        file "arrow/parser.py" {
+            replace { tzinfo = tz.gettz(tzinfo_string) } => {
+                try:
+                    tzinfo = ZoneInfo(tzinfo_string)
+                except ZoneInfoNotFoundError:
+                    tzinfo = None
+            }
+        }
+    }
+}
+
+step "The package now installs the zone support that the parser needs. `python-dateutil` stays a dependency." {
+    step "`backports.zoneinfo` moves from the test extra to the runtime dependencies, for Python below 3.9. `tzdata` is a new runtime dependency for Python 3.9 and later, with no version limit." {
+        file "pyproject.toml" changed {
+            insert "    \"backports.zoneinfo==0.2.1;python_version<'3.9'\",\n    \"tzdata;python_version>='3.9'\",\n" after "    \"python-dateutil>=2.7.0\",\n"
+            delete "    \"backports.zoneinfo==0.2.1;python_version<'3.9'\",\n"
+        }
+    }
+    step "The requirements files make the same move and the same addition." {
+        file "requirements/requirements.txt" changed {
+            insert "backports.zoneinfo==0.2.1;python_version<'3.9'\n" at start
+            insert "tzdata;python_version>='3.9'\n" at end
+        }
+        file "requirements/requirements-tests.txt" changed {
+            delete "backports.zoneinfo==0.2.1;python_version<'3.9'\n"
+        }
+    }
+    step "The tests use `pytz` 2025.2, not 2021.1." {
+        file "pyproject.toml" changed "pytz==2021.1" => "pytz==2025.2"
+        file "requirements/requirements-tests.txt" changed "pytz==2021.1" => "pytz==2025.2"
+    }
+}
+
+step "The shared test helpers compare zones by behavior and list only zones that `ZoneInfo` can open." {
+    step "`make_full_tz_list` drops the names that only dateutil has. The result equals `zoneinfo.available_timezones()`, so the union with the dateutil names has no effect." {
+        file "tests/utils.py" {
+            replace { return $zones } => {
+                # Since the tests create ZoneInfo objects, we can only use timezones
+                # that are available in zoneinfo. Filter out any dateutil-only timezones
+                # that are not available in zoneinfo (like Asia/Hanoi which was renamed to Asia/Ho_Chi_Minh)
+                all_zones = $zones
+                return {tz for tz in all_zones if tz in zoneinfo_zones}
+            }
+        }
+    }
+    step "`assert_datetime_equality` no longer requires equal `tzinfo` objects. The new `assert_timezone_equivalence` accepts equal objects. For other objects it requires the same name, UTC offset, and DST value at the first datetime." {
+        file "tests/utils.py" {
+            replace { assert dt1.tzinfo == dt2.tzinfo } => {
+                # Compare timezone behavior instead of object identity for cross-platform compatibility
+                assert_timezone_equivalence(dt1.tzinfo, dt2.tzinfo, dt1)
+            }
+            add fn assert_timezone_equivalence
+        }
+    }
+}
+
+step "The tests build named zones with `ZoneInfo`, not with `tz.gettz`. The zone names and the wall times stay the same, except in `test_anchorage_dst`." {
+    step "`conftest.py`, `test_factory.py`, and `test_parser.py` now import `ZoneInfo` from `zoneinfo`, or from `backports.zoneinfo` when the standard module is missing." {
+        file "tests/conftest.py" {
+            replace { from dateutil import tz as dateutil_tz } => {
+                try:
+                    from zoneinfo import ZoneInfo
+                except ImportError:
+                    from backports.zoneinfo import ZoneInfo
+            }
+        }
+        file "tests/test_factory.py" {
+            add {
+                try:
+                    from zoneinfo import ZoneInfo
+                except ImportError:
+                    from backports.zoneinfo import ZoneInfo
+            } after { from dateutil import tz }
+        }
+        file "tests/test_parser.py" {
+            add {
+                try:
+                    from zoneinfo import ZoneInfo
+                except ImportError:
+                    from backports.zoneinfo import ZoneInfo
+            } after { from dateutil import tz }
+        }
+    }
+    step "`test_arrow.py` and `test_formatter.py` import the class `ZoneInfo`, not the module `zoneinfo`. The fallback to `backports` stays." {
+        file "tests/test_arrow.py", "tests/test_formatter.py" {
+            rewrite {
+                try:
+                    import zoneinfo
+                except ImportError:
+                    from backports import zoneinfo
+            } => {
+                try:
+                    from zoneinfo import ZoneInfo
+                except ImportError:
+                    from backports.zoneinfo import ZoneInfo
+            }
+        }
+    }
+    step "Each `gettz(name)` call in the tests becomes `ZoneInfo(name)`, for inputs and for expected values." {
+        file "tests/test_arrow.py", "tests/test_factory.py", "tests/test_parser.py" {
+            rewrite { tz.gettz($name) } => { ZoneInfo($name) }
+        }
+        file "tests/conftest.py", "tests/test_formatter.py" {
+            rewrite { dateutil_tz.gettz($name) } => { ZoneInfo($name) }
+        }
+    }
+    step "The tests that already used `zoneinfo.ZoneInfo` follow the new import. `test_timezone_formatter` starts from `timezone.utc`, not from `ZoneInfo(\"UTC\")`." {
+        file "tests/test_arrow.py" {
+            rewrite { zoneinfo.ZoneInfo($name) } => { ZoneInfo($name) }
+        }
+        file "tests/test_formatter.py" {
+            replace { zoneinfo.ZoneInfo("UTC") } => { timezone.utc }
+        }
+    }
+    step "The new `test_init_dateutil_timezone` checks that `Arrow` still accepts a dateutil zone. The result must equal the same time in `ZoneInfo(\"Europe/Paris\")`." {
+        file "tests/test_arrow.py" {
+            add fn test_init_dateutil_timezone
+        }
+    }
+    step "`test_anchorage_dst` uses 03:01 for the time after the DST change, not 02:01. The time 02:01 does not exist on that day, and `ZoneInfo` gives it the offset from before the change. The test still requires two different offsets." {
+        file "tests/test_arrow.py" {
+            in fn test_anchorage_dst { replace { 2016, 3, 13, 2, 1 } => { 2016, 3, 13, 3, 1 } }
+        }
+    }
+}
+
+step "The tests expect the standard UTC, local, and offset objects. Many other tests keep `tz.tzutc()` or `tz.tzoffset(…)` in the expected datetime." {
+    step "The `Arrow` tests of `utcnow`, `utcfromtimestamp`, and the `tzinfo` attribute expect `timezone.utc`." {
+        file "tests/test_arrow.py" {
+            in fn test_utcnow { replace { tz.tzutc() } => { timezone.utc } }
+            in fn test_utcfromtimestamp { replace { tz.tzutc() } => { timezone.utc } }
+            in fn test_tzinfo in class TestArrowAttribute { replace { tz.tzutc() } => { timezone.utc } }
+        }
+    }
+    step "The factory tests of `get()`, `get(struct_time)`, and `get(locale=\"ja\")` expect `timezone.utc`." {
+        file "tests/test_factory.py" {
+            in fn test_no_args { replace { tz.tzutc() } => { timezone.utc } }
+            in fn test_struct_time { replace { tz.tzutc() } => { timezone.utc } }
+            in fn test_locale_kwarg_only { replace { tz.tzutc() } => { timezone.utc } }
+        }
+    }
+    step "`test_one_arg_iso_str` and the factory `test_utcnow` compare with the aware `datetime.now(timezone.utc)` directly, without a `replace` of its zone." {
+        file "tests/test_factory.py" {
+            in fn test_one_arg_iso_str { replace { dt.replace(tzinfo=tz.tzutc()) } => { dt } }
+            in fn test_utcnow { replace { datetime.now(timezone.utc).replace(tzinfo=tz.tzutc()) } => { datetime.now(timezone.utc) } }
+        }
+    }
+    step "The timestamp tests of the factory call `datetime.fromtimestamp(ts, timezone.utc)`, not the deprecated `utcfromtimestamp(ts)`. The expected instants stay the same." {
+        file "tests/test_factory.py" {
+            rewrite { datetime.utcfromtimestamp($ts) } => { datetime.fromtimestamp($ts, timezone.utc) }
+        }
+    }
+    step "The tests of the local zone expect `datetime.now().astimezone()`. They use only the current time, so they do not check a date with a different local offset." {
+        file "tests/test_arrow.py" {
+            rewrite { datetime.now().replace(tzinfo=tz.tzlocal()) } => { datetime.now().astimezone() }
+        }
+        file "tests/test_factory.py" {
+            replace { datetime.now(tz.tzlocal()) } => { datetime.now().astimezone() }
+        }
+    }
+    step "`TestTzinfoParser` expects the fixed local offset for `local` and `timezone.utc` for `utc` and `UTC`. The import of `datetime` inside `test_parse_local` repeats the import of the module." {
+        file "tests/test_parser.py" {
+            in fn test_parse_local {
+                add { from datetime import datetime } before { assert … }
+                replace { tz.tzlocal() } => { datetime.now().astimezone().tzinfo }
+            }
+            in fn test_parse_utc { rewrite { tz.tzutc() } => { timezone.utc } }
+        }
+    }
+    step "The offset tests of `TestTzinfoParser` expect `timezone(timedelta(seconds=…))` with the same number of seconds. No test covers an offset of 24 hours or more." {
+        file "tests/test_parser.py" {
+            replace { from datetime import datetime, timezone } => { from datetime import datetime, timedelta, timezone }
+            in class TestTzinfoParser { rewrite { tz.tzoffset(None, $seconds) } => { timezone(timedelta(seconds=$seconds)) } }
+        }
+    }
+}
+
+step "Git ignores `CLAUDE*.md` files and the `.claude/` folder. This has no relation to the time zones." {
+    file ".gitignore" changed {
+        insert "\n# Claude Code configurations\nCLAUDE*.md\n.claude/\n" at end
+    }
+}

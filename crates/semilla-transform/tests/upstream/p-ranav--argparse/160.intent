@@ -1,0 +1,795 @@
+step "Make the clang-tidy configuration stricter and change its naming rules. The title names one check, but nine disabled readability checks become active." {
+    step "Remove the nine exclusions, so `readability-*` now applies them. Among them are the checks for braces, `else` after `return`, magic numbers, unnamed parameters, and `auto` qualifiers." {
+        file ".clang-tidy" changed {
+            delete "  -readability-braces-around-statements,\n  -readability-container-size-empty,\n  -readability-else-after-return,\n  -readability-implicit-bool-conversion,\n  -readability-function-cognitive-complexity,\n  -readability-magic-numbers,\n  -readability-named-parameter,\n  -readability-qualified-auto,\n  -readability-static-accessed-through-instance,\n"
+        }
+    }
+    step "Enable the clang static analyzer and two C++ Core Guidelines checks. These two report C arrays and classes that declare only some of the special member functions." {
+        file ".clang-tidy" changed {
+            insert "  clang-analyzer-*,\n  cppcoreguidelines-avoid-c-arrays,\n  cppcoreguidelines-special-member-functions,\n" after "  -*,\n"
+        }
+    }
+    step "Require `lower_case` variables, parameters, and private members, and the private prefix `m_` in place of `m`. Require `CamelCase` structs in place of `lower_case`." {
+        step "Change the rules for variables and drop the exception for local variables. Constexpr variables that start with `Is` are now exempt from `lower_case`." {
+            file ".clang-tidy" changed {
+                insert "  - { key: readability-identifier-naming.ConstexprVariableIgnoredRegexp, value: \"^Is.+\" }\n" before "  - { key: readability-identifier-naming.FunctionCase"
+                delete "  - { key: readability-identifier-naming.LocalVariableIgnoredRegexp, value: \"^[a-z][a-z_]+\" }\n"
+                replace "camelBack" => "lower_case"
+            }
+        }
+        step "Add the rules for parameters and private members, and set the member prefix to `m_`." {
+            file ".clang-tidy" changed {
+                insert "  - { key: readability-identifier-naming.ParameterCase, value: lower_case }\n  - { key: readability-identifier-naming.PrivateMemberCase, value: lower_case }\n" before "  - { key: readability-identifier-naming.PrivateMemberPrefix"
+                replace "value: m }" => "value: m_ }"
+            }
+        }
+        step "Require `CamelCase` for structs. The struct `parse_number` keeps its name through an exception." {
+            file ".clang-tidy" changed {
+                replace "lower_case" => "CamelCase" after "StructCase, value: "
+                insert "  - { key: readability-identifier-naming.StructIgnoredRegexp, value: \"parse_number\" }\n" before "  - { key: readability-identifier-naming.VariableCase"
+            }
+        }
+    }
+}
+
+step "Set the clang-format language standard to `c++17` in place of `Cpp11`. The other edits of this file only remove spaces at line ends." {
+    file ".clang-format" changed {
+        replace "Cpp11" => "c++17" after "Standard:        "
+        delete "   " after "BraceWrapping:"
+        delete "   " after "ForEachMacros:"
+        delete " " after "IncludeCategories:"
+    }
+}
+
+step "Rename identifiers of the header to the new naming rules. Behavior stays the same, and the names of the public functions do not change." {
+    file "include/argparse/argparse.hpp" {
+        step "Rename the helper types in `details`. Code outside the library that uses the old trait names no longer compiles." {
+            step "The container trait becomes `HasContainerTraits`, and its value becomes `IsContainer`. The trait tests the same members as before, and only the line breaks of its specialization change." {
+                rename is_container => HasContainerTraits
+                rename is_container_v => IsContainer
+                replace {
+                    template <typename T>
+                    struct is_container<T, std::void_t<typename T::value_type,
+                                                       decltype(std::declval<T>().begin()),
+                                                       decltype(std::declval<T>().end()),
+                                                       decltype(std::declval<T>().size())>>
+                      : std::true_type {};
+                } => {
+                    template <typename T>
+                    struct HasContainerTraits<
+                        T, std::void_t<typename T::value_type, decltype(std::declval<T>().begin()),
+                                       decltype(std::declval<T>().end()),
+                                       decltype(std::declval<T>().size())>> : std::true_type {};
+                }
+            }
+            step "The stream trait becomes `HasStreamableTraits`, and its value becomes `IsStreamable`. It still tests `operator<<` on `std::ostream`, and only the line breaks of its specialization change." {
+                rename is_streamable => HasStreamableTraits
+                rename is_streamable_v => IsStreamable
+                replace {
+                    template <typename T>
+                    struct is_streamable<
+                        T, std::void_t<decltype(std::declval<std::ostream&>() << std::declval<T>())>>
+                      : std::true_type {};
+                } => {
+                    template <typename T>
+                    struct HasStreamableTraits<
+                        T,
+                        std::void_t<decltype(std::declval<std::ostream &>() << std::declval<T>())>>
+                        : std::true_type {};
+                }
+            }
+            step "The result struct of `consume_hex_prefix` becomes `ConsumeHexPrefixResult`. The local visitor struct in `Argument::consume` becomes `ActionApply`." {
+                rename consume_hex_prefix_result => ConsumeHexPrefixResult
+                rename action_apply => ActionApply
+            }
+        }
+        step "Rename the private members of `Argument` from `mName` style to `m_name` style." {
+            step "These members hold the names, the help text, and the action." {
+                rename mNames => m_names
+                rename mUsedName => m_used_name
+                rename mHelp => m_help
+                rename mAction => m_action
+            }
+            step "These members hold the values and the number of arguments." {
+                rename mDefaultValue => m_default_value
+                rename mDefaultValueRepr => m_default_value_repr
+                rename mImplicitValue => m_implicit_value
+                rename mValues => m_values
+                rename mNumArgs => m_num_args
+            }
+            step "These members are the four one-bit flags." {
+                rename mIsOptional => m_is_optional
+                rename mIsRequired => m_is_required
+                rename mIsRepeatable => m_is_repeatable
+                rename mIsUsed => m_is_used
+            }
+        }
+        step "Rename the private members of `ArgumentParser` in the same way." {
+            step "These members hold the texts and the parse state." {
+                rename mProgramName => m_program_name
+                rename mVersion => m_version
+                rename mDescription => m_description
+                rename mEpilog => m_epilog
+                rename mIsParsed => m_is_parsed
+            }
+            step "These members hold the arguments and the map from names to arguments." {
+                rename mPositionalArguments => m_positional_arguments
+                rename mOptionalArguments => m_optional_arguments
+                rename mArgumentMap => m_argument_map
+            }
+        }
+        step "Rename the parameters and local variables of `Argument`. The prefixes `a` and `t` go away." {
+            step "The setters `help`, `default_value`, `implicit_value`, `action`, and `nargs` get new parameter names. The default action's lambda parameter becomes `value`." {
+                rename aHelp => help_text
+                rename aDefaultValue => value
+                rename aImplicitValue => value
+                rename aValue => value
+                in fn action { rename aAction => callable }
+                rename aBound => bound_args
+                rename aNumArgs => num_args
+            }
+            step "Rename parameters and locals of `consume`, of the stream operator, and of `any_cast_container`." {
+                in fn consume { rename aAction => f }
+                rename usedName => used_name
+                rename nameStream => name_stream
+                rename aOperand => operand
+                rename tResult => result
+            }
+            step "In `operator==`, the outer names become `lhs` and `rhs`. The parameters of the inner lambda have the same names and now shadow them. The parameter of `operator!=` also becomes `rhs`." {
+                rename aRhs => rhs
+                rename tLhs => lhs
+            }
+            step "`is_optional` and `is_positional` now call their parameter `name`." {
+                rename aName => name
+            }
+        }
+        step "Rename the parameters and local variables of `ArgumentParser`." {
+            step "Rename the parameters of the constructor and of the functions that build the parser." {
+                rename aProgramName => program_name
+                rename aVersion => version
+                rename aArgs => add_args
+                rename Fargs => f_args
+                rename aDescription => description
+                rename aEpilog => epilog
+            }
+            step "The loops and locals that hold one argument now use `argument`. The help output uses this name for both of its lists." {
+                rename tArgument => argument
+                rename tParentParser => parent_parser
+                rename mPositionalArgument => argument
+                rename mOptionalArgument => argument
+                rename tLongestArgumentLength => longest_arg_length
+            }
+            step "The lookup functions take `arg_name`. The two comments in `operator[]` follow." {
+                rename aArgumentName => arg_name
+                text "aArgumentName" => "arg_name"
+                rewrite { tIterator } => { it } except in fn parse_args_internal
+                rename nameStr => name
+            }
+            step "Rename the parameter and the locals of the parse loop." {
+                rename aArguments => arguments
+                rename positionalArgumentIt => positional_argument_it
+                rename tCurrentArgument => current_argument
+                in fn parse_args_internal { rename tIterator => arg_map_it }
+                rename tCompoundArgument => compound_arg
+                rename tHypotheticalArgument => hypothetical_arg
+                rename tIterator2 => arg_map_it2
+            }
+            step "Rename parameters and locals of `parse_args_validate`, `get_length_of_longest_argument`, and `index_argument`." {
+                rename argPair => pair
+                rename argumentLengths => argument_lengths
+                rename argIt => it
+                rename mName => name
+            }
+        }
+    }
+}
+
+step "Put braces around each `if`, `else`, and `for` body that was a single statement. The conditions and the order of the branches stay the same." {
+    file "include/argparse/argparse.hpp" {
+        step "Add braces to `if` statements that have no `else`." {
+            step "These bodies throw an exception. The exceptions and their messages do not change." {
+                rewrite {
+                    if ($..c)
+                        throw $e;
+                } => {
+                    if ($..c) {
+                        throw $e;
+                    }
+                }
+            }
+            step "These bodies write to a stream in `repr`, in `validate`, and in the two stream operators that print help." {
+                replace {
+                    if (size > 0)
+                        out << $e;
+                } => {
+                    if (size > 0) {
+                        out << $e;
+                    }
+                }
+                rewrite {
+                    if ($..c)
+                        stream << $..e;
+                } => {
+                    if ($..c) {
+                        stream << $..e;
+                    }
+                }
+            }
+            step "These bodies resize the values, move a positional argument to its list, or return 0 for an empty map." {
+                replace {
+                    if ($..c)
+                        $m.resize($..a);
+                } => {
+                    if ($..c) {
+                        $m.resize($..a);
+                    }
+                }
+                replace {
+                    if ($..c)
+                        $m.splice($..a);
+                } => {
+                    if ($..c) {
+                        $m.splice($..a);
+                    }
+                }
+                replace {
+                    if ($..c)
+                        return 0;
+                } => {
+                    if ($..c) {
+                        return 0;
+                    }
+                }
+            }
+        }
+        step "Add braces to the bodies of the `for` loops that index arguments." {
+            rewrite {
+                for (auto it = $a; $b;
+                     ++it)
+                    index_argument(it);
+            } => {
+                for (auto it = $a;
+                     $b; ++it) {
+                    index_argument(it);
+                }
+            }
+            replace {
+                for ($..h)
+                    $m.insert_or_assign($..a);
+            } => {
+                for ($..h) {
+                    $m.insert_or_assign($..a);
+                }
+            }
+        }
+        step "Add braces to both sides of `if` statements that keep their `else`." {
+            step "`repr` still writes a space for at most five elements and `...` for more. Its `std::for_each` call only gets a new line break." {
+                replace {
+                    std::next(val.begin(), std::min<std::size_t>(size, repr_max_container_size) - 1)
+                } => {
+                    std::next(val.begin(),
+                              std::min<std::size_t>(size, repr_max_container_size) - 1)
+                }
+                replace {
+                    if (size <= repr_max_container_size)
+                        out << " ";
+                    else
+                        out << "...";
+                } => {
+                    if (size <= repr_max_container_size) {
+                        out << " ";
+                    } else {
+                        out << "...";
+                    }
+                }
+            }
+            step "`action` still stores the callable directly when there are no bound arguments. `Argument::get` still selects the container cast at compile time." {
+                in fn action {
+                    replace {
+                        if constexpr ($..c)
+                            $a;
+                        else
+                            $b;
+                    } => {
+                        if constexpr ($..c) {
+                            $a;
+                        } else {
+                            $b;
+                        }
+                    }
+                }
+                in fn get in class Argument {
+                    replace {
+                        if constexpr ($..c)
+                            return $a;
+                        else
+                            return $b;
+                    } => {
+                        if constexpr ($..c) {
+                            return $a;
+                        } else {
+                            return $b;
+                        }
+                    }
+                }
+            }
+            step "`is_decimal_literal` keeps this `else` between two `goto` statements after the decimal point." {
+                replace {
+                    if ($..c)
+                        goto post_decimal_point;
+                    else
+                        goto exponent_part_opt;
+                } => {
+                    if ($..c) {
+                        goto post_decimal_point;
+                    } else {
+                        goto exponent_part_opt;
+                    }
+                }
+            }
+            step "In `scan`, each branch of the `if constexpr` chain gets braces. An unsupported shape and type still fail the `static_assert`." {
+                in fn scan {
+                    replace {
+                        if constexpr ($..c1)
+                            $a1;
+                        else if constexpr ($..c2)
+                            $a2;
+                        else if constexpr ($..c3)
+                            $a3;
+                        else if constexpr ($..c4)
+                            $a4;
+                        else if constexpr ($..c5)
+                            $a5;
+                        else if constexpr ($..c6)
+                            $a6;
+                        else if constexpr ($..c7)
+                            $a7;
+                        else if constexpr ($..c8)
+                            $a8;
+                        else if constexpr ($..c9)
+                            $a9;
+                        else
+                            static_assert($..s);
+                    } => {
+                        if constexpr ($..c1) {
+                            $a1;
+                        } else if constexpr ($..c2) {
+                            $a2;
+                        } else if constexpr ($..c3) {
+                            $a3;
+                        } else if constexpr ($..c4) {
+                            $a4;
+                        } else if constexpr ($..c5) {
+                            $a5;
+                        } else if constexpr ($..c6) {
+                            $a6;
+                        } else if constexpr ($..c7) {
+                            $a7;
+                        } else if constexpr ($..c8) {
+                            $a8;
+                        } else if constexpr ($..c9) {
+                            $a9;
+                        } else {
+                            static_assert($..s);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Remove `else` after a branch that always returns, throws, or jumps, and add the missing braces there. The code after the branch runs for the same inputs as before." {
+    file "include/argparse/argparse.hpp" {
+        step "Flatten the number parsers. Each input gives the same value or the same exception as before." {
+            step "The base-16 `parse_number` still throws `pattern not found` when the text has no `0x` or `0X` prefix. The `throw` now follows the `if`." {
+                replace {
+                    if ($..c; ok)
+                        return $a;
+                    else
+                        throw $b;
+                } => {
+                    if ($..c; ok) {
+                        return $a;
+                    }
+                    throw $b;
+                }
+            }
+            step "`consume_hex_prefix` returns the unchanged text after the `if` when there is no `0x` or `0X` prefix." {
+                in fn consume_hex_prefix {
+                    replace {
+                        if ($..c) {
+                            $..a;
+                        } else {
+                            $..b;
+                        }
+                    } => {
+                        if ($..c) {
+                            $..a;
+                        }
+                        $..b;
+                    }
+                }
+            }
+            step "`do_from_chars` tests the two error codes in separate `if` statements. A partial match still throws, now after the inner `if`." {
+                in fn do_from_chars {
+                    replace {
+                        if ($..c) {
+                            if (ptr == last)
+                                return x;
+                            else
+                                throw $t;
+                        } else if ($..d) {
+                            $..b;
+                        } else if ($..e) {
+                            $..f;
+                        } else {
+                            return x; // unreachable
+                        }
+                    } => {
+                        if ($..c) {
+                            if (ptr == last) {
+                                return x;
+                            }
+                            throw $t;
+                        }
+                        if ($..d) {
+                            $..b;
+                        }
+                        if ($..e) {
+                            $..f;
+                        }
+                        return x; // unreachable
+                    }
+                }
+            }
+            step "`do_strtod` declares `x` before the `if`, because the last `return` is now outside the `if`. The conversion still runs before the test of `errno`." {
+                in fn do_strtod {
+                    replace {
+                        if ($i $c) {
+                            if (ptr == last)
+                                return x;
+                            else
+                                throw $t;
+                        } else if ($..d) {
+                            $..b;
+                        } else {
+                            return x; // unreachable
+                        }
+                    } => {
+                        $i
+                        if ($c) {
+                            if (ptr == last) {
+                                return x;
+                            }
+                            throw $t;
+                        }
+                        if ($..d) {
+                            $..b;
+                        }
+                        return x; // unreachable
+                    }
+                }
+            }
+            step "The prefix-detecting `parse_number` declares `ok` and `rest` before the `if`, so the later branches can still use `rest`. It still selects base 16 for `0x`, base 8 for a leading `0`, and base 10 otherwise." {
+                replace {
+                    if ($init ok)
+                        return $a;
+                    else if ($..c)
+                        return $b;
+                    else
+                        return $d;
+                } => {
+                    $init
+                    if (ok) {
+                        return $a;
+                    }
+                    if ($..c) {
+                        return $b;
+                    }
+                    return $d;
+                }
+            }
+        }
+        step "Flatten `consume` and `validate` in `Argument`." {
+            step "`consume` still returns `start` for too few values when a default exists. Otherwise it still throws `Too few arguments`." {
+                in fn consume {
+                    replace {
+                        if ($..c) {
+                            $..a;
+                        } else if ($..d) {
+                            $..b;
+                        } else if ($..e) {
+                            $..f;
+                        } else {
+                            $..g;
+                        }
+                    } => {
+                        if ($..c) {
+                            $..a;
+                        }
+                        if ($..d) {
+                            $..b;
+                        }
+                        if ($..e) {
+                            $..f;
+                        }
+                        $..g;
+                    }
+                }
+            }
+            step "In `validate`, the two checks for required optional arguments follow the count check directly. The check for positional arguments becomes an `else if`. The first message keeps its text and only gets a different line break." {
+                in fn validate {
+                    replace {
+                        stream << $u << ": expected " << *expected << " argument(s). "
+                               << $n << " provided.";
+                    } => {
+                        stream << $u << ": expected " << *expected
+                               << " argument(s). " << $n << " provided.";
+                    }
+                    replace {
+                        if ($o) {
+                            $..a
+                        } else {
+                            if ($..c) {
+                                $..b;
+                            }
+                        }
+                    } => {
+                        if ($o) {
+                            $..a
+                        } else if ($..c) {
+                            $..b;
+                        }
+                    }
+                    replace {
+                        if ($..c) {
+                            $..a
+                            throw $t;
+                        } else {
+                            $..b
+                        }
+                    } => {
+                        if ($..c) {
+                            $..a
+                            throw $t;
+                        }
+                        $..b
+                    }
+                }
+            }
+        }
+        step "Flatten the small helpers and the literal scanner of `Argument`." {
+            step "`maybe_nargs`, `lookahead`, and `is_positional` return their second result after the `if`." {
+                in class Argument {
+                    rewrite {
+                        if ($..c)
+                            return $a;
+                        else
+                            return $b;
+                    } => {
+                        if ($..c) {
+                            return $a;
+                        }
+                        return $b;
+                    }
+                }
+            }
+            step "In `is_decimal_literal`, the `goto` or `return false` of the other case follows the `if`." {
+                in fn is_decimal_literal {
+                    rewrite {
+                        if ($..c)
+                            return true;
+                        else
+                            goto $l;
+                    } => {
+                        if ($..c) {
+                            return true;
+                        }
+                        goto $l;
+                    }
+                    rewrite {
+                        if ($..c) {
+                            $..a;
+                        } else {
+                            return false;
+                        }
+                    } => {
+                        if ($..c) {
+                            $..a;
+                        }
+                        return false;
+                    }
+                }
+            }
+        }
+        step "In `Argument::present`, the last `return` is no longer the `else` of the `if constexpr`. For a container type `T`, the compiler now also instantiates `std::any_cast<T>(m_values.front())`. That statement is unreachable for containers, so the result stays the same." {
+            in fn present in class Argument {
+                replace {
+                    if ($..c)
+                        return $a;
+                    else if constexpr ($..d)
+                        return $b;
+                    else
+                        return $e;
+                } => {
+                    if ($..c) {
+                        return $a;
+                    }
+                    if constexpr ($..d) {
+                        return $b;
+                    }
+                    return $e;
+                }
+            }
+        }
+    }
+}
+
+step "Return `default_arguments` from its `operator&`, not `bool`. Code outside the library that uses the result as a condition or a `bool` no longer compiles." {
+    file "include/argparse/argparse.hpp" {
+        step "The operator casts both operands to the underlying type and casts the result back to the enum." {
+            replace { bool operator&(…) } => { default_arguments operator&(…) }
+            replace { static_cast<unsigned int>(a) & static_cast<unsigned int>(b) } => {
+                static_cast<default_arguments>(
+                    static_cast<std::underlying_type<default_arguments>::type>(a) &
+                    static_cast<std::underlying_type<default_arguments>::type>(b))
+            }
+        }
+        step "The `ArgumentParser` constructor compares the masked value with the flag. It adds `--help` and `--version` for the same values as before." {
+            rewrite { $a & default_arguments::$f } => { ($a & default_arguments::$f) == default_arguments::$f }
+        }
+    }
+}
+
+step "Pass the argument names to the `Argument` constructors in a `std::array`, not in a C array. `add_argument` accepts the same calls with one or more names." {
+    file "include/argparse/argparse.hpp" {
+        step "The private constructor takes the array and names its unused index sequence `unused`. The public constructor takes the array and passes it on." {
+            replace { (std::string_view(&&a)[N], $sequence) } => {
+                (std::array<std::string_view, N> &&a,
+                 $sequence unused)
+            }
+            rewrite { std::string_view(&&a)[N] } => { std::array<std::string_view, N> &&a }
+        }
+        step "`add_argument` builds a `std::array` with one element for each name. The header now includes `<array>` for this type. A call of `add_argument` without names now also compiles." {
+            add { #include <array> }
+            replace { std::string_view[$count] } => { std::array<std::string_view, $count> }
+        }
+    }
+}
+
+step "Replace the literal number bases with the new constants `radix_8`, `radix_10`, and `radix_16` in `details`. The values stay the same." {
+    file "include/argparse/argparse.hpp" {
+        step "Add the three constants." {
+            add {
+                constexpr int radix_8 = 8;
+                constexpr int radix_10 = 10;
+                constexpr int radix_16 = 16;
+            }
+        }
+        step "Use them in the base-16 specialization of `parse_number` and in the calls of `do_from_chars`." {
+            replace { struct parse_number<T, 16> } => { struct parse_number<T, radix_16> }
+            rewrite { do_from_chars<T, 16> } => { do_from_chars<T, radix_16> }
+            replace { do_from_chars<T, 8> } => { do_from_chars<T, radix_8> }
+            replace { do_from_chars<T, 10> } => { do_from_chars<T, radix_10> }
+        }
+        step "Use them in `scan`: base 10 for `d` and `u`, base 8 for `o`, and base 16 for `x` and `X`." {
+            rewrite { details::parse_number<T, 10> } => { details::parse_number<T, details::radix_10> }
+            replace { details::parse_number<T, 8> } => { details::parse_number<T, details::radix_8> }
+            replace { details::parse_number<T, 16> } => { details::parse_number<T, details::radix_16> }
+        }
+    }
+}
+
+step "Correct or silence the remaining findings of the stricter checks. Parse results and help output stay the same." {
+    file "include/argparse/argparse.hpp" {
+        step "Give names to the unnamed parameters. The unused ones are now called `unused`." {
+            step "This covers the index sequence of `apply_plus_one_impl` and the lambdas of the `--help` and `--version` actions." {
+                in fn apply_plus_one_impl {
+                    replace {
+                        (F &&f, $t, $x,
+                         $sequence)
+                    } => {
+                        (F &&f, $t, $x,
+                         $sequence unused)
+                    }
+                }
+                rewrite {
+                    [&](const auto &) {
+                        $..b;
+                    }
+                } => {
+                    [&](const auto &unused) {
+                        $..b;
+                    }
+                }
+            }
+            step "The friend declaration of the parser's stream operator names `stream` and `parser`." {
+                replace { (std::ostream &, ArgumentParser const &) } => { (std::ostream &stream, const ArgumentParser &parser) }
+            }
+        }
+        step "Use clearer standard forms for the same tests." {
+            step "Take `npos` from `std::string`, not from the object `s`." {
+                rewrite { s.npos } => { std::string::npos }
+            }
+            step "`validate` calls `empty()` on the values, not `size() == 0`." {
+                replace { $v.size() == 0 } => { $v.empty() }
+            }
+        }
+        step "Write `const auto &` in the loops of `add_parents` and `index_argument`. The elements were already const there." {
+            in fn add_parents {
+                rewrite {
+                    for (auto &$v : $r) {
+                        $..b;
+                    }
+                } => {
+                    for (const auto &$v : $r) {
+                        $..b;
+                    }
+                }
+            }
+            in fn index_argument { replace { auto & } => { const auto & } }
+        }
+        step "Declare the destructor of `ArgumentParser` as defaulted. The class already declares its copy and move functions, so they stay available." {
+            replace {
+                ArgumentParser &operator=(const ArgumentParser &other) {
+                    $..b;
+                }
+            } => {
+                ~ArgumentParser() = default;
+
+                ArgumentParser &operator=(const ArgumentParser &other) {
+                    $..b;
+                }
+            }
+        }
+        step "Suppress two findings with `NOLINTNEXTLINE` comments. One is the `auto` iterator in `is_decimal_literal`, and the other is the `argv` C array of `parse_args`." {
+            add comment "// NOLINTNEXTLINE(readability-qualified-auto)" before { auto it = std::find_if_not(…); }
+            replace {
+                void parse_args(int argc, $..p) {
+                    $..b;
+                }
+            } => {
+                // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays)
+                void parse_args(int argc, $..p) {
+                    $..b;
+                }
+            }
+        }
+    }
+}
+
+step "Move line breaks in `get_arguments_length`, in the first loop of `add_parents`, and in the head of `ArgumentParser::get`. The three functions behave as before." {
+    file "include/argparse/argparse.hpp" {
+        replace {
+            template <typename T = std::string>
+            T get(std::string_view $n) const {
+                $..b;
+            }
+        } => {
+            template <typename T = std::string> T get(std::string_view $n) const {
+                $..b;
+            }
+        }
+        replace {
+            auto it =
+                $l.insert($e, $v);
+        } => {
+            auto it = $l.insert($e,
+                                $v);
+        } where $l == { mPositionalArguments }
+        replace {
+            std::accumulate($a, $b, std::size_t(0),
+                            $f)
+        } => {
+            std::accumulate($a, $b,
+                            std::size_t(0), $f)
+        }
+    }
+}
+
+step "Remove the constant `is_representable_v` from `details`. Nothing in the header used it." {
+    file "include/argparse/argparse.hpp" {
+        remove { template <typename T> static constexpr bool is_representable_v = …; }
+    }
+}

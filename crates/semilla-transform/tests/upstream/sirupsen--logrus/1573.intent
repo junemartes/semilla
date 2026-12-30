@@ -1,0 +1,24 @@
+step "Debug and trace get different dimmed colors in colored TextFormatter output. Before, both levels were white. The color applies to the level label and to the field keys." {
+    step "`colorize` now gives trace its own case with dim white. Debug gets dim cyan, a dimmed form of the cyan that info uses." {
+        file "level.go" {
+            in fn colorize {
+                replace { case DebugLevel, TraceLevel: color = ansiWhite }
+                    => { case TraceLevel: color = ansiDimWhite
+                         case DebugLevel: color = ansiDimCyan }
+            }
+        }
+    }
+    step "The two new escape codes add the dim attribute to cyan and white. The plain white constant is removed, because trace and debug no longer use it." {
+        file "level.go" {
+            add { ansiDimCyan = "\x1b[2;36m" }
+            replace { ansiWhite = "\x1b[37m" } => { ansiDimWhite = "\x1b[2;37m" }
+            comment "// white (light gray)" => "// dim white (light gray)"
+        }
+    }
+}
+
+step "The changelog announces the new debug and trace colors under the changes of 1.10.0." {
+    file "CHANGELOG.md" changed {
+        insert "  * TextFormatter now uses distinct dimmed colors for debug and trace output.\n" before "  * TextFormatter now automatically enables"
+    }
+}

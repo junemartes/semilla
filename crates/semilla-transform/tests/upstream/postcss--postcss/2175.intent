@@ -1,0 +1,35 @@
+step "Call the builder once for each buffered chunk when HTML escaping changes the CSS, so custom syntaxes again see which text belongs to which node. Before, all buffered text went out in one call, with the outer node and type `start`." {
+    file "lib/stringify.js" {
+        step "The new `cutEscaped` cuts the escaped text at the original chunk boundaries. It counts each replaced `<` as the four characters `\\3c `, so an escape stays in the chunk that held its `<`." {
+            add fn cutEscaped
+        }
+        step "Each piece now goes to the builder with the node and type of its chunk. The source map can thus map each piece at its own node. The comment about mapping only the node start goes away." {
+            in fn escapeHTML {
+                replace {
+                    // Escaping happens only on a hack attempt, source map is not important.
+                    // Map only the node start: the end mapping expects the node’s last
+                    // char at the end of the string, which is wrong for Root raws.after.
+                    builder(escaped, node, 'start')
+                } => {
+                    let parts = cutEscaped(chunks, css, escaped)
+                    for (let i = 0; i < chunks.length; i += 3) {
+                        builder(parts[i / 3], chunks[i + 1], chunks[i + 2])
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Remove the `node` parameter of `escapeHTML`, because only the removed single builder call used it." {
+    file "lib/stringify.js" {
+        in class SafeStringifier { replace { escapeHTML(node, print) { $..b } } => { escapeHTML(print) { $..b } } }
+        rewrite { $s.escapeHTML(node, $print) } => { $s.escapeHTML($print) }
+    }
+}
+
+step "A new test stringifies a root with `</style>` in a selector. It checks the text, node type and type label of all seven builder calls. It also checks that the joined chunks equal `root.toString()`." {
+    file "test/stringifier.test.js" {
+        add { test('calls the builder with every node when escaping', …) }
+    }
+}

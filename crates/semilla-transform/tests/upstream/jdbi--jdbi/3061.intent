@@ -1,0 +1,26 @@
+step "In both modules, testSomethingByArrayWithNonEmptyArray now tests the array parameter. It attached SomethingByVarargs before. It now attaches SomethingByArray and passes a SomethingKey[] with keys 1 and 2. The expected rows stay the same." {
+    file "freemarker/src/test/java/org/jdbi/v3/freemarker/BindBeanListTest.java", "stringtemplate4/src/test/java/org/jdbi/v3/sqlobject/BindBeanListTest.java" {
+        in fn testSomethingByArrayWithNonEmptyArray {
+            rewrite { SomethingByVarargs } => { SomethingByArray }
+            rewrite { final List<Something> out = s.get(new SomethingKey(1, "1"), new SomethingKey(2, "2")); } => { final SomethingKey[] keys = {new SomethingKey(1, "1"), new SomethingKey(2, "2")}; final List<Something> out = s.get(keys); }
+        }
+    }
+}
+
+step "testSomethingByIterator now runs in both modules. It had no @Test annotation before." {
+    file "freemarker/src/test/java/org/jdbi/v3/freemarker/BindBeanListTest.java", "stringtemplate4/src/test/java/org/jdbi/v3/sqlobject/BindBeanListTest.java" {
+        in fn testSomethingByIterator { add { @Test } }
+    }
+}
+
+step "The FreeMarker queries of SomethingByArray and SomethingByIterator now use ${keys}. They used the StringTemplate form <keys> before. The non-empty array test and the iterator test now run these queries. According to the pull request, H2 rejects the SQL with <keys>." {
+    file "freemarker/src/test/java/org/jdbi/v3/freemarker/BindBeanListTest.java" {
+        text "(<keys>)" => "(${keys})"
+    }
+}
+
+step "The FreeMarker query of SomethingByArrayHandleThrow now uses ${ids} instead of <ids>. Its two tests pass null or an empty array and expect IllegalArgumentException. So they do not test the corrected query with values." {
+    file "freemarker/src/test/java/org/jdbi/v3/freemarker/BindListTest.java" {
+        text "(<ids>)" => "(${ids})"
+    }
+}

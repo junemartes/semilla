@@ -1,0 +1,38 @@
+step "Each public `DiffBuilder.append` overload now throws `NullPointerException` with message `fieldName` for a null field name. It checks first, so equal values or an equal left and right object no longer skip the check. Before, these cases returned the builder without an error." {
+    file "src/main/java/org/apache/commons/lang3/builder/DiffBuilder.java" {
+        step "The primitive, primitive array, `Object` and `Object[]` overloads check the name before they compare anything. Before, they rejected a null name only when they recorded a difference." {
+            rewrite { public DiffBuilder<T> append(final String fieldName, final $t lhs, final $u rhs) { $..body } } => {
+                public DiffBuilder<T> append(final String fieldName, final $t lhs, final $u rhs) {
+                    Objects.requireNonNull(fieldName, "fieldName");
+                    $..body
+                }
+            }
+        }
+        step "The `DiffResult` overload now checks `fieldName` before `diffResult`, so two null arguments now report `fieldName` instead of `diffResult`. Before, a null name gave fields such as `null.child` for a non-empty result. An empty result or equal objects raised no error." {
+            add { Objects.requireNonNull(fieldName, "fieldName"); } before { Objects.requireNonNull(diffResult, "diffResult"); }
+        }
+    }
+}
+
+step "New tests check that a null field name throws `NullPointerException`, also where there is no difference to record." {
+    file "src/test/java/org/apache/commons/lang3/builder/DiffBuilderTest.java" {
+        step "For a non-empty nested result, the test also checks that the builder records no difference." {
+            add fn testDiffResultRejectsNullFieldName
+        }
+        step "This test passes an empty nested result." {
+            add fn testDiffResultRejectsNullFieldNameWhenEmpty
+        }
+        step "This test passes equal arrays to the `boolean`, `byte`, `char`, `double`, `float`, `int`, `long`, `short` and `Object[]` array overloads." {
+            add fn testNullFieldNameWithEqualArrayValues
+        }
+        step "Here the builder's left and right objects are equal, but the appended `boolean` values differ." {
+            add fn testNullFieldNameWithEqualObjects
+        }
+        step "This test passes equal values to the eight primitive overloads." {
+            add fn testNullFieldNameWithEqualPrimitiveValues
+        }
+        step "This test passes equal strings, two nulls and different strings as `Object` values. For both string cases, it also checks that the message is `fieldName`." {
+            add fn testNullFieldNameWithObjectValues
+        }
+    }
+}

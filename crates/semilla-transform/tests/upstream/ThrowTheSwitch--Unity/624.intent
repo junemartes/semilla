@@ -1,0 +1,7 @@
+step "Replace the tab before the assignment in `UnitySetTestFile` with four spaces. This is a formatting change only, and the function behaves as before. It removes the only tab character in `src/unity.c`." {
+    file "src/unity.c" {
+        in fn UnitySetTestFile {
+            replace { Unity.TestFile = filename; } => { Unity.TestFile = filename; }
+        }
+    }
+}

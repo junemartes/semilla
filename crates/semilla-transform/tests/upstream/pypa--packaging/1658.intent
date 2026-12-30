@@ -1,0 +1,30 @@
+step "`Requirement.__eq__` now compares raw names and raw extras first, and normalizes only when they differ. The goal is to skip redundant normalization. The equality result stays the same, and `__hash__` does not change." {
+    file "src/packaging/requirements.py" {
+        in fn __eq__ in class Requirement {
+            step "Equal name strings now pass without a `canonicalize_name` call. Different strings still compare by their normalized forms, so `Foo` equals `foo`." {
+                wrap { canonicalize_name(self.name) == canonicalize_name(other.name) } => { (self.name == other.name or …) }
+            }
+            step "Equal raw extras sets now pass without normalization. Otherwise, both sets are normalized and compared, as PEP 685 requires. Before, each comparison normalized all extras first, also when the names differed." {
+                remove { self_extras = frozenset(…) }
+                remove { other_extras = frozenset(…) }
+                replace { self_extras == other_extras } => {
+                    (
+                        self.extras == other.extras
+                        or {canonicalize_name(e) for e in self.extras}
+                        == {canonicalize_name(e) for e in other.extras}
+                    )
+                }
+            }
+            step "A new comment replaces the old PEP 685 one. It notes that `all-blue` and `ALL_BLUE` count as one extra, also inside one requirement." {
+                add comment "# Under PEP 685, \"all-blue\" and \"ALL_BLUE\" count as one extra\n# even when both appear in the same requirement." before { return (…) }
+            }
+        }
+    }
+}
+step "A new equivalence case compares `fishtank[all-blue,ALL_BLUE]` with `FishTank[all.blue]`. The test expects equal objects, equal hashes and different strings. It covers two spellings of one extra in a single requirement, together with a name that differs in case." {
+    file "tests/test_requirements.py" {
+        in const EQUIVALENT_DEPENDENCIES {
+            add { ("fishtank[all-blue,ALL_BLUE]", "FishTank[all.blue]") }
+        }
+    }
+}

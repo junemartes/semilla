@@ -1,0 +1,124 @@
+step "`baseUnset` now blocks more paths that can reach built-in constructors and prototypes. It serves `_.unset`, `_.omit` and `_.pullAt`. The change is the same in the AMD module and in the `main.js` bundle." {
+    file "_baseUnset.js", "main.js" {
+        in fn baseUnset {
+            step "`baseUnset` converts each path segment with `toKey` before the checks. Before, it skipped the checks for a segment that was not a string. Now an array segment such as `['__proto__']` is checked as its string form." {
+                rewrite { var key = path[index];
+                    // skip non-string keys (e.g., Symbols, numbers)
+                    if (typeof key !== 'string') { continue; } } => { var key = toKey(path[index]); }
+            }
+            step "`baseUnset` now returns `false` for `constructor` or `prototype` at any position except the last. This also applies to own properties with these names. Before, it blocked only `constructor` followed by `prototype`." {
+                rewrite {
+                    // Block "constructor.prototype" chains
+                    if (key === 'constructor' && (index + 1) < length && typeof path[index + 1] === 'string' && path[index + 1] === 'prototype') {
+                        // Allow ONLY when the path starts at a primitive root, e.g., _.unset(0, 'constructor.prototype.a')
+                        if (isRootPrimitive && index === 0) { continue; }
+                        return false;
+                    }
+                } => {
+                    // Block constructor/prototype as non-terminal traversal keys to prevent
+                    // escaping the object graph into built-in constructors and prototypes.
+                    if ((key === 'constructor' || key === 'prototype') && index < length - 1) {
+                        return false;
+                    }
+                }
+            }
+            step "The exception for a path that starts at a primitive is gone. `_.unset(0, 'constructor.prototype.a')` is now refused." {
+                rewrite { var isRootPrimitive = object == null || (typeof object !== 'object' && typeof object !== 'function'); } => { }
+            }
+            step "The comment now links three security advisories instead of one." {
+                comment "Prevent prototype pollution" => "// Prevent prototype pollution:\n// https://github.com/lodash/lodash/security/advisories/GHSA-xxjr-mmjv-4gpg\n// https://github.com/lodash/lodash/security/advisories/GHSA-f23m-r3pf-42rh\n// https://github.com/lodash/lodash/security/advisories/GHSA-w36w-cm3g-pc62"
+            }
+        }
+    }
+}
+
+step "`_.template` now checks each key of `imports` for forbidden characters. The reason is that the keys become parameter names of the `Function` constructor." {
+    step "The new error text is `Invalid `imports` option passed into `_.template``." {
+        file "template.js" {
+            replace { var INVALID_TEMPL_VAR_ERROR_TEXT = $a; } => { var INVALID_TEMPL_VAR_ERROR_TEXT = $a, INVALID_TEMPL_IMPORTS_ERROR_TEXT = 'Invalid `imports` option passed into `_.template`'; }
+        }
+        file "main.js" {
+            replace { var CORE_ERROR_TEXT = $a, FUNC_ERROR_TEXT = $b, INVALID_TEMPL_VAR_ERROR_TEXT = $c; } => { var CORE_ERROR_TEXT = $a, FUNC_ERROR_TEXT = $b, INVALID_TEMPL_VAR_ERROR_TEXT = $c, INVALID_TEMPL_IMPORTS_ERROR_TEXT = 'Invalid `imports` option passed into `_.template`'; }
+        }
+    }
+    step "A key with one of `()=,{}[]/` or whitespace now makes `_.template` throw. Bug: the AMD module `template.js` calls `arrayEach` but does not import it. Even with the `assignWith` bug fixed, that call would throw a `ReferenceError` there." {
+        file "template.js" {
+            in fn template {
+                add { arrayEach(importsKeys, …); } after { var imports = …; }
+            }
+        }
+        file "main.js" {
+            in fn template {
+                add { arrayEach(importsKeys, …); } after { var imports = …; }
+            }
+        }
+    }
+}
+
+step "`_.template` now merges `options` and `imports` with `assignWith` instead of `assignInWith`. It therefore copies only own properties of the sources, and no inherited ones. The diff does not state the reason." {
+    step "Both calls in `_.template` now use `assignWith`. Bug: `template.js` does not import `assignWith`. Its first call therefore throws a `ReferenceError` in the AMD module, unless a global `assignWith` exists." {
+        file "template.js", "main.js" {
+            in fn template {
+                rewrite { assignInWith } => { assignWith }
+            }
+        }
+    }
+    step "The AMD module removes the `./assignInWith` dependency and adds no `./assignWith` dependency. The `main.js` bundle defines `assignWith` itself." {
+        file "template.js" {
+            remove { './assignInWith' }
+            remove { assignInWith }
+        }
+    }
+}
+
+step "`_.fromPairs` now writes each pair with `baseAssignValue` instead of a plain assignment. A `__proto__` key is meant to become an own property and not change the prototype of the result." {
+    step "Bug: the AMD module `fromPairs.js` does not import `baseAssignValue`, and its dependency list stays empty. There, `_.fromPairs` with at least one pair throws a `ReferenceError`, unless such a global exists. The `main.js` bundle defines the function." {
+        file "fromPairs.js", "main.js" {
+            in fn fromPairs {
+                rewrite { result[pair[0]] = pair[1]; } => { baseAssignValue(result, pair[0], pair[1]); }
+            }
+        }
+    }
+}
+
+step "The documentation now warns that `_.template` is insecure and will be removed in v5. It links the threat model." {
+    step "The comment of `_.template` says that it should not be used. It tells the reader to avoid untrusted input." {
+        file "template.js" { doc fn template }
+        file "main.js" { doc fn template }
+    }
+    step "The comment of `_.templateSettings` gets a shorter warning with the same link." {
+        file "templateSettings.js" {
+            text "use alternative delimiters." => "use alternative delimiters.\n   *\n   * **Security:** See\n   * [threat model](https://github.com/lodash/lodash/blob/main/threat-model.md)\n   * — `_.template` is insecure and will be removed in v5."
+        }
+        file "main.js" {
+            text "use alternative delimiters." => "use alternative delimiters.\n     *\n     * **Security:** See\n     * [threat model](https://github.com/lodash/lodash/blob/main/threat-model.md)\n     * — `_.template` is insecure and will be removed in v5."
+        }
+    }
+}
+
+step "The documentation of `_.random` now says that the bounds are swapped when `lower` is greater than `upper`. It adds examples for `_.random(5, 0)` and `_.random(-5)`. The code of `_.random` does not change." {
+    file "random.js" { doc fn random }
+    file "main.js" { doc fn random }
+}
+
+step "The documentation of `_.compact` now also lists `-0` and `0n` as falsy values. It corrects one `falsey` to `falsy`." {
+    file "compact.js", "main.js" {
+        text "`0`, `\"\"`" => "`0`, `-0`, `0n`, `\"\"`"
+        text "are falsey" => "are falsy"
+    }
+}
+
+step "`_baseOrderBy.js` gets a missing semicolon after a returned function. The behavior stays the same." {
+    file "_baseOrderBy.js" {
+        replace { return function(value) { $..b } } => { return function(value) { $..b }; }
+    }
+}
+
+step "`trim.js` and `trimEnd.js` list their dependencies in a new order. The parameters move in the same way, so each name still gets the same module." {
+    file "trim.js" {
+        replace { define(['./_baseTrim', './_baseToString', $..a], function(baseTrim, baseToString, $..b) { $..c }) } => { define(['./_baseToString', './_baseTrim', $..a], function(baseToString, baseTrim, $..b) { $..c }) }
+    }
+    file "trimEnd.js" {
+        replace { define([$..a, './_trimmedEndIndex', './toString'], function($..b, trimmedEndIndex, toString) { $..c }) } => { define([$..a, './toString', './_trimmedEndIndex'], function($..b, toString, trimmedEndIndex) { $..c }) }
+    }
+}

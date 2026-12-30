@@ -1,0 +1,24 @@
+step "The three oneof helpers for size, pack, and pack-to-buffer now take the case number by value, not a pointer to it. The pull request says this is more readable and more consistent with the surrounding code. The encoded output and sizes stay the same." {
+    file "protobuf-c/protobuf-c.c" {
+        step "Each helper now declares `oneof_case` as a `uint32_t` and compares it without a dereference." {
+            rewrite { const uint32_t *oneof_case } => { uint32_t oneof_case }
+            in fn oneof_field_get_packed_size { rewrite { *oneof_case } => { oneof_case } }
+            in fn oneof_field_pack { rewrite { *oneof_case } => { oneof_case } }
+            in fn oneof_field_pack_to_buffer { rewrite { *oneof_case } => { oneof_case } }
+        }
+        step "Each caller now reads the `uint32_t` through `qmember` and passes that value. It does this only for fields with the oneof flag, as before." {
+            replace { oneof_field_get_packed_size($f, qmember, $m) } => { oneof_field_get_packed_size($f, *(const uint32_t *) qmember, $m) }
+            replace { oneof_field_pack($f, qmember, $m, $o) } => { oneof_field_pack($f, *(const uint32_t *) qmember, $m, $o) }
+            replace { oneof_field_pack_to_buffer($f, qmember, $m, $b) } => { oneof_field_pack_to_buffer($f, *(const uint32_t *) qmember, $m, $b) }
+        }
+        step "The parameter comments of the three helpers now describe an enum value instead of a pointer." {
+            text "A pointer to the case enum" => "Enum value"
+        }
+    }
+}
+
+step "Each of the three oneof helpers now returns 0 first when the case number differs from `field->id`. The check for a NULL or default message or string moves out of the `if` block, with the same behavior." {
+    file "protobuf-c/protobuf-c.c" {
+        rewrite { if ($c == field->id) { $..body } else { return 0; } } => { if ($c != field->id) { return 0; } $..body }
+    }
+}

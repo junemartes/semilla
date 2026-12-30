@@ -1,0 +1,7 @@
+step "`llhttp_reset` now keeps all bits of the 16-bit `lenient_flags` field. Before, it saved the value in a `uint8_t`, so a reset cleared bits 8 and higher. This lost `LENIENT_OPTIONAL_CR_BEFORE_LF` and `LENIENT_SPACES_AFTER_CHUNK_SIZE`." {
+    file "src/native/api.c" {
+        in fn llhttp_reset {
+            replace { uint8_t lenient_flags = parser->lenient_flags; } => { uint16_t lenient_flags = parser->lenient_flags; }
+        }
+    }
+}

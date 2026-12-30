@@ -1,0 +1,23 @@
+step "A new lenient mode lets CookieDecoder skip a cookie named HTTPOnly. Before, such a name where decode expected a new cookie made it throw IllegalArgumentException for a reserved name. The default mode stays strict." {
+    file "src/main/java/org/jboss/netty/handler/codec/http/CookieDecoder.java" {
+        step "A final field stores the mode. The new public constructor CookieDecoder(boolean lenient) sets it." {
+            in class CookieDecoder {
+                add { private final boolean lenient; }
+                add { public CookieDecoder(boolean lenient) { … } }
+            }
+        }
+        step "The no-argument constructor now passes false to the new constructor, so its callers keep strict parsing. Its Javadoc now says this." {
+            in class CookieDecoder {
+                replace { super(); } => { this(false); }
+                text "Creates a new decoder." => "Creates a new decoder with strict parsing."
+            }
+        }
+        step "In lenient mode, decode skips a name that equals HTTPOnly, ignoring case, and also drops its value. The skip applies only where decode expects a new cookie, such as the first name in the header. After a cookie, HTTPOnly still sets the httpOnly flag of that cookie." {
+            step "An attribute that directly follows a skipped name is read as a new cookie name. A reserved name such as Secure or Path then still throws. A name with a space after it, as in `HTTPOnly ;`, is not skipped and still throws." {
+                in fn decode {
+                    add { if (lenient && …) { continue; } } after { String name = names.get(i); }
+                }
+            }
+        }
+    }
+}

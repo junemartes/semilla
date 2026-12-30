@@ -1,0 +1,25 @@
+step "Protocol-relative detection now treats a backslash like a slash at the start of the input. This changes `hasProtocol` with `acceptProtocolRelative` set, and also `parseURL`, which calls it that way." {
+    step "The input can now start with any two of `/` and `\\`, so `/\\host` and `\\\\host` match. The host must not start with a backslash, so `//\\host` no longer matches." {
+        file "src/utils.ts" {
+            replace { const PROTOCOL_RELATIVE_REGEX = /^\/\/[^/]+/; } => { const PROTOCOL_RELATIVE_REGEX = /^[/\\]{2}[^/\\]+/; }
+        }
+    }
+    step "`parseURL` now reads `/\\host/a` as host `host` and path `/a`, not as a path. `stringifyParsedURL` then drops that host, as for `//host/a`, because the protocol is empty. `parseURL` now keeps `//\\host` as a path, where it gave path `/host` before. The new test expects `true` for `/\\localhost//` only when `acceptProtocolRelative` is set." {
+        file "test/utilities.test.ts" {
+            add { { input: "/\\localhost//", out: [true, false] } }
+        }
+    }
+}
+
+step "The protocol pattern now also takes two backslashes, or a mixed pair, after the colon as part of the protocol." {
+    step "`withProtocol` removes this match, so `https:\\/foo.com` with `http://` now gives `http://foo.com`. Before, the result kept the `\\/`. `withHttp`, `withHttps` and `withoutProtocol` call `withProtocol`, so they change in the same way." {
+        file "src/utils.ts" {
+            replace { const PROTOCOL_REGEX = /^\w{2,}:(\/\/)?/; } => { const PROTOCOL_REGEX = /^\w{2,}:([/\\]{2})?/; }
+        }
+    }
+    step "The new test expects `hasProtocol` to accept `https:\\/foo.com`. The old pattern already accepted it, because the slash group is optional. No added test checks `withProtocol`." {
+        file "test/utilities.test.ts" {
+            add { { input: "https:\\/foo.com", out: [true, true] } }
+        }
+    }
+}

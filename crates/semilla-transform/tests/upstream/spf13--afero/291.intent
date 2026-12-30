@@ -1,0 +1,40 @@
+step "Add two adapters between afero and the standard `io/fs` package. `IOFS` lets code for `io/fs.FS` read from an `afero.Fs`. `FromIOFS` lets afero code read from an `io/fs.FS`. The build constraint `go1.16` keeps the new file out of builds with older Go versions." {
+    step "`IOFS.Open` and `IOFS.ReadFile` refuse an invalid path with `fs.ErrInvalid`, but `ReadDir`, `Stat`, and `Sub` do not check the path. Most methods of `FromIOFS` that change data return a `*fs.PathError` with `fs.ErrPermission`. `OpenFile` ignores its flags instead. Thus it opens an existing file for writing without an error, and only a later write fails." {
+        // `NewIOFS(fs)` puts an `afero.Fs` into the exported struct `IOFS`.
+        // The struct embeds the `Fs`, so write methods such as `Create` and `Remove` stay callable on `IOFS`.
+        // `IOFS.Stat` comes directly from the `Fs`, so its errors are not wrapped.
+        // `IOFS.Open` wraps a file in `readDirFile` when the file does not implement `fs.ReadDirFile` itself.
+        // `IOFS.Glob` refuses a malformed pattern with an error, because `afero.Glob` does not make this check itself.
+        // `IOFS.ReadDir` returns the entries sorted by name.
+        // `IOFS.Sub` returns an `IOFS` on a `BasePathFs`. Its error is always nil, also when `dir` does not exist.
+        // `wrapError` puts an error into a `*fs.PathError`, but keeps an error that already has this type.
+        //
+        // `FromIOFS.Open` and `FromIOFS.Stat` return the errors of the `fs.FS` unchanged.
+        // The comment of `FromIOFS` says that all mutating methods fail, which is not true for `OpenFile`.
+        // `ReadAt`, `Seek`, `Readdir`, and `Readdirnames` need the matching interface on the wrapped file.
+        // Without that interface they also return `fs.ErrPermission`, although the cause is a missing feature.
+        // `Write`, `WriteAt`, and `WriteString` return the count -1, not 0, with the permission error.
+        // `Truncate` returns the permission error. `Sync` does nothing and returns nil.
+        add file "iofs.go"
+    }
+}
+
+step "Test both adapters, also only with Go 1.16 or later. `TestIOFS` runs the standard check `fstest.TestFS` on a `MemMapFs` and on an `OsFs` below a temporary directory. `TestFromIOFS` and `TestFromIOFS_File` read an `fstest.MapFS` and require the permission error from the write methods that they call. No test calls `FromIOFS.OpenFile`, `FromIOFS.MkdirAll`, `FromIOFS.RemoveAll`, or `fromIOFSFile.Sync`." {
+    // The `MkdirAll` subtest of `TestFromIOFS` calls `Mkdir`, so it does not test `MkdirAll`.
+    // `Open` and `Stat` must return `fs.ErrNotExist` for a missing name.
+    // `Readdir` and `Readdirnames` must list the root in name order, and must return the permission error for a plain file.
+    // The helper `assertPermissionError` requires a `*fs.PathError` whose `Err` is exactly `fs.ErrPermission`.
+    add file "iofs_test.go"
+}
+
+step "Travis CI also runs with Go 1.16. Of the listed numbered versions, only this one compiles the adapters and their tests. Unlike `tip`, a failure on 1.16 fails the build." {
+    file ".travis.yml" changed {
+        insert "  - \"1.16\"\n" after "  - \"1.15\"\n"
+    }
+}
+
+step "The feature list of the README names the wrapper for `io/fs.FS`. The new line replaces one of the two blank lines after the list." {
+    file "README.md" changed {
+        replace "\n" => "* Wrapper for go 1.16 filesystem abstraction `io/fs.FS`\n" after "to be afero aware\n"
+    }
+}

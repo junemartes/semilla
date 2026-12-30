@@ -1,0 +1,9 @@
+step "The package entry point `src/index.ts` now re-exports the `DateUtils` class, so `import { DateUtils } from \"typeorm\"` works. Before, the entry point did not export it, although it exported the utilities `InstanceChecker` and `TreeRepositoryUtils`. The class itself does not change." {
+    file "src/index.ts" {
+        add { export { DateUtils } from "./util/DateUtils" } after { export { TreeRepositoryUtils } from "./util/TreeRepositoryUtils" }
+    }
+}
+
+step "A new unit test checks that the entry point export is a function and is the same object as the direct module export. It also checks that `mixedDateToDateString` with `utc: true` formats 9 May 2023 UTC as `2023-05-09` through that export." {
+    add file "test/unit/util/date-utils.test.ts"
+}

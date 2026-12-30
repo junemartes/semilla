@@ -1,0 +1,27 @@
+step "On Windows, a timed connect now also waits for a failed connection, which Winsock reports in the exception set of `select`. Before, a refused connection used the full timeout and returned `WSAETIMEDOUT`. Now `select` returns on the failure, and the existing `SO_ERROR` check returns the real error, such as `WSAECONNREFUSED`. A connect with a zero timeout does not change." {
+    file "include/spdlog/details/tcp_client-windows.h" {
+        in fn connect_socket_with_timeout {
+            add { fd_set efds = wfds; } after { FD_SET(sockfd, &wfds); }
+            replace { &wfds, nullptr } => { &wfds, &efds }
+            comment "Wait until socket is writable" => "// Wait until the connection succeeds, fails, or times out."
+        }
+    }
+}
+
+step "Add Windows loopback tests for the timed connect, in a new `#else` branch for `_WIN32`." {
+    file "tests/test_tcp_client.cpp" {
+        step "The Windows branch includes the Windows TCP client header." {
+            add { #else }
+            add { #include <spdlog/details/tcp_client-windows.h> }
+        }
+        step "`socket_guard` closes each valid raw socket of a test when the test ends." {
+            add struct socket_guard
+        }
+        step "A connect to a bound socket that does not listen must return `SOCKET_ERROR` with `WSAECONNREFUSED`. The timeout is 3 seconds, and the test does not measure the elapsed time." {
+            add { TEST_CASE("tcp_client timeout reports refused Windows connections", "[tcp_sink]") { … } }
+        }
+        step "A connect to a listening socket with a 3 second timeout must return 0. This is the success control for the refusal test." {
+            add { TEST_CASE("tcp_client timeout connects to Windows listeners", "[tcp_sink]") { … } }
+        }
+    }
+}

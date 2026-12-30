@@ -1,0 +1,22 @@
+step "Add Router.Name, so a caller can write r.Name(x) instead of r.NewRoute().Name(x). It registers a new route on the router, names it through Route.Name, and returns it. As with NewRoute, the route starts with only the matchers that the router passes on. On a plain new router it therefore matches every request until the caller adds matchers." {
+    file "mux.go" {
+        add fn Name
+    }
+}
+
+step "TestNamedRoutes now covers Router.Name on a nested subrouter. It checks that the name reaches the named routes of the root router r1." {
+    file "mux_test.go" {
+        in fn TestNamedRoutes {
+            step "The test names one more route \"j\" with r3.Name." {
+                add { r3.Name("j") }
+            }
+            step "The expected count of named routes on r1 goes from 9 to 10, also in the failure message." {
+                rewrite { 9 } => { 10 }
+                text "Expected 9 named" => "Expected 10 named"
+            }
+            step "The lookup with r1.Get now asks for \"j\" instead of \"i\". The test therefore no longer looks up \"i\" by name." {
+                replace { r1.Get("i") } => { r1.Get("j") }
+            }
+        }
+    }
+}

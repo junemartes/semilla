@@ -1,0 +1,50 @@
+step "Fix #2407 in the annotation processor when several @ArgGroup elements have the same type. Before, only the last group builder of a type got the options and positionals. The other builders got none, and building a group with no arguments and no subgroups fails." {
+    file "picocli-codegen/src/main/java/picocli/codegen/annotation/processing/AbstractCommandSpecProcessor.java" {
+        step "`argGroupElementsByType` now maps each declared type to a list of group builders, not to one builder." {
+            in class Context {
+                replace { Map<DeclaredType, ArgGroupSpec.Builder> argGroupElementsByType = new LinkedHashMap<DeclaredType, ArgGroupSpec.Builder>(); } => { Map<DeclaredType, List<ArgGroupSpec.Builder>> argGroupElementsByType = new LinkedHashMap<DeclaredType, List<ArgGroupSpec.Builder>>(); }
+            }
+        }
+        step "Each @ArgGroup field, method or method parameter now appends its builder to the list for its type. Before, it overwrote the builder that was there." {
+            rewrite { context.argGroupElementsByType.put(declaredType, builder); } => {
+                List<ArgGroupSpec.Builder> existingBuilders = context.argGroupElementsByType.get(declaredType);
+                if (existingBuilders == null) {
+                    existingBuilders = new ArrayList<ArgGroupSpec.Builder>();
+                    context.argGroupElementsByType.put(declaredType, existingBuilders);
+                }
+                existingBuilders.add(builder);
+            }
+        }
+        in fn connectModel {
+            step "An option declared in a group type now goes into every group builder of that type. Each builder gets its own built `OptionSpec`. An option with no group still goes to its command." {
+                in stmt { for (Map.Entry<Element, OptionSpec.Builder> option : …) { … } } {
+                    replace { ArgGroupSpec.Builder group = $get; } => { List<ArgGroupSpec.Builder> groups = $get; }
+                    replace { group != null } => { groups != null && !groups.isEmpty() }
+                    wrap { logger.fine(…); group.addArg(option.getValue().build()); } => {
+                        for (ArgGroupSpec.Builder group : groups) {
+                            …
+                        }
+                    }
+                }
+            }
+            step "A positional parameter declared in a group type likewise goes into every group builder of that type. Each builder gets its own built `PositionalParamSpec`." {
+                in stmt { for (Map.Entry<Element, PositionalParamSpec.Builder> parameter : …) { … } } {
+                    replace { ArgGroupSpec.Builder group = $get; } => { List<ArgGroupSpec.Builder> groups = $get; }
+                    replace { group != null } => { groups != null && !groups.isEmpty() }
+                    wrap { logger.fine(…); group.addArg(parameter.getValue().build()); } => {
+                        for (ArgGroupSpec.Builder group : groups) {
+                            …
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Enable `testIssue2407`, which was marked `@Ignore`. It compiles two subcommands that each have an @ArgGroup field of type `UsernameAndPassword`. It expects the compilation to succeed." {
+    file "picocli-codegen-tests-java9plus/src/test/java/picocli/annotation/processing/tests/Issue2407Test.java" {
+        remove { @Ignore("https://github.com/remkop/picocli/issues/2407") }
+        remove { import org.junit.Ignore; }
+    }
+}

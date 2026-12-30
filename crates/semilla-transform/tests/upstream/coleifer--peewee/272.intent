@@ -1,0 +1,7 @@
+step "`Node.clone` now copies `_ordering` to the new node, as it already does for `_negated` and `_alias`. Before, a clone of a node marked with `asc()` or `desc()` lost that direction. So, on a node that is not a query, `alias()` or `~` applied after `desc()` now keeps `DESC`." {
+    file "peewee.py" {
+        in fn clone in class Node {
+            add { inst._ordering = self._ordering }
+        }
+    }
+}

@@ -1,0 +1,15 @@
+step "`prepareResponse` now removes the prepared response from the event and keeps a local reference to it. A second prepare therefore no longer appends the same `Set-Cookie` values again, for example after the `onResponse` middleware calls `toResponse`. If code used `event.res.headers` earlier, the first prepare of a `Uint8Array` body now loses the `content-length` header that h3 sets." {
+    step "A later read of `event.res` gets a new, empty object. Headers that code adds there after the first prepare can still merge into an ok `Response`. If `onResponse` returns a different `Response`, that one no longer gets the earlier headers. A `nested` or non-ok `Response` still skips the merge, but now a later prepare also loses those headers." {
+        file "src/response.ts" {
+            in fn prepareResponse {
+                add { (event as any)[kEventRes] = undefined; } after { const preparedHeaders = preparedRes?.[kEventResHeaders]; }
+            }
+        }
+    }
+}
+step "A new test registers `onResponse` with an empty hook, then a middleware that appends one cookie and returns a `Response`. It expects status 200 and exactly one `Set-Cookie` value. The test imports the existing `onResponse` export, although the release notes in the message call it new." {
+    file "test/middleware.test.ts" {
+        add { import { onResponse } from "../src/index.ts"; }
+        add { it('onResponse() does not duplicate "Set-Cookie" headers', …); }
+    }
+}

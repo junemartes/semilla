@@ -1,0 +1,144 @@
+step "Remove `AbortableAsyncDisposableStack` from the e2e helpers and use the built-in `AsyncDisposableStack`. Before, an abort of the test signal disposed the resources at once, while the test body could still run. Now the resources are released only when the scope that owns the stack exits." {
+    step "The class and its helper `disposeValue` go away. With them goes the check that made `use`, `adopt`, and `defer` dispose a late resource and throw after an abort." {
+        file "scripts/e2e/e2e-utils.ts" {
+            remove fn disposeValue
+            remove class AbortableAsyncDisposableStack
+        }
+    }
+    step "Each pack test, each publish test, and `getPmBinPath` now creates a plain stack without the signal. Creating the stack no longer throws when the signal is already aborted." {
+        file "scripts/e2e/e2e-utils.ts", "scripts/e2e/pack.test.ts", "scripts/e2e/publish.test.ts" {
+            rewrite { new AbortableAsyncDisposableStack(signal) } => { new AsyncDisposableStack() }
+        }
+        file "scripts/e2e/pack.test.ts", "scripts/e2e/publish.test.ts" {
+            in use "./e2e-utils.ts" { rewrite { AbortableAsyncDisposableStack } => { } }
+        }
+    }
+    step "`getPmBinPath` loses its first parameter `signal` and takes only the bins. An abort no longer stops it: it writes all shims, and the stack of the caller removes them later." {
+        file "scripts/e2e/e2e-utils.ts" {
+            in fn getPmBinPath { remove { signal: AbortSignal } }
+        }
+        file "scripts/e2e/pack.test.ts", "scripts/e2e/publish.test.ts" {
+            rewrite { getPmBinPath(signal, pm.bins) } => { getPmBinPath(pm.bins) }
+        }
+    }
+}
+
+step "Pass the test signal to the creation of the fixture directory, so that an abort can stop `yarn install`. Before, this install ran without a signal." {
+    step "`PmGitdirContext` gets the required field `signal`. Only the Yarn Berry fixture reads it, and it gives the signal to `exec`. The npm and pnpm fixtures ignore the field." {
+        file "scripts/e2e/e2e-utils.ts" {
+            in type PmGitdirContext { add { signal: AbortSignal } }
+            in fn createYarnBerryGitdir {
+                replace { { registry, pmBinPath }: PmGitdirContext } => { { registry, pmBinPath, signal }: PmGitdirContext }
+                add { signal } after { nodePath: false }
+            }
+        }
+    }
+    step "The three pack tests put their signal into the context that they give to `pm.gitdir`." {
+        file "scripts/e2e/pack.test.ts" {
+            rewrite { pm.gitdir({ pmBinPath }, $fixture) } => { pm.gitdir({ pmBinPath, signal }, $fixture) }
+        }
+    }
+    step "The third parameter of `createPmContext` changes from a positional `authToken` to a required object with `signal` and an optional `authToken`. A missing token still defaults to `registry.pnprToken`, and `null` still means no token." {
+        file "scripts/e2e/publish.test.ts" {
+            in fn createPmContext {
+                replace { authToken: $type = registry.pnprToken } => { { authToken = registry.pnprToken, signal }: { authToken?: $type; signal: AbortSignal } }
+                add { signal } after { pmBinPath }
+            }
+        }
+    }
+    step "Each publish test passes its signal in the new object. The tests for bad credentials, for no login, and for OTP keep their explicit token as `authToken`." {
+        file "scripts/e2e/publish.test.ts" {
+            rewrite { createPmContext(registry, pmBinPath) } => { createPmContext(registry, pmBinPath, { signal }) }
+            rewrite { createPmContext(registry, pmBinPath, $token) } => { createPmContext(registry, pmBinPath, { signal, authToken: $token }) }
+        }
+    }
+}
+
+step "Make the setup of the test registry stop when the test signal aborts. Before, the start of pnpr, the creation of its user, and the seed requests did not receive the signal." {
+    step "`waitForRegistry` takes a signal and rejects when it aborts: before an attempt, during a request, or during the 100 ms pause. A request that only exceeds its 250 ms limit still leads to a retry." {
+        file "scripts/e2e/publish.test.ts" {
+            in fn waitForRegistry {
+                step "The signal is a new required parameter. It joins the 250 ms timeout of each request and also ends the pause." {
+                    add { signal: AbortSignal }
+                    wrap { AbortSignal.timeout(250) } => { AbortSignal.any([signal, …]) }
+                    replace { setTimeout(100) } => { setTimeout(100, undefined, { signal }) }
+                }
+                step "The loop checks the signal before each request. The `catch` checks it again, so an abort is thrown and not stored as `lastError` for a retry." {
+                    replace { try { $..request } catch (error) { lastError = error; } } => { signal.throwIfAborted(); try { $..request } catch (error) { signal.throwIfAborted(); lastError = error; } }
+                }
+            }
+        }
+    }
+    step "`createPnprRegistry` takes the signal and throws on an abort at its start, before it starts pnpr, during the readiness wait, and before it returns. Its own stack then releases what it already created." {
+        file "scripts/e2e/publish.test.ts" {
+            in fn createPnprRegistry {
+                step "The signal is a new required parameter, and three checks read it." {
+                    add { signal: AbortSignal }
+                    add { signal.throwIfAborted(); } before { await using stack = new AsyncDisposableStack(); }
+                    add { signal.throwIfAborted(); } before { const execResult = …; }
+                    add { signal.throwIfAborted(); } before { const cleanup = stack.move(); }
+                }
+                step "A local `readiness` controller aborts when the startup race ends. Before, `waitForRegistry` continued to poll after pnpr failed to start." {
+                    add { const readiness = new AbortController(); }
+                    replace { waitForRegistry(url) } => { waitForRegistry(url, AbortSignal.any([signal, readiness.signal])) }
+                    add { readiness.abort(); }
+                }
+            }
+        }
+    }
+    step "The request that creates the pnpr user and the requests that seed packages use the signal." {
+        step "`createPnprUser` takes the signal as a required parameter and gives it to `fetch`." {
+            file "scripts/e2e/publish.test.ts" {
+                in fn createPnprUser {
+                    add { signal: AbortSignal }
+                    add { signal } after { method: "PUT" }
+                }
+            }
+        }
+        step "`seedPackage` and `publishSeedPackage` take an optional signal and use it for the `PUT` request. The `seedPackage` callback of the proxy middleware still passes no signal, so an abort does not stop its requests." {
+            file "scripts/e2e/publish.test.ts" {
+                in fn publishSeedPackage {
+                    add { signal?: AbortSignal }
+                    add { signal } after { method: "PUT" }
+                }
+                in fn seedPackage {
+                    add { signal?: AbortSignal }
+                    replace { publishSeedPackage($..args) } => { publishSeedPackage($..args, signal) }
+                }
+            }
+        }
+    }
+    step "`createTestRegistry` now requires an options object with `signal`, and it hands the signal to each call that starts or seeds pnpr." {
+        file "scripts/e2e/publish.test.ts" {
+            in fn createTestRegistry {
+                step "The function destructures its options in the parameter list. `packages` still defaults to an empty object, and `auth` and `middleware` stay optional." {
+                    replace { options?: { $..fields } } => { { auth, middleware, packages = {}, signal }: { $..fields; signal: AbortSignal } }
+                    replace { options?.packages ?? {} } => { packages }
+                    replace { createAuthProxy($..args, { auth: options?.auth, middleware: options?.middleware }) } => { createAuthProxy($..args, { auth, middleware }) }
+                }
+                step "The start of pnpr, the creation of the user, and each seed call receive the signal." {
+                    replace { createPnprRegistry() } => { createPnprRegistry(signal) }
+                    replace { createPnprUser(pnpr.url) } => { createPnprUser(pnpr.url, signal) }
+                    replace { seedPackage($..args) } => { seedPackage($..args, signal) }
+                }
+                step "After the seed calls, an aborted signal throws before the proxy server starts." {
+                    add { signal.throwIfAborted(); } before { const proxy = …; }
+                }
+            }
+        }
+    }
+    step "Each publish test passes its signal to `createTestRegistry`. The seeded packages, the auth rules, and the middleware of the tests stay the same." {
+        file "scripts/e2e/publish.test.ts" {
+            rewrite { createTestRegistry() } => { createTestRegistry({ signal }) }
+            rewrite { createTestRegistry({ $..options }) } => { createTestRegistry({ signal, $..options }) }
+        }
+    }
+}
+
+step "Do not send a second response from the test web server when the first one already started. If a request fails after the headers are sent, or after the response is destroyed, the server only destroys the response. Before, it always tried to write a 500 response, and a failure of that write became an unhandled rejection. Other failures still give the 500 response." {
+    file "scripts/e2e/publish.test.ts" {
+        in fn createWebServer {
+            add { if (res.destroyed || res.headersSent) { … } }
+        }
+    }
+}

@@ -1,0 +1,19 @@
+step "For TS 7.1, `executeReducerBuilderCallback` now declares its `builder` object as `ActionReducerMapBuilder<S>`. Before, TypeScript inferred the type of `builder` from the object literal. TypeScript now checks the object against that interface, and the runtime behavior does not change." {
+    file "packages/toolkit/src/mapBuilders.ts" {
+        in fn executeReducerBuilderCallback {
+            replace { const builder = $methods } => { const builder: ActionReducerMapBuilder<S> = $methods }
+        }
+    }
+}
+
+step "The `addMatcher` implementation drops its type parameter `A` and takes `TypeGuard<any>` and `CaseReducer<S, any>`. So the implementation signature no longer links the matched action type to the reducer. The public `addMatcher` signature does not change and still accepts a type guard or a boolean function." {
+    file "packages/toolkit/src/mapBuilders.ts" {
+        in fn executeReducerBuilderCallback {
+            in fn addMatcher {
+                replace { addMatcher<A>($..params) { $..body } } => { addMatcher($..params) { $..body } }
+                replace { TypeGuard<A> } => { TypeGuard<any> }
+                replace { A extends Action ? A : A & Action } => { any }
+            }
+        }
+    }
+}

@@ -1,0 +1,21 @@
+step "`_.template` now accepts a raw U+2028 or U+2029 in template text. Before, the character went unescaped into a generated string literal, where ES5 treats it as a line terminator. So the template failed to compile with a syntax error." {
+    file "underscore.js" {
+        step "`_.template` now writes each raw U+2028 and U+2029 of the whole template as the escape `\\u2028` or `\\u2029`. The rendered text still holds the original character." {
+            in stmt { _.template = … } {
+                replace { $s.replace(/\t/g, '\\t') } => { $s.replace(/\t/g, '\\t').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') }
+            }
+        }
+        step "`unescape` turns these two escapes back into raw characters inside evaluate, interpolate, and escape blocks. So the generated code there gets the characters that the template author wrote. A raw separator inside a string literal of that code is still a syntax error in ES5." {
+            in let unescape {
+                replace { /\\(\\|'|r|n|t)/g } => { /\\(\\|'|r|n|t|u2028|u2029)/g }
+                add { case 'u2028': return '\u2028'; }
+                add { case 'u2029': return '\u2029'; }
+            }
+        }
+    }
+}
+step "A new test renders raw U+2028 and U+2029 in template text around an interpolated string with the escapes `\\u2028\\u2029`. It expects all four characters in order, but it puts no raw separator inside a code block." {
+    file "test/utility.js" {
+        add { test('_.template handles \\u2028 & \\u2029', …); }
+    }
+}

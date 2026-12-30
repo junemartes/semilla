@@ -1,0 +1,92 @@
+step "Add `utf8nlen`, which counts the codepoints in at most `n` bytes of a string. `utf8len` now calls it with `SIZE_MAX` as the limit." {
+    step "`utf8len` keeps its counting loop, which moves into `utf8nlen`. The loop now also stops after `n` bytes. A codepoint that crosses the limit is not counted." {
+        file "utf8.h" {
+            move { const unsigned char *s = …; … return length; } => { return utf8nlen(str, SIZE_MAX); } to fn utf8nlen {
+                add { const unsigned char *t = s; } after { const unsigned char *s = (const unsigned char *)str; }
+                replace { '\0' != *s } => { (size_t) (s-t) < n && '\0' != *s }
+                add { if ((size_t) (s-t) > n) { length--; } } before { return length; }
+            }
+        }
+    }
+    step "The header declares `utf8nlen` with a comment that states the byte limit." {
+        file "utf8.h" {
+            add { utf8_nonnull utf8_pure utf8_weak size_t utf8nlen(const void *str, size_t n); } after { utf8_nonnull utf8_pure utf8_weak size_t utf8len(const void *str); }
+        }
+    }
+    step "A new test passes a limit of 103 bytes for the 104-byte `data` string. It expects 52 codepoints, one less than `utf8len` returns." {
+        file "test/main.c" {
+            add { UTEST(utf8nlen, data) { ASSERT_EQ(52, utf8nlen(data, 103)); } }
+        }
+    }
+}
+
+step "Add `utf8size_lazy` and `utf8nsize_lazy`, which return the size of a string in bytes without the null terminator. `utf8size` returns the same value as before." {
+    step "`utf8nsize_lazy` gets the byte loop of `utf8size` and stops after at most `n` bytes. `utf8size_lazy` calls it with `SIZE_MAX`. `utf8size` now adds 1 to the result of `utf8size_lazy`." {
+        file "utf8.h" {
+            move { const char *s = …; size_t size = 0; while ('\0' != s[size]) { … } … return size; } => { return utf8size_lazy(str) + 1; } to fn utf8nsize_lazy {
+                replace { while ($c) { $..b } } => { while (size < n && $c) { $..b } }
+                remove {
+                    // we are including the null terminating byte in the size calculation
+                    size++;
+                }
+            }
+            add fn utf8size_lazy
+        }
+    }
+    step "Both size functions become public in the header. Each comment says that the size excludes the null terminator." {
+        file "utf8.h" {
+            add { utf8_nonnull utf8_pure utf8_weak size_t utf8size_lazy(const void *str); }
+            add { utf8_nonnull utf8_pure utf8_weak size_t utf8nsize_lazy(const void *str, size_t n); }
+        }
+    }
+    step "New tests expect 104, 2, and 0 from `utf8size_lazy` for `data`, `\"ab\"`, and the empty string. For `utf8nsize_lazy` with a limit of 50, they expect 50, 2, and 0." {
+        file "test/main.c" {
+            add { UTEST(utf8size_lazy, data) { … } … UTEST(utf8nsize_lazy, empty) { … } }
+        }
+    }
+}
+
+step "Add `utf8nvalid`, which validates at most `n` bytes of a string. `utf8valid` now calls it with `SIZE_MAX` as the limit." {
+    step "`utf8valid` keeps its checks, which move into `utf8nvalid`. The loop now stops at the null terminator or after `n` bytes." {
+        file "utf8.h" {
+            move { const char *s = (const char *)str; while ('\0' != *s) { if (0xf0 == (0xf8 & *s)) { … } else if … } return utf8_null; } => { return utf8nvalid(str, SIZE_MAX); } to fn utf8nvalid {
+                add { const char *t = s; size_t consumed, remained; } after { const char *s = (const char *)str; }
+                replace { while ($c) { $..body } } => { while ((void) (consumed = (size_t) (s-t)), consumed < n && $c) { remained = n - consumed; $..body } }
+                step "A 2, 3, or 4-byte lead byte with too few bytes before the limit now returns its position as invalid. The old extra-continuation-byte check is unchanged. So it reads offset `n` when a multi-byte codepoint ends at the limit. A continuation byte there makes the function reject that codepoint." {
+                    in stmt { if (0xf0 == (0xf8 & *s)) } {
+                        add { if (remained < 4) { return (void *)s; } } before { if ((0x80 != (0xc0 & s[1])) || (0x80 != (0xc0 & s[2])) || (0x80 != (0xc0 & s[3]))) { … } }
+                        add { if (remained < 3) { return (void *)s; } } before { if ((0x80 != (0xc0 & s[1])) || (0x80 != (0xc0 & s[2]))) { … } }
+                        add { if (remained < 2) { return (void *)s; } } before { if (0x80 != (0xc0 & s[1])) { … } }
+                    }
+                }
+            }
+        }
+    }
+    step "`utf8nvalid` becomes public in the header. Its comment says that it looks at no more than `n` bytes." {
+        file "utf8.h" {
+            add { utf8_nonnull utf8_pure utf8_weak void *utf8nvalid(const void *str, size_t n); }
+        }
+    }
+    step "Three new tests cut a 2, 3, or 4-byte sequence one byte short and expect the position of its lead byte. The 3 and 4-byte inputs are overlong, so they are invalid even without the limit. Three more tests expect success for `data`, `\"ab\"`, and the empty string with limits that cover them." {
+        file "test/main.c" {
+            add { UTEST(utf8nvalid, a) { … } … UTEST(utf8nvalid, empty) { … } }
+        }
+    }
+}
+
+step "The README lists the four new functions and describes each one." {
+    step "The function tables get a row for `utf8nlen`, next to `strnlen`, and rows for `utf8size_lazy`, `utf8nsize_lazy`, and `utf8nvalid`." {
+        file "README.md" changed {
+            insert "strnlen | utf8nlen | &#10004;\n" before "strncat | utf8ncat"
+            insert "utf8size\\_lazy | &#10004;\nutf8nsize\\_lazy | &#10004;\n" before "utf8valid | &#10004;"
+            insert "utf8nvalid | &#10004;\n" before "utf8makevalid | &#10004;"
+        }
+    }
+    step "New sections give each prototype and state its byte limit or its excluded null terminator. The `utf8size` text loses its trailing spaces." {
+        file "README.md" changed {
+            insert "```c\nsize_t utf8nlen(const void *str, size_t n);\n```\nSimilar to `utf8len`, except that only at most `n` bytes of `src` are looked.\n\n" before "```c\nint utf8ncasecmp("
+            replace "including the null terminating byte.   \n" => "including the null terminating byte.\n\n```c\nsize_t utf8size_lazy(const void *str);\n```\nSimilar to `utf8size`, except that the null terminating byte is **excluded**.\n\n```c\nsize_t utf8nsize_lazy(const void *str, size_t n);\n```\nSimilar to `utf8size`, except that only at most `n` bytes of `src` are looked and\nthe null terminating byte is **excluded**.\n"
+            insert "```c\nvoid *utf8nvalid(const void *str, size_t n);\n```\nSimilar to `utf8valid`, except that only at most `n` bytes of `src` are looked.\n\n" before "```c\nint utf8makevalid("
+        }
+    }
+}

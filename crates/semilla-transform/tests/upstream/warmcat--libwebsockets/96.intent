@@ -1,0 +1,8 @@
+step "On Windows, libwebsocket_service() now sets service_tid to 0 when WSAWaitForMultipleEvents() returns, for each wait result. Before, the ID stayed set after the wait, unlike in the poll() branch. So a pollfd event change from a different thread no longer calls libwebsocket_cancel_service() while the service thread handles that result. Before, that call signaled events[0], so the next wait returned at once and serviced no socket." {
+    file "lib/libwebsockets.c" {
+        replace { ev = WSAWaitForMultipleEvents($..a); } => {
+            ev = WSAWaitForMultipleEvents($..a);
+            context->service_tid = 0;
+        }
+    }
+}

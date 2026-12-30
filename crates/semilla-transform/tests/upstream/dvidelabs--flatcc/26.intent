@@ -1,0 +1,168 @@
+step "The generated reader names a search that starts at a position `scan_from` instead of `scan_at`. This breaks callers of the old `_vec_scan_at` and `_vec_scan_at_by_<field>` names. `string_vec_scan_n_at` keeps its name, and `README.md` still says `_scan_at`. Later steps cover the renamed `n` variants of keyed string fields." {
+    file "src/compiler/codegen_c_reader.c" {
+        text "_vec_scan_at" => "_vec_scan_from"
+    }
+}
+
+step "The generator now emits the `min` helper macro together with the find helpers. The macro body and its name stay the same." {
+    file "src/compiler/codegen_c_reader.c" {
+        in fn gen_find {
+            replace { (out->fp, "#include <string.h>\n" "static size_t %snot_found = (size_t)-1;\n" "#define __%sidentity(n) (n)\n", nsc, nsc) }
+                => { (out->fp, "#include <string.h>\n" "static size_t %snot_found = (size_t)-1;\n" "#define __%sidentity(n) (n)\n" "#define __%smin(a, b) ((a) < (b) ? (a) : (b))\n", nsc, nsc, nsc) }
+        }
+        in fn gen_scan {
+            remove { fprintf(out->fp, "#define __%smin(a, b) ((a) < (b) ? (a) : (b))\n", …); }
+        }
+    }
+}
+
+step "A keyed string field now expands shared macros in the generated reader. Before, the generator wrote each find and scan function in full for each field." {
+    step "The new `define_find_by_string_field` and `define_scan_by_string_field` macros define the per-field functions. The position search over `n` characters is now `scan_n_from_by_<field>`, not `scan_n_at_by_<field>`." {
+        file "src/compiler/codegen_c_reader.c" {
+            in fn gen_find {
+                add { fprintf(out->fp, "#define __%sdefine_find_by_string_field(N, NK) \\\n" …); }
+            }
+            in fn gen_scan {
+                add { fprintf(out->fp, "#define __%sdefine_scan_by_string_field(N, NK) \\\n" …); } after { fprintf(out->fp, "#define __%sdefine_scalar_scan(N, T)\\\n" …); }
+            }
+        }
+    }
+    step "`gen_table` writes one call of each macro instead of the full functions. The find-needs-sorted note is now in the macro definition, not above each field." {
+        file "src/compiler/codegen_c_reader.c" {
+            in fn gen_table {
+                remove { fprintf(out->fp, "static inline size_t %s_vec_find_by_%.*s(%s_vec_t vec, const char *s)\n" …); }
+                remove { fprintf(out->fp, "static inline size_t %s_vec_find_n_by_%.*s(%s_vec_t vec, const char *s, int n)\n" …); }
+                remove { fprintf(out->fp, "static inline size_t %s_vec_scan_by_%.*s(%s_vec_t vec, const char *s)\n" …); }
+                remove { fprintf(out->fp, "static inline size_t %s_vec_scan_n_by_%.*s(%s_vec_t vec, const char *s, int n)\n" …); }
+                remove { fprintf(out->fp, "static inline size_t %s_vec_scan_at_by_%.*s(%s_vec_t vec, size_t pos, const char *s)\n" …); }
+                remove { fprintf(out->fp, "static inline size_t %s_vec_scan_n_at_by_%.*s(%s_vec_t vec, size_t pos, const char *s, int n)\n" …); }
+                remove { fprintf(out->fp, "static inline size_t %s_vec_scan_range_by_%.*s(%s_vec_t vec, size_t begin, size_t end, const char *s)\n" …); }
+                remove { fprintf(out->fp, "static inline size_t %s_vec_scan_n_range_by_%.*s(%s_vec_t vec, size_t begin, size_t end, const char *s, int n)\n" …); }
+                in arm { vt_string_type } {
+                    remove { fprintf(out->fp,     "/* Note: find only works on vectors sorted by this field. */\n"); }
+                    add { fprintf(out->fp, "__%sdefine_find_by_string_field(%s, %.*s)\n", …); }
+                    add { fprintf(out->fp, "__%sdefine_scan_by_string_field(%s, %.*s)\n", …); }
+                }
+            }
+        }
+    }
+}
+
+step "If the first keyed field of a table or struct is a scalar or enum, the reader now has default `_vec_scan`, `_vec_scan_from` and `_vec_scan_range`. Before, only the default `_vec_find` existed, as a `#define` alias. That `_vec_find` is now a static inline function too." {
+    step "Two new macros define the default functions as static inline functions with a typed key. They forward to the `_by_<field>` functions." {
+        file "src/compiler/codegen_c_reader.c" {
+            in fn gen_find {
+                add { fprintf(out->fp, "#define __%sdefine_default_find_by_scalar_field(N, NK, TK)\\\n" …); }
+            }
+            in fn gen_scan {
+                add { fprintf(out->fp, "#define __%sdefine_default_scan_by_scalar_field(N, NK, TK)\\\n" …); } after { fprintf(out->fp, "#define __%sdefine_scalar_scan(N, T)\\\n" …); }
+            }
+        }
+    }
+    step "For a scalar key, `gen_struct` and `gen_table` pass the scalar type name to both macros." {
+        file "src/compiler/codegen_c_reader.c" {
+            in fn gen_struct { in arm { vt_scalar_type } {
+                replace { "#define %s_vec_find %s_vec_find_by_%.*s\n", snt.text, snt.text, n, s }
+                    => { "__%sdefine_default_find_by_scalar_field(%s, %.*s, %s%s)\n", nsc, snt.text, n, s, tname_ns, tname }
+                add { fprintf(out->fp, "__%sdefine_default_scan_by_scalar_field(%s, %.*s, %s%s)\n", …); }
+            } }
+            in fn gen_table { in arm { vt_scalar_type } {
+                replace { "#define %s_vec_find %s_vec_find_by_%.*s\n", snt.text, snt.text, n, s }
+                    => { "__%sdefine_default_find_by_scalar_field(%s, %.*s, %s%s)\n", nsc, snt.text, n, s, tname_ns, tname }
+                add { fprintf(out->fp, "__%sdefine_default_scan_by_scalar_field(%s, %.*s, %s%s)\n", …); }
+            } }
+        }
+    }
+    step "For an enum key, both functions pass the `_enum_t` type of the enum." {
+        file "src/compiler/codegen_c_reader.c" {
+            in fn gen_struct { in arm { fb_is_enum } {
+                replace { "#define %s_vec_find %s_vec_find_by_%.*s\n", snt.text, snt.text, n, s }
+                    => { "__%sdefine_default_find_by_scalar_field(%s, %.*s, %s_enum_t)\n", nsc, snt.text, n, s, snref.text }
+                add { fprintf(out->fp, "__%sdefine_default_scan_by_scalar_field(%s, %.*s, %s_enum_t)\n", …); }
+            } }
+            in fn gen_table { in arm { fb_is_enum } {
+                replace { "#define %s_vec_find %s_vec_find_by_%.*s\n", snt.text, snt.text, n, s }
+                    => { "__%sdefine_default_find_by_scalar_field(%s, %.*s, %s_enum_t)\n", nsc, snt.text, n, s, snref.text }
+                add { fprintf(out->fp, "__%sdefine_default_scan_by_scalar_field(%s, %.*s, %s_enum_t)\n", …); }
+            } }
+        }
+    }
+}
+
+step "If the first keyed field of a table is a string, the default `_vec_find` and `_vec_scan` names become static inline functions instead of `#define` aliases." {
+    step "Two new macros define these functions, which forward to the `_by_<field>` functions. The position search over `n` characters is now `_vec_scan_n_from`, not `_vec_scan_n_at`." {
+        file "src/compiler/codegen_c_reader.c" {
+            in fn gen_find {
+                add { fprintf(out->fp, "#define __%sdefine_default_find_by_string_field(N, NK) \\\n" …); }
+            }
+            in fn gen_scan {
+                add { fprintf(out->fp, "#define __%sdefine_default_scan_by_string_field(N, NK) \\\n" …); } after { fprintf(out->fp, "#define __%sdefine_scalar_scan(N, T)\\\n" …); }
+            }
+        }
+    }
+    step "`gen_table` emits a call of each new macro in place of the aliases. The `_vec_sort` alias stays a `#define`." {
+        file "src/compiler/codegen_c_reader.c" {
+            in fn gen_table {
+                replace { (out->fp,
+                        "#define %s_vec_find %s_vec_find_by_%.*s\n"
+                        "#define %s_vec_find_n %s_vec_find_n_by_%.*s\n",
+                        snt.text, snt.text, n, s,
+                        snt.text, snt.text, n, s) } => { (out->fp,
+                        "__%sdefine_default_find_by_string_field(%s, %.*s)\n",
+                        nsc, snt.text, n, s) }
+                replace { (out->fp,
+                        "#define %s_vec_scan %s_vec_scan_by_%.*s\n"
+                        "#define %s_vec_scan_n %s_vec_scan_n_by_%.*s\n"
+                        "#define %s_vec_scan_at %s_vec_scan_at_by_%.*s\n"
+                        "#define %s_vec_scan_n_at %s_vec_scan_n_at_by_%.*s\n"
+                        "#define %s_vec_scan_range %s_vec_scan_range_by_%.*s\n"
+                        "#define %s_vec_scan_n_range %s_vec_scan_n_range_by_%.*s\n",
+                        snt.text, snt.text, n, s,
+                        snt.text, snt.text, n, s,
+                        snt.text, snt.text, n, s,
+                        snt.text, snt.text, n, s,
+                        snt.text, snt.text, n, s,
+                        snt.text, snt.text, n, s) } => { (out->fp,
+                        "__%sdefine_default_scan_by_string_field(%s, %.*s)\n",
+                        nsc, snt.text, n, s) }
+            }
+        }
+    }
+}
+
+step "`test_scan_by` uses the new `scan_from` names and adds checks for range searches and repeated searches. The pull request text names `scan_next`, but the change adds no function with that name." {
+    step "The existing `Joker` and `uint8_vec` position checks now call `scan_from`. Their failure messages say `scan_from`." {
+        file "test/monster_test/monster_test.c" {
+            text "scan_at" => "scan_from"
+            rewrite { nsc(uint8_vec_scan_at($..a)) } => { nsc(uint8_vec_scan_from($..a)) }
+            in fn test_scan_by {
+                replace { ns(Monster_vec_scan_at(monsters, 2, "Joker")) } => { ns(Monster_vec_scan_from(monsters, 2, "Joker")) }
+            }
+        }
+    }
+    step "Four checks no longer store the result in `pos`. Two of them now call `scan_from_by_name`. The expected indexes stay the same." {
+        file "test/monster_test/monster_test.c" {
+            in fn test_scan_by {
+                replace { (pos = ns(Monster_vec_scan(monsters, "TwoFace"))) } => { ns(Monster_vec_scan(monsters, "TwoFace")) }
+                replace { (pos = ns(Monster_vec_scan_by_name(monsters, "Gulliver"))) } => { ns(Monster_vec_scan_by_name(monsters, "Gulliver")) }
+                replace { (pos = ns(Monster_vec_scan_at_by_name(monsters, 2, "Gulliver"))) } => { ns(Monster_vec_scan_from_by_name(monsters, 2, "Gulliver")) }
+                replace { (pos = ns(Monster_vec_scan_at_by_name(monsters, 3, "Gulliver"))) } => { ns(Monster_vec_scan_from_by_name(monsters, 3, "Gulliver")) }
+            }
+        }
+    }
+    step "New checks search positions 1 up to 3, excluding 3. `Joker` is found at 1 and `Gulliver` at 2. `Jingle`, `TwoFace` and `Alice` give `not_found`." {
+        file "test/monster_test/monster_test.c" {
+            in fn test_scan_by {
+                add { if (nsc(not_found) != ns(Monster_vec_scan_range(monsters, 1, 3, "Jingle"))) … if (nsc(not_found) != ns(Monster_vec_scan_range_by_name(monsters, 1, 3, "Alice"))) } after { if (4 != (pos = ns(Monster_vec_scan_at_by_name(monsters, 3, "Gulliver")))) { … } }
+            }
+        }
+    }
+    step "The new `count_monsters` helper counts matches by calling `scan_from` after each hit until `not_found`. The test expects 1 `Joker`, 0 `Jingle`, 1 `TwoFace` and 2 `Gulliver`." {
+        file "test/monster_test/monster_test.c" {
+            add fn count_monsters
+            in fn test_scan_by {
+                add { if (1 != count_monsters(monsters, "Joker")) { … } … if (2 != count_monsters(monsters, "Gulliver")) { … } } after { if (4 != (pos = ns(Monster_vec_scan_at_by_name(monsters, 3, "Gulliver")))) { … } }
+            }
+        }
+    }
+}

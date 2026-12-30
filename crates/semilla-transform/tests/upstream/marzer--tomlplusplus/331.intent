@@ -1,0 +1,22 @@
+step "A new OSS-Fuzz harness fuzzes TOML parsing with a source path, from strings, streams and files. It looks for crashes and sanitizer errors, and does not compare the parse results." {
+    step "Helpers read source positions from errors, top-level table nodes and, without exceptions, each `parse_result`. With exceptions, only `toml::parse_error` is caught. A test stream buffer serves one byte at a time and can fail partway. Its failure sets `badbit`, directly or because `std::istream` catches its `std::runtime_error`." {
+        add file "fuzzing/toml_parse_sources_fuzzer.cpp"
+    }
+    step "The entry point ignores inputs over 4096 bytes. It splits the input at the first NUL into a source path and a document, so input with no NUL has an empty document. It parses the document from a string, a stream and a `/tmp` file that it never removes. Bits 0 and 1 of the first byte, which also starts the path, add a mid-stream failure and a missing-file parse." {
+        file "fuzzing/toml_parse_sources_fuzzer.cpp" {
+            add fn LLVMFuzzerTestOneInput
+        }
+    }
+}
+
+step "CMake builds the harness as `toml_parse_sources_fuzzer` with `NDEBUG`, so assertions are off. The existing loop links it and, when `OUT` is set, installs it with `toml.dict` and `toml.options`. The unchanged `fuzzing/build.sh` makes no seed corpus for either new target." {
+    file "fuzzing/CMakeLists.txt" changed {
+        insert "add_executable(toml_parse_sources_fuzzer toml_parse_sources_fuzzer.cpp)\ntarget_compile_definitions(toml_parse_sources_fuzzer PRIVATE NDEBUG) # Do not want assertions\nlist(APPEND fuzzers toml_parse_sources_fuzzer)\n\n" before "add_executable(toml_node_api_fuzzer"
+    }
+}
+
+step "For a header-only toml++, CMake also builds `toml_parse_sources_no_exceptions_fuzzer` from the same file. It has no exceptions, with assertions and unreleased TOML features on. A compiled library does not get this target." {
+    file "fuzzing/CMakeLists.txt" changed {
+        insert "\n    add_executable(toml_parse_sources_no_exceptions_fuzzer toml_parse_sources_fuzzer.cpp)\n    target_compile_options(toml_parse_sources_no_exceptions_fuzzer PRIVATE -fno-exceptions -UNDEBUG)\n    target_compile_definitions(toml_parse_sources_no_exceptions_fuzzer PRIVATE TOML_ENABLE_UNRELEASED_FEATURES=1)\n    list(APPEND fuzzers toml_parse_sources_no_exceptions_fuzzer)\n" after "list(APPEND fuzzers toml_no_exceptions_fuzzer)\n"
+    }
+}

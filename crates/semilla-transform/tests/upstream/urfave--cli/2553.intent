@@ -1,0 +1,31 @@
+step "Move the removal of the v1 name suffix into the new function stripV1Name, so that the name and each alias can use it. For an input with a comma or a space, it returns the part before the first one. Else it returns the input unchanged, as the loop of FlagNames did before. The warning comment about the v1 form of \"Name\" leaves the loop and becomes the doc comment of stripV1Name." {
+    step "Add stripV1Name and move the check for a comma or a space from the loop into it. The branch that appended the shortened part now returns it. The else branch that appended the whole part goes away, and a final return gives the input back." {
+        file "flag.go" {
+            add { func stripV1Name(part string) string { $body return part } } { move { if i := strings.IndexAny(part, ", "); i >= 0 { … } else { … } } to $body {
+                replace { ret = append(ret, $slice[$..bounds]) } => { return $slice[$..bounds] }
+                remove { else { ret = append(ret, part) } }
+            } }
+        }
+    }
+    step "Remove the old warning comment from the loop of FlagNames. Its text is now in the doc comment of stripV1Name, which starts with the function name." {
+        file "flag.go" {
+            in fn FlagNames {
+                comment "v1 -> v2 migration warning zone" => ""
+            }
+        }
+    }
+}
+step "Build the result of FlagNames with one slice allocation to reduce allocations. Before, it made a temporary slice of the name and the aliases, and appended to a nil slice that grew as needed. The returned names and their order stay the same." {
+    file "flag.go" {
+        in fn FlagNames {
+            step "Allocate the result with length 0 and capacity for the name plus all aliases, and append the stripped name first." {
+                replace { var ret []string } => { ret := make([]string, 0, len(aliases)+1) }
+                add { ret = append(ret, stripV1Name(name)) } after { var ret []string }
+            }
+            step "Loop over the aliases only, without a temporary slice, and append each stripped alias." {
+                replace { append([]string{name}, aliases...) } => { aliases }
+                in stmt { for _, part := range … } { add { ret = append(ret, stripV1Name(part)) } }
+            }
+        }
+    }
+}

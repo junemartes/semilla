@@ -1,0 +1,60 @@
+step "Add the Occitan locale with the code `oc`. The week starts on Monday, and week 1 of a year is the week that contains January 4. The change does not add `oc` to the generated list `src/locale/index.ts`, so that index does not export the locale yet." {
+    add file "src/locale/oc/index.ts"
+}
+
+step "Give `formatDistance`, `formatDistanceStrict`, and `formatDuration` their Occitan texts." {
+    step "The table has a singular and a plural text for each unit. Only `halfAMinute` is one fixed text, `30 segondas`." {
+        add file "src/locale/oc/_lib/formatDistance/index.ts"
+    }
+    step "A count of exactly 1 selects the singular text. Each other count, also 0, selects the plural text and replaces `{{count}}`. With `addSuffix`, a `comparison` above 0 puts `d’aquí ` before the text. Each other `comparison`, also 0, puts `fa ` before it." {
+        file "src/locale/oc/_lib/formatDistance/index.ts" { add const formatDistance }
+    }
+}
+
+step "Define the long formats that the tokens `P` and `p` expand to. Dates are day first, such as `11/02/1987` for `P` and `11 de febrièr 1987` for `PPP`. Times use the 24-hour clock. The full and long widths join date and time with `a`, and the medium and short widths use a comma." {
+    add file "src/locale/oc/_lib/formatLong/index.ts"
+}
+
+step "For `formatRelative`, yesterday, today, and tomorrow give `ièr a`, `uèi a`, and `deman a` with the time. An earlier day of the last week gives the weekday, `passat a`, and the time. A later day of the next week gives the weekday, `a`, and the time. Each other date gives only the short date `P`." {
+    add file "src/locale/oc/_lib/formatRelative/index.ts"
+}
+
+step "Give `format` the Occitan names and ordinal numbers." {
+    step "Add the names of eras, quarters, months, and weekdays, and connect each table to its token. A call with no width uses the wide names." {
+        add file "src/locale/oc/_lib/localize/index.ts"
+    }
+    step "These day periods apply when the caller does not ask for the `formatting` context. The tokens `a`, `b`, and `B` of `format` always ask for it, so they do not print these texts." {
+        file "src/locale/oc/_lib/localize/index.ts" { add const dayPeriodValues }
+    }
+    step "The tokens `a`, `b`, and `B` print these texts, such as `del matin` and `de la nuèch` for `B`. The wide AM and PM texts are `ante meridiem` and `post meridiem`." {
+        file "src/locale/oc/_lib/localize/index.ts" { add const formattingDayPeriodValues }
+    }
+    step "The number 1 gets the ending `èr`, 2 gets `nd`, and each other number gets `en`. The units year, week, hour, minute, and second add an `a` for the feminine form, such as `1èra` and `48ena`." {
+        file "src/locale/oc/_lib/localize/index.ts" { add const ordinalNumber }
+    }
+}
+
+step "Let `parse` read Occitan text. Some texts that `format` writes in this locale do not parse back." {
+    step "Add the match patterns for quarters, months, and weekdays, and connect all patterns to their units. The patterns ignore case. An abbreviated quarter, month, or weekday also parses without its final dot." {
+        add file "src/locale/oc/_lib/match/index.ts"
+    }
+    step "An ordinal number parses with or without its ending. The parser does not check that the ending fits the number, so `2èr` gives 2." {
+        file "src/locale/oc/_lib/match/index.ts" { add const matchOrdinalNumberPattern }
+    }
+    step "The narrow and abbreviated patterns allow no space after `ab.` or `apr.`. `format` writes `ab. J.C.` with a space, so `parse` returns `Invalid Date` for that text with `G` or `GGGGG`. The wide names parse." {
+        file "src/locale/oc/_lib/match/index.ts" { add const matchEraPatterns }
+    }
+    step "These patterns turn the matched month text into its index. No pattern fits the narrow name `MA` of May, because the May pattern needs an `i` or a `?` after `ma`. `parse` with `MMMMM` thus returns `Invalid Date` for May." {
+        file "src/locale/oc/_lib/match/index.ts" { add const parseMonthPatterns }
+    }
+    step "The pattern accepts AM and PM texts, and day periods that start with `del `, `de la `, or `de l’`. Only the short AM and PM texts must stand at the start of the input. The other texts match at any later place too, and the parser then cuts the wrong characters from the start." {
+        file "src/locale/oc/_lib/match/index.ts" { add const matchDayPeriodPatterns }
+    }
+    step "This table has patterns for `mièjanuèch` and `miègjorn`, but the match pattern accepts neither word alone. `format` writes these words for `b` at 0 and 12 hours. `parse` returns `Invalid Date` for them." {
+        file "src/locale/oc/_lib/match/index.ts" { add const parseDayPeriodPatterns }
+    }
+}
+
+step "Record the expected output of the locale for `format`, `parse`, the distance functions, `formatRelative`, and `formatDuration`. The `parse` result is `Errored` for the formats with a time zone, `ppp`, `pppp`, `PPPppp`, and `PPPPpppp`. The snapshot has no row for eras, for the narrow name of May, or for `b` at noon and midnight." {
+    add file "src/locale/oc/snapshot.md"
+}

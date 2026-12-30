@@ -1,0 +1,146 @@
+step "The auto-configuration now registers CircuitBreaker health indicators from a property. The pull request says that health indicator beans could replace each other because their names clashed." {
+    step "The new backend property `registerHealthIndicator` has a getter and a setter. Its default is `false`, so a backend gets no indicator unless you set it." {
+        file "resilience4j-spring-boot/src/main/java/io/github/resilience4j/circuitbreaker/autoconfigure/CircuitBreakerProperties.java" {
+            add { private Boolean registerHealthIndicator = false; }
+            add fn getRegisterHealthIndicator
+            add fn setRegisterHealthIndicator
+        }
+    }
+    step "For each configured backend, the registry bean now subscribes an event consumer with the backend's `eventConsumerBufferSize`. It does this also without a health indicator, but before only the indicator constructor subscribed one. If the property is true, it registers a singleton named `<backend>CircuitBreakerHealthIndicator`." {
+        file "resilience4j-spring-boot/src/main/java/io/github/resilience4j/circuitbreaker/autoconfigure/CircuitBreakerAutoConfiguration.java" {
+            in fn circuitBreakerRegistry {
+                add { EventConsumerRegistry<CircuitBreakerEvent> eventConsumerRegistry }
+                add { ConfigurableBeanFactory beanFactory }
+                replace { circuitBreakerRegistry.circuitBreaker(name, $config) } => {
+                    {
+                        CircuitBreakerConfig circuitBreakerConfig = $config;
+                        CircuitBreaker circuitBreaker = circuitBreakerRegistry.circuitBreaker(name, circuitBreakerConfig);
+                        circuitBreaker.getEventStream()
+                            .subscribe(eventConsumerRegistry.createEventConsumer(name, properties.getEventConsumerBufferSize()));
+
+                        if (properties.getRegisterHealthIndicator()) {
+                            CircuitBreakerHealthIndicator healthIndicator = new CircuitBreakerHealthIndicator(circuitBreaker);
+                            beanFactory.registerSingleton(
+                                name + "CircuitBreakerHealthIndicator",
+                                healthIndicator
+                            );
+                        }
+                    }
+                }
+            }
+            add { import org.springframework.beans.factory.config.ConfigurableBeanFactory; }
+            add { import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig; }
+            replace { import io.github.resilience4j.circuitbreaker.monitoring.endpoint.CircuitBreakerEventsEndpoint; } => { import io.github.resilience4j.circuitbreaker.monitoring.health.CircuitBreakerHealthIndicator; }
+        }
+    }
+    step "The public constructor of `CircuitBreakerHealthIndicator` now takes only a `CircuitBreaker`. It no longer gets the breaker from the registry and no longer subscribes an event consumer. The old default buffer size constant goes away." {
+        file "resilience4j-spring-boot/src/main/java/io/github/resilience4j/circuitbreaker/monitoring/health/CircuitBreakerHealthIndicator.java" {
+            replace {
+                public CircuitBreakerHealthIndicator(CircuitBreakerRegistry circuitBreakerRegistry,
+                                                     EventConsumerRegistry<CircuitBreakerEvent> eventConsumerRegistry,
+                                                     CircuitBreakerProperties circuitBreakerProperties,
+                                                     String backendName) {
+                    this.circuitBreaker = circuitBreakerRegistry.circuitBreaker(backendName, () -> circuitBreakerProperties.createCircuitBreakerConfig(backendName));
+                    CircuitBreakerProperties.BackendProperties backendProperties = circuitBreakerProperties.getBackends().get(backendName);
+                    int bufferSize = backendProperties != null ? backendProperties.getEventConsumerBufferSize() : DEFAULT_BUFFER_SIZE;
+                    circuitBreaker.getEventStream()
+                            .subscribe(eventConsumerRegistry.createEventConsumer(backendName, bufferSize));
+                }
+            } => {
+                public CircuitBreakerHealthIndicator(CircuitBreaker circuitBreaker) {
+                    this.circuitBreaker = circuitBreaker;
+                }
+            }
+            remove field DEFAULT_BUFFER_SIZE
+            remove { import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry; }
+            remove { import io.github.resilience4j.circuitbreaker.autoconfigure.CircuitBreakerProperties; }
+            remove { import io.github.resilience4j.circuitbreaker.event.CircuitBreakerEvent; }
+            remove { import io.github.resilience4j.consumer.EventConsumerRegistry; }
+            move { import java.util.Optional; } to after { import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig; }
+        }
+    }
+    step "The test application no longer declares the `backendA` and `backendB` health indicator beans. The test configuration now sets `registerHealthIndicator: true` for both backends instead." {
+        file "resilience4j-spring-boot/src/test/java/io/github/resilience4j/service/test/TestApplication.java" {
+            remove fn backendA
+            remove fn backendB
+            remove { import org.springframework.boot.actuate.health.HealthIndicator; }
+            remove { import org.springframework.context.annotation.Bean; }
+            remove { import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry; }
+            remove { import io.github.resilience4j.circuitbreaker.autoconfigure.CircuitBreakerProperties; }
+            remove { import io.github.resilience4j.circuitbreaker.event.CircuitBreakerEvent; }
+            remove { import io.github.resilience4j.circuitbreaker.monitoring.health.CircuitBreakerHealthIndicator; }
+            remove { import io.github.resilience4j.consumer.EventConsumerRegistry; }
+        }
+        file "resilience4j-spring-boot/src/test/resources/application.yaml" changed {
+            insert "            registerHealthIndicator: true\n" after "failureRateThreshold: 70\n            eventConsumerBufferSize: 10\n"
+            insert "            registerHealthIndicator: true\n" after "failureRateThreshold: 50\n            eventConsumerBufferSize: 10\n"
+        }
+    }
+}
+
+step "A RateLimiter health indicator is now registered as `<limiter>RateLimiterHealthIndicator`, not `<limiter>HealthIndicator`. This changes the bean name and the key in the health output, for example `backendA` to `backendARateLimiter`." {
+    file "resilience4j-spring-boot/src/main/java/io/github/resilience4j/ratelimiter/autoconfigure/RateLimiterAutoConfiguration.java" {
+        in fn createHealthIndicatorForLimiter {
+            replace { "HealthIndicator" } => { "RateLimiterHealthIndicator" }
+        }
+    }
+}
+
+step "The auto-configurations no longer declare the two events endpoint beans. Both classes keep `@Controller`, so component scanning of their packages still registers them, as in the test application. An application that does not scan these packages loses the `/events` endpoints." {
+    file "resilience4j-spring-boot/src/main/java/io/github/resilience4j/circuitbreaker/autoconfigure/CircuitBreakerAutoConfiguration.java" {
+        remove fn circuitBreakerEventsEndpoint
+    }
+    step "The RateLimiter side removes only the bean method. The import of `RateLimiterEventsEndpoint` stays, now unused." {
+        file "resilience4j-spring-boot/src/main/java/io/github/resilience4j/ratelimiter/autoconfigure/RateLimiterAutoConfiguration.java" {
+            remove fn rateLimiterEventsEndpoint
+        }
+    }
+}
+
+step "The Dropwizard and Prometheus auto-configurations of the CircuitBreaker get `CircuitBreaker` in their class names." {
+    step "`MetricsAutoConfiguration` becomes `CircuitBreakerMetricsAutoConfiguration`. Its beans do not change." {
+        file "resilience4j-spring-boot/src/main/java/io/github/resilience4j/circuitbreaker/autoconfigure/MetricsAutoConfiguration.java" => "resilience4j-spring-boot/src/main/java/io/github/resilience4j/circuitbreaker/autoconfigure/CircuitBreakerMetricsAutoConfiguration.java" {
+            rename class MetricsAutoConfiguration => CircuitBreakerMetricsAutoConfiguration
+        }
+    }
+    step "`PrometheusAutoConfiguration` becomes `CircuitBreakerPrometheusAutoConfiguration`. Its bean `circuitBreakerCollector` is now named `circuitBreakerPrometheusCollector`." {
+        file "resilience4j-spring-boot/src/main/java/io/github/resilience4j/circuitbreaker/autoconfigure/PrometheusAutoConfiguration.java" => "resilience4j-spring-boot/src/main/java/io/github/resilience4j/circuitbreaker/autoconfigure/CircuitBreakerPrometheusAutoConfiguration.java" {
+            rename class PrometheusAutoConfiguration => CircuitBreakerPrometheusAutoConfiguration
+            rename fn circuitBreakerCollector => circuitBreakerPrometheusCollector
+        }
+    }
+    step "`spring.factories` lists the two new class names. An application that refers to an old class name must change it." {
+        file "resilience4j-spring-boot/src/main/resources/META-INF/spring.factories" changed {
+            replace "circuitbreaker.autoconfigure.MetricsAutoConfiguration" => "circuitbreaker.autoconfigure.CircuitBreakerMetricsAutoConfiguration"
+            replace "circuitbreaker.autoconfigure.PrometheusAutoConfiguration" => "circuitbreaker.autoconfigure.CircuitBreakerPrometheusAutoConfiguration"
+        }
+    }
+}
+
+step "The starter now publishes RateLimiter metrics to Dropwizard and Prometheus. Both new configurations check only for `MetricRepository` of Actuator, not for a class of the optional resilience4j modules." {
+    step "`RateLimiterMetricsAutoConfiguration` adds the metrics of the `RateLimiterRegistry` to the Dropwizard `MetricRegistry`. It runs after the RateLimiter and Dropwizard configurations and before the metric repository configuration." {
+        add file "resilience4j-spring-boot/src/main/java/io/github/resilience4j/ratelimiter/autoconfigure/RateLimiterMetricsAutoConfiguration.java"
+    }
+    step "`RateLimiterPrometheusAutoConfiguration` creates a `RateLimiterExports` collector for the registry and registers it with Prometheus." {
+        add file "resilience4j-spring-boot/src/main/java/io/github/resilience4j/ratelimiter/autoconfigure/RateLimiterPrometheusAutoConfiguration.java"
+    }
+    step "`spring.factories` enables both new configurations." {
+        file "resilience4j-spring-boot/src/main/resources/META-INF/spring.factories" changed {
+            insert ",\\\nio.github.resilience4j.ratelimiter.autoconfigure.RateLimiterMetricsAutoConfiguration,\\\nio.github.resilience4j.ratelimiter.autoconfigure.RateLimiterPrometheusAutoConfiguration" after "ratelimiter.autoconfigure.RateLimiterAutoConfiguration"
+        }
+    }
+}
+
+step "The README shows the new health keys and the `registerHealthIndicator` property. It also adds an example of the RateLimiter metrics." {
+    file "resilience4j-spring-boot/README.adoc" changed {
+        replace "\"backendA\": {\n    \"status\": \"DOWN\"" => "\"backendACircuitBreaker\": {\n    \"status\": \"DOWN\""
+        replace "\"backendB\": {\n    \"status\": \"UP\"" => "\"backendBCircuitBreaker\": {\n    \"status\": \"UP\""
+        replace "\"backendA\": {\n    \"status\": \"UP\"" => "\"backendARateLimiter\": {\n    \"status\": \"UP\""
+        insert "You can publish RateLimiter metrics on the Metrics endpoint,\nyou can add `resilience4j-metrics` to register metrics in a Dropwizard Metrics Registry.\nFor example:\n\n[source,json]\n----\n{\n    \"resilience4j.ratelimiter.backendA.available_permissions\": 10,\n    \"resilience4j.ratelimiter.backendA.number_of_waiting_threads\": 0,\n    \"resilience4j.ratelimiter.backendB.available_permissions\": 6,\n    \"resilience4j.ratelimiter.backendB.number_of_waiting_threads\": 0\n}\n----\n\n" before "== Configuration"
+        insert "[source,yaml]\n" before "----\nresilience4j.circuitbreaker:"
+        insert "            registerHealthIndicator: true\n" before "        backendB:\n            ringBufferSizeInClosedState: 10"
+        insert "            registerHealthIndicator: true\n" before "----\n\n=== RateLimiter\nYou can configure"
+        insert "[source,yaml]\n" before "----\nresilience4j.ratelimiter:"
+        insert "            eventConsumerBufferSize: 100\n" before "        backendB:\n            limitForPeriod: 6"
+    }
+}

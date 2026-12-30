@@ -1,0 +1,182 @@
+step "`vadd()` now accepts an empty element name, `\"\"` or `b\"\"`, because Redis accepts it. Before, it raised `DataError`. Only `None` now counts as a missing element, so other false values such as `0` also pass this check. An empty or `None` vector still raises `DataError`." {
+    file "redis/commands/vectorset/commands.py" {
+        in fn vadd in class VectorSetCommands {
+            replace { not element } => { element is None }
+            // The docstring gets one new paragraph: `element` may be an empty string or bytestring.
+            replace {
+                """
+        Add vector ``vector`` for element ``element`` to a vector set ``key``.
+
+        ``reduce_dim`` sets the dimensions to reduce the vector to.
+                If not provided, the vector is not reduced.
+
+        ``cas`` is a boolean flag that indicates whether to use CAS (check-and-set style)
+                when adding the vector. If not provided, CAS is not used.
+
+        ``quantization`` sets the quantization type to use.
+                If not provided, int8 quantization is used.
+                The options are:
+                - NOQUANT: No quantization
+                - BIN: Binary quantization
+                - Q8: Signed 8-bit quantization
+
+        ``ef`` sets the exploration factor to use.
+                If not provided, the default exploration factor is used.
+
+        ``attributes`` is a dictionary or json string that contains the attributes to set for the vector.
+                If not provided, no attributes are set.
+                An empty dictionary replaces existing attributes with an empty object;
+                an empty string removes them. None leaves existing attributes unchanged.
+
+        ``numlinks`` sets the number of links to create for the vector.
+                If not provided, the default number of links is used.
+
+        For more information, see https://redis.io/commands/vadd.
+        """
+            } => {
+                """
+        Add vector ``vector`` for element ``element`` to a vector set ``key``.
+
+        ``element`` may be an empty string or bytestring.
+
+        ``reduce_dim`` sets the dimensions to reduce the vector to.
+                If not provided, the vector is not reduced.
+
+        ``cas`` is a boolean flag that indicates whether to use CAS (check-and-set style)
+                when adding the vector. If not provided, CAS is not used.
+
+        ``quantization`` sets the quantization type to use.
+                If not provided, int8 quantization is used.
+                The options are:
+                - NOQUANT: No quantization
+                - BIN: Binary quantization
+                - Q8: Signed 8-bit quantization
+
+        ``ef`` sets the exploration factor to use.
+                If not provided, the default exploration factor is used.
+
+        ``attributes`` is a dictionary or json string that contains the attributes to set for the vector.
+                If not provided, no attributes are set.
+                An empty dictionary replaces existing attributes with an empty object;
+                an empty string removes them. None leaves existing attributes unchanged.
+
+        ``numlinks`` sets the number of links to create for the vector.
+                If not provided, the default number of links is used.
+
+        For more information, see https://redis.io/commands/vadd.
+        """
+            }
+        }
+    }
+}
+
+step "`vsim()` now accepts `\"\"` as the name of an existing element. Before, it raised `DataError`. Other false inputs, such as `None`, `[]` and `b\"\"`, still raise it, since `bytes` input is an FP32 vector." {
+    file "redis/commands/vectorset/commands.py" {
+        in fn vsim in class VectorSetCommands {
+            replace { not input } => { not input and not isinstance(input, str) }
+            // The docstring gets one new paragraph: a string `input` names an element and may be empty.
+            replace {
+                """
+        Compare a vector or element ``input``  with the other vectors in a vector set ``key``.
+
+        ``with_scores`` sets if similarity scores should be returned for each element in the result.
+
+        ``with_attribs`` ``with_attribs`` sets if the results should be returned with the
+                attributes of the elements in the result, or None when no attributes are present.
+
+        ``count`` sets the number of results to return.
+
+        ``ef`` sets the exploration factor.
+
+        ``filter`` sets the filter that should be applied for the search.
+
+        ``filter_ef`` sets the max filtering effort.
+
+        ``truth`` when enabled, forces the command to perform a linear scan.
+
+        ``no_thread`` when enabled forces the command to execute the search
+                on the data structure in the main thread.
+
+        ``epsilon`` floating point between 0 and 1, if specified will return
+                only elements with distance no further than the specified one.
+
+        For more information, see https://redis.io/commands/vsim.
+        """
+            } => {
+                """
+        Compare a vector or element ``input``  with the other vectors in a vector set ``key``.
+
+        A string ``input`` names an existing element and may be empty.
+
+        ``with_scores`` sets if similarity scores should be returned for each element in the result.
+
+        ``with_attribs`` ``with_attribs`` sets if the results should be returned with the
+                attributes of the elements in the result, or None when no attributes are present.
+
+        ``count`` sets the number of results to return.
+
+        ``ef`` sets the exploration factor.
+
+        ``filter`` sets the filter that should be applied for the search.
+
+        ``filter_ef`` sets the max filtering effort.
+
+        ``truth`` when enabled, forces the command to perform a linear scan.
+
+        ``no_thread`` when enabled forces the command to execute the search
+                on the data structure in the main thread.
+
+        ``epsilon`` floating point between 0 and 1, if specified will return
+                only elements with distance no further than the specified one.
+
+        For more information, see https://redis.io/commands/vsim.
+        """
+            }
+        }
+    }
+}
+
+step "Sync and async tests cover empty element names against a real server." {
+    step "For `\"\"` and `b\"\"`, the new test adds the element and checks the set size and stored vector. A client without response decoding reads the name back as `b\"\"`. That name then works in `vadd()` and `vemb()` on a second set." {
+        file "tests/test_vsets.py" {
+            add fn test_add_elem_with_empty_name
+        }
+        file "tests/test_asyncio/test_vsets.py" {
+            add fn test_add_elem_with_empty_name
+        }
+    }
+    step "The new test adds an element named `\"\"` with a raw `VADD` command. It then checks that `vsim()` with `\"\"` returns `[\"\"]`." {
+        file "tests/test_vsets.py" {
+            add fn test_vsim_with_empty_element_name
+        }
+        file "tests/test_asyncio/test_vsets.py" {
+            add fn test_vsim_with_empty_element_name
+        }
+    }
+    step "The input type test expected `DataError` from `vsim()` only for `None`. It now also expects it for `[]` and `b\"\"`." {
+        file "tests/test_vsets.py" {
+            in fn test_vsim_with_different_vector_input_types {
+                replace {
+                    with $raises:
+                        $vectors.vsim("myset", input=None)
+                } => {
+                    for invalid_input in (None, [], b""):
+                        with $raises:
+                            $vectors.vsim("myset", input=invalid_input)
+                }
+            }
+        }
+        file "tests/test_asyncio/test_vsets.py" {
+            in fn test_vsim_with_different_vector_input_types {
+                replace {
+                    with $raises:
+                        await $vectors.vsim("myset", input=None)
+                } => {
+                    for invalid_input in (None, [], b""):
+                        with $raises:
+                            await $vectors.vsim("myset", input=invalid_input)
+                }
+            }
+        }
+    }
+}

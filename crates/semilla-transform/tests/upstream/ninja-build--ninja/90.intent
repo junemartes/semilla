@@ -1,0 +1,82 @@
+step "Store a list of default targets in the build state. The list is filled by name and falls back to the root nodes." {
+    step "`State` gets the `defaults_` list and declares the two methods that fill and read it." {
+        file "src/ninja.h" {
+            in struct State {
+                add { bool AddDefault(const string& path, string* error); }
+                add { vector<Node*> DefaultNodes(string* error); }
+                add { vector<Node*> defaults_; }
+            }
+        }
+    }
+    step "`AddDefault` appends the node of a path that the graph already knows. For an unknown path it fails with `unknown target '<path>'`. It accepts a known input file that no build statement outputs, and it keeps repeated names." {
+        file "src/ninja_jumble.cc" { add fn State::AddDefault }
+    }
+    step "`DefaultNodes` returns the listed nodes in the order of addition. With an empty list it returns the result of `RootNodes`, as before." {
+        file "src/ninja_jumble.cc" { add fn State::DefaultNodes }
+    }
+}
+
+step "The manifest parser accepts the statement `default <target>...`. Before, a line that started with `default` was read as a variable assignment, so a top-level variable with this name no longer works." {
+    step "A line that starts with the word `default` now goes to `ParseDefaults`." {
+        file "src/parsers.cc" {
+            in fn ManifestParser::Parse {
+                wrap { if ((len == 7 && memcmp(token.pos_, "include", 7) == 0) || …) { … } else { … } } => {
+                    if (len == 7 && memcmp(token.pos_, "default", 7) == 0) {
+                        if (!ParseDefaults(err))
+                            return false;
+                    } else …
+                }
+            }
+        }
+        file "src/parsers.h" { add { bool ParseDefaults(string* err); } }
+    }
+    step "`ParseDefaults` expands the variables of each name with the current scope, makes the path canonical, and adds it. Statements in included and `subninja` files add to the same list. It fails with no name, with a target that is not yet known, or with a token such as `:` before the line end." {
+        file "src/parsers.cc" { add fn ParseDefaults }
+    }
+}
+
+step "A command line with no target now builds the default targets. Before, it always built the root nodes. The `graph` tool with no target uses the same list. A manifest with no `default` statement behaves as before." {
+    file "src/ninja.cc" {
+        in fn CollectTargetsFromArgs {
+            replace { state->RootNodes(err) } => { state->DefaultNodes(err) }
+        }
+    }
+}
+
+step "The parser tests cover the new statement." {
+    file "src/parsers_test.cc" {
+        step "`ReservedWords` now also uses `default` as an input name of a build statement. It names the output `subninja` as a default target." {
+            replace { "build subninja: build include foo.cc\n" } => { "build subninja: build include default foo.cc\n" "default subninja\n" }
+        }
+        step "`Errors` expects a failure for `default` with no name, for an unknown target, and for a `:` after a target. Each case checks the line, the column, and the message." {
+            add { { … EXPECT_FALSE(parser.Parse("default\n", &err)); … } }
+            add { { … EXPECT_FALSE(parser.Parse("default nonexistent\n", &err)); … } }
+            add { { … EXPECT_EQ("line 4, col 10: expected newline, got ':'", err); } }
+        }
+        step "`DefaultDefault` checks that four outputs with no `default` statement give four default nodes." {
+            add { TEST_F(ParserTest, DefaultDefault) { … } } after { TEST_F(ParserTest, OrderOnly) { … } }
+        }
+        step "`DefaultStatements` checks that two statements add up to `a`, `b`, `c` in this order. The name `c` comes from a variable." {
+            add { TEST_F(ParserTest, DefaultStatements) { … } } after { TEST_F(ParserTest, OrderOnly) { … } }
+        }
+    }
+}
+
+step "The manual documents the `default` statement." {
+    step "A new section describes the syntax and says that several statements add up. It says that a target must be an output of an earlier build statement, but the code also accepts a known input file." {
+        file "doc/manual.asciidoc" changed {
+            insert "Default target statements\n~~~~~~~~~~~~~~~~~~~~~~~~~\n\nBy default, if no targets are specified on the command line, Ninja\nwill build every output that is not named as an input elsewhere.\nYou can override this behavior using a default target statement.\nA default target statement causes Ninja to build only a given subset\nof output files if none are specified on the command line.\n\nDefault target statements begin with the `default` keyword, and have\nthe format +default _targets_+.  A default target statement must appear\nafter the build statement that declares the target as an output file.\nThey are cumulative, so multiple statements may be used to extend\nthe list of default targets.  For example:\n\n----------------\ndefault foo bar\ndefault baz\n----------------\n\nThis causes Ninja to build the `foo`, `bar` and `baz` targets by\ndefault.\n\n\n" before "The Ninja log\n"
+        }
+    }
+    step "The list of declarations gets the default target statement as item 4. File references move to item 5." {
+        file "doc/manual.asciidoc" changed {
+            replace "4. References to more files" => "4. Default target statements, which look like +default _target1_ _target2_+.\n\n5. References to more files"
+        }
+    }
+    step "The part on variable expansion now says that paths in `default` statements are expanded. They are split into names before the expansion, as in `build` statements." {
+        file "doc/manual.asciidoc" changed {
+            replace "Variables are expanded in two cases: in the right side of a `name =\nvalue` statement and in paths in a `build` statement." => "Variables are expanded in three cases: in the right side of a `name =\nvalue` statement, in paths in a `build` statement and in paths in\na `default` statement."
+            replace "A `build` statement is first parsed as a space-separated list of\nfilenames and then each name is expanded.  This means that spaces\nwithin a variable will result in spaces in the expanded filename." => "A `build` or `default` statement is first parsed as a space-separated\nlist of filenames and then each name is expanded.  This means that\nspaces within a variable will result in spaces in the expanded\nfilename."
+        }
+    }
+}

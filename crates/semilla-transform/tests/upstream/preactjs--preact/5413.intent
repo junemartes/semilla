@@ -1,0 +1,68 @@
+step "getDomSibling now has only one return that continues the search at the parent's next child. The returned DOM node stays the same. The pull request text names a parent cursor in the render queue, but the code of the render queue does not change." {
+    file "src/component.js" {
+        step "The child search still runs only when childIndex is given. With no childIndex, the function still goes directly to the parent. After a search finds no DOM node, a new check returns NULL for a DOM element or portal." {
+            in fn getDomSibling {
+                remove { if (childIndex == NULL) { … } }
+                wrap { let sibling; for (…) { … } } => {
+                    if (childIndex != NULL) {
+                        …
+                        // DOM elements and portals bound the sibling search.
+                        if (typeof vnode.type != 'function' || vnode.props._parentDom) return NULL;
+                    }
+                }
+                comment "Since process() keeps" => "// _dom is the first DOM node rendered by this subtree."
+            }
+        }
+        step "The old early return is now the final return and replaces the ternary. A non-portal component with no DOM node in its children reaches it and continues at its parent. It no longer makes a second getDomSibling call on itself first." {
+            in fn getDomSibling {
+                move { return vnode._parent && …; } to after { return typeof …; } { comment "Use childIndex==null" => "" }
+                remove {
+                    return typeof vnode.type == 'function' && !vnode.props._parentDom
+                        ? getDomSibling(vnode)
+                        : NULL;
+                }
+            }
+        }
+        step "The parameter doc now says that an omitted childIndex searches the siblings that follow vnode." {
+            doc fn getDomSibling
+        }
+    }
+}
+
+step "insert reads each child into a local variable and reuses it for the parent pointer and the recursive call. The behavior stays the same." {
+    file "src/diff/children.js" {
+        in fn insert {
+            move { children[i] } => { child } to let child before { if (children[i]) { … } }
+        }
+    }
+}
+
+step "setProperty no longer overwrites a non-function oldValue of an event prop with NULL. It now tests the type of oldValue where it decides to attach or remove the listener. A listener is added or removed in the same cases as before." {
+    file "src/diff/props.js" {
+        in fn setProperty {
+            remove { if (typeof oldValue != 'function') oldValue = NULL; }
+            replace { !value || !oldValue } => { !value || typeof oldValue != 'function' }
+        }
+    }
+}
+
+step "The render loop of diff now counts the remaining renders down instead of counting up. The limits stay the same: one render for a class component, at most 25 for a function component." {
+    file "src/diff/index.js" {
+        in fn diff {
+            replace {
+                let renderHook = options._render,
+                    count = isClassComponent ? 25 : 0;
+            } => {
+                const renderHook = options._render;
+                let remaining = isClassComponent ? 1 : 25;
+            }
+            replace { ++count < 25 } => { --remaining }
+        }
+    }
+}
+
+step "A new useState test covers the render limit with a component that calls setCount during render while count is below 30. Directly after render, the test expects the text 24, which is the output of the 25th render." {
+    file "hooks/test/browser/useState.test.jsx" {
+        add { it('caps a render-phase update loop at 25 renders', …); }
+    }
+}

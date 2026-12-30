@@ -1,0 +1,11 @@
+step "Add the built-in dark themes `catppuccin-frappe` and `catppuccin-macchiato`. The app registers each entry of `BUILTIN_THEMES`, so users can select these Catppuccin flavors beside Latte and Mocha. Each new theme sets `dark=True` and its own base colors. Each one overrides the same nine variables as `catppuccin-mocha`, for input, border, footer, block cursor, and button colors and styles." {
+    file "src/textual/theme.py" {
+        add { "catppuccin-frappe": … "catppuccin-macchiato": Theme(…) } after { "catppuccin-latte": Theme(…) }
+    }
+}
+
+step "Announce the Frappe and Macchiato themes in the changelog, under the added features of the unreleased version." {
+    file "CHANGELOG.md" changed {
+        insert "- Added Catppuccin Frappe and Macchiato themes https://github.com/Textualize/textual/pull/6335\n" after "- Added `Tabs.get_tab` https://github.com/Textualize/textual/pull/6362\n"
+    }
+}

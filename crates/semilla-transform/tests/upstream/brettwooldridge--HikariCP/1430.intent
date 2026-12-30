@@ -1,0 +1,123 @@
+step "Add the Testcontainers PostgreSQL module 1.15.1 as a test dependency. `PostgresTest` uses it to start its own database." {
+    file "pom.xml" changed {
+        insert "      <testcontainers.version>1.15.1</testcontainers.version>\n" after "      <junit.version>4.12</junit.version>\n"
+        insert "      <dependency>\n         <groupId>org.testcontainers</groupId>\n         <artifactId>postgresql</artifactId>\n         <version>${testcontainers.version}</version>\n         <scope>test</scope>\n      </dependency>\n" before "      <dependency>\n         <groupId>org.apache.commons</groupId>\n         <artifactId>commons-csv</artifactId>\n"
+    }
+}
+
+step "Run the four `PostgresTest` cases as automatic JUnit tests against a PostgreSQL container. Before, their `@Test` annotations were commented out, so JUnit ran none of them. The tests now need a Docker environment that can start the image `postgres:9.6.20`." {
+    file "src/test/java/com/zaxxer/hikari/pool/PostgresTest.java" {
+        step "Start a new container before each test and stop it after the test. The old cases needed a database that already ran on `localhost:5432`." {
+            step "The fields hold the fixed image name and the container of the current test." {
+                add { private static final DockerImageName IMAGE_NAME = …; }
+                add { private PostgreSQLContainer postgres; }
+            }
+            step "`beforeTest` starts the container, and `afterTest` stops it. The old `before` method stays and still prints empty lines." {
+                add fn beforeTest
+                add fn afterTest
+            }
+            step "Import the container classes and the JUnit annotation `@After`." {
+                add { import org.junit.After; }
+                add { import org.testcontainers.containers.PostgreSQLContainer; }
+                add { import org.testcontainers.utility.DockerImageName; }
+            }
+        }
+
+        step "Read the connection settings from the container. `createConfig` sets the JDBC URL, the user, the password, and the driver class. `newHikariConfig` names a pool after its calling method, so each pool is now named `createConfig` instead of `testCase1` to `testCase4`." {
+            add fn createConfig unlike { HikariConfig config = newHikariConfig ( ) }: "the helper is new; each of the four cases had its own copy of this line and now calls the helper"
+            rewrite { HikariConfig config = newHikariConfig(); } => { HikariConfig config = createConfig(postgres); }
+            step "Remove the fixed URLs and the user `brettw` from the four cases." {
+                rewrite { config.setJdbcUrl("jdbc:pgsql://localhost:5432/test"); } => { }
+                remove { config.setJdbcUrl("jdbc:postgresql://localhost:5432/netld"); }
+                rewrite { config.setUsername("brettw"); } => { }
+            }
+        }
+
+        step "Enable the four cases. The class comment that called the test manual and interactive goes away." {
+            step "Each case gets a real `@Test` annotation in place of the commented one." {
+                add { import org.junit.Test; }
+                add { @Test }
+            }
+            step "Remove the commented annotations and the class comment, which also named issue #159 and the author." {
+                comment "//@Test" => ""
+                comment "// @Test" => ""
+                doc class PostgresTest
+            }
+        }
+
+        step "Replace the four manual scenarios with one shared load check, `exerciseConfig(config, 3)`. Three workers borrow connections for about 30 seconds, and the test fails when a check finds a worker error. No case tests a blocked or an offline database any more." {
+            step "`testCase1` no longer starts a new thread at random intervals for 15 minutes. That loop asserted nothing." {
+                in fn testCase1 {
+                    remove { try (final HikariDataSource ds = new HikariDataSource(config)) { … } }
+                    add { exerciseConfig(config, 3); } after { config.setValidationTimeout(…); }
+                }
+            }
+            step "`testCase2` no longer asks a person to enable and disable the firewall. Its assertion that `getConnection` fails after more than 5000 ms is gone." {
+                in fn testCase2 {
+                    remove { try (HikariDataSource ds = new HikariDataSource(config)) { … } }
+                    add { exerciseConfig(config, 3); } after { config.setIdleTimeout(…); }
+                    remove { System.err.println("\nPassed."); }
+                }
+            }
+            step "`testCase3` no longer expects ten threads to get no connection before a person starts the database. Its body is now the same as the body of `testCase2`." {
+                in fn testCase3 {
+                    remove { try (final HikariDataSource ds = new HikariDataSource(config)) { … } }
+                    add { exerciseConfig(config, 3); } after { config.setIdleTimeout(…); }
+                }
+            }
+            step "`testCase4` built 20 query threads, but the lines that started them were commented out. It now uses the three workers, which run no SQL statement." {
+                in fn testCase4 {
+                    remove { try (final HikariDataSource ds = new HikariDataSource(config)) { … } }
+                    add { exerciseConfig(config, 3); }
+                }
+            }
+            step "`exerciseConfig` opens the pool, runs the load, and closes the pool. It asserts that the pool runs before and after the load." {
+                add fn exerciseConfig
+            }
+            step "`exerciseDataSource` checks the workers once each second and stops them after 30 seconds. When a check fails, it does not reach `stopThreads`, so the daemon workers continue on the closed pool." {
+                add fn exerciseDataSource unlike { final long start = currentTime ( … ) }: "a new 30-second check loop; the old line timed the removed loops of testCase1 and testCase4"
+                add fn assertZeroErrors
+            }
+            step "`startThreads` creates and starts the workers. `stopThreads` only sets their stop flags and does not wait for them to end." {
+                add fn startThreads
+                add fn stopThreads
+            }
+            step "`PostgresWorkerThread` borrows a connection, holds it for 5 ms, and repeats until a stop request. It prints each exception and adds one to its error count. The count is a plain `int` that the test thread reads without synchronization." {
+                add class PostgresWorkerThread
+                add { import java.util.concurrent.atomic.AtomicBoolean; }
+                add { import java.util.concurrent.atomic.AtomicInteger; }
+            }
+        }
+
+        step "Set lower timeout values in three cases. In `testCase4` the lower values do not take effect." {
+            step "`testCase2` and `testCase3` set the idle timeout to 20 seconds instead of 60 seconds." {
+                in fn testCase2 { replace { TimeUnit.SECONDS.toMillis(60) } => { SECONDS.toMillis(20) } }
+                in fn testCase3 { replace { TimeUnit.SECONDS.toMillis(60) } => { SECONDS.toMillis(20) } }
+            }
+            step "`testCase4` sets an idle timeout of 2000 ms and a maximum lifetime of 5 ms, instead of one and two minutes. `HikariConfig` accepts at least 10 seconds and 30 seconds here. It logs warnings and uses the defaults of 10 and 30 minutes instead." {
+                in fn testCase4 {
+                    replace { TimeUnit.MINUTES.toMillis(1) } => { 2000 }
+                    replace { TimeUnit.MINUTES.toMillis(2) } => { 5 }
+                }
+            }
+        }
+
+        step "Clean up the remaining code with no change of behavior." {
+            step "Use the static import `SECONDS` in `testCase1` and `countdown`. The durations stay the same." {
+                replace { import static java.util.concurrent.TimeUnit.MINUTES; } => { import static java.util.concurrent.TimeUnit.SECONDS; }
+                in fn testCase1 {
+                    replace { TimeUnit.SECONDS.toMillis(10) } => { SECONDS.toMillis(10) }
+                    replace { TimeUnit.SECONDS.toMillis(2) } => { SECONDS.toMillis(2) }
+                }
+                in fn countdown { rewrite { TimeUnit.SECONDS.toMillis($n) } => { SECONDS.toMillis($n) } }
+            }
+            step "One wildcard import replaces the imports of `assertTrue` and `fail`. It also supplies `assertEquals`." {
+                replace { import static org.junit.Assert.assertTrue; } => { import static org.junit.Assert.*; }
+                remove { import static org.junit.Assert.fail; }
+            }
+            step "`countdown` becomes static. No code calls it after this change." {
+                replace { private void countdown(int seconds) { $..body } } => { static private void countdown(int seconds) { $..body } }
+            }
+        }
+    }
+}

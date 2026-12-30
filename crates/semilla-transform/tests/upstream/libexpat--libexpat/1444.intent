@@ -1,0 +1,23 @@
+step "An empty first buffer no longer moves an external entity parser past its start state (CVE-2026-117610). Before, the next call could pass the unfinished encoding detector to a handler path. That path reads encoding fields that the detector never sets." {
+    file "expat/lib/xmlparse.c" {
+        in fn externalEntityInitProcessor2 {
+            // After an empty non-final call, the next call starts in this function again.
+            // So a text declaration in that call is now read as one. Before, it reached doContent as a misplaced XML declaration.
+            // A final empty call still returns XML_ERROR_NONE, but it now returns here.
+            add { case XML_TOK_NONE: if (! parser->m_parsingStatus.finalBuffer) { *endPtr = start; } return XML_ERROR_NONE; }
+        }
+    }
+}
+step "A new test makes a subparser parse an empty non-final buffer, then a processing instruction that ends the input. Both calls must return XML_STATUS_OK, and the parent parse must not fail." {
+    file "expat/tests/misc_tests.c" {
+        step "comparingPiHandler checks that the target is \"target\" and the data is \"data\". piParsingExternalEntityHandler does the two subparser calls for the one external entity of the document. The test does not check that the PI handler ran." {
+            // The first added END_TEST closes the test before this code. The END_TEST that stays now closes the new test.
+            add { END_TEST static void comparingPiHandler … START_TEST(test_misc_empty_nonfinal_subparser_parse) { … } } after { START_TEST(test_misc_storeatts_attssize_allocation) { … } }
+        }
+        step "The miscellaneous test suite now runs test_misc_empty_nonfinal_subparser_parse." {
+            in fn make_miscellaneous_test_case {
+                add { tcase_add_test(tc_misc, test_misc_empty_nonfinal_subparser_parse); }
+            }
+        }
+    }
+}

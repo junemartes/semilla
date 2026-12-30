@@ -1,0 +1,69 @@
+step "`Metric.Fingerprint` now computes the hash itself, and the exported method `Fingerprint.LoadFromMetric` is removed. The hash steps stay the same: FNV-64a over the sorted label names and their values. Code that calls `LoadFromMetric` no longer compiles." {
+    step "The body of `LoadFromMetric` goes into `Metric.Fingerprint`. It returns the value instead of writing it through a pointer receiver." {
+        file "model/fingerprinting.go" {
+            move { labelLength := len(m) … *f = $x } to fn Fingerprint in file "model/metric.go" {
+                replace { *f = $x } => { return $x }
+            }
+            remove fn LoadFromMetric
+        }
+        file "model/metric.go" {
+            in fn Metric.Fingerprint {
+                remove { var fp Fingerprint }
+                remove { fp.LoadFromMetric(m) }
+                remove { return fp }
+            }
+        }
+    }
+    step "The imports for the hash move to `metric.go`. `fingerprinting.go` also drops `sort`." {
+        file "model/fingerprinting.go" {
+            move { "encoding/binary" } to file "model/metric.go"
+            move { "hash/fnv" } to file "model/metric.go"
+            remove { "sort" }
+        }
+    }
+}
+
+step "The new method `Metric.Clone` returns a new map with the same labels. For a nil `Metric`, it returns an empty map that is not nil." {
+    file "model/metric.go" {
+        add fn Clone
+    }
+}
+
+step "The new type `COWMetric` wraps a `Metric` for copy-on-write use. Its exported field `Copied` records that the wrapper already has its own map." {
+    file "model/metric.go" {
+        step "The struct holds the exported fields `Copied` and `Metric`." {
+            add struct COWMetric after { func (m Metric) MergeFromLabelSet(…) { … } }
+        }
+        step "`Set` has a value receiver, unlike `Delete`, so a new map and `Copied` stay in a temporary copy of the wrapper. When `Copied` is false, the caller sees no change, although the doc comment says that `Set` sets the label. When `Copied` is true, `Set` writes into the wrapped map." {
+            add fn Set after { func (m Metric) MergeFromLabelSet(…) { … } }
+        }
+        step "`Delete` calls `doCOW` and then deletes the label name. So, when `Copied` is false, `Delete` leaves the original map unchanged." {
+            add fn Delete after { func (m Metric) MergeFromLabelSet(…) { … } }
+        }
+        step "`doCOW` clones the wrapped map and sets `Copied`, only when `Copied` is false. So, if a caller sets `Copied` to true first, writes change the original map." {
+            add fn doCOW after { func (m Metric) MergeFromLabelSet(…) { … } }
+        }
+    }
+}
+
+step "`COWMetric` prints and encodes to JSON as its wrapped `Metric`. The JSON output does not contain `Copied`." {
+    file "model/metric.go" {
+        add fn COWMetric.String after { func (m Metric) MergeFromLabelSet(…) { … } }
+        add fn MarshalJSON after { func (m Metric) MergeFromLabelSet(…) { … } }
+        add { "encoding/json" }
+    }
+}
+
+step "Cleanups in `Metric.String` and doc comments keep the behavior." {
+    file "model/metric.go" {
+        step "When the `Metric` has no labels at all, `String` returns `{}` without an `else` branch." {
+            in fn Metric.String {
+                replace { if hasName { $..a } else { return "{}" } } => { if hasName { $..a } return "{}" }
+            }
+        }
+        step "`Metric.String` and `Metric.Fingerprint` get doc comments." {
+            doc fn Metric.String
+            doc fn Metric.Fingerprint
+        }
+    }
+}

@@ -1,0 +1,302 @@
+step "An On-Demand stream batch that ends in stray punctuation now keeps every document that completed before it. Before, `{\"ok\":1} {\"ok\":2},` lost its second document, because the batch was cut before that document. The batch is now cut at the comma, and the stream reports TAPE_ERROR there." {
+    step "The scan now returns the end of the complete documents instead of true or false." {
+        file "include/simdjson/generic/ondemand/document_stream-inl.h" {
+            step "The function gets a new name, a pointer result into the structural indexes, and an `error` output." {
+                rename fn stream_documents_are_well_formed => end_of_complete_documents
+                in fn stream_documents_are_well_formed {
+                    replace { inline bool } => { inline const uint32_t * }
+                    add { error_code &error }
+                }
+            }
+            step "`cut` marks the start of the first document that is not complete. A wrong token returns `cut` with TAPE_ERROR. An unfinished last document returns `cut` with SUCCESS." {
+                in fn stream_documents_are_well_formed {
+                    step "`cut` moves forward when a new token follows a complete document." {
+                        replace { enum { value, first_value, key, first_key, colon, comma_or_close } expected = value; } => {
+                            enum { value, first_value, key, first_key, colon, comma_or_close } expected = value;
+                            const uint32_t *cut = pos;
+                        }
+                        replace { { expected = value; } } => {
+                            { // next document
+                                cut = pos;
+                                expected = value;
+                            }
+                        }
+                        comment "next document" => ""
+                    }
+                    step "The error exits return `cut`. The normal exit returns `end` only when the last document is complete." {
+                        rewrite { { return false; } } => { { error = TAPE_ERROR; return cut; } } except in stmt { if (depth == 1024) }
+                        replace { return depth == 0 && expected == comma_or_close; } => {
+                            if (depth == 0 && expected == comma_or_close) { return end; }
+                            return cut;
+                        }
+                    }
+                }
+                comment "Whether the documents in [pos, end)" => "// End of the complete documents in [pos, end). Balanced brackets are not\n// enough: On-Demand may skip the ] in `[1,]` as a value. The result is end\n// when every document is complete. Nesting is tracked in an inline bitset of\n// 1024 levels and grows only past that. parser.max_depth() is a development\n// check: it does not end a release stream, and it is not allocated up front.\n// On failure to grow the bitset, error is MEMALLOC and the returned pointer is\n// the last complete document (or pos, when none completed)."
+            }
+        }
+    }
+    step "`end_batch_before_invalid_tail` cuts the batch at the result of the scan. The scan still runs only when the last structural or the byte at the end of the batch is suspicious punctuation." {
+        file "include/simdjson/generic/ondemand/document_stream-inl.h" {
+            in fn end_batch_before_invalid_tail {
+                step "The short scan from the last possible document start runs first. If it fails, a second scan starts at the first structural. This second scan also finds a syntax error in an earlier document, so `[1 2] {\"a\":1},` now fails as a whole batch. Before, only the last document was cut off." {
+                    replace { for (; start > first; start--) { $..walk } } => {
+                        for (; start > first; start--) {
+                            $..walk
+                        }
+                        error_code scan_error = SUCCESS;
+                        const uint32_t *cut = end_of_complete_documents(batch, start, end, scan_error);
+                        // The short span starts in the value state, so punctuation that belongs to
+                        // an earlier document looks like a syntax error. Trust only a scan from the
+                        // first index.
+                        if (start != first && (scan_error || cut != end)) {
+                            scan_error = SUCCESS;
+                            cut = end_of_complete_documents(batch, first, end, scan_error);
+                        }
+                    }
+                    add comment "// A valid tail is the last document. Walk back only while the structural\n// could still belong to it, and scan the whole batch only when that span\n// is not finished. A comma between documents is not a comma inside the\n// document before it." before { const uint32_t *start = end - 1; }
+                }
+                step "The cut uses `cut` instead of `start`. When no document completed, the function still returns TAPE_ERROR for the whole batch." {
+                    replace { start == first } => { cut == first }
+                    replace { uint32_t(start - first) } => { uint32_t(cut - first) }
+                }
+                step "The extra index that `truncated_bytes()` reads also holds the new cut. A syntax error at the cut goes to `tail_error`, with its offset in the batch. An unfinished document sets no tail error, so it is read again at the start of the next batch." {
+                    replace { impl.structural_indexes[impl.n_structural_indexes + 1] = *start; } => { impl.structural_indexes[impl.n_structural_indexes + 1] = *cut; }
+                    add { if (scan_error == TAPE_ERROR) { … } } after { impl.structural_indexes[impl.n_structural_indexes + 1] = *start; }
+                }
+            }
+            step "The function gets the outputs `tail_error` and `tail_offset`, which start as SUCCESS and 0. It also gets `window`, the length of the input that stage 1 read." {
+                replace {
+                    simdjson_never_inline error_code end_batch_before_invalid_tail(internal::dom_parser_implementation &impl, const uint8_t *batch) noexcept {
+                        $..body
+                    }
+                } => {
+                    simdjson_never_inline error_code end_batch_before_invalid_tail(
+                        internal::dom_parser_implementation &impl, const uint8_t *batch, size_t window,
+                        error_code &tail_error, uint32_t &tail_offset) noexcept {
+                        tail_error = SUCCESS;
+                        tail_offset = 0;
+                        $..body
+                    }
+                }
+            }
+            comment "If the byte past the batch could continue" => "// If the byte past the batch could continue its last document, end the batch\n// before an invalid tail, so that On-Demand cannot read past it. Once per batch.\n// A syntax error at the cut is stored in tail_error and reported after the\n// documents that completed. An allocation failure is not stored there."
+        }
+    }
+    step "The parser stores the tail error of its last stream batch. With threads, the stream swaps its two parsers, so the error stays with the batch that it describes." {
+        file "include/simdjson/generic/ondemand/parser.h" {
+            replace { size_t _capacity{0}; } => {
+                /**
+                 * Stray punctuation after the complete documents of the last stream batch.
+                 * SUCCESS when there is none. An allocation failure is not recorded here.
+                 */
+                error_code invalid_tail_error{SUCCESS};
+                /** Offset of invalid_tail_error within that batch. */
+                uint32_t invalid_tail_offset{0};
+                size_t _capacity{0};
+            }
+        }
+        file "include/simdjson/generic/ondemand/document_stream-inl.h" {
+            in fn document_stream::run_stage1 {
+                step "Each stage 1 run first clears both fields." {
+                    replace { size_t remaining = len - _batch_start; } => {
+                        p.invalid_tail_error = SUCCESS;
+                        p.invalid_tail_offset = 0;
+                        size_t remaining = len - _batch_start;
+                    }
+                }
+                step "Both calls pass the two fields as outputs. They also pass the window: the rest of the input for the final batch, and `batch_size` for each other batch." {
+                    replace {
+                        if (remaining <= batch_size) {
+                            $..final
+                            return err ? err : end_batch_before_invalid_tail(*p.implementation, &buf[_batch_start]);
+                        } else {
+                            $..partial
+                            return err ? err : end_batch_before_invalid_tail(*p.implementation, &buf[_batch_start]);
+                        }
+                    } => {
+                        if (remaining <= batch_size) {
+                            $..final
+                            return err ? err : end_batch_before_invalid_tail(
+                                *p.implementation, &buf[_batch_start], remaining,
+                                p.invalid_tail_error, p.invalid_tail_offset);
+                        } else {
+                            $..partial
+                            return err ? err : end_batch_before_invalid_tail(
+                                *p.implementation, &buf[_batch_start], batch_size,
+                                p.invalid_tail_error, p.invalid_tail_offset);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "After the documents of the cut batch, the stream stops with the stored error. `source()` then starts at the cut. Before, the next batch started at the cut." {
+        file "include/simdjson/generic/ondemand/document_stream-inl.h" {
+            step "The check runs before the stream looks for another batch. It sets `doc_index` to the cut." {
+                in fn document_stream::next {
+                    replace { error = EMPTY; } => {
+                        // The batch was cut at stray punctuation. Stop after the documents that
+                        // completed, at that punctuation, instead of parsing it as a document.
+                        if (parser->invalid_tail_error) {
+                            doc_index = batch_start + parser->invalid_tail_offset;
+                            error = parser->invalid_tail_error;
+                            return;
+                        }
+                        error = EMPTY;
+                    }
+                }
+            }
+            step "With threads, a batch with a tail error does not start stage 1 for the batch after it. This holds for the first batch and for each later batch." {
+                in fn document_stream::start {
+                    replace { use_thread && next_batch_start() < len } => { use_thread && next_batch_start() < len && !parser->invalid_tail_error }
+                    add comment "// A cut at stray punctuation is reported when this batch's documents are\n// consumed. Do not stage the batch that starts on that punctuation." before { if (use_thread && next_batch_start() < len) { … } }
+                }
+                in fn document_stream::load_from_stage1_thread {
+                    add { if (parser->invalid_tail_error) { return; } }
+                }
+            }
+        }
+    }
+}
+
+step "A colon where a document must start now gives TAPE_ERROR at the colon. Before, `{\"a\":1}:{\"b\":2}` in a comma-delimited stream could return `:` as a document. One gap stays in newline-delimited and json_sequence streams: when the caller did not finish a document, `next()` jumps to the next delimiter. It can then skip a colon before that delimiter without an error." {
+    file "include/simdjson/generic/ondemand/document_stream-inl.h" {
+        step "The stream checks the first token of the first batch and of each later batch. The step that splits `next()` adds the same check between two documents of one batch. A stray comma gets no such check. Only the scan at the batch end can find it." {
+            in fn document_stream::start {
+                add { if (doc_index < len && buf[doc_index] == ':') { … } }
+            }
+            in fn document_stream::next {
+                replace { doc_index = batch_start + parser->implementation->structural_indexes[0]; } => {
+                    doc_index = batch_start + parser->implementation->structural_indexes[0];
+                    if (doc_index < len && buf[doc_index] == ':') { error = TAPE_ERROR; return; }
+                }
+            }
+        }
+        step "All documents of a batch can be complete while the next batch starts on a colon. The batch then stores TAPE_ERROR at that colon as its tail error. The check ignores a byte at or after the end of the stage 1 window." {
+            in fn end_batch_before_invalid_tail {
+                in stmt { if (stream_documents_are_well_formed(batch, start, end)) } {
+                    replace { { return SUCCESS; } } => {
+                        {
+                            // Stage 1 may already start the next batch on a colon. A colon is not a
+                            // separator. ',' and ']' still end a comma-delimited batch cleanly.
+                            if (size_t(*end) < window && next == ':') {
+                                tail_error = TAPE_ERROR;
+                                tail_offset = *end;
+                            }
+                            return SUCCESS;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The scan at the batch end now accepts documents with more than 1024 open containers. Before, it rejected such a document, and the stream reported TAPE_ERROR for it." {
+    file "include/simdjson/generic/ondemand/document_stream-inl.h" {
+        step "The scan starts with the same 1024 bits on the stack. At the limit it doubles the bitset on the heap. The parser's `max_depth()` does not limit the scan." {
+            in fn stream_documents_are_well_formed {
+                step "The array on the stack becomes `inline_bits`, and `is_object` points to the bitset in use. `extra_bits` owns the heap bitset. `capacity` holds the current number of bits. The new `error` output starts as SUCCESS here." {
+                    replace { uint64_t is_object[16]{}; } => {
+                        error = SUCCESS;
+                        uint64_t inline_bits[16]{};
+                        std::unique_ptr<uint64_t[]> extra_bits;
+                        uint64_t *is_object = inline_bits;
+                        size_t capacity = 1024;
+                    }
+                    comment "one bit per open container, up to depth 1024" => ""
+                }
+                replace { if (depth == 1024) { return false; } } => {
+                    if (depth == capacity) {
+                        if (!grow_nesting_bits(extra_bits, is_object, capacity)) { error = MEMALLOC; return cut; }
+                        is_object = extra_bits.get();
+                        capacity *= 2;
+                    }
+                }
+            }
+            step "`grow_nesting_bits` copies the old bits into a zeroed allocation of twice the size. It returns false when the allocation fails." {
+                add fn grow_nesting_bits
+                add { #include <memory> }
+            }
+        }
+        step "If the bitset cannot grow, the batch keeps the documents that completed and reports no error yet. The deep document then starts the next batch. The function returns MEMALLOC only when no document completed." {
+            in fn end_batch_before_invalid_tail {
+                replace { if (stream_documents_are_well_formed(batch, start, end)) $complete } => {
+                    // A nesting bitmap that cannot grow is not a malformed tail. Documents that
+                    // already ended stay in the batch. If none did, fail with MEMALLOC.
+                    if (scan_error == MEMALLOC) {
+                        if (cut != first && cut != end) {
+                            impl.n_structural_indexes = uint32_t(cut - first);
+                            impl.structural_indexes[impl.n_structural_indexes + 1] = *cut; // for truncated_bytes()
+                            return SUCCESS;
+                        }
+                        return MEMALLOC;
+                    }
+                    if (cut == end) $complete
+                } unlike { impl . structural_indexes [ impl . … ] }: "the allocation failure path writes the end of the batch itself; the normal path keeps its own statement"
+            }
+        }
+    }
+}
+
+step "The code that loads the next batch moves from `next()` into the new private function `next_batch()`. The function is never inlined, to keep `next()` small. The moved loop still skips empty batches and re-anchors the iterator after each load. `next()` also gets a new check: a colon after a document in the same batch gives TAPE_ERROR." {
+    file "include/simdjson/generic/ondemand/document_stream-inl.h" {
+        replace {
+            inline void document_stream::next() noexcept {
+                $..find
+                if (cur_struct_index >= static_cast<int64_t>(parser->implementation->n_structural_indexes)) {
+                    $..load
+                }
+            }
+        } => {
+            inline void document_stream::next() noexcept {
+                $..find
+                if (cur_struct_index >= static_cast<int64_t>(parser->implementation->n_structural_indexes)) {
+                    next_batch();
+                    return;
+                }
+                // A colon is never a document. Stage 1 can leave one between two values.
+                if (simdjson_unlikely(buf[doc_index] == ':')) { error = TAPE_ERROR; }
+            }
+
+            simdjson_never_inline void document_stream::next_batch() noexcept {
+                $..load
+            }
+        }
+    }
+    step "The class declares `next_batch()` as a private member. The pull request reports faster skips through small documents with clang. With GCC 16 on a Xeon, it reports 6.4 ns per document instead of 4.7 ns." {
+        file "include/simdjson/generic/ondemand/document_stream.h" {
+            replace { inline void next() noexcept; } => {
+                inline void next() noexcept;
+
+                /**
+                 * Load the next non-empty batch, once the documents of the current batch are
+                 * consumed. Out of line so that next() stays small.
+                 */
+                void next_batch() noexcept;
+            }
+        }
+    }
+}
+
+step "Four new tests cover the kept documents, the stray colon, and deep nesting." {
+    file "tests/ondemand/ondemand_document_stream_tests.cpp" {
+        step "Eight inputs end with a comma, a colon, or no stray token. The test expects the exact finished documents and, for each stray token, TAPE_ERROR with `source()` at it. In a whitespace-delimited stream, `{\"a\":1},{\"b\":2},` gives only its first document, then the error at the first comma. In a comma-delimited stream, the same input gives both documents and ends without an error." {
+            add fn document_before_stray_comma_or_colon
+        }
+        step "Five comma-delimited or json_sequence inputs have a colon between two values. Some use a batch size of 32, so that a batch boundary is near the colon. Each input must give its earlier documents and then TAPE_ERROR at the colon. Builds with thread support run each input with and without threads." {
+            add fn stray_colon_is_not_a_document
+        }
+        step "An array element with 1025 or 5000 levels must be returned, then the `{}` after it. The parser is allocated with enough depth for the element." {
+            add fn deep_array_element_respects_parser_depth
+        }
+        step "A parser allocated with a maximum depth of 2 must still return `[[[0]]]` from `[{},[[[0]]]]`, with zero truncated bytes." {
+            add fn small_max_depth_keeps_nested_document
+        }
+        step "`run()` calls the four tests." {
+            in fn run {
+                replace { … && raw_json_ends_on_the_document() && raw_json_token_in_truncated_last_document() && … } => { … && raw_json_ends_on_the_document() && document_before_stray_comma_or_colon() && stray_colon_is_not_a_document() && deep_array_element_respects_parser_depth() && small_max_depth_keeps_nested_document() && raw_json_token_in_truncated_last_document() && … }
+            }
+        }
+    }
+}

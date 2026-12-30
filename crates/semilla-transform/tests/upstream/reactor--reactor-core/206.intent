@@ -1,0 +1,18 @@
+step "When the resume function rethrows the source error, `onError` now passes that error to the subscriber. Before, self-suppression threw `IllegalArgumentException` before this call. A different error still gets the source error as suppressed. `MonoOtherwise` uses the same subscriber, so it changes too." {
+    file "src/main/java/reactor/core/publisher/FluxResume.java" {
+        in fn onError {
+            wrap { _e.addSuppressed(t); } => {
+                if (t != _e) {
+                    …
+                }
+            }
+        }
+    }
+}
+
+step "A new test covers a resume function that rethrows the source `NullPointerException` with `Exceptions.propagate`. It checks for no values and no completion. It also checks that the error is the same instance as the source error." {
+    file "src/test/java/reactor/core/publisher/FluxResumeTest.java" {
+        add { import reactor.core.Exceptions; }
+        add fn errorPropagated
+    }
+}

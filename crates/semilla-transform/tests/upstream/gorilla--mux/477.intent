@@ -1,0 +1,225 @@
+step "CORSMethodMiddleware now sets Access-Control-Allow-Methods only when the methods of the matching routes contain OPTIONS. It no longer answers OPTIONS requests itself: the next handler always runs." {
+    file "middleware.go" {
+        step "The collection of the methods moves without a change into the new function getAllMethodsForRoute. It still walks all routes and joins the methods of each route whose first host, path, or query matcher fits the request. It still returns an error when such a route has no method matcher. The middleware then sets no header, as before." {
+            move {
+                var allMethods []string
+                err := r.Walk(…)
+            } => { allMethods, err := getAllMethodsForRoute(r, req); } to fn getAllMethodsForRoute {
+                add { return allMethods, err } after { err := r.Walk(…) }
+            }
+        }
+        in fn CORSMethodMiddleware {
+            step "The middleware sets the header only when the collected methods contain OPTIONS. Before, it set the header for each request that it handled without an error. The value is now exactly the collected methods. Before, the code always appended OPTIONS, so a route with its own OPTIONS matcher got it two times." {
+                wrap { w.Header().Set(…) } => {
+                    for _, v := range allMethods {
+                        if v == http.MethodOptions {
+                            …
+                        }
+                    }
+                }
+                replace { append(allMethods, "OPTIONS") } => { allMethods }
+            }
+            step "An OPTIONS request now reaches the next handler. Before, the middleware returned after it set the header, so the OPTIONS handler of the user did not run." {
+                remove { if req.Method == "OPTIONS" { return } }
+            }
+        }
+        step "The doc comment states the new condition and no longer says that the middleware returns early. It says \"the route\", but the code joins the methods of all matching routes." {
+            text "CORSMethodMiddleware sets the Access-Control-Allow-Methods response header\n// on a request, by matching routes based only on paths. It also handles\n// OPTIONS requests, by settings Access-Control-Allow-Methods, and then\n// returning without calling the next http handler." => "CORSMethodMiddleware automatically sets the Access-Control-Allow-Methods response header\n// on requests for routes that have an OPTIONS method matcher to all the method matchers on\n// the route. Routes that do not explicitly handle OPTIONS requests will not be processed\n// by the middleware. See examples for usage."
+        }
+    }
+}
+
+step "TestCORSMethodMiddleware now checks the OPTIONS condition, the call of the next handler, and the error case. Before, it sent only POST, PUT, and GET requests and expected an appended OPTIONS in each header." {
+    file "middleware_test.go" {
+        in fn TestCORSMethodMiddleware {
+            step "Each case now has a name, a function that registers its routes, and optional request headers. The other fields get longer names." {
+                rename local cases => testCases
+                step "The name, the route function, and the request headers take the place of the single route path." {
+                    replace { path string } => {
+                        name string
+                        registerRoutes func(r *Router)
+                        requestHeader http.Header
+                    }
+                }
+                step "The request fields and the expected fields keep their meaning under new names." {
+                    rename field method => requestMethod
+                    rename field testURL => requestPath
+                    rename field expectedAllowedMethods => expectedAccessControlAllowMethodsHeader
+                }
+                step "The expected body becomes the last field." {
+                    move { response string } to after { expectedAllowedMethods string; }
+                    rename field response => expectedResponse
+                }
+            }
+            step "Six new cases replace the four old ones." {
+                step "The old cases go. They expected OPTIONS in the header although no route had an OPTIONS matcher." {
+                    rewrite { {$path, $response, $method, $url, $allowed} } => { }
+                }
+                step "Two cases expect an empty header and the body of the matched handler. One path has no OPTIONS matcher. The other route has no method matcher, so the collection of the methods fails." {
+                    add { { name: "does not set without OPTIONS matcher", … } } before { {"/g/{o}", "a", …} }
+                    add { { name: "does not set on error", … } } before { {"/g/{o}", "c", …} }
+                }
+                step "Three cases expect GET,PUT,PATCH,OPTIONS on a path with an OPTIONS route. A GET request gets the body of the GET handler. An OPTIONS request gets the body of the OPTIONS handler, with or without preflight headers." {
+                    add { { name: "sets on non OPTIONS", … } } before { {"/g/{o}", "b", …} }
+                    add { { name: "sets without preflight headers", … } } before { {"/g/{o}", "b", …} }
+                    add { { name: "sets header on valid preflight", … } } before { {"/g", "d", …} }
+                }
+                step "One case requests /foo/bar and expects no DELETE in the header, because only the route /foo allows DELETE." {
+                    add { { name: "does not set methods from unmatching routes", … } } before { {"/g", "d", …} }
+                }
+            }
+            step "Each case runs as a named subtest with its own router. Before, all cases shared one router with all routes." {
+                step "The router setup moves into the subtest, and the route function of the case registers the routes." {
+                    remove { for _, tt := range cases { … } }
+                    move { router := NewRouter() } to before { rr := httptest.NewRecorder() }
+                    add { tt.registerRoutes(router) } before { rr := httptest.NewRecorder() }
+                    move { router.Use(CORSMethodMiddleware(router)) } to before { rr := httptest.NewRecorder() }
+                }
+                step "The subtest takes its name from the case, not from its index." {
+                    replace { i, tt } => { _, tt }
+                    replace { fmt.Sprintf("cases[%d]", i) } => { tt.name }
+                }
+                step "The request gets the headers of the case, which are nil in the cases that set none. The recorder is now the one of the package, not the one of httptest." {
+                    replace { httptest.NewRecorder() } => { NewRecorder() }
+                    rename local rr => rw
+                    add { req.Header = tt.requestHeader } after { req := newRequest(…) }
+                }
+            }
+            step "The test compares the header first and the body second. A mismatch now stops the subtest with Fatalf. Before, Errorf let it continue." {
+                step "The header check gets a new variable name and a new message." {
+                    rename allowedMethods => actualMethodsHeader
+                    replace { t.Errorf("Expected Access-Control-Allow-Methods '%s', found '%s'", $..a) } => { t.Fatalf("Expected Access-Control-Allow-Methods to equal %s but got %s", $..a) }
+                }
+                step "The body check moves after the header check and reads the body into a variable." {
+                    move { if rr.Body.String() != tt.response { … } } to after { if allowedMethods != tt.expectedAllowedMethods { … } } {
+                        rewrite { rr.Body.String() } => { actualResponse }
+                        replace { t.Errorf("Expected body '%s', found '%s'", $..a) } => { t.Fatalf("Expected response to equal %s but got %s", $..a) }
+                    }
+                    add { actualResponse := rw.Body.String() } before { if rr.Body.String() != tt.response { … } }
+                }
+            }
+        }
+        step "The test file no longer uses fmt and httptest, so their imports go." {
+            remove { "fmt" }
+            remove { "net/http/httptest" }
+        }
+    }
+}
+
+step "The new ExampleCORSMethodMiddleware shows the middleware with a separate OPTIONS handler and checks its output. It expects GET,PUT,PATCH,OPTIONS and the Access-Control-Allow-Origin value of that handler. Its comments say that three request headers must be non-empty, but the middleware does not read them." {
+    add file "example_cors_method_middleware_test.go"
+}
+
+step "The README gets a section about CORS requests." {
+    step "The table of contents links to the new section." {
+        file "README.md" changed {
+            insert "* [Handling CORS Requests](#handling-cors-requests)\n" before "* [Testing Handlers](#testing-handlers)\n"
+        }
+    }
+    step "The section says that the user must set the other CORS headers and must register an OPTIONS matcher. The list item \"If you do not specify any methods, then:\" has no end: the note after it is about the OPTIONS matcher." {
+        file "README.md" changed {
+            insert "### Handling CORS Requests
+
+[CORSMethodMiddleware](https://godoc.org/github.com/gorilla/mux#CORSMethodMiddleware) intends to make it easier to strictly set the `Access-Control-Allow-Methods` response header.
+
+* You will still need to use your own CORS handler to set the other CORS headers such as `Access-Control-Allow-Origin`
+* The middleware will set the `Access-Control-Allow-Methods` header to all the method matchers (e.g. `r.Methods(http.MethodGet, http.MethodPut, http.MethodOptions)` -> `Access-Control-Allow-Methods: GET,PUT,OPTIONS`) on a route
+* If you do not specify any methods, then:
+> _Important_: there must be an `OPTIONS` method matcher for the middleware to set the headers.
+
+" before "### Testing Handlers\n"
+        }
+    }
+    step "A full program shows one handler for all methods, which returns early for OPTIONS. A curl request shows the headers of a GET response." {
+        file "README.md" changed {
+            insert "Here is an example of using `CORSMethodMiddleware` along with a custom `OPTIONS` handler to set all the required CORS headers:
+
+```go
+package main
+
+import (
+	\"net/http\"
+	\"github.com/gorilla/mux\"
+)
+
+func main() {
+    r := mux.NewRouter()
+
+    // IMPORTANT: you must specify an OPTIONS method matcher for the middleware to set CORS headers
+    r.HandleFunc(\"/foo\", fooHandler).Methods(http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodOptions)
+    r.Use(mux.CORSMethodMiddleware(r))
+    \n    http.ListenAndServe(\":8080\", r)
+}
+
+func fooHandler(w http.ResponseWriter, r *http.Request) {
+    w.Header().Set(\"Access-Control-Allow-Origin\", \"*\")
+    if r.Method == http.MethodOptions {
+        return
+    }
+
+    w.Write([]byte(\"foo\"))
+}
+```
+
+And an request to `/foo` using something like:
+
+```bash
+curl localhost:8080/foo -v
+```
+
+Would look like:
+
+```bash
+*   Trying ::1...
+* TCP_NODELAY set
+* Connected to localhost (::1) port 8080 (#0)
+> GET /foo HTTP/1.1
+> Host: localhost:8080
+> User-Agent: curl/7.59.0
+> Accept: */*
+> \n< HTTP/1.1 200 OK
+< Access-Control-Allow-Methods: GET,PUT,PATCH,OPTIONS
+< Access-Control-Allow-Origin: *
+< Date: Fri, 28 Jun 2019 20:13:30 GMT
+< Content-Length: 3
+< Content-Type: text/plain; charset=utf-8
+< \n* Connection #0 to host localhost left intact
+foo
+```
+
+" before "### Testing Handlers\n"
+        }
+    }
+}
+
+step "CI runs golint, gofmt, and go vet only in the job for the latest Go version, where LATEST is true." {
+    step "A new step installs and runs golint. It does not pass -set_exit_status, so lint findings do not fail the job." {
+        file ".circleci/config.yml" changed {
+            insert "      # Only run gofmt, vet & lint against the latest Go version
+      - run: >
+          if [[ \"$LATEST\" = true ]]; then
+            go get -u golang.org/x/lint/golint
+            golint ./...
+          fi
+" before "      - run: diff -u"
+        }
+    }
+    step "The gofmt check gets the LATEST condition. Before, it ran for each Go version." {
+        file ".circleci/config.yml" changed {
+            replace "      - run: diff -u <(echo -n) <(gofmt -d .)\n" => "      - run: >
+          if [[ \"$LATEST\" = true ]]; then
+            diff -u <(echo -n) <(gofmt -d .)
+          fi
+"
+        }
+    }
+    step "The go vet step already had this condition. Only its layout changes to several lines." {
+        file ".circleci/config.yml" changed {
+            replace "      - run: if [[ \"$LATEST\" = true ]]; then go vet -v .; fi\n" => "      - run: >
+          if [[ \"$LATEST\" = true ]]; then
+            go vet -v .
+          fi
+"
+        }
+    }
+}

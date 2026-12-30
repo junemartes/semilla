@@ -1,0 +1,152 @@
+step "Each HTTP/1.1 chunk now carries its own trailing CRLF. Before, `write()` and `end()` put a CRLF in front of the chunk. That CRLF ended the headers or the previous chunk. So the last chunk of an open stream stayed incomplete until the next call." {
+    step "The header end moves from `beginWrite()` into `ensureChunkedBodyStarted()`, and `write()` now shares it. The first of the two calls sends `Transfer-Encoding: chunked` and one empty line. Later calls add nothing. Before, `beginWrite()` followed by `write()` or `end()` sent a second CRLF, which a strict client rejects as a chunk size." {
+        file "src/HttpResponse.h" {
+            add {
+                void ensureChunkedBodyStarted() {
+                    $..body
+                }
+            } {
+                in fn beginWrite { move {
+                    HttpResponseData<SSL> *httpResponseData = getHttpResponseData();
+
+                    if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WRITE_CALLED)) { … }
+                } to $body {
+                    comment "Write mark on first call to write" => ""
+                } }
+            }
+            in fn beginWrite {
+                add {
+                    /* Terminate headers now; later write()/end() emit complete chunks only */
+                    ensureChunkedBodyStarted();
+                }
+            }
+            in fn write {
+                replace {
+                    HttpResponseData<SSL> *httpResponseData = getHttpResponseData();
+                    if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WRITE_CALLED)) {
+                        /* Write mark on first call to write */
+                        writeMark();
+                        writeHeader("Transfer-Encoding", "chunked");
+                        httpResponseData->state |= HttpResponseData<SSL>::HTTP_WRITE_CALLED;
+                    }
+                    Super::write("\r\n", 2);
+                } => { ensureChunkedBodyStarted(); }
+            }
+        }
+    }
+    step "The chunk output of `write()` moves into `writeChunk()`, which adds the CRLF after the data. It writes this CRLF also under backpressure, because `Super::write` has then queued the data. The result of `write()` and its timeout now depend on the write of this last CRLF. Before, they depended on the write of the data." {
+        file "src/HttpResponse.h" {
+            add {
+                bool writeChunk(std::string_view data) {
+                    $..body
+                    return !Super::write("\r\n", 2).second;
+                }
+            } {
+                in fn write { move {
+                    writeUnsignedHex((unsigned int) data.length());
+                    Super::write("\r\n", 2);
+                    auto [written, failed] = Super::write(data.data(), (int) data.length());
+                } to $body {
+                    replace { auto [written, failed] = $call; } => { $call; }
+                } }
+            }
+            in fn write {
+                replace {
+                    if (failed) {
+                        Super::timeout(HTTP_TIMEOUT_S);
+                    }
+                } => {
+                    bool ok = writeChunk(data);
+                    if (!ok) {
+                        Super::timeout(HTTP_TIMEOUT_S);
+                    }
+                }
+                replace { return !failed; } => { return ok; }
+            }
+        }
+    }
+    step "In chunked mode, `end(data)` sends its data as one complete chunk through `writeChunk()`. The end marker is now `0 CRLF CRLF`, without the CRLF in front. For `write()` and then `end()`, the bytes of the full response stay the same." {
+        file "src/HttpResponse.h" {
+            in fn internalEnd {
+                replace {
+                    Super::write("\r\n", 2);
+                    writeUnsignedHex((unsigned int) data.length());
+                    Super::write("\r\n", 2);
+                    /* Ignoring optional for now */
+                    Super::write(data.data(), (int) data.length());
+                } => {
+                    /* Ignoring optional for now */
+                    writeChunk(data);
+                }
+                replace { Super::write("\r\n0\r\n\r\n", 7); } => { Super::write("0\r\n\r\n", 5); }
+            }
+        }
+    }
+}
+
+step "The parser test now builds valid chunked bodies. The parser in `src/ChunkedEncoding.h` does not change." {
+    file "tests/ChunkedEncoding.cpp" {
+        step "`runBetterTest` and `runTest` encode an empty element as `0 CRLF CRLF`. Before, they added one more CRLF, which is not part of the chunked body. The encoding of the other elements stays the same." {
+            rewrite {
+                $s:stmt
+                if ($empty) { ss << "\r\n"; }
+            } => {
+                if ($empty) { ss << "0\r\n\r\n"; } else { $s }
+            }
+            comment "Every null chunk is followed by an empty trailer" => ""
+            in fn runBetterTest {
+                comment "Generic chunked encoding format" => ""
+                comment "Encode them in chunked encoding" => "/* Encode them in chunked encoding.\n     * Last-chunk is 0 CRLF, then empty trailer-section CRLF (RFC 9112). */"
+            }
+            in fn runTest {
+                comment "Generic chunked encoding format" => ""
+                comment "Encode them in chunked encoding" => "/* Encode them in chunked encoding.\n     * Last-chunk is 0 CRLF, then empty trailer-section CRLF (RFC 9112). */"
+            }
+        }
+        step "`consumeChunkEncoding` stops when the parser state is 0, whatever number of bytes remains. Before, it aborted unless 0 or 74 bytes remained. The old data left 76 bytes after the first body, because the parser does not consume the extra CRLF. `consumeChunkEncoding` no longer finds bytes that remain after the second body." {
+            in fn consumeChunkEncoding {
+                replace {
+                    if (chunkEncoded.length() == 0 || chunkEncoded.length() == 74) { $stop:stmt } else {
+                        std::cerr << "consumeChunkEncoding failed" << std::endl;
+                        std::cerr << "remaining chunk:" << chunkEncoded.length() << std::endl;
+                        std::abort();
+                    }
+                    // should be fine
+                    state = uWS::STATE_IS_CHUNKED;
+                } => { $stop }
+                comment "//std::cout << \"remaining chunk:\"" => ""
+            }
+        }
+    }
+}
+
+step "A new test starts a real server on a free port and checks the raw bytes of chunked responses. Each route calls `end()`, so no test covers a chunk on a stream that stays open." {
+    step "`main` registers ten routes, and a client thread requests them in sequence. Nine routes combine `beginWrite()`, `write()`, and `end()`, and each must return an exact body. The six routes that call `beginWrite()` fail with the old code, because their body starts with an extra CRLF." {
+        add file "tests/HttpResponse.cpp" unlike { std::abort() }: "a new failure exit of the new test"
+        file "tests/HttpResponse.cpp" {
+            add {
+                #include "../src/App.h"
+                …
+                static void dump(std::string_view s) { … }
+            }
+            add fn main unlike { std::abort() }: "a new failure exit of the new test"
+        }
+    }
+    step "`expectChunked` aborts when the `Transfer-Encoding: chunked` header is absent or the body differs from the expected bytes. `request` sends one GET with `Connection: close` and reads until the server closes. A wait of 2 seconds without data aborts the test." {
+        file "tests/HttpResponse.cpp" {
+            add fn expectChunked unlike { std::abort() }: "a new failure exit of the new test"
+            add fn request unlike { std::abort() }: "a new failure exit of the new test"
+        }
+    }
+    step "The `/backpressure` route writes 64 KiB chunks until `write()` returns false, and then writes `foo`. The client uses a small receive buffer and reads only after the server has made all writes. The decoded body must be only `a` bytes and then `foo`." {
+        file "tests/HttpResponse.cpp" { add fn requestAfterBackpressure unlike { std::abort() }: "a new failure exit of the new test" }
+    }
+    step "`decodeChunked` aborts when a chunk has no CRLF after its data, or when the end marker is wrong or absent. It accepts only lowercase hex sizes and no trailer fields." {
+        file "tests/HttpResponse.cpp" { add fn decodeChunked unlike { std::abort() }: "a new failure exit of the new test" }
+    }
+    step "The default target of `tests/Makefile` now builds `../uSockets`, links the new test with its objects and zlib, and runs it. So this target now needs the uSockets sources." {
+        file "tests/Makefile" changed {
+            insert "\t$(MAKE) -C ../uSockets\n\t$(CXX) -std=c++17 -fsanitize=address -flto=auto -I../src -I../uSockets/src HttpResponse.cpp ../uSockets/*.o -lz -pthread -o HttpResponse\n\t./HttpResponse\n" after "\t./HttpParser\n"
+        }
+    }
+}

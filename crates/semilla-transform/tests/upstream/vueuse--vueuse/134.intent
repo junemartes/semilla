@@ -1,0 +1,71 @@
+step "Add the package folder `packages/rxjs` with four modules for RxJS: `from`, `toObserver`, `useObservable`, and `useSubscription`. Each module has its code, a doc page, and a Storybook story. The change adds no test." {
+    step "`from(value)` accepts an RxJS input or a Vue ref. For a ref, it returns an Observable that emits from a watcher of the ref. Vue queues this watcher, so several writes in one tick can emit only the last value. The watch is not immediate, so a subscriber does not get the current value. The Observable never completes, and it returns no teardown: an unsubscribe does not stop the watch. Each other input goes to `from` of RxJS. `fromEvent(ref, event)` waits for the ref to change to an `HTMLElement` and then emits the DOM events of that element. It ignores `null` and other values. An element that is already in the ref at the subscription is not used until the ref changes. When the ref gets a second element, the listener on the first one stays, because `mergeMap` keeps both streams." {
+        add file "packages/rxjs/from/index.ts"
+    }
+    step "`toObserver(ref)` returns an observer with only a `next` function, which writes each value into the ref. It has no `error` and no `complete` function." {
+        add file "packages/rxjs/toObserver/index.ts"
+    }
+    step "`useObservable(observable)` subscribes at once and returns a ref with the last value. The ref is `undefined` until the first value, but the return type `Readonly<Ref<H>>` does not show this. In a component, the unmount stops the subscription. Outside a component, `tryOnUnmounted` does nothing, so the subscription stays open. The function gives no error handler to `subscribe`." {
+        add file "packages/rxjs/useObservable/index.ts"
+    }
+    step "`useSubscription(subscription)` calls `unsubscribe` on the given subscription when the component unmounts. It returns nothing. Outside a component it does nothing." {
+        add file "packages/rxjs/useSubscription/index.ts"
+    }
+    step "Add one doc page for each module. `updateReadme.js` takes the text after `>`, up to the first comma or period, as the description in the function lists. So the list says only `use an Observable` for `useObservable`. The examples for `from` and `toObserver` are the same code; they use `useSubscription` and `startWith` but do not import them. The example for `useSubscription` uses `ref` with no import." {
+        add file "packages/rxjs/from/index.md"
+        add file "packages/rxjs/toObserver/index.md"
+        step "The pages of the two `use…` functions say that the subscription ends with the component." {
+            add file "packages/rxjs/useObservable/index.md"
+            add file "packages/rxjs/useSubscription/index.md"
+        }
+    }
+    step "Add one story for each module under `Add-ons|Rxjs`. Each story shows a live counter and the doc page." {
+        step "The stories `from` and `toObserver` have the same demo: a timer adds 1 to `count` each second, a click on the first button also adds 1, and a click on `stop` ends the timer stream." {
+            add file "packages/rxjs/from/index.stories.tsx"
+            add file "packages/rxjs/toObserver/index.stories.tsx"
+        }
+        step "The story `useObservable` counts seconds from 0 in the returned ref. The story `useSubscription` adds 1 to its own ref each second and logs the ref to the console." {
+            add file "packages/rxjs/useObservable/index.stories.tsx"
+            add file "packages/rxjs/useSubscription/index.stories.tsx"
+        }
+    }
+    step "Add the README of the package and its story. The README has the install commands, the generated function list, and an example that loads four posts on a click. Its version badge shows the version of `@vueuse/firebase`, but links to `@vueuse/rxjs`. The story runs the same example against `jsonplaceholder.typicode.com` and shows `waiting...` before the first post. The story has the name `Readme`, but the link in the root README ends with `--read-me`, the form for the name `Read Me` that the firebase story has." {
+        add file "packages/rxjs/README.md"
+        add file "packages/rxjs/readme.stories.tsx"
+    }
+}
+
+step "Register `rxjs` in the package list, so that the scripts and Rollup also process `packages/rxjs`. Rollup keeps `rxjs` and `rxjs/operators` out of the bundle. The entry sets no `globals` for the UMD build. It asks for `rxjs` 6.0.0 or later in `peerDependencies`, but `scripts/build.js` does not write that field into the published `package.json`. The change does not add `rxjs` to the root `package.json`." {
+    file "scripts/packages.js" {
+        add { ['rxjs', { … }] } after { ['core', {}] }
+    }
+}
+
+step "Remove the emoji from the display names of the firebase and i18n packages. Only `updateReadme.js` reads `name`, for the add-on list of the root README. It skips i18n, because that package is deprecated, so only the firebase line changes there." {
+    file "scripts/packages.js" {
+        replace { '🔥 Firebase' } => { 'Firebase' }
+        replace { '🌍 i18n' } => { 'i18n' }
+    }
+}
+
+step "Find the functions of a package by its folders, not by a name prefix. The old filters took only names that start with `use`, `create`, or `on` (and `utils` for the imports), so they would skip `from` and `toObserver`. The new filters take each folder whose name does not start with `_`." {
+    step "The generated `index.ts` of each package now exports every such folder. For `core`, this adds `asyncComputed`, which the old filter left out. `utils` is still exported. The script also writes `packages/rxjs/index.ts`; `.gitignore` lists this generated file for the other three packages, but not for `rxjs`." {
+        file "scripts/import.js" {
+            replace { fs.readdirSync(pkdDir) } => { fs.readdirSync(pkdDir, { withFileTypes: true }) }
+            replace { $entries.filter(f => f.match(/^(use|create|utils|on)/)) } => { $entries.filter(f => !f.name.startsWith('_') && f.isDirectory()).map(f => f.name) }
+        }
+    }
+    step "The README lists use the same rule, but they still leave out each folder whose name starts with `utils`. The next run also lists `asyncComputed` for `core`; the root README of this change does not have it yet." {
+        file "scripts/updateReadme.js" {
+            replace { fs.readdirSync(packageDir) } => { fs.readdirSync(packageDir, { withFileTypes: true }) }
+            replace { $entries.filter(f => f.match(/^(use|create|on)/)) } => { $entries.filter(f => !f.name.startsWith('_') && !f.name.startsWith('utils') && f.isDirectory()).map(f => f.name) }
+        }
+    }
+}
+
+step "Announce the add-on in the root README. The generated add-on list gets an `Rxjs` entry with links to `from`, `toObserver`, `useObservable`, and `useSubscription`. The firebase entry loses its emoji." {
+    file "README.md" changed {
+        replace "- 🔥 Firebase" => "- Firebase"
+        insert "\n- Rxjs ([`@vueuse/rxjs`](https://vueuse.js.org/?path=/story/add-ons-rxjs--read-me)) - Enables vue with reactive functions\n  - [`from`](https://vueuse.js.org/?path=/story/add-ons-rxjs--from) — two wrappers around of the original functions to allow use ref objects\n  - [`toObserver`](https://vueuse.js.org/?path=/story/add-ons-rxjs--toobserver) — sugar function to convert a ref in a observer\n  - [`useObservable`](https://vueuse.js.org/?path=/story/add-ons-rxjs--useobservable) — use an Observable\n  - [`useSubscription`](https://vueuse.js.org/?path=/story/add-ons-rxjs--usesubscription) — uses subscritions without worry about unsubscribe to it or memory leaks\n" before "<!--ADDONS_LIST_ENDS-->"
+    }
+}

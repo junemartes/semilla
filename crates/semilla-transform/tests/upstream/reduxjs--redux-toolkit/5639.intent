@@ -1,0 +1,19 @@
+step "A forked task's `result` now keeps the outcome of a task that settled before the parent listener or parent task ended. Before, `result` could reject with `TaskAbortError` after the task had finished, if the listener did not await `result`. With `autoJoin: true`, the parent waits for the task and then aborts its signal before `result` had checked that signal. `result` still rejects with the parent's abort reason, such as `listener-completed` or `listener-cancelled`, when the parent aborts while the task runs or had aborted before the `fork` call." {
+    file "packages/toolkit/src/listenerMiddleware/index.ts" {
+        add { let unlistenParentAbort = … }
+        add { const exposedResult = … }
+        replace { createPause<TaskResult<T>>(parentAbortSignal)(result) } => { exposedResult }
+    }
+}
+
+step "The JSDoc of `ForkedTask.result` now says that the parent listener's cancellation or completion rejects the promise only while the task is still running." {
+    file "packages/toolkit/src/listenerMiddleware/types.ts" {
+        text "cancelled or completed." => "cancelled or completed while the task is still running."
+    }
+}
+
+step "New tests check `result` when the listener does not await it: an autoJoined task gives `status: 'ok'` with value 4, or `status: 'rejected'` with the thrown error. A task without `autoJoin` that still runs when the listener returns rejects with `listener-completed`. They also check that a running task's `result`, which the listener awaits, rejects with `listener-cancelled` when a second dispatch cancels that listener." {
+    file "packages/toolkit/src/listenerMiddleware/tests/fork.test.ts" {
+        add { describe('fork result after the listener finishes', …) }
+    }
+}

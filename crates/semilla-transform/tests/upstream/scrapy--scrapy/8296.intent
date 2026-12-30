@@ -1,0 +1,25 @@
+step "This change fixes one cause of a hang in a fast stop on asyncio with a download in flight.`Downloader.stop()` cancels the download task, which raises `asyncio.CancelledError` inside it. `except Exception` did not catch that error, so the request's Deferred never fired. Now the task catches it and errbacks that Deferred, and in fast mode the engine drops this failure for a scheduled request." {
+    file "scrapy/core/downloader/__init__.py" {
+        step "The module imports `asyncio` to name the error." {
+            add { import asyncio }
+        }
+        step "The handler for a failed download now also takes `asyncio.CancelledError`. A task that is cancelled before its first run never enters this `try`, so its Deferred still does not fire." {
+            in fn _wait_for_download in class Downloader {
+                replace { except Exception: $..a } => { except (Exception, asyncio.CancelledError): $..a }
+            }
+        }
+    }
+}
+
+step "A new test stops a crawl in fast mode while one download is in flight." {
+    file "tests/test_core_downloader.py" {
+        step "These imports give the test the signal, the coroutine wrapper, and the spider that it uses." {
+            in use scrapy { add { signals } after { Spider } }
+            in use scrapy.utils.defer { add { deferred_from_coro } before { maybe_deferred_to_future } }
+            add { from tests.spiders import SimpleSpider }
+        }
+        step "The test requests a URL with a 10 second delay and calls `stop_async(mode=\"fast\")` after the headers arrive. It checks that the crawl finishes and that `downloader/request_dropped_count` is 1. It also checks that `response_received_count` is not set." {
+            add fn test_fast_stop_with_download_in_flight
+        }
+    }
+}

@@ -1,0 +1,81 @@
+step "A copy of a `TagSet` is now independent of its template. Before, the copy read missing tags through the template, and that lookup could add tags to the template. The pull request states that this mutation can cause `ConcurrentModificationException` across threads." {
+    file "src/main/java/org/jsoup/parser/TagSet.java" {
+        step "A new private constructor sets the fallback source and the customizer list directly. The public no-argument constructor and `Html()` use it, and their behavior stays the same." {
+            add { private TagSet(@Nullable TagSet source, @Nullable ArrayList<Consumer<Tag>> customizers) { … } }
+            replace { source = null; } => { this(null, null); }
+            replace { new TagSet(HtmlTagSet) } => { new TagSet(HtmlTagSet, null) }
+        }
+        step "`new TagSet(template)` now clones each tag that the template holds into the copy. Lazy lookups go to the fallback of the template, so tags added to the template later stay out of the copy. The clones skip the customizers, so a customizer added after a tag entered the template does not reach the copied tag. Before, the copy ran its customizers on each tag that it pulled from the template." {
+            replace {
+                public TagSet(TagSet original) {
+                    this.source = original;
+                    if (original.customizers != null)
+                        this.customizers = new ArrayList<>(original.customizers);
+                }
+            } => {
+                /**
+                 Creates a new TagSet by copying the current tags and customizers from the provided source TagSet. Changes made to
+                 one TagSet will not affect the other.
+                 @param template the TagSet to copy
+                 */
+                public TagSet(TagSet template) {
+                    this(template.source, copyCustomizers(template));
+                    // copy tags eagerly; any lazy pull-through should come only from the root source (which would be the HTML defaults), not the template itself.
+                    // that way the template tagset is not mutated when we do read through
+                    if (template.tags.isEmpty()) return;
+
+                    for (Map.Entry<String, Map<String, Tag>> namespaceEntry : template.tags.entrySet()) {
+                        Map<String, Tag> nsTags = new HashMap<>(namespaceEntry.getValue().size());
+                        for (Map.Entry<String, Tag> tagEntry : namespaceEntry.getValue().entrySet()) {
+                            nsTags.put(tagEntry.getKey(), tagEntry.getValue().clone());
+                        }
+                        tags.put(namespaceEntry.getKey(), nsTags);
+                    }
+                }
+            }
+        }
+        step "The new helper `copyCustomizers` gives the copy its own customizer list, or null when the template has none. The copy did this before too." {
+            add fn copyCustomizers
+        }
+        step "The comment on `source` now calls it an internal fallback for lazy tag copies." {
+            comment "source to pull tags from on demand" => "// internal fallback for lazy tag copies"
+        }
+    }
+}
+
+step "The tests now expect that a copy does not see later changes and does not change its source." {
+    step "`testCloneCopyTagSet` adds `bar` to the original parser after the clone. It now expects that the cloned tag set does not find `bar`, where before it expected the tag." {
+        file "src/test/java/org/jsoup/parser/ParserTest.java" {
+            in fn testCloneCopyTagSet {
+                replace { assertNotNull(clone.tagSet().get("bar", $ns)); } => { assertNull(clone.tagSet().get("bar", $ns)); }
+                comment "uses the original tag as source" => "// Check that cloned tagset does not observe modifications made to the original"
+            }
+        }
+    }
+    step "Two `TagSetTest` tests look up `div` in a copy of `TagSet.Html()`. One checks that the source gains no namespace. The other checks that a customizer added to the source after the copy never runs. A reflection helper counts the namespaces." {
+        file "src/test/java/org/jsoup/parser/TagSetTest.java" {
+            add { import java.lang.reflect.Field; }
+            add { import java.util.Map; }
+            add { import java.util.concurrent.atomic.AtomicInteger; }
+            add fn copyPullThroughDoesNotMutateSource
+            add fn copyPullWithCustomizerThroughDoesNotMutateSource
+            add fn tagSetNamespaceCount
+        }
+    }
+    step "Two `SessionTest` tests parse custom markup with a request from a new session. Both check that the namespace count of the session tag set does not change. The second also adds a customizer that makes unknown tags RCData, and checks that `<b>` inside `<custom>` is not parsed as an element." {
+        file "src/test/java/org/jsoup/integration/SessionTest.java" {
+            add { import org.jsoup.parser.Tag; }
+            add { import org.jsoup.parser.TagSet; }
+            add { import java.lang.reflect.Field; }
+            add fn sessionTagSetDoesNotMutateRoot
+            add fn sessionTagSetCustomizerDoesNotMutateRoot
+            add fn tagSetNamespaceCount
+        }
+    }
+}
+
+step "The changelog announces the fix for shared sessions." {
+    file "CHANGES.md" changed {
+        insert "* TagSet copies no longer mutate their template during lazy lookups, preventing cross-thread `ConcurrentModificationException` when parsing with shared sessions. [#2453](https://github.com/jhy/jsoup/pull/2453)\n" after "[#2448](https://github.com/jhy/jsoup/issues/2448)\n"
+    }
+}

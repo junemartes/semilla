@@ -1,0 +1,46 @@
+step "`message_t::move` and `message_t::copy` change their source message, but they took it as a pointer to const. New overloads take a non-const reference, and the pointer forms become deprecated." {
+    file "zmq.hpp" {
+        in class message_t {
+            step "A call to `move(message_t const *)` now gets a compile-time deprecation message, but its body stays. The new `move(message_t &)` passes the source to `zmq_msg_move` without a `const_cast`. A nonzero result throws `error_t`." {
+                replace { void move(message_t const *msg_) { … } } => {
+                    ZMQ_DEPRECATED("from 4.3.1, use move taking non-const reference instead")
+                    void move(message_t const *msg_) { … }
+
+                    void move(message_t &msg_)
+                    {
+                        int rc = zmq_msg_move(&msg, &msg_.msg);
+                        if (rc != 0)
+                            throw error_t();
+                    }
+                } unlike { const_cast < zmq_msg_t * > ( … ) }: "this cast is the kept body of the pointer move; it does not come from copy"
+            }
+            step "A call to `copy(message_t const *)` now gets a compile-time deprecation message, but its body stays. The new `copy(message_t &)` passes the source to `zmq_msg_copy` without a `const_cast`. A nonzero result throws `error_t`." {
+                replace { void copy(message_t const *msg_) { … } } => {
+                    ZMQ_DEPRECATED("from 4.3.1, use copy taking non-const reference instead")
+                    void copy(message_t const *msg_) { … }
+
+                    void copy(message_t &msg_)
+                    {
+                        int rc = zmq_msg_copy(&msg, &msg_.msg);
+                        if (rc != 0)
+                            throw error_t();
+                    }
+                } unlike { const_cast < zmq_msg_t * > ( … ) }: "this cast is the kept body of the pointer copy; it does not come from move"
+            }
+        }
+    }
+}
+
+step "The shared-message test now calls the new `copy` with `msg1` instead of `&msg1`. It also checks that `msg1` is shared, and that both messages have size 1024. No test now calls a deprecated pointer form." {
+    file "tests/message.cpp" {
+        replace { msg2.copy(&msg1); } => { msg2.copy(msg1); }
+        add { CHECK(msg1.get(ZMQ_SHARED) == 1); } before { CHECK(msg2.get(ZMQ_SHARED) == 1); }
+        add { CHECK(msg1.size() == msg_sz); CHECK(msg2.size() == msg_sz); } after { CHECK(msg2.get(ZMQ_SHARED) == 1); }
+    }
+}
+
+step "A new test calls the new `move` on a 1024-byte message. It checks that neither message is shared. The destination must have size 1024, and the source must have size 0." {
+    file "tests/message.cpp" {
+        add { TEST_CASE("message move is not shared", "[message]") { … } } after { TEST_CASE("message is shared", "[message]") { … } }
+    }
+}

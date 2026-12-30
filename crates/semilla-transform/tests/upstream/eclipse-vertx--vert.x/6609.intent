@@ -1,0 +1,380 @@
+step "One `ContentDecoderHandler` per stream now owns the decoder lifecycle. It takes the place of `SafeContentDecoder`, which wrapped one decoder. Only dispatched content or a dispatched end now blocks a new decoder. Before, the close of the stream blocked it too." {
+    step "The class gets a new name and a new role: it holds the current decoder and is no longer a `ContentDecoder`. The imports in the four stream files follow the name." {
+        rename SafeContentDecoder => ContentDecoderHandler
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/SafeContentDecoder.java" => "vertx-core/src/main/java/io/vertx/core/http/impl/ContentDecoderHandler.java" {
+            replace { public class SafeContentDecoder<T> implements ContentDecoder<Void> { $..body } } => { public class ContentDecoderHandler { $..body } }
+            doc class SafeContentDecoder
+        }
+    }
+    step "The body of `contentDecoder`, which each stream class had as its own copy, becomes `ContentDecoderHandler.replace`. It still throws `IllegalStateException` after content was dispatched. It still closes the previous decoder with `STREAM_CLOSED_EXCEPTION`." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http2/DefaultHttp2Stream.java" {
+            in fn contentDecoder {
+                move { if (contentStarted) { … } … return result; } => { return contentHandler.replace(decoder); } to fn replace in class ContentDecoderHandler in file "vertx-core/src/main/java/io/vertx/core/http/impl/SafeContentDecoder.java" before { public void handle(ByteBuf chunk) { … } } {
+                    step "The state of the handler takes the place of the fields of the stream. `null` as the decoder still discards the content and gives a succeeded future." {
+                        replace { contentStarted } => { started }
+                        replace { ContentDecoder<?> previous = contentDecoder; } => {
+                            ContentDecoder<?> previous = this.decoder;
+                            PromiseInternal<Object> previousPromise = this.promise;
+                        }
+                        replace { contentDecoder = null; } => { this.decoder = null; this.promise = null; }
+                    }
+                    step "A decoder set after an abrupt close, before any dispatched content, gets `init` and then `handleClose` with the stored cause. Its future fails with this cause. Before, this call threw `IllegalStateException`." {
+                        step "The handler makes the promise and calls `init` on the decoder itself. No wrapper object does this now." {
+                            replace { SafeContentDecoder<T> safeDecoder = new SafeContentDecoder<>(decoder, context); } => { PromiseInternal<Object> p = context.promise(); }
+                            replace { safeDecoder.init(this); } => { decoder.init(flowController); } unlike { decoder . init ( flowController ) }: "The call in the removed `init` was the target of `safeDecoder.init(this)`; here it takes the place of that call."
+                            replace { result = safeDecoder.future(); } => { result = (Future<T>) p.future(); }
+                        }
+                        step "With a stored cause, the decoder is closed and does not become the current decoder." {
+                            replace { contentDecoder = safeDecoder; } => {
+                                if (closeCause != null) {
+                                    p.fail(closeCause);
+                                    close(decoder, closeCause);
+                                } else {
+                                    this.decoder = decoder;
+                                    this.promise = p;
+                                }
+                            }
+                        }
+                    }
+                    step "The future of the previous decoder fails first, then that decoder is closed. This order is the same as before." {
+                        replace { previous.handleClose(HttpUtils.STREAM_CLOSED_EXCEPTION); } => {
+                            previousPromise.tryFail(HttpUtils.STREAM_CLOSED_EXCEPTION);
+                            close(previous, HttpUtils.STREAM_CLOSED_EXCEPTION);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    file "vertx-core/src/main/java/io/vertx/core/http/impl/SafeContentDecoder.java" {
+        step "The state now describes a stream, not one decoder." {
+            step "`decoder` and `promise` can change, and are set and cleared together. Both are null when no decoder can receive content." {
+                move { private final ContentDecoder<T> decoder; } to before { private final PromiseInternal<T> promise; } {
+                    replace { private final ContentDecoder<T> decoder; } => {
+                        // Set and cleared together, cleared when nothing can be delivered to the decoder anymore
+                        private ContentDecoder<?> decoder;
+                    }
+                }
+                replace { private final PromiseInternal<T> promise; } => { private PromiseInternal<Object> promise; }
+            }
+            step "`started` becomes true at the first dispatched chunk or at the end. `closeCause` keeps the cause of an abrupt close for a later decoder. The `failed` flag goes: a failure now clears `decoder`." {
+                replace { private boolean failed; } => { private boolean started; }
+                add { private Throwable closeCause; } after { private boolean failed; }
+            }
+            step "The constructor takes the context and the flow controller of the stream. It takes no decoder." {
+                move { private FlowController flowController; } to after { private final ContextInternal context; } {
+                    replace { private FlowController flowController; } => { private final FlowController flowController; }
+                }
+                in fn SafeContentDecoder {
+                    remove { ContentDecoder<T> decoder }
+                    add { FlowController flowController }
+                    remove { this.decoder = decoder; }
+                    remove { this.promise = context.promise(); }
+                }
+                move { this.flowController = flowController; } to after { this.context = context; }
+            }
+            step "`init` and `future` go. `replace` now calls `init` on the decoder and returns the future." {
+                remove fn init
+                remove fn future
+            }
+        }
+        step "Each call to a decoder from `handle`, `handleEnd`, and `handleClose` runs in a dispatch on the stream context. Without a current decoder, these methods call nothing." {
+            step "`handle` marks the content as started, also when no decoder is set. It then drops the chunk. A decoder that throws still goes to `fail`." {
+                replace { @Override public void handle(ByteBuf chunk) { $..body } } => {
+                    /**
+                     * Dispatch a chunk of content to the decoder.
+                     */
+                    public void handle(ByteBuf chunk) { $..body }
+                }
+                in fn handle {
+                    replace { if (!failed) { try { decoder.handle(chunk); } catch (Throwable err) { $..c } } } => {
+                        started = true;
+                        ContentDecoder<?> d = decoder;
+                        if (d != null) {
+                            ContextInternal prev = context.beginDispatch();
+                            try { d.handle(chunk); } catch (Throwable err) { $..c } finally { context.endDispatch(prev); }
+                        }
+                    } unlike { ContextInternal prev = context . beginDispatch ( ) ; }: "Each handler method opens its own dispatch; the removed lines are in the close and end code of the streams."
+                }
+            }
+            step "`handleEnd` completes the future with the result, then calls `handleClose(null)` on the decoder at once. Before, this class left that call to the stream. When the decoder throws at the end, `fail` closes it with the error." {
+                in fn handleEnd {
+                    remove { @Override }
+                    replace { Void } => { void }
+                    replace {
+                        if (!failed) {
+                            T result;
+                            try { result = decoder.handleEnd(); } catch (Throwable err) { fail(err); return null; }
+                            promise.complete(result);
+                        }
+                        return null;
+                    } => {
+                        started = true;
+                        ContentDecoder<?> d = decoder;
+                        if (d != null) {
+                            ContextInternal prev = context.beginDispatch();
+                            try {
+                                Object result;
+                                try { result = d.handleEnd(); } catch (Throwable err) { fail(err); return; }
+                                PromiseInternal<Object> p = promise;
+                                decoder = null;
+                                promise = null;
+                                p.complete(result);
+                                close(d, null);
+                            } finally {
+                                context.endDispatch(prev);
+                            }
+                        }
+                    } unlike { ContextInternal prev = context . beginDispatch ( ) ; }: "One dispatch for all streams takes the place of the dispatch that each stream had around `handleEnd`."
+                }
+                doc fn handleEnd
+            }
+            step "`handleClose` is now only for an abrupt close, and always has a cause. It stores the cause, fails the future of the current decoder, and closes that decoder. Content that arrives later is dropped." {
+                in fn handleClose {
+                    remove { @Override }
+                    replace {
+                        if (!failed) {
+                            if (cause != null) { promise.tryFail(cause); }
+                            close(cause);
+                        }
+                    } => {
+                        closeCause = cause;
+                        ContentDecoder<?> d = decoder;
+                        PromiseInternal<Object> p = promise;
+                        decoder = null;
+                        promise = null;
+                        if (d != null) {
+                            ContextInternal prev = context.beginDispatch();
+                            try {
+                                p.tryFail(cause);
+                                close(d, cause);
+                            } finally {
+                                context.endDispatch(prev);
+                            }
+                        }
+                    } unlike { ContextInternal prev = context . beginDispatch ( ) ; }: "One dispatch for all streams takes the place of the dispatch that streams had around `handleClose`."
+                }
+                doc fn handleClose
+            }
+            step "`fail` clears the decoder and its promise, so the rest of the content is dropped. It still resumes the flow, fails the future, and closes the decoder with the error, in this order." {
+                in fn fail {
+                    replace { failed = true; } => {
+                        ContentDecoder<?> d = decoder;
+                        PromiseInternal<Object> p = promise;
+                        decoder = null;
+                        promise = null;
+                    }
+                    replace { promise.fail(err); close(err); } => { p.fail(err); close(d, err); }
+                }
+                in fn close { add { ContentDecoder<?> decoder } before { Throwable cause } }
+            }
+        }
+    }
+}
+
+step "The HTTP/1, HTTP/2, and HTTP/3 streams send content, end, and abrupt close to their `ContentDecoderHandler`. A close after the end was received no longer reaches the decoder. Content still in the queue then goes to the current decoder, or to one set later." {
+    step "HTTP/1 client: this is the keep-alive case of the message, where the stream closes when the response ends. A decoder set after that close threw `IllegalStateException`, although paused content was still in the queue." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ClientConnection.java" {
+            step "The stream calls the handler only when it closes before the trailers arrive. The cause is still `CONNECTION_CLOSED_EXCEPTION`." {
+                in fn handleConsumerClosed {
+                    replace {
+                        StreamImpl stream = (StreamImpl)Stream.this;
+                        ContentDecoder<?> decoder = stream.currentDecoder();
+                        Throwable cause = trailers == null ? HttpUtils.CONNECTION_CLOSED_EXCEPTION : null;
+                        if (cause != null) { stream.contentDecoder = ContentDecoder.NULL; }
+                        decoder.handleClose(cause);
+                    } => {
+                        if (trailers == null) {
+                            ((StreamImpl)Stream.this).contentHandler.handleClose(HttpUtils.CONNECTION_CLOSED_EXCEPTION);
+                        }
+                    }
+                }
+            }
+            in class StreamImpl {
+                step "A handler takes the place of the decoder field and the started flag." {
+                    replace { private ContentDecoder<?> contentDecoder; private boolean contentStarted; } => { private final ContentDecoderHandler contentHandler; }
+                    in fn StreamImpl { add { this.contentHandler = new ContentDecoderHandler(context, this); } }
+                    in fn contentDecoder {
+                        remove { if (contentStarted) { … } … return result; }
+                        add { return contentHandler.replace(decoder); }
+                    }
+                }
+                step "Chunks and the end go to the handler. The decoder now runs in a dispatch on the stream context. Before, this stream called it directly. The decoder gets `handleClose(null)` directly after `handleEnd`, not when the stream closes." {
+                    replace { currentDecoder().handleEnd(); } => { contentHandler.handleEnd(); }
+                    replace { currentDecoder().handle(chunk); } => { contentHandler.handle(chunk); }
+                    remove fn currentDecoder
+                }
+            }
+        }
+    }
+    step "HTTP/1 server: the request had its own `decoderClosed` flag to close the decoder one time. The handler makes this flag unnecessary." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ServerRequest.java" {
+            step "A handler takes the place of the decoder field and the two flags." {
+                replace { private ContentDecoder<?> contentDecoder; private boolean contentStarted; private boolean decoderClosed; } => { private final ContentDecoderHandler contentHandler; }
+                in fn Http1ServerRequest { add { this.contentHandler = new ContentDecoderHandler(context, this); } }
+                in fn contentDecoder {
+                    remove { if (contentStarted) { … } … return result; }
+                    add { return contentHandler.replace(decoder); }
+                }
+            }
+            step "Chunks and the end go to the handler. `handleClose(null)` still follows `handleEnd` directly." {
+                replace { context.dispatch(chunk, currentDecoder()); } => { contentHandler.handle(chunk); }
+                in fn onEnd {
+                    replace {
+                        ContentDecoder<?> decoder = currentDecoder();
+                        ContextInternal prev = context.beginDispatch();
+                        try {
+                            decoder.handleEnd();
+                            if (!decoderClosed) { decoderClosed = true; decoder.handleClose(null); }
+                        } finally { context.endDispatch(prev); }
+                    } => { contentHandler.handleEnd(); }
+                }
+                remove fn currentDecoder
+            }
+            step "A close before the request trailers fails the decoder with `CONNECTION_CLOSED_EXCEPTION`. A close after them no longer closes a paused decoder. That decoder can still read the queued content." {
+                in fn onClosed {
+                    replace {
+                        if (!decoderClosed) {
+                            decoderClosed = true;
+                            ContentDecoder<?> decoder = currentDecoder();
+                            ContextInternal prev = context.beginDispatch();
+                            try {
+                                Throwable cause = trailersReceived ? null : HttpUtils.CONNECTION_CLOSED_EXCEPTION;
+                                if (cause != null) { contentDecoder = ContentDecoder.NULL; }
+                                decoder.handleClose(cause);
+                            } finally { context.endDispatch(prev); }
+                        }
+                    } => {
+                        if (!trailersReceived) { contentHandler.handleClose(HttpUtils.CONNECTION_CLOSED_EXCEPTION); }
+                    }
+                }
+            }
+        }
+    }
+    step "HTTP/2 client and server: the decoder gets `handleClose(null)` directly after `handleEnd`. Before, it came when the stream closed." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http2/DefaultHttp2Stream.java" {
+            step "The constructor makes the handler before the inbound queue. The decoder field and the started flag go." {
+                replace { private ContentDecoder<?> contentDecoder; private boolean contentStarted; } => { private final ContentDecoderHandler contentHandler; }
+                add { this.contentHandler = new ContentDecoderHandler(context, this); }
+            }
+            step "`handleData` and `handleEnd` of the stream pass chunks and the end to the handler. The trailers handler still runs before the end of the content." {
+                replace { context.dispatch(buf,currentDecoder()); } => { contentHandler.handle(buf); }
+                replace {
+                    ContentDecoder<?> decoder = currentDecoder();
+                    ContextInternal prev = context.beginDispatch();
+                    try { decoder.handleEnd(); } finally { context.endDispatch(prev); }
+                } => { contentHandler.handleEnd(); }
+                remove fn currentDecoder
+            }
+            step "The stream calls `handleClose` only when it closes before the trailers arrive. The choice of the cause is the same: the reset code, then the failure, then `STREAM_CLOSED_EXCEPTION`." {
+                in fn handleConsumerClosed {
+                    replace {
+                        ContentDecoder<?> decoder = currentDecoder();
+                        ContextInternal prev = context.beginDispatch();
+                        try {
+                            Throwable cause;
+                            if (trailers == null) {
+                                $choice:stmt
+                                contentDecoder = ContentDecoder.NULL;
+                            } else {
+                                cause = null;
+                            }
+                            decoder.handleClose(cause);
+                        } finally { context.endDispatch(prev); }
+                    } => {
+                        if (trailers == null) {
+                            Throwable cause;
+                            $choice
+                            contentHandler.handleClose(cause);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "HTTP/3 client and server: the decoder gets `handleClose(null)` directly after `handleEnd`. Before, it came when the stream closed." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http3/Http3Stream.java" {
+            step "`contentDecoder` now only calls `replace` of the handler. The stream no longer has its own decoder field and started flag." {
+                replace { private ContentDecoder<?> contentDecoder; private boolean contentStarted; } => { private final ContentDecoderHandler contentHandler; }
+                in fn Http3Stream { add { this.contentHandler = new ContentDecoderHandler(context, this); } }
+                in fn contentDecoder {
+                    remove { if (contentStarted) { … } … return result; }
+                    add { return contentHandler.replace(decoder); }
+                }
+            }
+            step "The handler does the dispatch on the context, so the two `context.dispatch` calls for the decoder go." {
+                replace { context.dispatch(buffer,currentDecoder()); } => { contentHandler.handle(buffer); }
+                replace { ContentDecoder<?> decoder = currentDecoder(); context.dispatch(null, v -> decoder.handleEnd()); } => { contentHandler.handleEnd(); }
+                remove fn currentDecoder
+            }
+            step "A close fails the decoder only when the input was not shut down before. The cause is still `CONNECTION_CLOSED_EXCEPTION`." {
+                in fn handleClose {
+                    replace {
+                        ContentDecoder<?> decoder = currentDecoder();
+                        ContextInternal prev = context.beginDispatch();
+                        try {
+                            Throwable cause = inputShutdown ? null : HttpUtils.CONNECTION_CLOSED_EXCEPTION;
+                            if (cause != null) { contentDecoder = ContentDecoder.NULL; }
+                            decoder.handleClose(cause);
+                        } finally { context.endDispatch(prev); }
+                    } => {
+                        if (!inputShutdown) { contentHandler.handleClose(HttpUtils.CONNECTION_CLOSED_EXCEPTION); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The contract of `ContentDecoder.handleClose` is now strict: the decoder receives nothing after this call. A `null` cause means that the content ended, and comes after `handleEnd`. Before, chunks could still follow a `null` cause when the queue was paused." {
+    file "vertx-core/src/main/java/io/vertx/core/internal/http/ContentDecoder.java" {
+        text "Signals the underlying stream is closed, content chunks might still be delivered when the queue is paused." => "Signals the decoder is closed, nothing is delivered after this call."
+        text "when the stream closed after receiving the end, otherwise the cause of the abrupt close,\ne.g. a reset or a connection close, in which case nothing is delivered after this call" => "when the content ended, signalled after {@link #handleEnd()}, otherwise the cause of\nthe abrupt close, e.g. a reset or a connection close"
+    }
+}
+
+step "Three new client stream tests cover a decoder that is set late. They are in the abstract `HttpClientStreamTest`." {
+    file "vertx-core/src/test/java/io/vertx/tests/http/stream/HttpClientStreamTest.java" {
+        step "After a complete response and the stream close, a new decoder replaces a paused one. The future of the paused one must fail. The new one must receive `Hello World`. Its events must be `init`, `handle`, `handleEnd`, `handleClose` with no cause." {
+            add { import io.netty.buffer.ByteBufUtil; }
+            add { import java.util.concurrent.atomic.AtomicReference; }
+            add fn testContentDecoderSetAfterResponseEnded
+        }
+        step "The server sends one chunk and closes the connection. A decoder set after that must see only `init` and an abrupt `handleClose`. The futures of this decoder and of the paused one before it must fail." {
+            add fn testContentDecoderSetAfterAbruptClose
+        }
+        step "A decoder set from inside `handle` of the current decoder must still throw `IllegalStateException`." {
+            add fn testContentDecoderSetAfterContentDelivered
+        }
+        step "This helper gives the first decoder of the two late tests. It pauses the stream in `init`, so the content stays in the queue." {
+            add fn pausingDecoder
+        }
+    }
+}
+
+step "`testContentDecoderEndReceivedWhilePaused` now expects the new order on the server: the queued chunks, `handleEnd`, then `handleClose(null)`. Before, it expected the close first and the rest of the content after it." {
+    file "vertx-core/src/test/java/io/vertx/tests/http/stream/HttpServerStreamTest.java" {
+        in fn testContentDecoderEndReceivedWhilePaused {
+            step "The close handler of the stream now resumes the flow. Before, `handleClose` of the decoder did this." {
+                replace { stream.contentDecoder(new ContentDecoderBase() { $..body }); } => {
+                    ContentDecoderBase decoder = new ContentDecoderBase() { $..body };
+                    stream.closeHandler(v -> decoder.flowController.resume());
+                    stream.contentDecoder(decoder);
+                }
+            }
+            step "The flag now records the end, not the close. Later chunks and the end no longer assert that the close came first." {
+                replace { AtomicBoolean closed } => { AtomicBoolean ended }
+                replace { if (bytes.getAndAdd(chunk.readableBytes()) == 0) { $..then } else { assertTrue(closed.get()); } } => { if (bytes.getAndAdd(chunk.readableBytes()) == 0) { $..then } }
+                in fn handleEndImpl {
+                    remove { assertTrue(closed.get()); }
+                    replace { checkpoint1.succeed(); } => { ended.set(true); }
+                }
+            }
+            step "`handleClose` must have no cause and must come after the end. It now completes the test." {
+                in fn handleCloseImpl {
+                    replace { closed.set(true); flowController.resume(); } => { assertTrue(ended.get()); checkpoint1.succeed(); }
+                }
+            }
+        }
+    }
+}

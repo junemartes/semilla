@@ -1,0 +1,7 @@
+step "`lex` now appends a newline to the input, so an open string such as `a = \"x` fails instead of looping forever. A lone key such as `a` also looped forever, and now fails with \"Expected key separator\". Input that ends inside a table name, such as `[a`, still loops forever. An error raised after the lexer reads the added newline reports a line number one too high." {
+    file "lex.go" {
+        in fn lex {
+            replace { input: input } => { input: input + "\n" }
+        }
+    }
+}

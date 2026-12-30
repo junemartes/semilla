@@ -1,0 +1,22 @@
+step "The error tests no longer leave the shared test parser on legacy validation. Before, a later TestTextParse run with that parser rejected UTF-8 names, for example with `go test -count=2`." {
+    step "A second shared parser, legacyParser, is fixed to legacy validation. The shared parser keeps UTF-8 validation. A new comment tells test authors never to change either scheme." {
+        file "expfmt/bench_test.go" {
+            replace { var parser = $keep1 } => {
+                // The shared parsers are only read by tests; never change their scheme.
+                var (
+                    parser       = $keep1
+                    legacyParser = TextParser{scheme: model.LegacyValidation}
+                )
+            }
+        }
+    }
+    step "testTextParseError now parses each scenario with parser for UTF-8 and with legacyParser for legacy validation. It no longer sets parser.scheme. The expected errors stay the same. BenchmarkParseError calls this function, so it also leaves parser unchanged." {
+        file "expfmt/text_parse_test.go" {
+            in fn testTextParseError {
+                remove { parser.scheme = model.UTF8Validation }
+                remove { parser.scheme = model.LegacyValidation }
+                replace { _, err = parser.TextToMetricFamilies($in) } => { _, err = legacyParser.TextToMetricFamilies($in) }
+            }
+        }
+    }
+}

@@ -1,0 +1,48 @@
+step "A command with `DisableFlagParsing` no longer gets Cobra's default `--help` and `--version` flags during shell completion. Before, Cobra could suggest them in addition to the command's own completions for the same flags. Flags that the program defines on the command are still suggested." {
+    step "`getCompletions` now adds the default help and version flags only when the found command has flag parsing enabled. When parsing is disabled, the command itself must complete any such flags that Cobra does not know." {
+        file "completions.go" {
+            in fn getCompletions {
+                wrap { finalCmd.InitDefaultHelpFlag()
+                    finalCmd.InitDefaultVersionFlag() } => { if !finalCmd.DisableFlagParsing { … } }
+                move comment "Let's add the --help" to before { finalCmd.InitDefaultHelpFlag() } {
+                    text "Let's add the --help and --version flag ourselves." => "Let's add the --help and --version flag ourselves but only if the finalCmd\nhas not disabled flag parsing; if flag parsing is disabled, it is up to the\nfinalCmd itself to handle the completion of *all* flags."
+                }
+            }
+        }
+    }
+    step "A new comment explains why Cobra still suggests non-inherited flags when parsing is disabled. A program can declare flags to Cobra for name completion and parse them itself, as Helm does for some plugins." {
+        file "completions.go" {
+            in fn getCompletions {
+                add comment "// Try to complete non-inherited flags even if DisableFlagParsing==true.\n// This allows programs to tell Cobra about flags for completion even\n// if the actual parsing of flags is not done by Cobra.\n// For instance, Helm uses this to provide flag name completion for\n// some of its plugins." before { finalCmd.NonInheritedFlags().VisitAll(func(flag *pflag.Flag) { doCompleteFlags(flag) }) }
+            }
+        }
+    }
+}
+
+step "`TestCompleteWithDisableFlagParsing` no longer expects `--help` and `-h` when completing `-` for a child with parsing disabled. The persistent, non-persistent and `ValidArgsFunction` flags are still expected." {
+    file "completions_test.go" {
+        in fn TestCompleteWithDisableFlagParsing {
+            replace { "-p", "--help", "-h", "--nonPersistent", "-n", "--flag" } => { "-p", "--nonPersistent", "-n", "--flag" }
+        }
+    }
+}
+
+step "`TestCompletionCobraFlags` now covers two commands that have a `Version` and disable flag parsing." {
+    file "completions_test.go" {
+        in fn TestCompletionCobraFlags {
+            step "`child4` defines no flags, and `child5` defines its own `help` and `version` flags with shorthands `h` and `v`. Both are added to the root command." {
+                add { childCmd4 := &Command{…} }
+                add { childCmd5 := &Command{…} }
+                in stmt { rootCmd.AddCommand(…) } { add { childCmd4, childCmd5 } after { childCmd3 } }
+                add { _ = childCmd5.Flags().BoolP("help", "h", false, "My own help") }
+                add { _ = childCmd5.Flags().BoolP("version", "v", false, "My own version") }
+            }
+            step "Completing `-` for `child4` must give only its `ValidArgsFunction` result `extra4`, with no help or version flags." {
+                add { { desc: "no completion for --help/-h and --version/-v flags when DisableFlagParsing=true", … } }
+            }
+            step "Completing `-` for `child5` must give its own `--help`, `-h`, `--version` and `-v`, then `extra5`." {
+                add { { desc: "completions for program-defined --help/-h and --version/-v flags even when DisableFlagParsing=true", … } }
+            }
+        }
+    }
+}

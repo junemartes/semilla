@@ -1,0 +1,10 @@
+step "The documentation site now declares a separate icon for light and for dark color schemes. Before, it declared the light logo for every color scheme." {
+    file "site/.vitepress/config.ts" {
+        step "The existing icon link to `logo-light.svg` now applies only when the media query `(prefers-color-scheme: light)` matches." {
+            add { media: "(prefers-color-scheme: light)" } after { href: "logo-light.svg" }
+        }
+        step "A new icon link loads `logo-dark.svg` when the reader prefers a dark color scheme. Its `href` has no leading slash, like the light link. A browser thus resolves both paths against the URL of the current page." {
+            add { ["link", { rel: "icon", href: "logo-dark.svg", media: "(prefers-color-scheme: dark)" }] } after { ["link", { rel: "icon", … }] }
+        }
+    }
+}

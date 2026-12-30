@@ -1,0 +1,49 @@
+step "A transport worker gets no flag from the parent `process.execArgv` when the preload condition holds. That condition is a preload flag, no `worker.execArgv`, and an undefined `require.main`. This avoids `ERR_WORKER_INVALID_EXEC_ARGV` from flags that a worker rejects." {
+    file "lib/transport.js" {
+        step "The worker now gets `execArgv: []` instead of the parent flags without the preload flags. Valid flags are also dropped. `require.main` stays undefined with an ES module entry point, so this also applies after the preload ends." {
+            in fn buildStream {
+                replace {
+                    if (!workerOpts.execArgv) {
+                        const { hasPreload, filtered } = processPreloadFlags()
+                        if (hasPreload && require.main === undefined) { $a }
+                    }
+                } => {
+                    if (!workerOpts.execArgv && hasPreloadFlags() && require.main === undefined) { $a }
+                } {
+                    replace { execArgv: filtered } => { execArgv: [] }
+                }
+                comment "filter out preload flags" => "// When pino is loaded during a preload phase (via --import or --require),\n// pass empty execArgv to prevent infinite spawning. Each worker would\n// otherwise re-run the preload, creating another transport."
+            }
+        }
+        step "`processPreloadFlags` becomes `hasPreloadFlags`, which builds no filtered list. It returns `true` at the first preload flag and `false` when there is none. It matches the same flag forms as before." {
+            rename fn processPreloadFlags => hasPreloadFlags
+            comment "Detect preload flags" => "// Check if preload flags exist in execArgv.\n// During preload phase (require.main undefined), we pass empty execArgv to prevent infinite worker spawning.\n// We don't try to filter and pass other flags because many (like --stack-trace-limit, --tls-cipher-list)\n// aren't valid for worker threads and would cause ERR_WORKER_INVALID_EXEC_ARGV."
+            in fn processPreloadFlags {
+                remove { let hasPreload = false; }
+                remove { const filtered = [] }
+                replace {
+                    hasPreload = true
+                    i++ // skip the next arg (the module path)
+                    continue
+                } => { return true }
+                replace {
+                    hasPreload = true
+                    continue
+                } => { return true }
+                remove { filtered.push(arg) }
+                replace { return { hasPreload, filtered } } => { return false }
+            }
+        }
+    }
+}
+
+step "The preload tests now cover both spellings of `--import`. Neither test adds a flag that a worker rejects, so the reported error has no direct test." {
+    file "test/transport/preload.test.js" {
+        step "The existing test gets the title `--import=preload`. Its arguments and assertion stay the same." {
+            replace { 'pino.transport works when loaded via --import preload' } => { 'pino.transport works when loaded via --import=preload' }
+        }
+        step "A new test passes `--import` and the preload URL as two arguments. It checks that the transport writes `hello from main` within the same 10 second process timeout." {
+            add { test('pino.transport works when loaded via --import preload (space separated)', …) } after { test('pino.transport works when loaded via --import preload', …) }
+        }
+    }
+}

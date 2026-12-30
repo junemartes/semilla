@@ -1,0 +1,17 @@
+step "On platform DRM, `ClosePlatform()` now releases EGL before it destroys the GBM surface and device. Before, EGL teardown ran after `gbm_device_destroy()` and after the close of `platform.fd`. The pull request says this stops EGL destructors from using freed GBM objects." {
+    file "src/platforms/rcore_drm.c" {
+        in fn ClosePlatform {
+            step "The EGL block moves to the start of the function, so it also runs before the DRM framebuffer removal and the CRTC restore. `platform.prevBO` is now released after the EGL surface is destroyed, while the GBM surface still exists. Software rendering builds still skip the block." {
+                move { #if !defined(GRAPHICS_API_OPENGL_SOFTWARE)
+                    if (platform.device != EGL_NO_DISPLAY) { … }
+                #endif } to before { if (platform.prevFB) { … } }
+            }
+            step "When an EGL display exists, `eglMakeCurrent()` now unbinds the current surface and context first. So they are no longer current on this thread when the code destroys them. The code does not check the result of this call." {
+                add { eglMakeCurrent(platform.device, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT); }
+            }
+            step "A new comment line records the required order: release EGL before the GBM surface and device it was created on." {
+                comment "Close surface, context and display" => "// Close surface, context and display\n// NOTE: EGL must be released before the GBM surface and device it was created on"
+            }
+        }
+    }
+}

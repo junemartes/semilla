@@ -1,0 +1,62 @@
+step "Add `sinon.typeOf(value)`, which returns a lowercase type name. It returns `\"null\"` for `null`. For each other value it takes the name from `Object.prototype.toString`, so arrays, regular expressions, and dates get their own names." {
+    file "lib/sinon.js" {
+        add { typeOf: function (value) { … } }
+    }
+    file "test/sinon_test.js" {
+        add { testCase("TypeOfTest", { … }); }
+    }
+}
+
+step "Add the `sinon.match` namespace for fuzzy matching. A matcher is an object with a `test` function and a `message`, which its `toString` returns." {
+    step "Define the matchers in the new file `lib/sinon/match.js`. `sinon.match(test, message)` makes a custom matcher and needs both arguments. It and the factories throw a `TypeError` for an argument of the wrong type. Only `match.same` takes any value." {
+        step "`match.like` compares only the own properties of the expectation and ignores extra properties of the actual value. A nested matcher runs its `test`, and a nested value of type `object` is compared in the same way. All other values need `===`, so a nested array matches only the same array instance." {
+            add file "lib/sinon/match.js"
+        }
+    }
+    step "Load the matchers in Node as `sinon.match`." {
+        file "lib/sinon.js" {
+            add { module.exports.match = require("./sinon/match"); } after { module.exports.testCase = require("./sinon/test_case"); module.exports.assert = require("./sinon/assert"); }
+        }
+    }
+    step "Test each factory with matching and non-matching values, and the `TypeError` for wrong arguments. The tests also check the message of each `typeOf` shortcut, such as `sinon.match.bool`." {
+        add file "test/sinon/match_test.js"
+    }
+    step "Run the matcher tests in Node and in Rhino. The Rhino runner also loads the new library file." {
+        file "test/node/run.js" { add { require("../sinon/match_test.js"); } }
+        file "test/rhino/run.js" {
+            add { load("lib/sinon/match.js"); }
+            add { load("test/sinon/match_test.js"); }
+        }
+    }
+}
+
+step "`sinon.deepEqual(a, b)` now returns `a.test(b)` when `a` is a matcher. Spy, stub, and mock argument checks pass the expected value as `a`, so they accept matchers. The check also runs for nested properties and array elements. `withArgs` uses this check to find an existing fake, so a repeated `withArgs(sinon.match.string)` makes a new fake." {
+    step "Each call of `deepEqual` now needs `sinon.match`. No `@depend` comment names `match.js`, so the file that `build` merges does not contain it. In that file, `deepEqual` throws a `TypeError`." {
+        file "lib/sinon.js" {
+            add { if (sinon.match.isMatcher(a)) { … } } before { if (typeof a != "object" || typeof b != "object") { … } }
+        }
+    }
+    step "Check that `calledWith` accepts a `typeOf` matcher as an argument and as a property of an expected object." {
+        file "test/sinon/spy_test.js" {
+            add { "should use matcher": function () { … } }
+            add { "should use matcher in object": function () { … } }
+        }
+    }
+    step "Check that a failed `assert.calledWith` prints the message of the matcher, such as `typeOf(\"string\")`, in the list of expected arguments. There is one test for each of `any`, `same`, `typeOf`, `instanceOf`, `re`, and `like`." {
+        file "test/sinon/assert_test.js" {
+            add { "assert.calledWith match.any exception message": … "assert.calledWith match.like exception message": function () { … } }
+        }
+    }
+}
+
+step "`returned(value)` of a spy call now compares with `sinon.deepEqual` instead of `===`. An equal but different object now matches, and `value` can be a matcher. `returned` and `alwaysReturned` of a spy change in the same way. Tests that need identity must pass `sinon.match.same(ref)`." {
+    file "lib/sinon/spy.js" {
+        replace { this.returnValue === value } => { sinon.deepEqual(value, this.returnValue) }
+    }
+    step "A new test expects `returned` to accept a deeply equal object. The old strict test now uses `match.same`: it rejects an equal copy and accepts the returned object itself." {
+        file "test/sinon/spy_test.js" {
+            add { "should compare values deeply": function () { … } }
+            replace { "should compare values strictly": function () { $..setup; assertFalse(spy.returned($copy)); } } => { "should compare values strictly using match.same": function () { $..setup; assertFalse(spy.returned(sinon.match.same($copy))); assert(spy.returned(sinon.match.same(object))); } }
+        }
+    }
+}

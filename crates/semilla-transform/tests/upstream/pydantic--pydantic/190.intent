@@ -1,0 +1,291 @@
+step "The new class method `BaseModel.schema(by_alias=True)` returns a dict that describes the model and its fields. No model had such a method before. On an instance, `schema` now gives this method, not the value of a field named `schema`." {
+    step "`BaseModel.schema` returns the type `object`, a title, and one `properties` entry for each field. The property keys are the aliases, or the attribute names with `by_alias=False`. A model with a docstring also gets a `description`." {
+        file "pydantic/main.py" {
+            add fn schema in class BaseModel
+        }
+    }
+    step "Each model class gets its own empty `_schema_cache`. `schema` stores one result for each `by_alias` value and returns that same dict on later calls. A caller that changes the returned dict therefore changes the later results." {
+        file "pydantic/main.py" {
+            in fn __new__ in class MetaModel { add { '_schema_cache': {} } }
+        }
+    }
+    step "The new option `Config.title` sets the title of the model schema. With the default `None`, the title is the class name. A subclass inherits the `Config.title` of its parent." {
+        file "pydantic/main.py" {
+            in class BaseConfig { add { title = None } }
+        }
+    }
+    step "The new helper `clean_docstring` removes the common indent of a docstring and the white space at its two ends. `BaseModel.schema` uses it for the `description`." {
+        file "pydantic/utils.py" {
+            add { from textwrap import dedent }
+            add fn clean_docstring
+        }
+        file "pydantic/main.py" {
+            add { clean_docstring } before { truncate }
+        }
+    }
+}
+
+step "The new method `Field.schema` returns the schema dict of one field, with `type`, `title`, and `required`. For a `Union`, `Optional`, or `Any` annotation it raises `TypeError`,because `issubclass(self.type_, Enum)` needs a class. A `List`, `Set`, or `Dict` field reports only the type of its values." {
+    step "The title is the explicit title, else the title of a submodel, else `alias.title()`. A field that is not required gets `default` when its default is not `None`. For a submodel field, the method writes its keys into the cached schema dict of the submodel. A later `schema()` of the submodel shows them, and two fields of one submodel type share one dict." {
+        file "pydantic/fields.py" {
+            add fn schema in class Field
+        }
+    }
+    step "The import of `Enum` serves the enum check in `Field.schema`. An enum field gets `choices`, a list of pairs of a member value and a label. The label comes from `choice_names`, else from `.title()` on the member name." {
+        file "pydantic/fields.py" {
+            in use enum { add { Enum } before { IntEnum } }
+        }
+    }
+}
+
+step "`display_as_type` returns `int` for an enum that is also an `int`, `str` for one that is also a `str`, and `enum` for each other enum. Before, it returned the class name of the enum. The field schema, the `Field` text, and the names of `Union` sub-fields use this value." {
+    file "pydantic/utils.py" {
+        add { from enum import Enum }
+        in fn display_as_type {
+            add { if isinstance(v, type) and issubclass(v, Enum): … } before { try: … }
+        }
+    }
+}
+
+step "A field default can now be a `Schema` object, which holds the default and the schema information of the field. `Schema(...)` with an ellipsis makes the field required." {
+    step "The new class `Schema` takes the default as its first argument. The keywords `alias`, `title`, and `choice_names` are optional. It keeps all other keywords in `extra`. `Field.schema` writes them last, over equal keys." {
+        file "pydantic/fields.py" {
+            add class Schema
+        }
+        file "pydantic/__init__.py" {
+            add { Schema } after { Required }
+        }
+    }
+    step "`Field.infer` takes the default out of a `Schema` value. For any other value, it builds a `Schema` from the value and the field entry in `Config.fields`. When the value is a `Schema`, only the `alias` of the config entry applies, and only if the `Schema` has none." {
+        file "pydantic/fields.py" {
+            in fn infer in class Field {
+                replace {
+                    required = $test
+                    field_config = $entry
+                } => {
+                    schema_from_config = $entry
+                    if isinstance(value, Schema):
+                        schema = value
+                        value = schema.default
+                    else:
+                        schema = Schema(value, **schema_from_config)
+                    schema.alias = schema.alias or schema_from_config.get('alias')
+                    required = $test
+                }
+            }
+        }
+    }
+    step "`infer` passes the `Schema` and its alias to the `Field` constructor. It no longer passes a `description`." {
+        file "pydantic/fields.py" {
+            in fn infer in class Field {
+                replace { alias=field_config and field_config.get('alias') } => { alias=schema.alias }
+                replace { description=field_config and field_config.get('description') } => { schema=schema }
+            }
+        }
+    }
+    step "The `Field` constructor takes `schema` instead of `description` and stores it in `_schema`. The attribute `Field.description` no longer exists. For a field with a plain default, `infer` keeps the description from the config in `_schema.extra`." {
+        file "pydantic/fields.py" {
+            in class Field {
+                replace { description: str=None } => { schema: Schema=None }
+                remove { self.description: str = description }
+                add { self._schema: Schema = schema }
+            }
+        }
+    }
+}
+
+step "`Field.set_config` applies the config of a subclass to an inherited field. From the config entry of the field, it now takes only the alias. Before, it also took the description." {
+    step "An alias that the inherited field already has in its `Schema` now wins over the alias in the config of the subclass. Before, the alias in that config won. If the config entry is not empty and neither side has an alias, `Field.alias` becomes `None` instead of the field name." {
+        file "pydantic/fields.py" {
+            in fn set_config in class Field {
+                rename local field_config => schema_from_config
+                replace { self.alias = field_config.get('alias') or self.alias } => {
+                    self._schema.alias = self._schema.alias or schema_from_config.get('alias')
+                    self.alias = self._schema.alias
+                }
+                remove { self.description = field_config.get('description') or self.description }
+            }
+        }
+    }
+}
+
+step "The config hook `get_field_config` is now `get_field_schema`, with the same body. The old name has no fallback, so an override of `get_field_config` in user code has no effect. The two alias tests in `tests/test_complex.py` now override the new name." {
+    rename fn get_field_config => get_field_schema
+    file "tests/test_complex.py" {
+        rename fn test_get_field_config_inherit => test_get_field_schema_inherit
+    }
+}
+
+step "The attribute `Field.info` is removed, and the text of a `Field` is shorter. The text no longer lists the validators and the sub-fields." {
+    step "`prepare` no longer builds the `info` dict with the type, the default, the required flag, and the sub-fields or validators. The commented-out code that would add a description to `info` also goes." {
+        file "pydantic/fields.py" {
+            in fn __init__ in class Field { remove { self.info = {} } }
+            in fn prepare in class Field {
+                remove {
+                    self.info = {
+                        'type': display_as_type(self.type_),
+                        'default': self.default,
+                        'required': self.required,
+                    }
+                    if self.required:
+                        self.info.pop('default')
+                    if self.sub_fields:
+                        self.info['sub_fields'] = self.sub_fields
+                    else:
+                        self.info['validators'] = [v[1].__qualname__ for v in self.validators]
+                }
+                comment "TODO" => ""
+            }
+        }
+    }
+    step "The slots `description` and `info` go, and the slot `_schema` replaces them." {
+        file "pydantic/fields.py" {
+            in class Field { replace { 'description', 'info' } => { '_schema' } }
+        }
+    }
+    step "`str(field)` is now the name, the type, `required` or the default, and the alias if it differs from the name. `repr(field)` puts this text in `<Field(…)>` instead of `<Field …>`." {
+        file "pydantic/fields.py" {
+            in class Field {
+                replace { f'<Field {self}>' } => { f'<Field({self})>' }
+                replace fn __str__
+            }
+        }
+    }
+    step "The tests expect the new `repr` text. `test_str_bytes` and `test_str_bytes_none` now read the validators of the first sub-field. They check that `not_none_validator` is present for `StrBytes` and absent for `NoneStrBytes`." {
+        file "tests/test_complex.py" {
+            in fn test_str_bytes {
+                replace {
+                    assert ("<Field v: "
+                            "type='typing.Union[str, bytes]', "
+                            "required=True, "
+                            "sub_fields=["
+                            "<Field v_str: type='str', required=True, validators=['not_none_validator', 'str_validator', "
+                            "'anystr_strip_whitespace', 'anystr_length_validator']>, "
+                            "<Field v_bytes: type='bytes', required=True, validators=['not_none_validator', 'bytes_validator', "
+                            "'anystr_strip_whitespace', 'anystr_length_validator']>]>") == $text
+                } => {
+                    assert '<Field(v type=typing.Union[str, bytes] required)>' == $text
+                    assert 'not_none_validator' in [v[1].__qualname__ for v in m.fields['v'].sub_fields[0].validators]
+                }
+            }
+            in fn test_str_bytes_none {
+                replace {
+                    # NOTE not_none_validator removed
+                    assert ("{'type': 'typing.Union[str, bytes, NoneType]', "
+                            "'required': True, "
+                            "'sub_fields': [<Field v_str: type='str', "
+                            "required=True, "
+                            "validators=['str_validator', 'anystr_strip_whitespace', 'anystr_length_validator']>, "
+                            "<Field v_bytes: type='bytes', required=True, validators=['bytes_validator', "
+                            "'anystr_strip_whitespace', 'anystr_length_validator']>]}") == repr($field.info)
+                } => {
+                    assert 'not_none_validator' not in [v[1].__qualname__ for v in $field.sub_fields[0].validators]
+                }
+            }
+        }
+    }
+    step "`test_infer_alias` and `test_ultra_simple_repr` expect the short text for a field with an alias and for a required field." {
+        file "tests/test_complex.py" {
+            in fn test_infer_alias {
+                replace {
+                    ("<Field a (alias '_a'): type='str', default='foobar',"
+                     " required=False, validators=['not_none_validator', 'str_validator',"
+                     " 'anystr_strip_whitespace', 'anystr_length_validator']>")
+                } => { "<Field(a type=str default='foobar' alias=_a)>" }
+            }
+        }
+        file "tests/test_main.py" {
+            in fn test_ultra_simple_repr {
+                replace {
+                    ("<Field a: type='float', required=True, "
+                     "validators=['float_validator']>")
+                } => { "<Field(a type=float required)>" }
+            }
+        }
+    }
+}
+
+step "The new file `tests/test_schema.py` checks the schema output. It has no test for a `Union` field, or for a submodel schema after its parent used it." {
+    step "The file has six tests that build small models and compare the result of `schema()`. It imports `Schema` from the top level of `pydantic`, so it also checks the new public name." {
+        add file "tests/test_schema.py"
+    }
+    step "`test_key` checks the full dict of a model with a docstring. It also checks that `schema()` fills only the cache entry for `by_alias=True`." {
+        file "tests/test_schema.py" { add fn test_key }
+    }
+    step "`test_by_alias` checks `Config.title` and the property keys for each `by_alias` value. `test_schema_class_by_alias` checks the keys when the alias comes from `Schema`." {
+        file "tests/test_schema.py" {
+            add fn test_by_alias
+            add fn test_schema_class_by_alias
+        }
+    }
+    step "`test_sub_model` checks that a submodel field contains the schema of the submodel. The title of the field is the submodel title `Foo`, and `required` is `False`." {
+        file "tests/test_schema.py" { add fn test_sub_model }
+    }
+    step "`test_schema_class` checks the default, the required flag, the title, and the description that `Schema` gives. `test_choices` checks the type names and the choices of three kinds of enum, with one label from `choice_names`." {
+        file "tests/test_schema.py" {
+            add fn test_schema_class
+            add fn test_choices
+        }
+    }
+}
+
+step "The documentation describes schema creation, with an example script and its output." {
+    step "The new section describes `schema()`, `choice_names`, and the arguments of `Schema`. It writes `MainModel.Schema(by_alias=False)`, but the method is `schema`. It gives `field_name.title()` as the default title, but the code uses the alias or the title of the submodel." {
+        file "docs/index.rst" changed {
+            insert ".. _schema:
+
+Schema Creation
+...............
+
+*Pydantic* allows auto creation of schemas from models:
+
+.. literalinclude:: examples/schema1.py
+
+Outputs:
+
+.. literalinclude:: examples/schema1.json
+
+(This script is complete, it should run \"as is\")
+
+\"submodels\" are recursively included in the schema.
+
+The ``description`` for models is taken from the docstring of the class.
+
+Enums are shown in the schema as choices, optionally the ``choice_names`` argument can be used
+to provide human friendly descriptions for the choices. If  ``choice_names`` is omitted or misses values,
+descriptions will be generated by calling ``.title()`` on the name of the member.
+
+Optionally the ``Schema`` class can be used to provide extra information about the field, arguments:
+
+* ``default`` (positional argument), since the ``Schema`` is replacing the field's default, its first
+  argument is used to set the default, use ellipsis (``...``) to indicate the field is required
+* ``title`` if omitted ``field_name.title()`` is used
+* ``choice_names`` as described above
+* ``alias`` - the public name of the field.
+* ``**`` any other keyword arguments (eg. ``description``) will be added verbatim to the field's schema
+
+Instead of using ``Schema``, the ``fields`` property of :ref:`the Config class <config>` can be used
+to set all the arguments above except ``default``.
+
+The schema is generated by default using aliases as keys, it can also be generated using model
+property names not aliases with ``MainModel.Schema(by_alias=False)``.
+
+" before "Error Handling\n"
+        }
+    }
+    step "The `fields` option of the config now refers to the schema section. The text no longer says that only `alias` is allowed. A new label marks the `Model Config` section as the link target." {
+        file "docs/index.rst" changed {
+            insert ".. _config:\n\n" before "Model Config\n"
+            replace "extra information on each field, currently just \"alias\" is allowed (default: ``None``)" => "schema information on each field, this is equivilant to\n    using :ref:`the schema <schema>` class (default: ``None``)"
+        }
+    }
+    step "The example prints the schema of a model with a submodel, an enum, and a field with a title. The JSON file shows the label `Other` for choice 3. The script sets `Other Gender`, so its real output differs." {
+        add file "docs/examples/schema1.py"
+        add file "docs/examples/schema1.json"
+    }
+    step "The history announces model schema generation for v0.11.0. It does not mention the rename of `get_field_config` or the removal of `Field.info`." {
+        file "HISTORY.rst" changed {
+            insert "* model schema generation #190\n" after "* add ``FilePath`` and ``DirectoryPath`` types #10\n"
+        }
+    }
+}

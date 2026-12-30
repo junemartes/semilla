@@ -1,0 +1,145 @@
+step "Add the opt-in parse flag `parse_embed_pcdata` with value `0x2000`. The flag is off by default, and `parse_default` and `parse_full` do not include it." {
+    file "src/pugixml.hpp" {
+        add { const unsigned int parse_embed_pcdata = 0x2000; }
+    }
+}
+
+step "With `parse_embed_pcdata`, the parser stores PCDATA as the parent element's value if that element has no child and no value yet. Otherwise it creates a PCDATA node as before. With `parse_ws_pcdata` too, whitespace before the first child element can become the value. `append_buffer` into an element with no child and no value can also set its value." {
+    file "src/pugixml.cpp" {
+        in fn parse_tree {
+            replace {
+                {
+                    $push:stmt
+                    cursor->value = s; // Save the offset.
+
+                    s = strconv_pcdata(s);
+
+                    PUGI__POPNODE(); // Pop since this is a standalone.
+
+                    if (!*s) break;
+                }
+            } => {
+              {
+                if (PUGI__OPTSET(parse_embed_pcdata) && cursor->parent && !cursor->first_child && !cursor->value)
+                {
+                    cursor->value = s; // Save the offset.
+                }
+                else
+                {
+                    $push
+
+                    cursor->value = s; // Save the offset.
+
+                    PUGI__POPNODE(); // Pop since this is a standalone.
+                }
+
+                s = strconv_pcdata(s);
+
+                if (!*s) break;
+              }
+            }
+        }
+    }
+}
+
+step "Serialization writes an element value, so parsed text stays in the output." {
+    file "src/pugixml.cpp" {
+        step "An element with a value writes `>` and then the escaped value. With no children, it also writes the end tag at once instead of ` />`. An element with no value writes as before." {
+            in fn node_output_start {
+                wrap { if (!node->first_child) { … } else { … } } => {
+                    // element nodes can have value if parse_embed_pcdata was used
+                    if (!node->value)
+                    {
+                        …
+                    }
+                    else
+                    {
+                        writer.write('>');
+
+                        text_output(writer, node->value, ctx_special_pcdata, flags);
+
+                        if (!node->first_child)
+                        {
+                            writer.write('<', '/');
+                            writer.write_string(name);
+                            writer.write('>');
+
+                            return false;
+                        }
+                        else
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        step "When an element has a value and children, no line break or indent goes between the value and the first child. A PCDATA child node has the same effect on the next node." {
+            in fn node_output {
+                replace {
+                    {
+                        node = node->first_child;
+                        depth++;
+                        continue;
+                    }
+                } => {
+                    {
+                        // element nodes can have value if parse_embed_pcdata was used
+                        if (node->value)
+                            indent_flags = 0;
+
+                        node = node->first_child;
+                        depth++;
+                        continue;
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The text accessors return the element value, so callers can read embedded text without a PCDATA node." {
+    file "src/pugixml.cpp" {
+        step "`child_value()` returns the value of an element that has one. It then ignores all text child nodes." {
+            replace { $loop:stmt } => {
+                // element nodes can have value if parse_embed_pcdata was used
+                if (PUGI__NODETYPE(_root) == node_element && _root->value)
+                    return _root->value;
+
+                $loop
+            } where $loop == { for (xml_node_struct* i = _root->first_child; i; i = i->next_sibling) if (impl::is_text_node(i) && i->value) return i->value; }
+        }
+        step "`xml_text` uses the element itself as its data node when the element has a value. Reads and `set` calls then act on the element value. `data()` returns the element itself. `xml_node::set_value` still returns false for that element." {
+            in fn _data {
+                add { if (PUGI__NODETYPE(_root) == node_element && _root->value) return _root; } after { if (!_root || impl::is_text_node(_root)) return _root; }
+            }
+        }
+    }
+}
+
+step "The XPath string value of an element now starts with its own value. The loop over descendants still reads only PCDATA and CDATA nodes. So an ancestor's string value omits text that a descendant element holds as its value. The `text()` node test finds no node for embedded text." {
+    file "src/pugixml.cpp" {
+        in fn string_value {
+            replace { xml_node cur = n.first_child(); } => {
+                // element nodes can have value if parse_embed_pcdata was used
+                if (n.value()[0])
+                    result.append(xpath_string::from_const(n.value()), alloc);
+
+                xml_node cur = n.first_child();
+            }
+        }
+    }
+}
+
+step "The manual describes `parse_embed_pcdata` and adds it to the list of constants. The new text says two times that the flag is off by default." {
+    file "docs/manual.adoc" changed {
+        insert "* [[parse_embed_pcdata]]`parse_embed_pcdata` determines if PCDATA contents is to be saved as element values. Normally element nodes have names but not values; this flag forces the parser to store the contents as a value if PCDATA is the first child of the element node (otherwise PCDATA node is created as usual). This can significantly reduce the memory required for documents with many PCDATA nodes. To retrieve the data you can use `xml_node::value()` on the element nodes or any of the higher-level functions like `child_value` or `text`. This flag is *off* by default.\nSince this flag significantly changes the DOM structure it is only recommended for parsing documents with many PCDATA nodes in memory-constrained environments. This flag is *off* by default.\n\n" before "* [[parse_fragment]]"
+        insert "const unsigned int +++<a href=\"#parse_embed_pcdata\">parse_embed_pcdata</a>+++\n" before "const unsigned int +++<a href=\"#parse_wconv_attribute\">"
+    }
+}
+
+step "The new test `parse_embed_pcdata` parses one document with the default flags and again with the new flag. With the flag, `key` has the value `value` and no child. Without it, `key` has an empty value and a PCDATA child. In both runs, `text()`, `child_value` and saved output give the same results, and XPath counts two `inner` elements unless XPath is disabled." {
+    file "tests/test_parse.cpp" {
+        add { TEST(parse_embed_pcdata) { … } } after { TEST(parse_fuzz_doctype) { … } }
+    }
+}

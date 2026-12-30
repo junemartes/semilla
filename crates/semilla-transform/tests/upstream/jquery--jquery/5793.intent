@@ -1,0 +1,160 @@
+step "Make the gh-2498 binary data test register its own prefilter, and choose skip or run by browser. The assertions on the ArrayBuffer response stay the same." {
+    file "test/unit/ajax.js" {
+        step "The test is skipped in every IE and runs in every other browser. Before, a feature check of `ArrayBuffer` and `responseType` selected the test or a skipped placeholder with a different title." {
+            replace {
+                if ( typeof window.ArrayBuffer === "undefined" || typeof new XMLHttpRequest().responseType !== "string" ) {
+                    QUnit.skip( "No ArrayBuffer support in XHR", jQuery.noop );
+                } else {
+                    $prefilter
+                    ajaxTest( $title, 2, function( assert ) { $..body } );
+                }
+            } => {
+                ajaxTest( $title, 2, function( assert ) { $..body }, QUnit.isIE ? QUnit.skip : QUnit.test );
+            }
+        }
+        step "The request uses a dataType that contains the QUnit test id, not the fixed name `arraybuffer`. The prefilter is registered in `setup`, so only when the test runs. Before, it was registered when the file loaded." {
+            step "Build the dataType name from the test id and request it." {
+                add { var testId = assert.test.testId, dataType = "test-arraybuffer-" + testId; } before { return { url: url( "1x1.jpg" ), dataType: "arraybuffer", … }; }
+                replace { dataType: "arraybuffer" } => { dataType: dataType }
+            }
+            step "Move the prefilter into `setup` and key its response field and its converter by the new name. It still sets the XHR `responseType` to `arraybuffer`." {
+                in stmt { ajaxTest( "gh-2498 - jQuery.ajax() - binary data shouldn't throw an exception", … ) } {
+                    add { setup: function() { $p } } before { url: url( "1x1.jpg" ) } {
+                        file "test/unit/ajax.js" {
+                            move { jQuery.ajaxPrefilter( "arraybuffer", function( s ) { … } ); } to $p {
+                                replace { jQuery.ajaxPrefilter( "arraybuffer", $f ) } => { jQuery.ajaxPrefilter( dataType, $f ) }
+                                replace { s.responseFields.arraybuffer } => { s.responseFields[ dataType ] }
+                                replace { "binary arraybuffer" } => { "binary " + dataType }
+                                text "easy to add via a prefilter" => "easy\nto add via a prefilter."
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Rework the test of an abort inside a prefilter. It still expects the `canceled` status text, and it still fails when the `error` callback runs." {
+    file "test/unit/ajax.js" {
+        step "The title now ends with `abort in prefilter`, and the test expects two assertions instead of one." {
+            replace { "jQuery.ajaxPrefilter() - abort", 1 } => { "jQuery.ajaxPrefilter() - abort in prefilter", 2 }
+        }
+        step "The prefilter uses a dataType with the test id and aborts each request that it gets. Before, it used the fixed name `prefix` and aborted only with the option `abortInPrefilter`." {
+            step "Request the new dataType, and give the URL `name.html`. Before, the test set no URL." {
+                add { var testId = assert.test.testId, errorSpy = sinon.spy(), dataType = "test-abort-" + testId; } before { return { dataType: "prefix", … }; }
+                move { dataType: "prefix" } to before { error: function() { assert.ok( false, "error callback called" ); } } {
+                    replace { dataType: "prefix" } => { url: url( "name.html" ), dataType: dataType }
+                }
+            }
+            step "Remove the option and its condition. The `+` prefix goes too: a separate new test covers its order." {
+                step "Abort with no condition." {
+                    remove { abortInPrefilter: true }
+                    replace { if ( options.abortInPrefilter ) { $abort } } => { $abort }
+                }
+                step "Register the prefilter without `+`, and remove the comment that explained the prefix." {
+                    replace { "+prefix" } => { dataType }
+                    comment "Ensure prefix does not throw an error" => ""
+                }
+            }
+        }
+        step "A sinon spy is the `error` callback, and `fail` asserts that the spy was not called. Before, an `error` callback with a failing assertion did this check." {
+            replace { error: function() { assert.ok( false, "error callback called" ); } } => { error: errorSpy }
+            add { assert.ok( !errorSpy.called, "Error callback was not called for aborted prefilter" ); } before { assert.strictEqual( reason, "canceled", "Request aborted by the prefilter must fail with 'canceled' status text" ); }
+            replace { "Request aborted by the prefilter must fail with 'canceled' status text" } => { "Abort in prefilter fails with 'canceled' status text" }
+        }
+    }
+}
+
+step "Add nine tests of `jQuery.ajaxPrefilter()`. In each one, `beforeSend` returns false, so no request goes to the server. No test unregisters its handlers: the test id in the dataType or in an option keeps them from acting on other tests." {
+    file "test/unit/ajax.js" {
+        step "Which requests reach a prefilter." {
+            step "Two requests with different dataTypes start. The prefilter for the first dataType must run only for the first request." {
+                add { ajaxTest( "jQuery.ajaxPrefilter() - dataType matching", … ); } before { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+            }
+            step "A prefilter registered with no dataType argument must run for a request with a custom dataType. The handler ignores each request that does not carry this test's id." {
+                add { ajaxTest( "jQuery.ajaxPrefilter() - default dataType is '*'", … ); } before { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+            }
+            step "One registration with two dataTypes separated by a space must run for a request of each dataType." {
+                add { ajaxTest( "jQuery.ajaxPrefilter() - space-separated dataTypes", … ); } after { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+            }
+        }
+        step "What a prefilter gets and can change." {
+            step "The handler must get two plain objects and a jqXHR with `abort` and `setRequestHeader`. The second object must hold the custom option of the request." {
+                add { ajaxTest( "jQuery.ajaxPrefilter() - handler receives (options, originalOptions, jqXHR)", … ); } before { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+            }
+            step "A header that the prefilter adds to `options.headers` must be in the settings that `beforeSend` gets. Despite its title, the test does not reach a transport." {
+                add { ajaxTest( "jQuery.ajaxPrefilter() - can modify options for transport", … ); } before { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+            }
+            step "`options` must contain the default `type` and a value set with `jQuery.ajaxSetup()`. `originalOptions` must contain neither. The teardown deletes the custom setting." {
+                add { ajaxTest( "jQuery.ajaxPrefilter() - options has ajaxSettings defaults, originalOptions does not", … ); } after { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+            }
+        }
+        step "Redirect and order of prefilters." {
+            step "A prefilter that returns a dataType string must cause the prefilter of that dataType to run next. The returned dataType must become the first entry of `dataTypes`." {
+                add { ajaxTest( "jQuery.ajaxPrefilter() - returning a string redirects dataType", … ); } after { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+            }
+            step "The prefilter for the exact dataType must run before the wildcard one, although the test registers the wildcard first." {
+                add { ajaxTest( "jQuery.ajaxPrefilter() - wildcard runs after specific handler", … ); } after { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+            }
+            step "A prefilter registered with `+` before the dataType must run before one that was registered earlier without it." {
+                add { ajaxTest( "jQuery.ajaxPrefilter() - '+' prefix prepends handler", … ); } after { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+            }
+        }
+    }
+}
+
+step "Add ten tests of `jQuery.ajaxTransport()` under a new section comment. Their transports answer in JavaScript or do nothing, so no request goes to the server. The transports stay registered after a test: the test id in the dataType keeps them from acting on other tests." {
+    file "test/unit/ajax.js" {
+        step "The contract between jQuery and a transport." {
+            step "What the factory and `send` get." {
+                step "The factory must get two plain objects and a jqXHR with `abort`. The second object must hold the custom option of the request." {
+                    add { ajaxTest( "jQuery.ajaxTransport() - factory receives (options, originalOptions, jqXHR)", … ); } after { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+                }
+                step "`send` must get a plain object of headers that contains `Accept`, and a function as the complete callback." {
+                    add { ajaxTest( "jQuery.ajaxTransport() - send receives (headers, completeCallback)", … ); } after { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+                }
+            }
+            step "How a request ends." {
+                step "The response of a transport for a custom dataType must reach the `success` callback." {
+                    add comment "//----------- jQuery.ajaxTransport()" after { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+                    add { ajaxTest( "jQuery.ajaxTransport() - custom transport for specific dataType", … ); } after { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+                }
+                step "The transport completes with status 201, a response, and a header string. The `success` callback must see that status, the data, and the header `X-Custom`." {
+                    add { ajaxTest( "jQuery.ajaxTransport() - completeCallback with custom status", … ); } after { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+                }
+                step "`jqXHR.abort()` on a request that has not completed must call `abort()` of the transport." {
+                    add { ajaxTest( "jQuery.ajaxTransport() - abort called on jqXHR.abort()", … ); } after { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+                }
+            }
+        }
+        step "Which transport handles a request." {
+            step "Selection by the result of the factory." {
+                step "With two factories for one dataType that both return a transport, only the first transport must send." {
+                    add { ajaxTest( "jQuery.ajaxTransport() - first truthy factory wins", … ); } after { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+                }
+                step "When the first factory returns `undefined`, the transport of the second factory must send." {
+                    add { ajaxTest( "jQuery.ajaxTransport() - factory returning falsy skips to next", … ); } after { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+                }
+            }
+            step "Selection by dataType and by order." {
+                step "A factory for a different dataType must not be called." {
+                    add { ajaxTest( "jQuery.ajaxTransport() - non-matching dataType not called", … ); } after { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+                }
+                step "The transport for the exact dataType must win over the wildcard one that the test registers first. The built-in XHR transport is an earlier wildcard, so the wildcard transport of the test can never be selected." {
+                    add { ajaxTest( "jQuery.ajaxTransport() - specific before wildcard", … ); } after { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+                }
+                step "A factory registered with `+` before the dataType must win over one that was registered earlier without it." {
+                    add { ajaxTest( "jQuery.ajaxTransport() - '+' prefix prepends factory", … ); } after { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+                }
+            }
+        }
+    }
+}
+
+step "Add a test of a prefilter and a transport together. The prefilter of the source dataType returns a second dataType, and the transport of that second dataType must handle the request. A converter set to `true` passes the response on unchanged." {
+    file "test/unit/ajax.js" {
+        add comment "//----------- jQuery.ajaxPrefilter()/jQuery.ajaxTransport() interaction" after { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+        add { ajaxTest( "jQuery.ajaxPrefilter()/jQuery.ajaxTransport() - prefilter redirect to transport", … ); } after { ajaxTest( "jQuery.ajaxPrefilter() - abort", … ); }
+    }
+}

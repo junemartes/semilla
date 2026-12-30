@@ -1,0 +1,23 @@
+step "The `NonExhaustiveError` constructor now survives an input for which both `JSON.stringify` and string conversion throw. Before, the conversion error escaped instead, for example a `TypeError` for a circular null-prototype object. The message now shows `<unserializable>`, and `input` still holds the original value." {
+    file "src/errors.ts" {
+        replace { displayedValue = input; } => {
+            try {
+                displayedValue = String(input);
+            } catch (e) {
+                displayedValue = '<unserializable>';
+            }
+        }
+    }
+}
+
+step "A new test runs `match(input).run()` with no patterns on two unprintable inputs. One is a circular object with a null prototype. The other throws from both `toJSON` and `Symbol.toPrimitive`. For each, it expects a `NonExhaustiveError` with the same `input` and the `<unserializable>` message." {
+    file "tests/exhaustive-match.test.ts" {
+        add { it('preserves NonExhaustiveError when the input cannot be serialized or coerced', …); }
+    }
+}
+
+step "A new test checks messages for inputs that JSON cannot serialize but `String` can convert. It constructs `NonExhaustiveError` directly. A circular plain object still shows `[object Object]`, and the BigInt `1n` still shows `1`." {
+    file "tests/exhaustive-match.test.ts" {
+        add { it('keeps string representations for inputs that cannot be JSON serialized', …); }
+    }
+}

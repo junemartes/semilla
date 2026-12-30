@@ -1,0 +1,38 @@
+step "The packaged program `test/pkg/index.js` no longer uses `tap`. It runs its check as a plain async function with Node's `assert`." {
+    file "test/pkg/index.js" {
+        step "The `node:assert/strict` import replaces the `tap` import." {
+            replace { const { test } = require('tap') } => { const assert = require('node:assert/strict') }
+        }
+        step "The `tap` test callback becomes `runTest`, which the file calls at the top level without a `catch`. A rejection of `runTest` is therefore unhandled, and by default Node then exits with an error. A `finally` block now calls `transport.end()`, in place of the `tap` teardown, after success and after a failure inside the `try`." {
+            replace {
+                test('pino.transport with worker destination overridden by bundler and mjs transport', async ({ same, teardown }) => {
+                    $..setup
+                    teardown(transport.end.bind(transport))
+                    const instance = pino(transport)
+                    $..check
+                })
+            } => {
+                async function runTest () {
+                    $..setup
+                    try {
+                        const instance = pino(transport)
+                        $..check
+                    } finally {
+                        transport.end()
+                    }
+                }
+
+                runTest()
+            }
+        }
+        step "`assert.deepStrictEqual` replaces the looser `same` of `tap` for the logged record without `time`, so value types must now match. A mismatch now throws, which skips the reset of `__bundlerPathsOverrides`." {
+            replace { same($actual, $expected) } => { assert.deepStrictEqual($actual, $expected) }
+        }
+    }
+}
+
+step "The `pkg` build now targets Node 20 and Node 22, and drops Node 14, 16 and 18. `pkg.test.js` reads this list, so it runs one executable for Node 20 and one for Node 22." {
+    file "test/pkg/pkg.config.json" changed {
+        replace "\"node14\",\r\n            \"node16\",\r\n            \"node18\",\r\n            \"node20\"" => "\"node20\",\r\n            \"node22\""
+    }
+}

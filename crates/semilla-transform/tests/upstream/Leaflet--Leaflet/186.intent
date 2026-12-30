@@ -1,0 +1,60 @@
+step "The distance helper now finds the nearest point of a segment, not only the squared distance. The point carries that squared distance in `_sqDist`. `_sqPointToSegmentDist` keeps its name and callers, but breaks for a segment with equal ends." {
+    file "src/geometry/LineUtil.js" {
+        step "The old function becomes `_sqClosestPointOnSegment`. It returns the start point, the end point, or a new projected point. It writes `_sqDist` on that object. With equal ends, it still returns the squared distance as a number." {
+            comment "square distance from point to a segment" => "/**\r\n\t * @return L.Point point on segment with attribute _sqDist - square distance to segment\r\n\t */"
+            replace { _sqPointToSegmentDist: $f } => { _sqClosestPointOnSegment: $f } {
+                replace {
+                    if (t < 0) return this._sqDist(p, p1);
+                    if (t > 1) return this._sqDist(p, p2);
+                    var proj = new L.Point(p1.x + x2 * t, p1.y + y2 * t);
+                    return this._sqDist(p, proj);
+                } => {
+                    var apoint = p1;
+                    if (t > 1) {
+                        apoint = p2;
+                    } else if (t > 0) {
+                        apoint = new L.Point(p1.x + x2 * t, p1.y + y2 * t);
+                    }
+                    apoint._sqDist = this._sqDist(p, apoint);
+                    return apoint;
+                }
+            }
+        }
+        step "A new `_sqPointToSegmentDist` returns the `_sqDist` of that point. With equal ends, it now returns `undefined`, not the squared distance. `pointToSegmentDistance` then returns `NaN`. `simplifyDP` can then drop all inner points of a closed line." {
+            add { _sqPointToSegmentDist: … } after { _sqPointToSegmentDist: … }
+        }
+    }
+}
+
+step "The new `L.LineUtil.closestPointOnSegment` returns the point of segment `p1`-`p2` nearest to `p`, with `distance` set. Past an end, it returns `p1` or `p2` itself and writes `_sqDist` and `distance` on it. With equal ends, it returns a number, not a point." {
+    file "src/geometry/LineUtil.js" {
+        add { closestPointOnSegment: … }
+    }
+}
+
+step "The new `Polyline.closestLayerPoint(p)` returns the point on the polyline nearest to layer point `p`, for distance calculations. `L.Polygon` inherits it, but it skips the closing edge of each ring." {
+    step "It searches the segments of `_parts`, which are clipped and simplified layer pixels, not the raw `LatLng` list. The result has `distance` in pixels, and can be a vertex object of the line itself. It returns `null` with no segment, and skips segments with equal ends. It needs a polyline that was added to a map." {
+        file "src/layer/vector/Polyline.js" {
+            add { closestLayerPoint: … }
+        }
+    }
+    step "A new spec expects `null` for an empty polyline with `noClip`. After `setLatLngs`, it expects a non-null point whose `distance` is not `Infinity`. It also expects a smaller distance for a near point than for a far point." {
+        add file "spec/suites/layer/vector/PolylineGeometrySpec.js"
+    }
+    step "The test runner loads the new spec." {
+        file "spec/runner.html" changed {
+            insert "\t\t<script type=\"text/javascript\" src=\"suites/layer/vector/PolylineGeometrySpec.js\"></script>\n" after "src=\"suites/layer/TileLayerSpec.js\"></script>\n"
+        }
+    }
+    step "The spec helper defines `Array.prototype.map` when the browser does not have it. The new spec calls `map` on its coordinate list." {
+        file "spec/suites/SpecHelper.js" {
+            add { if (!Array.prototype.map) … }
+        }
+    }
+}
+
+step "`L.LineUtil.simplify` now returns a copy of an empty array at once. Before, with a nonzero tolerance, it returned `[undefined, undefined]`. A polyline with `noClip` and no points reaches this case, as in the new spec." {
+    file "src/geometry/LineUtil.js" {
+        replace { !tolerance } => { !tolerance || !points.length }
+    }
+}

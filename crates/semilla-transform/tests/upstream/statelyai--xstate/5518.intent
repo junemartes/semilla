@@ -1,0 +1,39 @@
+step "A callback on a nested computed atom can set the source atom and so trigger a second such callback. After its callback, a subscription now calls `atom.get()` again, not only for a dirty atom. Before, a pending atom stayed unresolved, so its callback could miss later updates. Now a callback that unsubscribes from a plain atom leaves its stopped effect linked to that atom." {
+    file "packages/xstate-store/src/atom.ts" {
+        // `get` of a computed atom also resolves the pending state. The kept comment above still names only dirty deps.
+        replace { if (atom.flags & ReactiveFlags.Dirty) { $..read } } => { $..read }
+    }
+}
+
+step "The existing test for updates inside a subscription callback now covers two chains of two computed atoms each." {
+    file "packages/xstate-store/test/atom.test.ts" {
+        step "The source atom gets a third field `c`. Chain `a0`, `a1` copies `a` to `b` in its callback. Chain `b0`, `b1` copies `b` to `c`, so its callback depends on the write of the first one." {
+            replace { createAtom({ a: 0, b: 0 }) } => { createAtom({ a: 0, b: 0, c: 0 }) }
+            replace {
+                const a = createAtom(() => atom.$read().a);
+                a.subscribe(() => $copyToB);
+            } => {
+                const a0 = createAtom(() => atom.$read().a);
+                const a1 = createAtom(() => a0.get());
+                a1.subscribe(() => $copyToB);
+
+                const b0 = createAtom(() => atom.get().b);
+                const b1 = createAtom(() => b0.get());
+                b1.subscribe(() => atom.set((ctx) => ({ ...ctx, c: ctx.b })));
+            }
+        }
+        step "After three increments of `a`, the test expects 3 from each of the four computed atoms. It also expects 3 in the new field `c`, besides `a` and `b`." {
+            replace { expect(a.get()).toBe(3); } => {
+                expect(a0.get()).toBe(3);
+                expect(a1.get()).toBe(3);
+                expect(b0.get()).toBe(3);
+                expect(b1.get()).toBe(3);
+            }
+            add { expect(atom.get().c).toBe(3); }
+        }
+    }
+}
+
+step "A changeset announces a patch release of `@xstate/store` for this subscription fix." {
+    add file ".changeset/tame-trams-serve.md"
+}

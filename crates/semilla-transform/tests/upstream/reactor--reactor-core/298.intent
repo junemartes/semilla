@@ -1,0 +1,152 @@
+step "`ExecutorServiceScheduler` returns `Scheduler.REJECTED` when its executor refuses a task. Before, the `RejectedExecutionException` of `submit` escaped from `schedule`, so callers that compare the result with `REJECTED` never saw a rejection. Callers that ignore the result, such as `FluxSubscribeOn`, now drop a refused task without an exception." {
+    file "src/main/java/reactor/core/scheduler/ExecutorServiceScheduler.java" {
+        add { import java.util.concurrent.RejectedExecutionException; }
+        step "A direct `schedule` on the scheduler catches the exception and returns `REJECTED`. An accepted task still returns a `Cancellation` that cancels its future." {
+            in fn schedule in class ExecutorServiceScheduler {
+                wrap { Future<?> f = executor.submit(task); return () -> f.cancel(interruptOnCancel); } => {
+                    try {
+                        …
+                    }
+                    catch (RejectedExecutionException ree) {
+                        return REJECTED;
+                    }
+                }
+            }
+        }
+        step "A worker first removes the refused task from its `tasks` set, then returns `REJECTED`. A worker that is already shut down submits nothing and still returns the `ScheduledRunnable`, not `REJECTED`." {
+            in fn schedule in class ExecutorServiceWorker {
+                wrap { if (add(sr)) { … } return sr; } => {
+                    try {
+                        …
+                    }
+                    catch (RejectedExecutionException ree) {
+                        delete(sr);
+                        return REJECTED;
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "When the worker rejects a drain, `onNext` and `onError` of `FluxPublishOn` now report their own signal. The `onOperatorError` hook can then get the value or the original error. Before, `trySchedule` threw for all callers and passed no signal." {
+    file "src/main/java/reactor/core/publisher/FluxPublishOn.java" {
+        step "`trySchedule` returns the result of `worker.schedule` and no longer throws on `REJECTED`. When a drain is already pending or running, it schedules nothing and returns the no-op `NULL_CANCELLATION`." {
+            add { import reactor.core.Cancellation; }
+            add { private static final Cancellation NULL_CANCELLATION = () -> {}; }
+            step "In `PublishOnSubscriber`, `onComplete` and `request` still ignore this result. A rejection there is now silent: no hook call, no cancel, and no exception. Before, both methods threw an exception on a rejection." {
+                in fn trySchedule in class PublishOnSubscriber {
+                    replace { void } => { Cancellation }
+                    replace { return; } => { return NULL_CANCELLATION; }
+                    replace { if ($call == Scheduler.REJECTED) { throw Exceptions.bubble(Operators.onOperatorError(this, new RejectedExecutionException("Scheduler unavailable"))); } } => { return $call; }
+                }
+            }
+            step "In `PublishOnConditionalSubscriber`, each caller of `trySchedule` now checks this result." {
+                in fn trySchedule in class PublishOnConditionalSubscriber {
+                    replace { void } => { Cancellation }
+                    replace { return; } => { return NULL_CANCELLATION; }
+                    replace { if ($call == Scheduler.REJECTED) { throw Exceptions.bubble(Operators.onOperatorError(this, new RejectedExecutionException("Scheduler unavailable"))); } } => { return $call; }
+                }
+            }
+        }
+        step "On a rejection, `onNext` passes its value `t` to `onOperatorError` and throws the bubbled result. This applies to the fused `ASYNC` path and to the queue path, in both subscribers. A fused `ASYNC` source can call `onNext(null)`, and then the hook still gets `null`." {
+            in fn onNext in class PublishOnSubscriber {
+                rewrite { trySchedule(); } => {
+                    if (trySchedule() == Scheduler.REJECTED) {
+                        throw Exceptions.bubble(Operators.onOperatorError(this, new RejectedExecutionException("Scheduler unavailable"), t));
+                    }
+                }
+            }
+            in fn onNext in class PublishOnConditionalSubscriber {
+                rewrite { trySchedule(); } => {
+                    if (trySchedule() == Scheduler.REJECTED) {
+                        throw Exceptions.bubble(Operators.onOperatorError(this, new RejectedExecutionException("Scheduler unavailable"), t));
+                    }
+                }
+            }
+        }
+        step "On a rejection, `onError` adds the original error `t` to the new `RejectedExecutionException` as a suppressed exception. The hook gets that exception with no data signal. Before, the thrown exception did not contain `t`." {
+            in fn onError in class PublishOnSubscriber {
+                replace { trySchedule(); } => {
+                    if (trySchedule() == Scheduler.REJECTED) {
+                        RejectedExecutionException ree = new RejectedExecutionException("Scheduler unavailable");
+                        ree.addSuppressed(t);
+                        throw Exceptions.bubble(Operators.onOperatorError(this, ree));
+                    }
+                }
+            }
+            in fn onError in class PublishOnConditionalSubscriber {
+                replace { trySchedule(); } => {
+                    if (trySchedule() == Scheduler.REJECTED) {
+                        RejectedExecutionException ree = new RejectedExecutionException("Scheduler unavailable");
+                        ree.addSuppressed(t);
+                        throw Exceptions.bubble(Operators.onOperatorError(this, ree));
+                    }
+                }
+            }
+        }
+        step "In `PublishOnConditionalSubscriber`, `onComplete` and `request` keep the old behavior for schedulers that already returned `REJECTED`. They throw the bubbled exception with no data signal, because `trySchedule` no longer does it. `PublishOnSubscriber` does not get this check." {
+            in class PublishOnConditionalSubscriber {
+                in fn onComplete {
+                    replace { trySchedule(); } => {
+                        if (trySchedule() == Scheduler.REJECTED) {
+                            throw Exceptions.bubble(Operators.onOperatorError(this, new RejectedExecutionException("Scheduler unavailable")));
+                        }
+                    } unlike { throw Exceptions . bubble ( Operators … ) }: "the one throw of trySchedule becomes a separate throw in each caller, so no single move describes it"
+                }
+                in fn request {
+                    replace { trySchedule(); } => {
+                        if (trySchedule() == Scheduler.REJECTED) {
+                            throw Exceptions.bubble(Operators.onOperatorError(this, new RejectedExecutionException("Scheduler unavailable")));
+                        }
+                    } unlike { throw Exceptions . bubble ( Operators … ) }: "the one throw of trySchedule becomes a separate throw in each caller, so no single move describes it"
+                }
+            }
+        }
+    }
+}
+
+step "`MonoPublishOn` passes the value `t` to `onOperatorError` when the scheduler rejects its `onNext`. Before, the hook got `null` as the data signal." {
+    file "src/main/java/reactor/core/publisher/MonoPublishOn.java" {
+        in fn onNext {
+            replace { Operators.onOperatorError(this, $e) } => { Operators.onOperatorError(this, $e, t) }
+        }
+    }
+}
+
+step "Four new tests in `FluxPublishOnTest` shut down the executor that two chained `publishOn` operators share. The second `publishOn` then gets a rejection. The tests are copies of the tests in `MonoPublishOnTest`, with `Flux.range(0,5)` as the source. Each test also expects no value, no error, and no completion at the subscriber." {
+    step "The new imports serve the copied tests." {
+        file "src/test/java/reactor/core/publisher/FluxPublishOnTest.java" {
+            add { import java.util.concurrent.CountDownLatch; }
+            add { import java.util.concurrent.RejectedExecutionException; }
+            add { import java.util.concurrent.atomic.AtomicReference; }
+            add { import org.hamcrest.CoreMatchers; }
+            add { import reactor.core.Exceptions; }
+            add { import static java.util.concurrent.Executors.newCachedThreadPool; }
+            add { import static reactor.core.scheduler.Schedulers.fromExecutor; }
+            add { import static reactor.core.scheduler.Schedulers.fromExecutorService; }
+        }
+    }
+    step "The two data tests expect the hook to get a `RejectedExecutionException` and the value `0`, the first value of the range. The second `publishOn` uses `fromExecutor` in one test and `fromExecutorService` in the other." {
+        copy fn rejectedExecutionExceptionOnDataSignalExecutor in file "src/test/java/reactor/core/publisher/MonoPublishOnTest.java" to rejectedExecutionExceptionOnDataSignalExecutor in class FluxPublishOnTest in file "src/test/java/reactor/core/publisher/FluxPublishOnTest.java" {
+            remove { int data = 1; }
+            replace { Mono.just(data) } => { Flux.range(0, 5) }
+            replace { Assert.assertSame(dataInOnOperatorError.get(), data) } => { Assert.assertSame(dataInOnOperatorError.get(), 0) }
+        }
+        copy fn rejectedExecutionExceptionOnDataSignalExecutorService in file "src/test/java/reactor/core/publisher/MonoPublishOnTest.java" to rejectedExecutionExceptionOnDataSignalExecutorService in class FluxPublishOnTest in file "src/test/java/reactor/core/publisher/FluxPublishOnTest.java" {
+            remove { int data = 1; }
+            replace { Mono.just(data) } => { Flux.range(0, 5) }
+            replace { Assert.assertSame(dataInOnOperatorError.get(), data) } => { Assert.assertSame(dataInOnOperatorError.get(), 0) }
+        }
+    }
+    step "In the two error tests, `doOnNext` throws an `IllegalStateException` after the interrupt. They wait for two hook calls. They then expect a `RejectedExecutionException` whose first suppressed exception is that `IllegalStateException`." {
+        copy fn rejectedExecutionExceptionOnErrorSignalExecutor in file "src/test/java/reactor/core/publisher/MonoPublishOnTest.java" to rejectedExecutionExceptionOnErrorSignalExecutor in class FluxPublishOnTest in file "src/test/java/reactor/core/publisher/FluxPublishOnTest.java" {
+            remove { int data = 1; }
+            replace { Mono.just(data) } => { Flux.range(0, 5) }
+        }
+        copy fn rejectedExecutionExceptionOnErrorSignalExecutorService in file "src/test/java/reactor/core/publisher/MonoPublishOnTest.java" to rejectedExecutionExceptionOnErrorSignalExecutorService in class FluxPublishOnTest in file "src/test/java/reactor/core/publisher/FluxPublishOnTest.java" {
+            remove { int data = 1; }
+            replace { Mono.just(data) } => { Flux.range(0, 5) }
+        }
+    }
+}

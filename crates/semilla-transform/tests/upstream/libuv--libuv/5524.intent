@@ -1,0 +1,65 @@
+step "On Windows, the `spawn_helper8` child no longer checks the two handle values. A value could name an unrelated handle of the child, so the old test could fail without an inherited handle. The Windows checks that both values are positive also go. The non-Windows checks stay the same." {
+    file "test/run-tests.c" {
+        in fn maybe_run_test {
+            replace {
+                #ifdef _WIN32
+                DWORD flags;
+                ASSERT_GT((intptr_t) closed_fd, 0);
+                ASSERT_GT((intptr_t) open_fd, 0);
+                ASSERT_EQ(0, GetHandleInformation(open_fd, &flags));
+                ASSERT_EQ(ERROR_INVALID_HANDLE, GetLastError());
+                SetLastError(ERROR_SUCCESS);
+                ASSERT_EQ(0, GetHandleInformation(closed_fd, &flags));
+                ASSERT_EQ(ERROR_INVALID_HANDLE, GetLastError());
+                #else
+                $..unix
+                #endif
+            } => {
+    /* On Windows the parent checks that neither handle was inherited: here,
+     * either value could name some unrelated handle of this process.
+     */
+                #ifndef _WIN32
+                $..unix
+                #endif
+            }
+        }
+    }
+}
+
+step "Remove the `sCompareObjectHandles` typedef and its Windows guard from `run-tests.c`. The file does not use it, and `test-spawn.c` has its own typedef." {
+    file "test/run-tests.c" {
+        remove {
+            #ifdef _WIN32
+            typedef BOOL (WINAPI *sCompareObjectHandles)(_In_ HANDLE, _In_ HANDLE);
+            #endif
+        }
+    }
+}
+
+step "On Windows, the `spawn_fs_open` parent now checks inheritance itself. It inspects the handle table of the child and compares kernel objects, not only handle values." {
+    file "test/test-spawn.c" {
+        step "The new Windows helper `child_has_handle` returns 1 when the child's handle at `value` is the same object as `handle`. It returns 0 for a different object or when `DuplicateHandle` fails for any reason. The test fails if `kernelbase.dll` has no `CompareObjectHandles`." {
+            add {
+                #ifdef _WIN32
+                …
+                static int child_has_handle …
+                #endif
+            }
+        }
+        in fn spawn_fs_open {
+            step "After `uv_spawn`, the parent asserts that the child does not hold the `fd` file at the value of `fd` or `dup_fd`. Then, as a positive control, it duplicates `fd` into the child as `remote` and expects 1. Last, it closes that copy in the child." {
+                add {
+                    #ifdef _WIN32
+                    HANDLE remote;
+                    #endif
+                }
+                add {
+                    #ifdef _WIN32
+                    ASSERT_OK(child_has_handle(process.process_handle, fd, fd));
+                    …
+                    #endif
+                } before { buf = uv_buf_init((char*) &fd, sizeof(fd)); }
+            }
+        }
+    }
+}

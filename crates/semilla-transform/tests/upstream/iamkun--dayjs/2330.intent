@@ -1,0 +1,25 @@
+step "`min` and `max` now return a single truthy argument that has no `length`, such as one date. Before, `dayjs.max(date)` returned `null` for one date. The function does not check this value, and an empty array still returns `null`." {
+    file "src/plugin/minMax/index.js" {
+        replace { dates.length === 1 && !$list.length } => { dates.length === 1 && Array.isArray(dates[0]) && !$list.length }
+    }
+}
+step "`min` and `max` now ignore falsy entries, such as `null`, in separate arguments or in an array. The aim is to accept lists that contain `null`." {
+    file "src/plugin/minMax/index.js" {
+        step "A falsy first argument now causes an early `null` only when it is the only argument. Before, `dayjs.max(null, date)` returned `null`." {
+            replace { !dates[0] } => { (dates.length === 1 && !dates[0]) }
+        }
+        step "The function now removes all falsy entries before it compares, so it also removes `0`. Before, `max([null, date])` returned `null`, and a `null` after a date caused a `TypeError`. When no entry remains, as in `max(null, null)` or `max([null])`, the result is now `undefined`, not `null`." {
+            replace { let result } => { dates = dates.filter(date => date); let result; }
+        }
+    }
+}
+step "Two new tests cover `null` arguments and a single date." {
+    file "test/plugin/minMax.test.js" {
+        step "This test passes `null` among the dates, also in the first position. It expects the latest date from `max` with separate arguments. It expects the earliest date from `min` with an array." {
+            add { it('Ignore if exists an "null" argument', …) }
+        }
+        step "This test expects `max(arg1)` and `min([arg1])` to return `arg1`. The `min` call passes an array, so only the `max` call tests a value that is not an array." {
+            add { it('Return the only date if just provided one argument', …) }
+        }
+    }
+}

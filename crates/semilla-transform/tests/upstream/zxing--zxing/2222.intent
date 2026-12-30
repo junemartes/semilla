@@ -1,0 +1,140 @@
+step "In byte compaction, the decoder now returns to 5-codeword block decoding after an ECI in the single-byte loop. Before, it read all later byte codewords one at a time. A later base-900 block without a new latch then threw FormatException or gave wrong bytes." {
+    file "core/src/main/java/com/google/zxing/pdf417/decoder/DecodedBitStreamParser.java" {
+        in fn byteCompaction {
+            in stmt { if (code < TEXT_COMPACTION_MODE_LATCH) } {
+                add { break; } after { codeIndex = processECI(code, codewords, codeIndex, result); }
+            }
+        }
+    }
+    step "The new cases put an ECI after one byte, then a base-900 block and one more byte. One block has only codewords below 256, and one has codewords above 255." {
+        file "core/src/test/java/com/google/zxing/pdf417/decoder/PDF417DecoderTestCase.java" {
+            add { performDecodeTest(new int[] {13, 927, 4, 901, 200, 927, 3, 0, …}, …); }
+            add { performDecodeTest(new int[] {13, 927, 4, 901, 200, 927, 3, 109, …}, …); }
+        }
+    }
+}
+
+step "The scanning decoder now checks both column limits while it looks for the start of a codeword and counts its bars. The pull request states that this prevents ArrayIndexOutOfBoundsException at image edges." {
+    file "core/src/main/java/com/google/zxing/pdf417/decoder/PDF417ScanningDecoder.java" {
+        step "A start column below minColumn, or at or above maxColumn, now comes back without adjustment." {
+            in fn adjustCodewordStartColumn {
+                add { if (codewordStartColumn < minColumn || codewordStartColumn >= maxColumn) { return codewordStartColumn; } } before { int correctedStartColumn = codewordStartColumn; }
+            }
+        }
+        step "The search loop now stops at both limits in both directions. Before, it checked only one limit, chosen by the direction." {
+            in fn adjustCodewordStartColumn {
+                replace { while ((leftToRight ? correctedStartColumn >= minColumn : correctedStartColumn < maxColumn) && $p) { $..b } } => { while (correctedStartColumn >= minColumn && correctedStartColumn < maxColumn && $p) { $..b } }
+            }
+        }
+        step "When the first pass goes past a limit, the method now returns minColumn or maxColumn - 1 and skips the second pass." {
+            in fn adjustCodewordStartColumn {
+                add { if (i == 0) { … } } before { increment = -increment; }
+            }
+        }
+        step "getModuleBitCount now returns null for a left-to-right start below minColumn. It also returns null for a right-to-left start at or above maxColumn. Before, a right-to-left scan could start at maxColumn, which is the bounding box maximum X for data columns." {
+            in fn getModuleBitCount {
+                add { if (imageColumn < minColumn) { return null; } } before { boolean lookingForBlack = true; }
+                add { if (imageColumn >= maxColumn) { return null; } } before { boolean previousPixelValue = false; }
+            }
+        }
+    }
+}
+
+step "A right-to-left scan now accepts a codeword whose last bar ends at minColumn. The old test `imageColumn == minColumn` could never be true there, because the loop exits at minColumn - 1." {
+    file "core/src/main/java/com/google/zxing/pdf417/decoder/PDF417ScanningDecoder.java" {
+        in fn getModuleBitCount {
+            replace { imageColumn == minColumn } => { imageColumn == minColumn - 1 }
+        }
+    }
+}
+
+step "A new test covers the scanning decoder at the image edges." {
+    file "core/src/test/java/com/google/zxing/pdf417/decoder/PDF417DecoderTestCase.java" {
+        step "It expects NotFoundException for an all-black image scanned from the left edge and an all-white image scanned from the right edge. It also crops the start pattern from a symbol and expects the text `Hello PDF417` from a right-to-left decode." {
+            add fn testScanningDecoderEdgeBoundsAndRightToLeftMinColumn
+        }
+        step "These are the imports of the new test." {
+            add { import com.google.zxing.BarcodeFormat; }
+            add { import com.google.zxing.EncodeHintType; }
+            add { import com.google.zxing.NotFoundException; }
+            add { import com.google.zxing.ResultPoint; }
+            add { import com.google.zxing.common.BitMatrix; }
+            add { import com.google.zxing.pdf417.PDF417Writer; }
+            add { import java.util.Collections; }
+        }
+        step "This import only changes its place." {
+            move { import com.google.zxing.pdf417.PDF417ResultMetadata; } to after { import com.google.zxing.common.DecoderResult; }
+        }
+    }
+}
+
+step "The encoder now limits a symbol to 928 codewords, at most 30 columns and at most 90 rows. When the search finds no grid within these limits, it throws WriterException." {
+    file "core/src/main/java/com/google/zxing/pdf417/encoder/PDF417.java" {
+        step "The size check of data, error correction and length codewords now runs before the dimension search. Its limit changes from 929 to 928." {
+            in fn generateBarcodeLogic {
+                move { if (sourceCodeWords + errorCorrectionCodeWords + 1 > 929) { … } } to before { int[] dimension = …; } {
+                    replace { 929 } => { PDF417Common.MAX_CODEWORDS_IN_BARCODE }
+                    comment "+1 for symbol length CW" => ""
+                }
+                move comment "2. step: construct data codewords" to before { int n = …; }
+            }
+        }
+        step "A new check rejects a chosen grid of more than 928 cells before padding. The dimension search already excludes such grids, so this is a second guard." {
+            in fn generateBarcodeLogic {
+                add { if ((long) cols * rows > PDF417Common.MAX_CODEWORDS_IN_BARCODE) { … } } before { int pad = …; }
+            }
+        }
+        step "The search stops above 30 columns. It skips a candidate with more than 90 rows or more than 928 cells." {
+            in fn determineDimensions {
+                add { if (cols > 30) { break; } } before { currentCol = cols; }
+                replace { rows > maxRows } => { rows > maxRows || rows > PDF417Common.MAX_ROWS_IN_BARCODE || (long) cols * rows > PDF417Common.MAX_CODEWORDS_IN_BARCODE }
+            }
+        }
+        step "The fallback to minCols by minRows now applies only when that grid is within all three limits. If not, the method throws `Unable to fit message in columns`." {
+            in fn determineDimensions {
+                replace { if (rows < minRows) { dimension = $d; } } => { if (rows < minRows && minCols <= 30 && minRows <= PDF417Common.MAX_ROWS_IN_BARCODE && (long) minCols * minRows <= PDF417Common.MAX_CODEWORDS_IN_BARCODE) { dimension = $d; } }
+            }
+        }
+        step "The row and codeword limits come from PDF417Common." {
+            add { import com.google.zxing.pdf417.PDF417Common; }
+        }
+    }
+    step "The new test expects WriterException for a minimum grid of 30 by 32 and for 929 total codewords. For 924 data and error correction codewords plus the length codeword, it expects a grid of 925 to 928 cells." {
+        file "core/src/test/java/com/google/zxing/pdf417/encoder/PDF417EncoderTestCase.java" {
+            add fn testMaxCodewordsAndOversizedDimensionsRejected after { @Test public void testDimensions() throws Exception { … } }
+        }
+    }
+}
+
+step "NUMERIC compaction now accepts only the ASCII digits 0 to 9. Any other character throws WriterException, which names its position and suggests Compaction.AUTO. Before, the method did not check NUMERIC input." {
+    step "A new `else if` branch after the TEXT check tests each character with isDigit." {
+        file "core/src/main/java/com/google/zxing/pdf417/encoder/PDF417HighLevelEncoder.java" {
+            in fn encodeHighLevel {
+                replace { if (Compaction.TEXT == compaction) { $..a } } => { if (Compaction.TEXT == compaction) { $..a } else if (Compaction.NUMERIC == compaction) { for (int i = 0; i < msg.length(); i++) { char ch = msg.charAt(i); if (!isDigit(ch)) { throw new WriterException("Non-encodable character detected: " + ch + " (Unicode: " + (int) ch + ") at position #" + i + " - Consider specifying Compaction.AUTO instead of Compaction.NUMERIC"); } } } }
+            }
+        }
+    }
+    step "The test expects this error for a letter, a minus sign, a space and Arabic-Indic digits." {
+        file "core/src/test/java/com/google/zxing/pdf417/encoder/PDF417EncoderTestCase.java" {
+            add { for (String bad : …) { … } }
+        }
+    }
+}
+
+step "With autoECI, NUMERIC compaction now reads the message directly and not through MinimalECIInput. It then writes no ECI codewords, even when the caller gives a character set. The pull request states that UTF-8 and UTF-16BE input crashed before." {
+    step "The input choice under autoECI now depends on the compaction mode. Other modes still use MinimalECIInput." {
+        file "core/src/main/java/com/google/zxing/pdf417/encoder/PDF417HighLevelEncoder.java" {
+            in fn encodeHighLevel {
+                replace { input = new MinimalECIInput(msg, encoding, -1); } => { input = compaction == Compaction.NUMERIC ? new NoECIInput(msg) : new MinimalECIInput(msg, encoding, -1); }
+            }
+        }
+    }
+    step "The test encodes `1234` with autoECI in UTF-8 and UTF-16BE. It expects the same codewords for both, with no ECI." {
+        file "core/src/test/java/com/google/zxing/pdf417/encoder/PDF417EncoderTestCase.java" {
+            add { String autoUtf8 = …; }
+            add { String autoUtf16 = …; }
+            add { assertEquals(…, autoUtf8); }
+            add { assertEquals(…, autoUtf16); }
+        }
+    }
+}

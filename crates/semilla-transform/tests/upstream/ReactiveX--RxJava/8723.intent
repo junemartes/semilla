@@ -1,0 +1,19 @@
+step "With the ERROR strategy, a throwing `onDropped` callback now produces only one error report. Its exception still reaches the subscriber. Before, `onNext` also reported a `MissingBackpressureException`, which went to the global error handler." {
+    file "src/main/java/io/reactivex/rxjava4/internal/operators/flowable/FlowableOnBackpressureBufferStrategy.java" {
+        in fn onNext {
+            step "`onNext` now skips the overflow cancel and error when the subscriber is already `done`. A failing callback has already cancelled upstream and set `done`. A callback that completes the source without throwing now also skips both calls, so no overflow error is reported." {
+                replace { if (callError) { $..body } } => { if (callError && !done) { $..body } }
+            }
+            step "A new comment explains why the overflow error must not be reported a second time." {
+                add comment "// A failing onDropped callback already terminated the sequence through\n// the state machine; the overflow error must not be reported a second\n// time (it would leak to the global error handler)." before { upstream.cancel(); onError(MissingBackpressureException.createDefault()); }
+            }
+        }
+    }
+}
+step "A new test uses capacity 1, the ERROR strategy, no downstream requests and a throwing `onDropped`. The second item must fail the subscriber with `TestException`. The global error handler must receive nothing." {
+    file "src/test/java/io/reactivex/rxjava4/internal/operators/flowable/FlowableOnBackpressureBufferStrategyTest.java" {
+        add fn onDroppedCrashErrorStrategyReportsOnce
+        add { import java.util.List; }
+        add { import io.reactivex.rxjava4.plugins.RxJavaPlugins; }
+    }
+}

@@ -1,0 +1,13 @@
+step "internals_pp_manager now guards its set of created internals with a spinlock, not a std::mutex. With MSVC, a std::mutex crashes if an older msvcp140.dll is already loaded in the process. Module initialization can reach this lock, so a module with no mutex of its own had this hazard. A std::mutex in user code still has it." {
+    file "include/pybind11/detail/internals.h" {
+        step "The new class spinlock sets a std::atomic_flag with acquire order and clears it with release order. A waiting thread retries in a loop and calls std::this_thread::yield() between attempts. The lock is not recursive, and it is meant only for very short sections with no Python calls." {
+            add class spinlock
+        }
+        step "The private member pp_set_mutex_ gets the name pp_set_lock_." {
+            rename pp_set_mutex_ => pp_set_lock_
+        }
+        step "The member and its three std::lock_guard users change from std::mutex to spinlock. The users are both erase paths in destroy() and the install path in create_pp_content_once(). Each guarded scope stays the same. An unchanged comment in create_pp_content_once() still calls the lock a mutex." {
+            rewrite { std::mutex } => { spinlock }
+        }
+    }
+}

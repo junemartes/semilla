@@ -1,0 +1,24 @@
+step "`Element.empty()` now returns at once when the element has no child nodes. Before, it called `clear()` on the list, which raises its `modCount` even when empty. New elements share one empty list until they get their own, so a concurrent reader of that list could get a `ConcurrentModificationException`." {
+    file "src/main/java/org/jsoup/nodes/Element.java" {
+        in fn empty {
+            add { if (childNodes.isEmpty()) return this; }
+        }
+    }
+}
+
+step "Two new tests read `modCount` to check that `empty()` does not modify a list with no children. Both run in one thread, so they do not reproduce the concurrent failure itself." {
+    file "src/test/java/org/jsoup/nodes/ElementTest.java" {
+        step "A new element uses the shared list. After `empty()`, its `modCount` must be unchanged and equal to 0." {
+            add fn emptyDoesNotModifyAnEmptyNodeList
+        }
+        step "This element gets its own list from one append and one `empty()` call. A second `empty()` must leave `modCount` at 2. The test reads `modCount` before that call but does not use the value." {
+            add fn emptyDoesNotModifyAnAllocatedEmptyNodeList
+        }
+    }
+}
+
+step "The change log announces the fix for concurrent emptying and reading of separate childless elements." {
+    file "CHANGES.md" changed {
+        insert "* Fixed a `ConcurrentModificationException` when emptying and reading separate childless elements concurrently. [#2620](https://github.com/jhy/jsoup/pull/2620)\n" before "* Removed the old `command`"
+    }
+}

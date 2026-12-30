@@ -1,0 +1,27 @@
+step "Accept `python_implementation` in environment markers, an undocumented setuptools name. Before, the vendored `packaging` rejected a marker with this name as invalid. Now it evaluates the marker like `platform_python_implementation`." {
+    step "The `VARIABLE` grammar now also matches the name `python_implementation`. Requirement strings use the same grammar, so their markers accept the name too." {
+        file "pkg_resources/_vendor/packaging/markers.py" {
+            replace {
+                $names |  # PEP-345
+                L("extra")
+            } => {
+                $names |  # PEP-345
+                L("python_implementation") |  # undocumented setuptools legacy
+                L("extra")
+            }
+        }
+    }
+    step "A fixed `ALIASES` table replaces the rule that changed each `.` to `_`. The five dotted names give the same result as before. `python_implementation` becomes `platform_python_implementation`, so `str()` of the marker shows the new name." {
+        file "pkg_resources/_vendor/packaging/markers.py" {
+            add const ALIASES
+            replace { Variable(t[0].replace('.', '_')) } => { Variable(ALIASES.get(t[0], t[0])) }
+        }
+    }
+}
+
+step "Record the vendored `packaging` version as 16.7 instead of 16.6, in the package and in the vendor list." {
+    file "pkg_resources/_vendor/packaging/__about__.py" {
+        replace { __version__ = "16.6" } => { __version__ = "16.7" }
+    }
+    file "pkg_resources/_vendor/vendored.txt" changed "packaging==16.6" => "packaging==16.7"
+}

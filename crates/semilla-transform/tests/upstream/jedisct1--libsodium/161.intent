@@ -1,0 +1,99 @@
+step "Callers can now derive a `crypto_box` key pair from a seed. The same seed always gives the same key pair. The seed is used directly as the secret key, without a hash." {
+    step "The new function copies 32 bytes of `seed` into `sk`, and `memmove` permits the two buffers to overlap. It computes `pk` from `sk` with the Curve25519 base point multiplication and returns that result. The copy length is the literal 32, not the new seed size constant." {
+        file "src/libsodium/crypto_box/curve25519xsalsa20poly1305/ref/keypair_curve25519xsalsa20poly1305.c" {
+            add fn crypto_box_seed_keypair
+            add { #include <string.h> }
+        }
+    }
+    step "The macro maps the short name in the implementation to the public symbol `crypto_box_curve25519xsalsa20poly1305_seed_keypair`. The public header exports that symbol. The `..._keypair` prototype after it only gets a line break." {
+        file "src/libsodium/crypto_box/curve25519xsalsa20poly1305/ref/api.h" {
+            add macro crypto_box_seed_keypair
+        }
+        file "src/libsodium/include/sodium/crypto_box_curve25519xsalsa20poly1305.h" {
+            replace { int crypto_box_curve25519xsalsa20poly1305_keypair(unsigned char *pk, unsigned char *sk); } => {
+                int crypto_box_curve25519xsalsa20poly1305_seed_keypair(unsigned char *pk,
+                                                                       unsigned char *sk,
+                                                                       const unsigned char *seed);
+
+                SODIUM_EXPORT
+                int crypto_box_curve25519xsalsa20poly1305_keypair(unsigned char *pk,
+                                                                  unsigned char *sk);
+            }
+        }
+    }
+    step "The generic API gets `crypto_box_seed_keypair`, which calls the `curve25519xsalsa20poly1305` function and returns its result." {
+        file "src/libsodium/crypto_box/crypto_box.c" {
+            add fn crypto_box_seed_keypair
+        }
+        file "src/libsodium/include/sodium/crypto_box.h" {
+            replace { const char *crypto_box_primitive(void);
+            } => {
+                const char *crypto_box_primitive(void);
+
+                SODIUM_EXPORT
+                int crypto_box_seed_keypair(unsigned char *pk, unsigned char *sk,
+                                            const unsigned char *seed);
+            }
+        }
+    }
+}
+
+step "The API now publishes the seed size, 32 bytes, so callers and language bindings can size the `seed` buffer." {
+    step "The primitive gets the constant `crypto_box_curve25519xsalsa20poly1305_SEEDBYTES` and an exported function that returns it." {
+        file "src/libsodium/include/sodium/crypto_box_curve25519xsalsa20poly1305.h" {
+            replace { #define crypto_box_curve25519xsalsa20poly1305_PUBLICKEYBYTES 32U
+            } => {
+                #define crypto_box_curve25519xsalsa20poly1305_SEEDBYTES 32U
+                SODIUM_EXPORT
+                size_t crypto_box_curve25519xsalsa20poly1305_seedbytes(void);
+
+                #define crypto_box_curve25519xsalsa20poly1305_PUBLICKEYBYTES 32U
+            }
+        }
+        file "src/libsodium/crypto_box/curve25519xsalsa20poly1305/box_curve25519xsalsa20poly1305_api.c" {
+            add fn crypto_box_curve25519xsalsa20poly1305_seedbytes
+        }
+    }
+    step "The generic API gets `crypto_box_SEEDBYTES` and `crypto_box_seedbytes()`, which have the value of the primitive's constant." {
+        file "src/libsodium/include/sodium/crypto_box.h" {
+            replace { #define crypto_box_PUBLICKEYBYTES crypto_box_curve25519xsalsa20poly1305_PUBLICKEYBYTES
+            } => {
+                #define crypto_box_SEEDBYTES crypto_box_curve25519xsalsa20poly1305_SEEDBYTES
+                SODIUM_EXPORT
+                size_t crypto_box_seedbytes(void);
+
+                #define crypto_box_PUBLICKEYBYTES crypto_box_curve25519xsalsa20poly1305_PUBLICKEYBYTES
+            }
+        }
+        file "src/libsodium/crypto_box/crypto_box.c" {
+            add fn crypto_box_seedbytes
+        }
+    }
+    step "The implementation header also defines the short name `crypto_box_SEEDBYTES`, next to its other short names." {
+        file "src/libsodium/crypto_box/curve25519xsalsa20poly1305/ref/api.h" {
+            add macro crypto_box_SEEDBYTES
+        }
+    }
+}
+
+step "A new test, `box_seed`, derives a key pair from a fixed 32-byte seed and checks the printed keys." {
+    step "The test calls `crypto_box_curve25519xsalsa20poly1305_seed_keypair` and prints `pk`, then `sk`. It does not check the return value, the generic wrapper, or the seed size functions." {
+        add file "test/default/box_seed.c"
+    }
+    step "The seed bytes are equal to `alicesk` in `box.c`. The expected output has a fixed public key. Its secret key lines repeat the seed." {
+        add file "test/default/box_seed.exp"
+    }
+    step "The Automake test list builds and runs `box_seed`, ships its `.exp` file, and cleans its `.res` file. The diff does not add the test to the Visual Studio test projects." {
+        file "test/default/Makefile.am" changed {
+            insert "\tbox_seed.exp \\\n" after "\tbox_easy2.exp \\\n"
+            insert "\tbox_seed.res \\\n" after "\tbox_easy2.res \\\n"
+            insert "\tbox_seed \\\n" after "\tbox_easy2 \\\n"
+            insert "box_seed_SOURCE           = cmptest.h box_seed.c\nbox_seed_LDADD            = $(TESTS_LDADD)\n\n" before "chacha20_SOURCE"
+        }
+    }
+    step "Git now ignores the built test binary." {
+        file ".gitignore" changed {
+            insert "test/default/box_seed\n" after "test/default/box_easy2\n"
+        }
+    }
+}

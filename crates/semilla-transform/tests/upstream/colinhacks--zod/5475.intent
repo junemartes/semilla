@@ -1,0 +1,149 @@
+step "A bundler can now drop an unused call to a core schema factory for strings, numbers and other primitives. Each factory gets a `// @__NO_SIDE_EFFECTS__` comment. The function code does not change. The classic schema factories in `v4/classic` get no annotation." {
+    file "packages/zod/src/v4/core/api.ts" {
+        rewrite { export function $f … } => {
+// @__NO_SIDE_EFFECTS__
+export function $f … } where $f in { _string, _coercedString, _email, _guid, _uuid, _uuidv4, _uuidv6, _uuidv7, _url, _emoji, _nanoid, _cuid, _cuid2, _ulid, _xid, _ksuid, _ipv4, _ipv6, _mac, _cidrv4, _cidrv6, _base64, _base64url, _e164, _jwt, _isoDateTime, _isoDate, _isoTime, _isoDuration, _number, _coercedNumber, _int, _float32, _float64, _int32, _uint32, _boolean, _coercedBoolean, _bigint, _coercedBigint, _int64, _uint64, _symbol, _undefined, _null, _any, _unknown, _never, _void, _date, _coercedDate, _nan }
+    }
+}
+step "The core check factories get the same annotation, so a bundler can also drop unused checks." {
+    step "The comparison, size, length, format, property, MIME and `_overwrite` checks get a new comment. `describe`, `meta`, `_custom`, `_check` and `_superRefine` get it too." {
+        file "packages/zod/src/v4/core/api.ts" {
+            rewrite { export function $f … } => {
+// @__NO_SIDE_EFFECTS__
+export function $f … } where $f in { _lt, _lte, _gt, _gte, _positive, _multipleOf, _maxSize, _minSize, _size, _maxLength, _minLength, _length, _regex, _lowercase, _uppercase, _includes, _startsWith, _endsWith, _property, _mime, _overwrite, _custom, _superRefine, _check, describe, meta }
+        }
+    }
+    step "Where a comment already stands above the function, the annotation becomes its new last line. This covers `_negative`, `_nonpositive`, `_nonnegative` and `_refine`." {
+        file "packages/zod/src/v4/core/api.ts" {
+            comment "// negative" => "// negative\n// @__NO_SIDE_EFFECTS__"
+            comment "// nonpositive" => "// nonpositive\n// @__NO_SIDE_EFFECTS__"
+            comment "// nonnegative" => "// nonnegative\n// @__NO_SIDE_EFFECTS__"
+            comment "// same as _custom" => "// same as _custom but defaults to abort:false\n// @__NO_SIDE_EFFECTS__"
+        }
+    }
+    step "The string overwrite checks, from `_normalize` to `_slugify`, get the annotation in their existing comments." {
+        file "packages/zod/src/v4/core/api.ts" {
+            comment "// normalize" => "// normalize\n// @__NO_SIDE_EFFECTS__"
+            comment "// trim" => "// trim\n// @__NO_SIDE_EFFECTS__"
+            comment "// toLowerCase" => "// toLowerCase\n// @__NO_SIDE_EFFECTS__"
+            comment "// toUpperCase" => "// toUpperCase\n// @__NO_SIDE_EFFECTS__"
+            comment "// slugify" => "// slugify\n// @__NO_SIDE_EFFECTS__"
+        }
+    }
+}
+step "The core factories for composite and wrapper schemas are annotated too. `_xor` gets no annotation." {
+    step "Each of these factories gets the comment above it. For the deprecated `_nativeEnum`, the comment goes above the JSDoc block." {
+        file "packages/zod/src/v4/core/api.ts" {
+            rewrite { export function $f … } => {
+// @__NO_SIDE_EFFECTS__
+export function $f … } where $f in { _array, _union, _discriminatedUnion, _intersection, _record, _map, _set, _nativeEnum, _file, _transform, _optional, _nullable, _default, _nonoptional, _success, _pipe, _readonly, _templateLiteral, _lazy, _promise, _stringbool, _stringFormat }
+            add comment "// @__NO_SIDE_EFFECTS__" before { export function _catch<…>(…): … { … } }
+        }
+    }
+    step "`_tuple` gets the comment on both overload signatures and on the implementation. The implementation comment follows the commented-out overload. TypeScript emits no JavaScript for overload signatures, so only the implementation comment can affect a bundle." {
+        file "packages/zod/src/v4/core/api.ts" {
+            add comment "// @__NO_SIDE_EFFECTS__" before { export function _tuple<…>(…): schemas.$ZodTuple<T, null>; }
+            add comment "// @__NO_SIDE_EFFECTS__" before { export function _tuple<…>(…): schemas.$ZodTuple<T, Rest>; }
+            comment "// ): schemas.$ZodTuple<[], null>;" => "// export function _tuple(\n//   Class: util.SchemaClass<schemas.$ZodTuple>,\n//   items: [],\n//   params?: string | $ZodTupleParams\n// ): schemas.$ZodTuple<[], null>;\n// @__NO_SIDE_EFFECTS__"
+        }
+    }
+    step "`_enum` gets the comment on both overload signatures and on the implementation." {
+        file "packages/zod/src/v4/core/api.ts" {
+            add comment "// @__NO_SIDE_EFFECTS__" before { export function _enum<const T extends string[]>(…): schemas.$ZodEnum<…>; }
+            add comment "// @__NO_SIDE_EFFECTS__" before { export function _enum<T extends util.EnumLike>(…): schemas.$ZodEnum<T>; }
+            add comment "// @__NO_SIDE_EFFECTS__" before { export function _enum(…) { … } }
+        }
+    }
+    step "`_literal` gets the comment on the implementation only, not on its two overload signatures." {
+        file "packages/zod/src/v4/core/api.ts" {
+            add comment "// @__NO_SIDE_EFFECTS__" before { export function _literal(…) { … } }
+        }
+    }
+}
+step "In Zod Mini, a bundler can now drop an unused call to a string format or primitive factory. `httpUrl`, `stringFormat`, `hostname`, `hex` and `hash` are included. The mini `stringbool` arrow function gets no annotation." {
+    file "packages/zod/src/v4/mini/schemas.ts" {
+        rewrite { export function $f … } => {
+// @__NO_SIDE_EFFECTS__
+export function $f … } where $f in { string, email, guid, uuid, uuidv4, uuidv6, uuidv7, url, httpUrl, emoji, nanoid, cuid, cuid2, ulid, xid, ksuid, ipv4, ipv6, cidrv4, cidrv6, mac, base64, base64url, e164, jwt, stringFormat, hostname, hex, hash, number, int, float32, float64, int32, uint32, boolean, bigint, int64, uint64, symbol, any, unknown, never, date, nan, file }
+        rewrite { function $f … } => {
+// @__NO_SIDE_EFFECTS__
+function $f … } where $f in { _undefined, _null, _void }
+    }
+}
+step "Mini factories for composite and wrapper schemas are annotated. `xor` and `looseRecord` get no annotation." {
+    step "Each of these factories gets the comment. For the deprecated `nativeEnum`, the comment goes above the JSDoc block." {
+        file "packages/zod/src/v4/mini/schemas.ts" {
+            rewrite { export function $f … } => {
+// @__NO_SIDE_EFFECTS__
+export function $f … } where $f in { object, union, discriminatedUnion, intersection, record, partialRecord, map, set, nativeEnum, transform, optional, nullable, _default, prefault, nonoptional, success, pipe, codec, readonly, templateLiteral, promise, json }
+            add comment "// @__NO_SIDE_EFFECTS__" before { function _catch<…>(…): … { … } }
+        }
+    }
+    step "`keyof`, `strictObject`, `looseObject`, `nullish` and `lazy` already have a comment above. The annotation becomes its new last line." {
+        file "packages/zod/src/v4/mini/schemas.ts" {
+            comment "// .keyof" => "// .keyof\n// @__NO_SIDE_EFFECTS__"
+            comment "// strictObject" => "// strictObject\n// @__NO_SIDE_EFFECTS__"
+            comment "// looseObject" => "// looseObject\n// @__NO_SIDE_EFFECTS__"
+            comment "// nullish" => "// nullish\n// @__NO_SIDE_EFFECTS__"
+            comment "// export function lazy" => "// export function lazy<T extends object>(getter: () => T): T {\n//   return util.createTransparentProxy<T>(getter);\n// }\n// @__NO_SIDE_EFFECTS__"
+        }
+    }
+    step "For these overloaded functions, only the implementation gets the comment." {
+        file "packages/zod/src/v4/mini/schemas.ts" {
+            add comment "// @__NO_SIDE_EFFECTS__" before { export function array<…>(element: SomeType, params?: any): ZodMiniArray<T> { … } }
+            add comment "// @__NO_SIDE_EFFECTS__" before { export function tuple(items: SomeType[], …) { … } }
+            add comment "// @__NO_SIDE_EFFECTS__" before { export function literal(value: any, params: any) { … } }
+            add comment "// @__NO_SIDE_EFFECTS__" before { function _enum(values: any, params?: string | core.$ZodEnumParams) { … } }
+            add comment "// @__NO_SIDE_EFFECTS__" before { export function _function(params?: …): … { … } }
+        }
+    }
+}
+step "The mini object helpers are annotated, so a bundler may drop a call whose result is unused. An error that such a call throws can then disappear too. One example is `pick` on an object schema with refinements." {
+    step "`safeExtend`, `pick`, `omit` and `catchall` get the comment, as does the `merge` implementation. For `extend`, it joins the `object methods` comment." {
+        file "packages/zod/src/v4/mini/schemas.ts" {
+            rewrite { export function $f … } => {
+// @__NO_SIDE_EFFECTS__
+export function $f … } where $f in { safeExtend, pick, omit, catchall }
+            add comment "// @__NO_SIDE_EFFECTS__" before { export function merge(schema: ZodMiniObject, shape: any): ZodMiniObject { … } }
+            comment "// object methods" => "// object methods\n// @__NO_SIDE_EFFECTS__"
+        }
+    }
+    step "`partial` has two overload signatures and one implementation, and each of the three gets the comment." {
+        file "packages/zod/src/v4/mini/schemas.ts" {
+            add comment "// @__NO_SIDE_EFFECTS__" before { export function partial<T extends ZodMiniObject>(schema: T): …; }
+            add comment "// @__NO_SIDE_EFFECTS__" before { export function partial<T extends ZodMiniObject, M …>(schema: T, mask: M): …; }
+            add comment "// @__NO_SIDE_EFFECTS__" before { export function partial(…) { … } }
+        }
+    }
+    step "The three `required` declarations are annotated in the same way, so calls with and without a mask are covered." {
+        file "packages/zod/src/v4/mini/schemas.ts" {
+            add comment "// @__NO_SIDE_EFFECTS__" before { export function required<T extends ZodMiniObject>(schema: T): …; }
+            add comment "// @__NO_SIDE_EFFECTS__" before { export function required<T extends ZodMiniObject, M …>(schema: T, mask: M): …; }
+            add comment "// @__NO_SIDE_EFFECTS__" before { export function required(…) { … } }
+        }
+    }
+}
+step "Mini custom checks and refinements are annotated, so a bundler can drop unused ones." {
+    step "`check`, `custom`, `refine` and `superRefine` get the annotation in the comment above each one." {
+        file "packages/zod/src/v4/mini/schemas.ts" {
+            comment "// custom checks" => "// custom checks\n// @__NO_SIDE_EFFECTS__"
+            comment "// custom schema" => "// ZodCustom\n// custom schema\n// @__NO_SIDE_EFFECTS__"
+            comment "// refine" => "// refine\n// @__NO_SIDE_EFFECTS__"
+            comment "// superRefine" => "// superRefine\n// @__NO_SIDE_EFFECTS__"
+        }
+    }
+    step "`instanceof`, declared as `_instanceof`, gets a new comment." {
+        file "packages/zod/src/v4/mini/schemas.ts" {
+            rewrite { function $f … } => {
+// @__NO_SIDE_EFFECTS__
+function $f … } where $f in { _instanceof }
+        }
+    }
+}
+step "Every function in the mini `coerce` and `iso` modules is annotated. These are five coercion factories and four ISO date and time factories." {
+    file "packages/zod/src/v4/mini/coerce.ts", "packages/zod/src/v4/mini/iso.ts" {
+        rewrite { export function $f … } => {
+// @__NO_SIDE_EFFECTS__
+export function $f … }
+    }
+}

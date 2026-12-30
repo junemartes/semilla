@@ -1,0 +1,31 @@
+step "With a `NameMapper`, the conditional set and delete calls with args objects now use the mapped Redis key. Before, they used the unmapped name from `getName()`, so they compared and changed a different key. Without a name mapping, both names are equal." {
+    step "In `RedissonBucket`, `compareAndSetAsync(CompareAndSetArgs)` and `compareAndDeleteAsync(CompareAndDeleteArgs)` now pass `getRawName()` for value and digest conditions. The new name selects the Redis node and is the key of the script or command. Before, an unexpected value `compareAndSet` could succeed on a missing unmapped key and write it." {
+        file "redisson/src/main/java/org/redisson/RedissonBucket.java" {
+            rewrite { getName() } => { getRawName() }
+        }
+    }
+    step "`RedissonJsonBucket` gets the same fix for the expected and unexpected value conditions. Its digest conditions still throw `IllegalStateException`. The scripts still read the key with Redis `get`, and no added test calls this class." {
+        file "redisson/src/main/java/org/redisson/RedissonJsonBucket.java" {
+            rewrite { getName() } => { getRawName() }
+        }
+    }
+}
+
+step "A new test checks `compareAndSet` on a client that adds the prefix `mapped:` to each name. A second client without the mapper reads the results." {
+    file "redisson/src/test/java/org/redisson/RedissonBucketCASTest.java" {
+        step "The test runs the expected, unexpected, and expected digest conditions, then an expected value with a 10 second TTL. Each call must return true, and the prefixed key must then hold the expected new value. The TTL must be positive, and the unprefixed key must not exist at the end. The unexpected digest condition and `expireAt` are not tested." {
+            add fn testCompareAndSetArgsWithNameMapper
+        }
+        step "The test needs these imports." {
+            add { import org.redisson.api.RedissonClient; }
+            add { import org.redisson.config.Config; }
+            add { import org.redisson.config.PrefixNameMapper; }
+        }
+    }
+}
+
+step "A new test checks `compareAndDelete` with the same `mapped:` prefix. The expected, unexpected, and expected digest conditions must each return true and remove the prefixed key. The unexpected digest condition is not tested." {
+    file "redisson/src/test/java/org/redisson/RedissonBucketTest.java" {
+        add fn testCompareAndDeleteWithNameMapper
+    }
+}

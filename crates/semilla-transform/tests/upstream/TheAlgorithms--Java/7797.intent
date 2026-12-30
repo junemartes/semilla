@@ -1,0 +1,21 @@
+step "Add `SparseTable`, a public class for range queries over a fixed copy of an `int` array. The constructor builds the table in `O(n log n)` time and space. Later writes to the source array have no effect. The constructor throws `IllegalArgumentException` for a null or empty array, or for a null operation." {
+    step "`query` combines two blocks that can overlap, in `O(1)`, so its operation must be idempotent. The class does not check this: `query` on a sum table can return a wrong sum with no error. `queryAssociative` combines disjoint blocks from left to right in `O(log n)`, so it accepts each associative operation. Both methods take inclusive bounds and throw `IndexOutOfBoundsException` for a negative `left`, a `right` past the end, or `left > right`." {
+        step "`ofMin`, `ofMax`, and `ofGcd` create tables for the three common idempotent queries. With `ofGcd`, `query` returns a non-negative result, but `queryAssociative` returns a single negative element unchanged. A GCD of 2^31, as for `Integer.MIN_VALUE` and `0`, does not fit an `int`. It throws `ArithmeticException` from a query or from the constructor." {
+            file "src/main/java/com/thealgorithms/datastructures/trees/SparseTable.java" { add class SparseTable }
+        }
+    }
+    step "The file puts the class in the package `com.thealgorithms.datastructures.trees`. Its one import is `IntBinaryOperator`, the type of the operation that a caller passes to the constructor." {
+        add file "src/main/java/com/thealgorithms/datastructures/trees/SparseTable.java"
+    }
+}
+
+step "Add `SparseTableTest` with six tests for the results and the exceptions of `SparseTable`. No test covers a GCD that throws `ArithmeticException`. No test calls `queryAssociative` on a GCD table." {
+    step "The minimum test compares `query` and `queryAssociative` with a direct scan for each subarray of 11 values. The maximum test does this for `query` only, on 50 random values with the fixed seed 42. The sum and XOR test checks each subarray of 9 values with `queryAssociative` only." {
+        step "The GCD test expects `24` for the single element `-24`, `0` for the single element `0`, and `4` for `Integer.MIN_VALUE` with `4`. The copy test changes the source array after construction and expects the old value from both query methods. The validation test expects the documented exceptions for null and empty arrays, a null operation, and invalid ranges in both query methods." {
+            file "src/test/java/com/thealgorithms/datastructures/trees/SparseTableTest.java" { add class SparseTableTest }
+        }
+    }
+    step "The test file is in the same package as `SparseTable`. It imports the JUnit 5 assertions and `Random`, which makes the values of the maximum test." {
+        add file "src/test/java/com/thealgorithms/datastructures/trees/SparseTableTest.java"
+    }
+}

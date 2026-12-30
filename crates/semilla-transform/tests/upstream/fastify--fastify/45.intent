@@ -1,0 +1,242 @@
+step "Add `fastify.addHook(name, fn)`, which registers a callback for `onRequest`, `preRouting`, or `preHandler`. The message shows an object argument and an `onRequestRaw` hook, but the code supports neither." {
+    step "Each `hooksManager()` call creates its own three lists. `add` throws a `TypeError` for a name that is not a string or a callback that is not a function. It throws an `Error` for an unknown name. `add` returns `this`, so a call on `fastify` can be chained." {
+        add file "lib/hooks.js"
+    }
+    step "Each fastify instance creates one manager and exposes its `add` as `addHook`." {
+        file "fastify.js" {
+            add const hooksManager
+            in fn build {
+                add { const hooks = hooksManager() }
+                add { fastify.addHook = hooks.add }
+            }
+        }
+    }
+    step "The unit tests check the three lists, the registration for each hook name, and the errors for an unknown name and for wrong argument types. The isolation test reads `otherHooks.get.onRequest.length` without calling the getter. That value is the parameter count of a function, always 0, so the test cannot detect shared lists." {
+        add file "test/internals/hooks.test.js"
+    }
+}
+
+step "Run the `onRequest` hooks before the middlewares, and the `preRouting` hooks between the middlewares and the router. Both hooks get the Node.js `req` and `res` objects and a `next` callback. Before, a request went directly from the logger to the middlewares and then to the router." {
+    step "Create the series runner and take the getters of the two lists. The getters run at each request, so a hook added later applies to later requests." {
+        file "fastify.js" {
+            add const fastseries
+            in fn build {
+                add { const runHooks = fastseries() }
+                add { const onRequest = hooks.get.onRequest }
+                add { const preRouting = hooks.get.preRouting }
+            }
+        }
+        file "package.json" changed {
+            insert "    \"fastseries\": \"^1.7.2\",\n" before "    \"middie\""
+        }
+    }
+    step "`State` holds `req` and `res` as the `this` value of the iterator and of the final callbacks. `hookIterator` calls one hook with them." {
+        file "fastify.js" {
+            in fn build {
+                add fn State
+                add fn hookIterator
+            }
+        }
+    }
+    step "The middleware run moves to `middlewareCallback`, which runs after the `onRequest` hooks. If a hook passes an error to `next`, `Reply` sends that error and no middleware runs. The status becomes 500 unless it is already 500 or higher." {
+        file "fastify.js" {
+            in fn fastify {
+                move { run(req, res) } => {
+                    // onRequest hook
+                    runHooks(
+                      new State(req, res),
+                      hookIterator,
+                      onRequest(),
+                      middlewareCallback
+                    )
+                } to fn middlewareCallback {
+                    replace { run(req, res) } => { run(this.req, this.res) }
+                    add { if (err) { … } }
+                }
+            }
+        }
+    }
+    step "The router call moves to `routeCallback`, which runs after the `preRouting` hooks. A hook error gets the same error reply, and the router does not run. A middleware error still replies at once, so the `preRouting` hooks do not run for it." {
+        file "fastify.js" {
+            in fn _runMiddlewares {
+                move { router(stripUrl(req.url), req, res) } => {
+                    // preRouting hook
+                    runHooks(
+                      new State(req, res),
+                      hookIterator,
+                      preRouting(),
+                      routeCallback
+                    )
+                } to fn routeCallback {
+                    replace { router(stripUrl(req.url), req, res) } => { router(stripUrl(this.req.url), this.req, this.res) }
+                    add { if (err) { … } }
+                }
+            }
+        }
+    }
+}
+
+step "Run the `preHandler` hooks after body parsing and schema validation, directly before the route handler. They get the fastify `request` and `reply` objects and a `next` callback. They do not run when the request already ended with status 404, 415, 422, or 400." {
+    step "Pass the hook getters from `fastify.js` to each function on the way to `handler`. `build` and `routerHandler` take `hooks` as the last parameter. `bodyParsed` and `handler` take it as the first parameter." {
+        step "The route registration passes `hooks.get`, and `build` hands it to `routerHandler`." {
+            file "fastify.js" {
+                replace { buildNode(opts.url, router) } => { buildNode(opts.url, router, hooks.get) }
+            }
+            file "lib/tier-node.js" {
+                in fn build {
+                    add { hooks } after { router }
+                    replace { routerHandler(node) } => { routerHandler(node, hooks) }
+                }
+            }
+        }
+        step "`bodyParsed` and `handler` get the new first parameter `hooks`." {
+            file "lib/tier-node.js" {
+                replace { function bodyParsed (handle, $..params) { $..body } } => { function bodyParsed (hooks, handle, $..params) { $..body } }
+                replace { function handler (handle, $..params) { $..body } } => { function handler (hooks, handle, $..params) { $..body } }
+            }
+        }
+        step "The three calls of `handler` and the two calls of `bodyParsed` pass `hooks` before the unchanged arguments." {
+            file "lib/tier-node.js" {
+                rewrite { handler(handle, $..args) } => { handler(hooks, handle, $..args) }
+                rewrite { bodyParsed(handle, $..args) } => { bodyParsed(hooks, handle, $..args) }
+            }
+        }
+        step "`routerHandler` returns its inner function directly, under the new name `_routeHanlder` (spelled so in the code). Its checks and status codes stay the same." {
+            file "lib/tier-node.js" {
+                in fn routerHandler {
+                    add { hooks } after { node }
+                    replace { function handle ($..params) { $..body } return handle } => { return function _routeHanlder ($..params) { $..body } }
+                }
+            }
+        }
+    }
+    step "The call of the route handler moves to `preHandlerCallback`, which runs after the hooks. If a hook passes an error to `next`, `reply.send` sends it and the route handler does not run. A promise that the route handler returns still goes to `reply.send`." {
+        step "`State` holds the request, the reply, and the route for the callbacks. `hookIterator` calls one hook with the request and the reply." {
+            file "lib/tier-node.js" {
+                add const runHooks
+                add fn State
+                add fn hookIterator
+            }
+        }
+        step "`handler` now starts the hooks, and the callback reads its values from `this`." {
+            file "lib/tier-node.js" {
+                in fn handler {
+                    move {
+                        const result = handle.handler(request, reply)
+                        if (result && typeof result.then === 'function') { … }
+                    } => {
+                        // preHandler hook
+                        runHooks(
+                          new State(request, reply, handle),
+                          hookIterator,
+                          hooks.preHandler(),
+                          preHandlerCallback
+                        )
+                    } to fn preHandlerCallback {
+                        replace { handle.handler(request, reply) } => { this.handle.handler(this.request, this.reply) }
+                        replace { reply.send(result) } => { this.reply.send(result) }
+                        add { if (err) { … } } before { const result = handle.handler(request, reply) }
+                    }
+                }
+            }
+        }
+    }
+    step "The internal tests pass an empty hook set through the new parameters. Their expected status codes stay the same." {
+        step "Create the hook set. The object with `onRequest` and `onRequestRaw` has no effect, because `hooksManager` takes no parameter." {
+            file "test/internals/tier-node.test.js" {
+                add const hooksManager
+                add const hooks
+            }
+        }
+        step "The direct calls of `bodyParsed` and `handler` pass `hooks` first." {
+            file "test/internals/tier-node.test.js" {
+                rewrite { internals.bodyParsed($..args) } => { internals.bodyParsed(hooks, $..args) }
+                rewrite { internals.handler($..args) } => { internals.handler(hooks, $..args) }
+            }
+        }
+        step "Four calls of `routerHandler` pass `hooks` last. The test that only checks the type of the returned function still passes no hooks." {
+            file "test/internals/tier-node.test.js" {
+                rewrite { internals.routerHandler({ $key: $route }) } => { internals.routerHandler({ $key: $route }, hooks) }
+                in stmt { test('routerHandler function - missing handle', …) } {
+                    replace { internals.routerHandler({}) } => { internals.routerHandler({}, hooks) }
+                }
+            }
+        }
+    }
+}
+
+step "Check the hooks through real HTTP requests. A GET handler must see the properties that the `onRequest` and `preHandler` hooks set. A `preHandler` error on HEAD and an `onRequest` error on DELETE must return 500. One test checks the type of the `addHook` result against `fastify`. No test covers a `preRouting` error." {
+    add file "test/hooks.test.js"
+}
+
+step "Rename the property `req` of `Reply` to `_req`. A hook or a route handler that reads `reply.req` now gets `undefined`. The error logging in `send` and in the stream callback uses the new name." {
+    file "lib/reply.js" {
+        rewrite { this.req } => { this._req }
+        replace { reply.req.log } => { reply._req.log }
+    }
+    step "The unit test of `Reply` now expects the request in `reply._req`." {
+        file "test/internals/reply.test.js" {
+            replace { reply.req } => { reply._req }
+        }
+    }
+}
+
+step "Load plugins with `avvio` 0.3 instead of `boot-in-the-arse` 0.3. The call `pluginLoader(fastify, {})` stays the same." {
+    file "fastify.js" {
+        replace { require('boot-in-the-arse') } => { require('avvio') }
+    }
+    file "package.json" changed {
+        insert "    \"avvio\": \"^0.3.0\",\n" before "    \"body\""
+        delete "    \"boot-in-the-arse\": \"^0.3.0\",\n"
+    }
+}
+
+step "Raise the minimum versions of other packages." {
+    step "Three runtime dependencies get a higher patch version: `ajv`, `pino-http`, and `wayfarer`." {
+        file "package.json" changed {
+            replace "\"ajv\": \"^4.11.2\"" => "\"ajv\": \"^4.11.4\""
+            replace "\"pino-http\": \"^2.4.1\"" => "\"pino-http\": \"^2.4.2\""
+            replace "\"wayfarer\": \"^6.4.0\"" => "\"wayfarer\": \"^6.4.1\""
+        }
+    }
+    step "Two development dependencies get a new major version: `koa` goes from 1 to 2, and `standard` goes from 8 to 9. `benchmarks/koa.js` still creates its app with `koa()`, without `new`. Its only edit is a space in `function * ()`." {
+        file "package.json" changed {
+            replace "\"koa\": \"^1.2.5\"" => "\"koa\": \"^2.0.1\""
+            replace "\"standard\": \"^8.6.0\"" => "\"standard\": \"^9.0.0\""
+        }
+    }
+    step "Six development dependencies get a higher minor or patch version." {
+        step "The packages for the tests and the coverage are `bluebird`, `coveralls`, `request`, and `tap`." {
+            file "package.json" changed {
+                replace "\"bluebird\": \"^3.4.7\"" => "\"bluebird\": \"^3.5.0\""
+                replace "\"coveralls\": \"^2.11.16\"" => "\"coveralls\": \"^2.12.0\""
+                replace "\"request\": \"^2.79.0\"" => "\"request\": \"^2.80.0\""
+                replace "\"tap\": \"^10.1.0\"" => "\"tap\": \"^10.3.0\""
+            }
+        }
+        step "The other two packages are `express` and `helmet`." {
+            file "package.json" changed {
+                replace "\"express\": \"^4.14.1\"" => "\"express\": \"^4.15.0\""
+                replace "\"helmet\": \"^3.4.0\"" => "\"helmet\": \"^3.4.1\""
+            }
+        }
+    }
+}
+
+step "Disable the lint rule `no-useless-return` in three files that contain a bare `return` at the end of a function or branch. The comment has no effect at run time." {
+    file "lib/reply.js" { add comment "/* eslint-disable no-useless-return */" before { 'use strict' } }
+    file "lib/tier-node.js" { add comment "/* eslint-disable no-useless-return */" before { 'use strict' } }
+    file "test/internals/tier-node.test.js" { add comment "/* eslint-disable no-useless-return */" before { 'use strict' } }
+}
+
+step "Document `addHook` and show it in an example." {
+    step "The README lists the three hooks in their order of execution and describes the `preHandler` parameters. Its heading shows `addHook({ hook: callback })`, but the code accepts only the `addHook(name, callback)` form of the example below it." {
+        file "README.md" changed {
+            insert "  * <a href=\"#hooks\"><code>fastify.<b>addHook()</b></code></a>\n" after "  * <a href=\"#use\"><code>fastify.<b>use()</b></code></a>\n"
+            insert "<a name=\"hooks\"></a>\n### fastify.addHook({ hook: callback })\nUse to add one or more hooks inside the fastify lifecycle.  \nCurrently supported hooks (in order of execution):\n- *onRequest*\n- *preRouting*\n- *preHandler*\n\nExample:\n```js\nfastify.addHook('onRequest', function (req, res, next) {\n  // perform some operation\n  next()\n})\n```\n*preHandler* gets as parameters the same object of the route handler, the fastify `request` and `reply` objects.  \n`addHook` returns an instance of fastify, so you can chain more addHooks calls.\n\n" before "<a name=\"logging\"></a>\n"
+        }
+    }
+    step "The example server on port 8000 chains one hook of each kind. Each hook logs its name and calls `next()`." {
+        add file "examples/hooks.js"
+    }
+}

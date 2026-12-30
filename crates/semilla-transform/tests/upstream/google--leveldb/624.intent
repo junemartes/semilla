@@ -1,0 +1,71 @@
+step "The build defines a shared open flag to stop LevelDB file descriptors leaking to child processes. The flag is `O_CLOEXEC` or zero." {
+    step "CMake now checks whether `fcntl.h` defines `O_CLOEXEC` and stores the result in `HAVE_O_CLOEXEC`." {
+        file "CMakeLists.txt" changed {
+            insert "check_cxx_symbol_exists(O_CLOEXEC \"fcntl.h\" HAVE_O_CLOEXEC)\n" after "check_cxx_symbol_exists(F_FULLFSYNC \"fcntl.h\" HAVE_FULLFSYNC)\n"
+        }
+        file "port/port_config.h.in" changed {
+            insert "// Define to 1 if you have a definition for O_CLOEXEC in <fcntl.h>.\n#if !defined(HAVE_O_CLOEXEC)\n#cmakedefine01 HAVE_O_CLOEXEC\n#endif  // !defined(HAVE_O_CLOEXEC)\n\n" before "// Define to 1 if you have Google CRC32C."
+        }
+    }
+    step "`O_FLAGS` is `O_CLOEXEC` when `HAVE_O_CLOEXEC` is defined, else zero. CMake's `cmakedefine01` defines the macro even as 0. So a CMake build without `O_CLOEXEC` still takes the first branch and should not compile." {
+        file "util/env_posix.cc" {
+            add {
+                #if defined(HAVE_O_CLOEXEC)
+                constexpr const int O_FLAGS = O_CLOEXEC;
+                #else
+                constexpr const int O_FLAGS = 0;
+                #endif
+            }
+        }
+    }
+}
+
+step "Each `::open` call in the POSIX Env now passes `O_FLAGS`. With `O_CLOEXEC`, these descriptors close when a process calls `exec`." {
+    file "util/env_posix.cc" {
+        step "The four read-only opens add the flag. They serve sequential files, random-access files, reopening on each read, and the directory sync." {
+            rewrite { ::open($path, O_RDONLY) } => { ::open($path, O_RDONLY | O_FLAGS) }
+        }
+        step "Writable files and appendable files add the flag. Their other flags and mode 0644 stay the same." {
+            replace { O_TRUNC | O_WRONLY | O_CREAT } => { O_TRUNC | O_WRONLY | O_CREAT | O_FLAGS }
+            replace { O_APPEND | O_WRONLY | O_CREAT } => { O_APPEND | O_WRONLY | O_CREAT | O_FLAGS }
+        }
+        step "`LockFile` adds the flag to the descriptor of the lock file." {
+            replace { O_RDWR | O_CREAT } => { O_RDWR | O_CREAT | O_FLAGS }
+        }
+    }
+}
+
+step "`NewLogger` now opens the log with mode `\"we\"` instead of `\"w\"`, to set close-on-exec where the C library supports `e`. This mode does not depend on `HAVE_O_CLOEXEC`." {
+    file "util/env_posix.cc" {
+        in fn NewLogger { replace { "w" } => { "we" } }
+    }
+}
+
+step "The POSIX Env test now checks that a child process does not inherit the test files after `exec`." {
+    file "util/env_posix_test.cc" {
+        step "`TestCloseOnExec` is new and exists only when `HAVE_O_CLOEXEC` is defined." {
+            step "It opens files through six Env methods, then forks and runs `/proc/self/exe -cloexec-child`. It checks only `WEXITSTATUS` for 0, so a child killed by a signal can pass. The `/proc` path needs Linux. The random-access file is normally memory-mapped here, so it holds no descriptor to check." {
+                add { TEST(EnvPosixTest, TestCloseOnExec) … }
+            }
+            step "The preprocessor guard surrounds the test." {
+                add { #if defined(HAVE_O_CLOEXEC) }
+                add { #endif }
+            }
+        }
+        step "The test file now includes the headers for `waitpid`, `fork`, and `execv`." {
+            add {
+                #include <sys/wait.h>
+                #include <unistd.h>
+            } before { #include "leveldb/env.h" }
+        }
+        step "The child probes descriptors from 3 up to, not including, `FD_SETSIZE`. It returns 3 for an open `close_on_exec_` file, or one whose path it cannot get. It ignores other open files. It returns 4 for an unexpected `dup2` error." {
+            add fn cloexecChild
+        }
+        step "`main` runs only the child check when the first argument is `-cloexec-child`. It then skips the file limits and all tests." {
+            in fn main { add { if (argc > 1 && strcmp(argv[1], "-cloexec-child") == 0) { … } } }
+        }
+        step "`TestOpenOnRead` now creates its data file with mode `\"we\"`. Its assertions stay the same." {
+            in stmt { FILE* f = fopen(…); } { replace { "w" } => { "we" } }
+        }
+    }
+}

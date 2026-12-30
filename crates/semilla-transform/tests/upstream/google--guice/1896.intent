@@ -1,0 +1,11 @@
+step "The Javadoc of `Providers.of` now tells Java 8+ users to prefer `() -> instance`. It warns that a lambda evaluates its body only at `get()`, while the argument of `Providers.of` is computed immediately. It also warns that a lambda has no value-based `equals()` or `hashCode()` and no useful `toString()`. This is advice only: `Providers.of` behaves as before and is not deprecated." {
+    file "core/src/com/google/inject/util/Providers.java" {
+        doc fn of
+    }
+}
+
+step "The private constructor of `Providers` moves from the top of the class to its end. Its code does not change." {
+    file "core/src/com/google/inject/util/Providers.java" {
+        move { private Providers() {} } to after { private static final class GuicifiedJakartaProviderWithDependencies<T> … }
+    }
+}

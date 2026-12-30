@@ -1,0 +1,19 @@
+step "A block sequence item whose dumped text starts with a line feed now gets `-` without a space. Before, the line with the dash ended in a space. This occurs, for example, when `indent` is not 2, for a non-empty block-style object item without tag or anchor. All other items still get `- `, and the item text itself does not change." {
+    file "lib/js-yaml/dumper.js" {
+        in fn writeBlockSequence {
+            replace { _result += '- ' + state.dump; } => {
+                if (state.dump && CHAR_LINE_FEED === state.dump.charCodeAt(0)) {
+                    _result += '-';
+                } else {
+                    _result += '- ';
+                }
+
+                _result += state.dump;
+            }
+        }
+    }
+}
+
+step "The new test file for issue 342 compares the exact `yaml.dump` output for arrays at several `indent` values. A string array gives `- a` and `- b` lines for `indent` 1 to 4. Arrays of objects keep the first key on the dash line at `indent` 2. At `indent` 3 and 4, each dash stands alone with no trailing space." {
+    add file "test/issues/0342.js"
+}

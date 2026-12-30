@@ -1,0 +1,33 @@
+step "Bandit now reports imports of eight `Cryptodome` subpackages as B414 `import_pycryptodome`, with HIGH severity. These are `Cipher`, `Hash`, `IO`, `Protocol`, `PublicKey`, `Random`, `Signature` and `Util`. A plain `import Cryptodome` matches none of them. The rule also checks `__import__` and `importlib.import_module` calls with these names." {
+    file "bandit/blacklists/imports.py" {
+        in fn gen_blacklist {
+            // The issue text does not name the imported module. It has no space between "to pycrypto." and "Consider".
+            add { sets.append(utils.build_conf_dict('import_pycryptodome', …)) }
+        }
+    }
+}
+
+step "The module docstring now documents B414 with its eight imports and HIGH severity. It gives the reason: PyCryptodome is a fork of PyCrypto that has not fully addressed the PyCrypto issues. It recommends pyca/cryptography." {
+    file "bandit/blacklists/imports.py" {
+        doc file "bandit/blacklists/imports.py"
+    }
+}
+
+step "The README list of tests now includes B414 `import_pycryptodome`." {
+    file "README.rst" changed {
+        insert "      B414  import_pycryptodome\n" after "      B413  import_pycrypto\n"
+    }
+}
+
+step "A new functional test checks that the new example file gives two issues with HIGH severity and HIGH confidence." {
+    step "The example imports `Cryptodome.Cipher` and `Cryptodome.Random` with the `from` form, one issue each. It also has a relative `from . import`, which the expected count does not include." {
+        add file "examples/pycryptodome.py"
+    }
+    step "`test_blacklist_pycryptodome` expects no LOW or MEDIUM results for this example. It does not check the test ID or the issue text." {
+        file "tests/functional/test_functional.py" {
+            in class FunctionalTests {
+                add fn test_blacklist_pycryptodome
+            }
+        }
+    }
+}

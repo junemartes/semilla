@@ -1,0 +1,34 @@
+step "`BasicMarkerFactory` now keeps its markers in a `ConcurrentHashMap`. Before, `detachMarker` changed a plain `HashMap` without a lock while synchronized methods used it. The field is now `final`, so the constructor publishes the map safely to other threads." {
+    file "slf4j-api/src/main/java/org/slf4j/helpers/BasicMarkerFactory.java" {
+        step "The field type changes from a raw `Map` to `ConcurrentMap<String, Marker>`. The field also changes from package access to `private`, so other classes can no longer use it." {
+            replace { Map markerMap = new HashMap(); } => { private final ConcurrentMap<String, Marker> markerMap = new ConcurrentHashMap<String, Marker>(); }
+            replace { import java.util.HashMap; } => { import java.util.concurrent.ConcurrentHashMap; }
+            replace { import java.util.Map; } => { import java.util.concurrent.ConcurrentMap; }
+        }
+        step "The typed map makes the cast on the `get` result unnecessary." {
+            in fn getMarker {
+                replace { (Marker) markerMap.get(name) } => { markerMap.get(name) }
+            }
+        }
+    }
+}
+
+step "`getMarker` and `exists` are no longer `synchronized`, so a call to them no longer locks the factory. The concurrent map now protects each single map operation. `detachMarker` keeps its code and relies on the same map for thread safety." {
+    file "slf4j-api/src/main/java/org/slf4j/helpers/BasicMarkerFactory.java" {
+        in fn getMarker { remove { synchronized } }
+        in fn exists { remove { synchronized } }
+    }
+}
+
+step "Without the lock, two threads can both find no marker for one name and both create one. `getMarker` now stores the new marker with `putIfAbsent` instead of `put`. If another thread stored a marker first, `getMarker` returns that marker and discards its own." {
+    file "slf4j-api/src/main/java/org/slf4j/helpers/BasicMarkerFactory.java" {
+        in fn getMarker {
+            replace { markerMap.put($key, $value); } => {
+                Marker oldMarker = markerMap.putIfAbsent($key, $value);
+                if (oldMarker != null) {
+                  marker = oldMarker;
+                }
+            }
+        }
+    }
+}

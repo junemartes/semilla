@@ -1,0 +1,24 @@
+step "Writing a `containers::bitset` to a stream now uses the stream's field width, fill character, and left or right alignment. Before, `write()` ignored them and left the width for the next insertion. Now the insertion of the bitset resets the width to zero." {
+    file "include/magic_enum/magic_enum_containers.hpp" {
+        step "`operator<<` now inserts the result of `to_string()` as one string view that has the character traits of the stream. It passes the data pointer and the size, so the length does not depend on a null terminator." {
+            replace { return o.write($data, static_cast<std::streamsize>($size)); } => { return o << std::basic_string_view<char_type, Traits>{$data, $size}; }
+        }
+        step "The header now includes `<string_view>` for `std::basic_string_view`. As with the adjacent standard includes, `MAGIC_ENUM_USE_STD_MODULE` turns this include off." {
+            add { #  include <string_view> } after { #  include <iterator> }
+        }
+    }
+}
+
+step "New tests check the field width behavior of `bitset` output for narrow and wide streams." {
+    file "test/test_containers.cpp" {
+        step "The narrow test uses width 12 and fill `_`, with left and with right alignment. It checks that `<<` returns the same stream and resets the width. A following `!` gets no padding. It also checks a width shorter than the name, an empty bitset that gives only fill, and a stream with custom character traits." {
+            add { #include <sstream> }
+            add { TEST_CASE("containers_bitset_ostream_field_width") { … } }
+        }
+    }
+    file "test/test_wchar_t.cpp" {
+        step "The wide test expects `red|BLUE` with width 12, with left and with right alignment, and a width of zero afterwards. A stream with custom character traits must give `____red|BLUE!`." {
+            add { TEST_CASE("containers_bitset_ostream_field_width") { … } }
+        }
+    }
+}

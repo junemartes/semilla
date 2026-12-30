@@ -1,0 +1,7 @@
+step "`write_headers` now keeps its byte count in an `ssize_t`, not in an `int`. This removes the narrowing from `ssize_t` to `int` when it adds each write result. The count now has the same type as the return value of the function." {
+    file "httplib.h" {
+        in fn write_headers {
+            replace { auto write_len = 0; } => { ssize_t write_len = 0; }
+        }
+    }
+}

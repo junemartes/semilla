@@ -1,0 +1,8 @@
+step "With HandleOPTIONS false, an OPTIONS request that no handler or redirect serves now gets the 405 handling with an Allow header (which still lists OPTIONS) instead of 404 if HandleMethodNotAllowed is true and a method other than OPTIONS has a handler for the path (for the path *, for any path), while all other such requests still get 404 and the behavior with HandleOPTIONS true does not change. The 405 handling calls MethodNotAllowed if it is set, and otherwise sends status 405." {
+    file "router.go" {
+        in fn ServeHTTP {
+            replace { req.Method == "OPTIONS" } => { req.Method == "OPTIONS" && r.HandleOPTIONS }
+            replace { if r.HandleOPTIONS { $..reply } } => { $..reply }
+        }
+    }
+}

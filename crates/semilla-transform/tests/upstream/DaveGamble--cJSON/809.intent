@@ -1,0 +1,48 @@
+step "`cJSON_SetValuestring` now returns NULL for two inputs that made it read through a NULL pointer before. The `valuestring` argument, which holds the new text, still has no NULL check." {
+    file "cJSON.c" {
+        in fn cJSON_SetValuestring {
+            step "A NULL `object` now returns NULL, before the function reads `object->type`." {
+                replace { if ($a || $b) { … } } => { if ((object == NULL) || $a || $b) { … } }
+            }
+            step "A string item with a NULL `valuestring` is treated as corrupted. The function returns NULL and leaves the item unchanged. Before, `strlen` got the NULL pointer." {
+                add { if (object->valuestring == NULL) { … } } after { if (!(object->type & cJSON_String) || …) { … } }
+            }
+        }
+    }
+}
+
+step "`cJSON_InsertItemInArray` now returns false for a NULL `newitem`. Before, a NULL `newitem` at an index inside the array caused a NULL pointer write." {
+    file "cJSON.c" {
+        in fn cJSON_InsertItemInArray {
+            replace { if (which < 0) { … } } => { if (which < 0 || newitem == NULL) { … } }
+        }
+    }
+}
+
+step "Bug: the new corruption check in `cJSON_InsertItemInArray` tests `newitem->prev`, not the `prev` of the item at `which`. So a new or detached item, which has a NULL `prev`, now gets false at index 1 or higher before an existing item. Inserts at index 0 or past the end still work. A NULL `prev` on the item at `which` is still not detected." {
+    file "cJSON.c" {
+        in fn cJSON_InsertItemInArray {
+            add { if (after_inserted != array->child && newitem->prev == NULL) { … } } before { newitem->next = after_inserted; }
+        }
+    }
+}
+
+step "The NULL pointer test now covers the new early returns." {
+    file "tests/misc_tests.c" {
+        in fn cjson_functions_should_not_crash_with_null_pointers {
+            step "The test builds a two-item array and sets the `prev` of the second item to NULL. It also creates a string item, frees its `valuestring`, and sets that pointer to NULL." {
+                add { cJSON *array = … originalPrev; } after { cJSON *item = cJSON_CreateString("item"); }
+                add { add_item_to_array(array, item1); … corruptedString->valuestring = NULL; } before { cJSON_InitHooks(NULL); }
+            }
+            step "It expects false for an insert of NULL at index 0. It also expects false for an insert of `item` at index 1. The second result comes from the NULL `prev` of `item`, so it does not show that the array corruption is detected." {
+                add { TEST_ASSERT_FALSE(cJSON_InsertItemInArray(array, 0, NULL)); TEST_ASSERT_FALSE(cJSON_InsertItemInArray(array, 1, item)); } before { TEST_ASSERT_FALSE(cJSON_InsertItemInArray(NULL, 0, item)); }
+            }
+            step "It expects NULL from `cJSON_SetValuestring` for a NULL object and for the string item with no `valuestring`." {
+                add { TEST_ASSERT_NULL(cJSON_SetValuestring(NULL, "test")); TEST_ASSERT_NULL(cJSON_SetValuestring(corruptedString, "test")); } before { cJSON_Minify(NULL); }
+            }
+            step "At the end, the test restores the saved `prev` and deletes the corrupted string item and the array." {
+                add { item2->prev = originalPrev; … cJSON_Delete(array); } before { cJSON_Delete(item); }
+            }
+        }
+    }
+}

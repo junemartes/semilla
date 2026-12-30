@@ -1,0 +1,53 @@
+step "List each Go version as its own entry in `matrix.include`, so that only the `1.x` job runs gofmt and vet. The message gives the reason: gofmt versions can disagree on the correct format. Before, the `1.x` and `master` jobs shared one script with gofmt, vet, and the tests. The `1.6.x` job keeps its script, which only runs the tests." {
+    step "Remove the top-level version list and the shared script. The jobs now come only from `matrix.include`." {
+        file ".travis.yml" changed {
+            delete "go:\n  - 1.x\n  - master\n"
+            delete "script:\n  - diff -u <(echo -n) <(gofmt -d -s .)\n  - go tool vet .\n  - go test -v -race ./...\n"
+        }
+    }
+    step "The `1.x` job checks the format with `gofmt -d`, without the old `-s` flag. The message drops `-s` because its simplified code may not compile on older Go versions. `go vet -v ./...` replaces `go tool vet .`. `go install` runs before it, because the message reports that vet missed problems without that step." {
+        file ".travis.yml" changed {
+            insert "    - go: 1.x\n      script:\n        - diff -u <(echo -n) <(gofmt -d .)\n        - go install -v ./...\n        - go vet -v ./...\n        - go test -v -race ./...\n" after "    - go: 1.6.x\n      script: go test -v -race ./...\n"
+        }
+    }
+    step "The `master` job now only runs the tests with the race detector. A format or vet difference in the development version of Go no longer fails this job. `allow_failures` still lists `master`." {
+        file ".travis.yml" changed {
+            insert "    - go: master\n      script: go test -v -race ./...\n" after "    - go: 1.6.x\n      script: go test -v -race ./...\n"
+        }
+    }
+    step "Remove the empty `install` override. Its comment says that it stopped the default `go get -t -v ./...` of Travis. All three jobs now run that default install action, and the message does not mention this effect." {
+        file ".travis.yml" changed {
+            delete "install:\n  - # Do nothing. This is needed to prevent default install action \"go get -t -v ./...\" from happening here (it is intended for this package to have no dependencies other than the standard library).\n"
+        }
+    }
+}
+
+step "Name the fields in the test literals of structs from the `teststructs` and `testprotos` packages. `go vet` reports literals of imported structs that have no field names. The values, the options, and the expected diffs of the tests stay the same." {
+    file "cmp/compare_test.go" {
+        step "In `methodTests`, the literals of `StructA` to `StructF` and `StructNo` set their only field `X` by name. This step covers the literals that stand outside a wrapper struct." {
+            in fn methodTests {
+                rewrite { ts.$type{$value:literal} } => { ts.$type{X: $value} }
+            }
+        }
+        step "The wrapper literals `StructA1` to `StructF1` and `StructA2` to `StructF2` name both fields. The first field takes the name of the embedded type, and the second is `X`. The embedded literal also names its own `X`. The suffix `1` embeds the type as a value, and the suffix `2` embeds a pointer." {
+            in fn methodTests {
+                rewrite { ts.$outer{ts.$type{$inner}, $value} } => { ts.$outer{$type: ts.$type{X: $inner}, X: $value} }
+                rewrite { ts.$outer{&ts.$type{$inner}, $value} } => { ts.$outer{$type: &ts.$type{X: $inner}, X: $value} }
+            }
+        }
+        step "In the four project tests, each `pb.Stringer` literal sets its only field `X` by name." {
+            rewrite { pb.Stringer{$text} } => { pb.Stringer{X: $text} }
+        }
+    }
+}
+
+step "Change the test field `Dirt.mu` from `sync.Mutex` to the new type `FakeMutex`. The helper `createDirt` in `project3Tests` returns `Dirt` by value. `go vet` reports such a copy when the struct holds a `sync.Mutex`." {
+    file "cmp/internal/teststructs/project3.go" {
+        step "`FakeMutex` embeds the interface `sync.Locker` and has an unexported field `x`. It has the methods `Lock` and `Unlock`, so the `ignoreLocker` option of the test still ignores `mu`. It gives no locking: the embedded interface is nil in these tests, and a call to `Lock` would panic." {
+            add struct FakeMutex before { type Dirt struct { … } }
+        }
+        step "`Dirt.mu` takes the new type. No code in the package locks it." {
+            in struct Dirt { replace { sync.Mutex } => { FakeMutex } }
+        }
+    }
+}

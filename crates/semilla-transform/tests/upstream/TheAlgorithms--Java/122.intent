@@ -1,0 +1,5 @@
+step "Add a standalone interpolation search example over a fixed, sorted array of 15 distinct integers. The program always searches for 18 and prints that it found it at index 4. The file is `interpolationSearch.java`, but its class is `Test`. `Conversions/DecimalToHexaDecimal.java` also declares a class `Test`." {
+    step "`interpolationSearch(x)` returns the index of each array element except 47, and -1 when `x` is absent. Integer division runs before the multiplication, so with this array the probe is always `lo`. The search is therefore linear. Searching for 47, the last element, throws `ArithmeticException` because `lo` reaches `hi` and the divisor is zero." {
+        add file "Searches/interpolationSearch.java"
+    }
+}

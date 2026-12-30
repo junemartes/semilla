@@ -1,0 +1,7 @@
+step "`resolve_server` now initializes `hostaddr` to NULL on a fresh connect, to silence MSVC warnings C4701 and C4703. Only a `CURL_DISABLE_PROXY` build with `conn->bits.proxy` set and no Unix socket left it unassigned. That path now stores NULL in `conn->dns_entry`, not an indeterminate pointer. However, `url.c` sets `bits.proxy` to true only in code that such a build omits." {
+    file "lib/url.c" {
+        in fn resolve_server {
+            replace { struct Curl_dns_entry *hostaddr; } => { struct Curl_dns_entry *hostaddr = NULL; }
+        }
+    }
+}

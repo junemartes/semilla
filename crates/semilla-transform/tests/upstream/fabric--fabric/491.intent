@@ -1,0 +1,93 @@
+step "Host strings can now hold IPv6 addresses. `parse_host_string` splits the string by hand instead of matching it with one regex. A string without a host, such as `:22`, now gives host `None` instead of raising `AttributeError`." {
+    step "`ipv6_regex` replaces the public names `host_pattern` and `host_regex`. It accepts hex digits and colons, with optional brackets and an optional numeric port. Each bracket is optional on its own." {
+        file "fabric/network.py" {
+            remove const host_pattern
+            replace { host_regex = re.compile(host_pattern) } => { ipv6_regex = re.compile('^\[?(?P<host>[0-9A-Fa-f:]+)\]?(:(?P<port>\d+))?$') }
+        }
+    }
+    step "The last `@` still ends the user name. With two or more colons the rest goes to `ipv6_regex`, so a port needs brackets: `::1:1222` is all address. Text that the regex rejects, such as `fe80::1%eth0` or `::ffff:1.2.3.4`, raises `AttributeError`. `host:abc` now gives port `abc`, where the old regex gave no port." {
+        file "fabric/network.py" { replace fn parse_host_string }
+    }
+}
+
+step "`denormalize` now parses with `parse_host_string`. It puts brackets around an IPv6 host only when it keeps a port other than 22. So `user@[::1]:22` loses both the port and the brackets." {
+    file "fabric/network.py" {
+        in fn denormalize {
+            replace { r = host_regex.match(host_string).groupdict() } => { r = parse_host_string(host_string) }
+            replace { return user + r['host'] + port } => {
+                host = r['host']
+                host = '[%s]' % host if port and host.count(':') > 1 else host
+                return user + host + port
+            }
+        }
+    }
+}
+
+step "`denormalize` imports `env` from `fabric.state` instead of the implicit relative module `state`." {
+    file "fabric/network.py" {
+        in fn denormalize { replace { from state import env } => { from fabric.state import env } }
+    }
+}
+
+step "`join_host_strings` puts brackets around a host with two or more colons when a port is given. Without a port it returns `user@host` with no brackets. The new docstring line does not name this port condition." {
+    step "The function now returns from each branch, so the `port_string` variable and the shared `return` go away. With a port, a host with two or more colons gets the `user@[host]:port` template." {
+        file "fabric/network.py" {
+            in fn join_host_strings {
+                remove { port_string = '' }
+                replace { if port: port_string = ":%s" % port } => {
+                    if port:
+                        # Square brackets are necessary for IPv6 host/port separation
+                        template = "%s@[%s]:%s" if host.count(':') > 1 else "%s@%s:%s"
+                        return template % (user, host, port)
+                    else:
+                        return "%s@%s" % (user, host)
+                }
+                remove { return "%s@%s%s" % (user, host, port_string) }
+            }
+        }
+    }
+    step "The docstring says that an IPv6 `host` gets square brackets." {
+        file "fabric/network.py" { doc fn join_host_strings }
+    }
+}
+
+step "`rsync_project` now builds `[user@host]:remote_dir` for IPv6, with the brackets around the user and the host. It tests `env.host` for two or more colons, not the `host` that it puts into the command. Other hosts give the same command as before." {
+    file "fabric/contrib/project.py" {
+        in fn rsync_project {
+            wrap { cmd = "rsync %s %s %s@%s:%s" % (options, local_dir, user, host, remote_dir) } => {
+                if env.host.count(':') > 1:
+                    # Square brackets are mandatory for IPv6 rsync address,
+                    # even if port number is not specified
+                    cmd = "rsync %s %s [%s@%s]:%s" % (options, local_dir, user, host, remote_dir)
+                else:
+                    …
+            }
+        }
+    }
+}
+
+step "New tests in `tests/test_network.py` cover the IPv6 forms." {
+    step "`test_normalization_for_ipv6` checks user, host and port from `normalize` for six inputs. They are full, short and `::1` addresses, a bracketed port, and a user with and without a port." {
+        file "tests/test_network.py" { in class TestNetwork { add fn test_normalization_for_ipv6 } }
+    }
+    step "`test_ipv6_host_strings_join` checks that `join_host_strings` adds brackets for an IPv6 host with a port. It adds none for IPv6 without a port or for IPv4 with a port." {
+        file "tests/test_network.py" { in class TestNetwork { add fn test_ipv6_host_strings_join } }
+    }
+    step "The denormalization test gets one case. It expects `2001:DB8::1` and the same address with the current user and `[…]:22` to denormalize equally." {
+        file "tests/test_network.py" {
+            add { ("IPv6 address", '2001:DB8::1', username + '@[2001:DB8::1]:22') }
+        }
+    }
+}
+
+step "The usage docs describe the IPv6 forms. They say that brackets are needed only to separate a port, and that some shells need them escaped." {
+    file "docs/usage/execution.rst" changed {
+        insert "IPv6 address notation is also supported, for example ``::1``, ``[::1]:1222``,\n``user@2001:db8::1`` or ``user@[2001:db8::1]:1222``. Square brackets\nare necessary only to separate the address from the port number. If no\nport number is used, the brackets are optional. Also if host string is\nspecified via command-line argument, it may be necessary to escape\nbrackets in some shells.\n\n" before ".. note::\n    The user/hostname split"
+    }
+}
+
+step "The changelog announces IPv6 host string support as feature 491, also 385." {
+    file "docs/changelog.rst" changed {
+        insert "* :feature:`491` (also :feature:`385`) IPv6 host string support\n" before "* :bug:`702`"
+    }
+}

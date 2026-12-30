@@ -1,0 +1,66 @@
+step "Write the seven warnings of the introduction with the Doxygen command `\\warning`. The old marker `!!! WARNING` is not a Doxygen command, so Doxygen had no warning to format. The text of each warning starts on the line of the command now, and its words stay the same. The lists of macro names below the warnings keep their indent of four spaces." {
+    step "Change `src/HEADER.md`, the main page of the Doxygen output." {
+        file "src/HEADER.md" changed {
+            replace "!!! WARNING\n    Every" => "\\warning Every"
+            replace "!!! WARNING\n    The following flags will" => "\\warning The following flags will"
+            replace "!!! WARNING\n    The following flags if" => "\\warning The following flags if"
+            replace "!!! WARNING\n    The following constants" => "\\warning The following constants"
+            replace "!!! WARNING\n    The following dependencies will" => "\\warning The following dependencies will"
+            replace "!!! WARNING\n    The following dependencies if defined need to be defined for both" => "\\warning The following dependencies if defined need to be defined for both"
+            replace "!!! WARNING\n    The following dependencies if defined need to be defined only" => "\\warning The following dependencies if defined need to be defined only"
+        }
+    }
+    step "Make the same seven edits in the first comment of the packed `nuklear.h`, which holds a copy of `src/HEADER.md`." {
+        file "nuklear.h" { text "!!! WARNING\n" => "\\warning " }
+    }
+}
+
+step "Remove the literal `!!!` before `\\warning` in the comments of the window functions. Put the text of each warning on the line of the command. `src/nuklear.h` and the packed `nuklear.h` get the same edits. Only comments change." {
+    step "Seven functions had the code example directly below the warning: `nk_window_get_bounds`, `nk_window_get_position`, `nk_window_get_size`, `nk_window_get_width`, `nk_window_get_height`, `nk_window_has_focus`, and `nk_window_is_hovered`. An empty comment line now separates the warning from the example. The sentence also gets a period." {
+        file "nuklear.h", "src/nuklear.h" {
+            text "!!! \\warning\nOnly call this function between calls `nk_begin_xxx` and `nk_end`\n```c" => "\\warning Only call this function between calls `nk_begin_xxx` and `nk_end`.\n *\n * ```c"
+        }
+    }
+    step "Six functions already had the empty line: the four `nk_window_get_content_region` functions, `nk_window_get_scroll`, and `nk_window_set_scroll`. Their warning gets no period." {
+        file "nuklear.h", "src/nuklear.h" {
+            text "!!! \\warning\nOnly call this function between calls `nk_begin_xxx` and `nk_end`\n\n```c" => "\\warning Only call this function between calls `nk_begin_xxx` and `nk_end`\n *\n * ```c"
+        }
+    }
+    step "`nk_window_get_panel` has two warnings. An empty comment line now follows each of them. Only the second warning, about the lifetime of the panel pointer, gets a period." {
+        file "nuklear.h", "src/nuklear.h" {
+            text "!!! \\warning\nOnly call this function between calls `nk_begin_xxx` and `nk_end`\n!!! \\warning\nDo not keep the returned panel pointer around, it is only valid until `nk_end`\n```c" => "\\warning Only call this function between calls `nk_begin_xxx` and `nk_end`\n *\n * \\warning Do not keep the returned panel pointer around, it is only valid until `nk_end`.\n *\n * ```c"
+        }
+    }
+    step "`nk_window_get_canvas` also has two warnings. They stay on adjacent lines, with no empty line between them and no new period." {
+        file "nuklear.h", "src/nuklear.h" {
+            text "!!! \\warning\nOnly call this function between calls `nk_begin_xxx` and `nk_end`\n!!! \\warning\nDo not keep the returned command" => "\\warning Only call this function between calls `nk_begin_xxx` and `nk_end`\n * \\warning Do not keep the returned command"
+        }
+    }
+}
+
+step "Remove the literal `!!!` before `\\warning` in the comments of `nk_layout_set_min_row_height`, two tree macros, and six property functions. The first line of each warning moves up to the line of the command. The next lines of the same warning keep their old indent. Only comments change." {
+    file "nuklear.h", "src/nuklear.h" {
+        text "!!! \\warning\nThe passed height" => "\\warning The passed height"
+        text "!!! \\warning\nTo keep track of the runtime tree" => "\\warning To keep track of the runtime tree"
+        text "!!! \\warning\nTo generate a unique property ID" => "\\warning To generate a unique property ID"
+    }
+}
+
+step "Replace the two markers in the API comments that had no Doxygen command, `!!! Warning` and `!!! Note`. Doxygen can now format both texts as a warning and a note." {
+    step "The alignment rule for the memory block of `nk_init_fixed` becomes a `\\warning`. Its first word gets a capital letter." {
+        file "nuklear.h", "src/nuklear.h" {
+            text "!!! Warning\nmake sure" => "\\warning Make sure"
+        }
+    }
+    step "The remark about the automatic height of the tree header becomes a `\\note`. Its second line loses the extra indent." {
+        file "nuklear.h", "src/nuklear.h" {
+            text "!!! Note\nThe tree header does not require and layouting function and instead\n *     calculates" => "\\note The tree header does not require and layouting function and instead\n * calculates"
+        }
+    }
+}
+
+step "Put the text of three existing `\\note` commands on the line of the command. They state the `NK_INPUT_MAX` limit of `nk_input_char`, `nk_input_glyph`, and `nk_input_unicode`. The words and the limit stay the same." {
+    file "nuklear.h", "src/nuklear.h" {
+        text "\\note\nStores up to" => "\\note Stores up to"
+    }
+}

@@ -60,7 +60,7 @@ class Review:
 
 
 def rows(folder, git_dir, repos):
-    for line in (folder / "list.tsv").read_text().splitlines():
+    for line in [line for table in sorted(folder.glob("list*.tsv")) for line in table.read_text().splitlines()]:
         if line.startswith("#") or not line:
             continue
         key, repo, old, new, name, *_ = line.split("\t")

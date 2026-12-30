@@ -1,0 +1,7 @@
+step "`TestMain` now passes the result of `m.Run()` to `os.Exit`. Before, it discarded that result, so a Go toolchain older than 1.15 exited with status 0 when tests failed. Go 1.15 and later already exit with that result when `TestMain` returns. The repository's `.travis.yml` selects Go 1.15." {
+    file "quick_test.go" {
+        in fn TestMain {
+            replace { m.Run() } => { os.Exit(m.Run()) }
+        }
+    }
+}

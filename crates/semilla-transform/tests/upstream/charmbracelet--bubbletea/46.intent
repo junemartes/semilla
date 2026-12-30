@@ -1,0 +1,9 @@
+step "The new public function `Sequentially` returns one command that runs the given commands one after another, in argument order. The first non-nil message ends the run and is the result, so a non-empty `Batch` also stops the later commands. The result is nil when each command returns nil or the list is empty. A nil `Cmd` is not skipped, so the returned command panics when it reaches one." {
+    file "commands.go" {
+        add fn Sequentially
+    }
+}
+
+step "The new test `TestSequentially` checks the message of the returned command in three cases. Two commands that each return nil give nil. An error or a string from the second of three commands comes back as the result. The test does not check that the third command stays unrun." {
+    add file "commands_test.go"
+}

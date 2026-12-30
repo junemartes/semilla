@@ -1,0 +1,65 @@
+step "`urlEncode` and `urlDecode` now return an empty string for an empty view, before any libcurl call. libcurl reads a length of 0 as a request to call `strlen()`, which ignored the end of the view. Before, `urlEncode` of an empty part of `abc` returned `abc`." {
+    step "`urlEncode` also returns an empty string for a view longer than `INT_MAX` bytes. Before, the cast of the length to `int` could change the length." {
+        file "cpr/curlholder.cpp" {
+            add { #include <cstddef> } after { #include <cassert> }
+            add { #include <limits> } after { #include <curl/easy.h> }
+            in fn urlEncode { add { if (s.empty() || …) { … } } after { assert(handle); } }
+        }
+    }
+    step "`urlDecode` has the same guard, so it also returns an empty string for a view longer than `INT_MAX` bytes." {
+        file "cpr/curlholder.cpp" {
+            in fn urlDecode { add { if (s.empty() || …) { … } } after { assert(handle); } }
+        }
+    }
+    step "New tests pass a zero-length part of a non-empty string and a default `std::string_view` to both functions. Each call must return an empty string." {
+        file "test/util_tests.cpp" {
+            add { #include <string_view> } after { #include <string> }
+            add { TEST(UtilUrlEncodeTests, EmptyViewTest) … } before { TEST(UtilIsTrueTests, TrueTest) … }
+            add { TEST(UtilUrlDecodeTests, EmptyViewTest) … } before { TEST(UtilIsTrueTests, TrueTest) … }
+        }
+    }
+    step "A new test passes a view of `INT_MAX + 1` bytes to both functions and expects empty strings. It builds only on Linux with 64-bit pointers. It skips when `mmap` cannot reserve the memory." {
+        step "The test file includes `<sys/mman.h>` under the same platform condition. It also includes `<cstdint>` for `INTPTR_MAX` and `<limits>` for `std::numeric_limits`." {
+            file "test/util_tests.cpp" {
+                add { #include <cstdint> } after { #include <chrono> }
+                add { #include <limits> } after { #include <iterator> }
+                add { #if defined(__linux__) && INTPTR_MAX > INT32_MAX
+                      #include <sys/mman.h>
+                      #endif } before { #include "cpr/cprtypes.h" }
+            }
+        }
+        file "test/util_tests.cpp" {
+            add { #if defined(__linux__) && INTPTR_MAX > INT32_MAX
+                  TEST(UtilUrlCodingTests, RejectInputLargerThanIntMax) …
+                  #endif } before { TEST(UtilIsTrueTests, TrueTest) … }
+        }
+    }
+}
+
+step "`urlDecode` now returns all decoded bytes, also null bytes and the bytes after them. Before, the result stopped at the first null byte, so `a%00b` gave `a`." {
+    step "`urlDecode` asks `curl_easy_unescape` for the decoded length and builds the result with that length. It returns an empty string when the output is null or the length stays negative. A `std::unique_ptr` now frees the libcurl buffer." {
+        file "cpr/curlholder.cpp" {
+            add { #include <memory> } before { #include <string_view> }
+            in fn urlDecode {
+                replace {
+                    char* output = curl_easy_unescape(handle, $data, $length, nullptr);
+                    if (output) {
+                        util::SecureString result = output;
+                        curl_free(output);
+                        return result;
+                    }
+                } => {
+                    int output_length = -1;
+                    const std::unique_ptr<char, decltype(&curl_free)> output{curl_easy_unescape(handle, $data, $length, &output_length), &curl_free};
+                    if (output && output_length >= 0) {
+                        // Use the length, since the decoded string can contain null bytes.
+                        return util::SecureString(output.get(), static_cast<size_t>(output_length));
+                    }
+                }
+            }
+        }
+    }
+    step "A new test decodes `a%00b` and expects the three bytes `a`, null, `b`." {
+        file "test/util_tests.cpp" { add { TEST(UtilUrlDecodeTests, NullByteTest) … } before { TEST(UtilIsTrueTests, TrueTest) … } unlike fn TEST: "a new test case for null bytes; the older decoder tests stay" }
+    }
+}

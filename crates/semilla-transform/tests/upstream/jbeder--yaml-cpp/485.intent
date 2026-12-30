@@ -1,0 +1,115 @@
+step "Add the `EscapeAsJson` value for the output character set. The emitter now accepts it wherever it accepts `EscapeNonAscii`. It does not force double quotes, so a string can still be plain, single-quoted, or literal. This change adds no null option. The existing `LowerNull` already writes `null`." {
+    file "include/yaml-cpp/emittermanip.h" {
+        // It goes before the string manipulators, so the numeric values of all later `EMITTER_MANIP` enumerators shift by one.
+        add { EscapeAsJson }
+    }
+    file "src/emitterstate.cpp" {
+        in fn SetOutputCharset { replace { case EscapeNonAscii: $..body } => { case EscapeNonAscii: case EscapeAsJson: $..body } }
+    }
+}
+
+step "Replace the `escapeNonAscii` flag of the double-quoted writer with a three-way escaping style: `None`, `NonAscii`, or `JSON`. The output for the two old character sets does not change because of this replacement." {
+    step "The new function `GetStringEscapingStyle` maps the output character set to the style. `EmitNonAscii` and each other value give `None`." {
+        file "src/emitterutils.h" { add struct StringEscaping }
+        // The new function goes below the banner comment of the `Write` overloads.
+        file "src/emitter.cpp" { add fn GetStringEscapingStyle before { Emitter& Emitter::Write(const std::string& str) { … } } }
+    }
+    step "A string passes the style to the double-quoted writer. Only `NonAscii` still affects the choice of the string format, so `JSON` chooses the format as `EmitNonAscii` does." {
+        file "src/emitter.cpp" {
+            in fn Write {
+                replace { const bool escapeNonAscii = m_pState->GetOutputCharset() == EscapeNonAscii; } => { StringEscaping::value stringEscaping = GetStringEscapingStyle(m_pState->GetOutputCharset()); }
+                replace { Utils::ComputeStringFormat($a, $b, $c, escapeNonAscii) } => { Utils::ComputeStringFormat($a, $b, $c, stringEscaping == StringEscaping::NonAscii) }
+                replace { Utils::WriteDoubleQuotedString(m_stream, str, escapeNonAscii) } => { Utils::WriteDoubleQuotedString(m_stream, str, stringEscaping) }
+            }
+        }
+    }
+    step "The double-quoted writer takes the style and gives it to each escape sequence. It escapes all code points above `0x7E` only for `NonAscii`." {
+        file "src/emitterutils.h" {
+            replace { bool WriteDoubleQuotedString(…, bool escapeNonAscii); } => { bool WriteDoubleQuotedString(…, StringEscaping::value stringEscaping); }
+        }
+        file "src/emitterutils.cpp" {
+            in fn WriteDoubleQuotedString {
+                replace { bool escapeNonAscii } => { StringEscaping::value stringEscaping }
+                rewrite { WriteDoubleQuoteEscapeSequence(out, codePoint) } => { WriteDoubleQuoteEscapeSequence(out, codePoint, stringEscaping) }
+                replace { escapeNonAscii && $c } => { stringEscaping == StringEscaping::NonAscii && $c }
+            }
+        }
+    }
+    step "Binary data passes `None`, as it passed `false` before. Thus `EscapeAsJson` has no effect on the base64 text." {
+        file "src/emitterutils.cpp" {
+            in fn WriteBinary { replace { false } => { StringEscaping::None } }
+        }
+    }
+    step "A single `char` now also gets the style of the output character set. Before, its escape did not depend on that setting." {
+        file "src/emitter.cpp" {
+            in fn Write {
+                replace { Utils::WriteChar(m_stream, ch) } => { Utils::WriteChar(m_stream, ch, GetStringEscapingStyle(m_pState->GetOutputCharset())) }
+            }
+        }
+        file "src/emitterutils.h" {
+            replace { bool WriteChar(ostream_wrapper& out, char ch); } => { bool WriteChar(ostream_wrapper& out, char ch, StringEscaping::value stringEscapingStyle); }
+        }
+        file "src/emitterutils.cpp" {
+            in fn WriteChar {
+                add { StringEscaping::value stringEscapingStyle }
+                replace { WriteDoubleQuoteEscapeSequence(out, ch) } => { WriteDoubleQuoteEscapeSequence(out, ch, stringEscapingStyle) }
+            }
+        }
+    }
+}
+
+step "With the `JSON` style, an escape sequence uses only the `\\u` form, because JSON has no `\\x` or `\\U` escapes. A letter given as a single `char` is still written without quotes." {
+    step "A code point below `0xFF` gives `\\u` with four digits instead of `\\x` with two. Where `char` is signed, a `char` of `0x80` or more is negative here. With `JSON`, byte `0x80` then gives the wrong escape `\\uff80`." {
+        file "src/emitterutils.cpp" {
+            in fn WriteDoubleQuoteEscapeSequence {
+                add { StringEscaping::value stringEscapingStyle }
+                replace { codePoint < 0xFF } => { codePoint < 0xFF && stringEscapingStyle != StringEscaping::JSON }
+            }
+        }
+    }
+    step "A code point of `0xFFFF` or more is split into two `\\u` escapes for a UTF-16 surrogate pair. The high half is wrong, because it uses `|` where an addition is necessary: U+24B62 gives `d7d2`, not `d852`. No current caller sends such a code point with `JSON`, so strings keep these characters as raw UTF-8." {
+        file "src/emitterutils.cpp" {
+            add fn EncodeUTF16SurrogatePair
+            in fn WriteDoubleQuoteEscapeSequence {
+                replace { else { out << "U"; digits = 8; } } => {
+                    else if (stringEscapingStyle != StringEscaping::JSON) {
+                        out << "U";
+                        digits = 8;
+                    } else {
+                        auto surrogatePair = EncodeUTF16SurrogatePair(codePoint);
+                        WriteDoubleQuoteEscapeSequence(out, surrogatePair.first, stringEscapingStyle);
+                        WriteDoubleQuoteEscapeSequence(out, surrogatePair.second, stringEscapingStyle);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Use the two-character escapes for form feed and carriage return in all character sets, not only for JSON. This changes the output of existing users." {
+    step "In a double-quoted string, form feed is now `\\f` instead of `\\x0c`." {
+        file "src/emitterutils.cpp" {
+            in fn WriteDoubleQuotedString { add { case '\f': out << "\\f"; break; } }
+        }
+    }
+    step "A single `char` carriage return or form feed is now `\"\\r\"` or `\"\\f\"` instead of a `\\x` escape." {
+        file "src/emitterutils.cpp" {
+            in fn WriteChar {
+                wrap { if (ch == '\\') … } => { if (ch == '\r') { out << R"("\r")"; } else if (ch == '\f') { out << R"("\f")"; } else … }
+            }
+        }
+    }
+}
+
+step "Test the new escapes. No test sets `EscapeNonAscii` on a `char`, and no test reaches the surrogate pair code." {
+    step "`EscapedJsonString` sets `DoubleQuoted` and `EscapeAsJson`. It expects short or `\\u` escapes for quote, backslash, and bytes `0x01` to `0x1F`. It expects `$` and the non-ASCII characters, also U+24B62, unescaped." {
+        file "test/integration/emitter_test.cpp" { add { TEST_F(EmitterTest, EscapedJsonString) { … } } after { TEST_F(EmitterTest, DoubleQuotedUnicode) { … } } }
+    }
+    step "`EscapedCharacters` emits the chars `0x00`, `0x0C`, and `0x0D` with the default character set. It expects `\\x00`, `\\f`, and `\\r`." {
+        file "test/integration/emitter_test.cpp" { add { TEST_F(EmitterTest, EscapedCharacters) { … } } after { TEST_F(EmitterTest, DoubleQuotedUnicode) { … } } unlike fn TEST_F: "a new test of single chars with the default character set" }
+    }
+    step "`CharactersEscapedAsJson` emits the same chars with `EscapeAsJson`. It expects `\\u0000`, `\\f`, and `\\r`." {
+        file "test/integration/emitter_test.cpp" { add { TEST_F(EmitterTest, CharactersEscapedAsJson) { … } } before { TEST_F(EmitterTest, DoubleQuotedString) { … } } unlike fn TEST_F: "a new test of single chars with `EscapeAsJson`" }
+    }
+}

@@ -1,0 +1,103 @@
+step "Deprecate the `withResolved()` overloads that do not take `failOnDuplicates`. The new annotations and Javadoc do not change which overload runs." {
+    step "In `CollectionDeserializer`, the Javadoc tells subclasses to use and override the overload with `failOnDuplicates`. When the instance is a subclass, the six-argument method still calls the deprecated one." {
+        file "src/main/java/tools/jackson/databind/deser/jdk/CollectionDeserializer.java" {
+            in class CollectionDeserializer {
+                text "construct contextual instance.\n" => "construct contextual instance.\n\n@deprecated Since 3.4 use (and override) overload that also takes {@code failOnDuplicates}\n"
+                replace { @SuppressWarnings("unchecked") protected CollectionDeserializer withResolved(ValueDeserializer<?> dd, ValueDeserializer<?> vd, TypeDeserializer vtd, NullValueProvider nuller, Boolean unwrapSingle) { $..b } } => { @Deprecated @SuppressWarnings("unchecked") protected CollectionDeserializer withResolved(ValueDeserializer<?> dd, ValueDeserializer<?> vd, TypeDeserializer vtd, NullValueProvider nuller, Boolean unwrapSingle) { $..b } }
+            }
+        }
+    }
+    step "`EnumSetDeserializer` gets the same deprecation on its three-argument overload, which had no Javadoc before." {
+        file "src/main/java/tools/jackson/databind/deser/jdk/EnumSetDeserializer.java" {
+            add { /**
+                   * @deprecated Since 3.4 use (and override) overload that also takes {@code failOnDuplicates}
+                   */
+                  @Deprecated } before { protected EnumSetDeserializer withResolved(ValueDeserializer<?> deser, NullValueProvider nuller, Boolean unwrapSingle) { … } }
+        }
+    }
+    step "`ArrayBlockingQueueDeserializer` marks its override as deprecated. It adds no override with `failOnDuplicates`, so contextualization still reaches this method." {
+        file "src/main/java/tools/jackson/databind/deser/jdk/ArrayBlockingQueueDeserializer.java" {
+            text "construct contextual instance.\n" => "construct contextual instance.\n\n@deprecated Since 3.4 use (and override) overload that also takes {@code failOnDuplicates}\n"
+            in fn withResolved { add { @Deprecated } before { @Override } }
+        }
+    }
+}
+
+step "`CollectionReferringAccumulator` no longer tracks array indexes. With Object Ids, a duplicate `Set` element still fails, but the message no longer says `at array index N`. One case keeps it: a single `null`, wrapped as one element, still reports index 0." {
+    file "src/main/java/tools/jackson/databind/deser/jdk/CollectionDeserializer.java" {
+        step "`_addToResult` loses its `index` parameter and always passes -1 to `_duplicateSetElement`. This also applies to elements that go straight to the result, whose index was in the message before." {
+            in class CollectionReferringAccumulator {
+                in fn _addToResult {
+                    remove { int index }
+                    replace {
+                        // The message reports the source index, even if the path of the
+                        // current input token is where the object id is resolved.
+                        throw _duplicateSetElement(_duplicateCheckParser, _result, index);
+                    } => {
+                        // Index not known: value may have been waiting for an unresolved reference
+                        throw _duplicateSetElement(_duplicateCheckParser, _result, -1);
+                    }
+                }
+                rewrite { _addToResult($a, -1) } => { _addToResult($a) }
+                replace { _addToResult(pending, (_pendingIndexes == null) ? -1 : _pendingIndexes.get(i)); } => { _addToResult(pending); }
+            }
+        }
+        step "The `_pendingIndexes` list, which ran parallel to `_pending`, is removed. A new comment says that a non-null `_duplicateCheckParser` turns on duplicate failure and gives the error location." {
+            in class CollectionReferringAccumulator {
+                remove field _pendingIndexes
+                remove { _pendingIndexes = (duplicateCheckParser == null) ? null : new ArrayList<>(); }
+                remove { if (_pendingIndexes != null) { _pendingIndexes.clear(); } }
+                add comment "// If not null, fail on duplicates; also used for location in exception" before { private final JsonParser _duplicateCheckParser; }
+            }
+        }
+        step "The private indexed `add` becomes the only, public `add(Object)`. It still queues the value in `_pending` when earlier entries wait, and otherwise adds it to the result." {
+            in class CollectionReferringAccumulator {
+                remove { public void add(Object value) { add(value, -1); } }
+                replace { private void add(Object value, int index) { $..b } } => { public void add(Object value) { $..b } }
+                replace { _addToResult(value, index); } => { _addToResult(value); }
+                replace { _addPending(value, index); } => { _pending.add(value); } unlike { _pending . add ( value ) }: "the body of `_addPending` without its index bookkeeping, written at its former call"
+                remove fn _addPending
+            }
+        }
+        step "The private indexed `handleUnresolvedReference` becomes the only, public one. It appends the placeholder directly to `_pending`, because `_addPending` is gone." {
+            in class CollectionReferringAccumulator {
+                remove { public Referring handleUnresolvedReference(UnresolvedForwardReference reference) { return handleUnresolvedReference(reference, -1); } }
+                replace { private Referring handleUnresolvedReference(UnresolvedForwardReference reference, int index) { $..b } } => { public Referring handleUnresolvedReference(UnresolvedForwardReference reference) { $..b } }
+                replace { _addPending(id, index); } => { _pending.add(id); }
+            }
+        }
+        step "Both Object Id read paths stop passing an index to the accumulator. For an element that goes straight to the result, their catch blocks still put the index in the reference path. This needs exception wrapping to be on." {
+            in class CollectionDeserializer {
+                in fn _deserializeWithObjectId {
+                    replace { referringAccumulator.add(value, index); } => { referringAccumulator.add(value); }
+                    replace { referringAccumulator.handleUnresolvedReference(reference, index) } => { referringAccumulator.handleUnresolvedReference(reference) }
+                }
+                in fn _wrapSingleWithObjectId {
+                    replace { referringAccumulator.add(value, 0); } => { referringAccumulator.add(value); }
+                    replace { referringAccumulator.handleUnresolvedReference(reference, 0) } => { referringAccumulator.handleUnresolvedReference(reference) }
+                }
+            }
+        }
+    }
+    file "src/test/java/tools/jackson/databind/deser/jdk/SetDuplicateElements6177Test.java" {
+        step "`_assertDuplicateMessage` now accepts a negative index, and then expects a message without `at array index`." {
+            in fn _assertDuplicateMessage {
+                replace { "Duplicate element for Set at array index " + index } => { "Duplicate element for Set" + ((index < 0) ? "" : " at array index " + index) }
+            }
+        }
+        step "Tests for duplicates that involve a forward reference now expect no index in the message. These assertions do not check the reference path." {
+            in fn duplicateForwardReference { replace { 1 } => { -1 } }
+            in fn duplicateBufferedBehindForwardReference { replace { 2 } => { -1 } }
+            in fn singleValueWithObjectIdDuplicatesExistingElement { replace { _assertDuplicateMessage(reader, json, 0) } => { _assertDuplicateMessage(reader, json, -1) } }
+        }
+        step "The new `_assertDuplicateWithObjectId` expects no index in the message, but checks the index in the last path reference. The direct single-value case and the `items` case now use it." {
+            add fn _assertDuplicateWithObjectId
+            in fn singleValueWithObjectIdDuplicatesExistingElement { replace { _assertDuplicate(reader, $j, 0) } => { _assertDuplicateWithObjectId(reader, $j, 0) } }
+            in fn propertyOverrideEnables { replace { _assertDuplicate(reader, """
+                {"items":[{"id":1},1]}
+                """, 1) } => { _assertDuplicateWithObjectId(reader, """
+                {"items":[{"id":1},1]}
+                """, 1) } }
+        }
+    }
+}

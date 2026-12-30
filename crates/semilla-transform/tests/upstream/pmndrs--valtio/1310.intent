@@ -1,0 +1,65 @@
+step "The delivery wrapper of `notifyUpdate` now calls `runBatch` with `throwErrors` false, instead of repeating the batch steps. The behavior stays the same: an error of `notifyUpdate` still reaches the caller, after any delivery that this call starts.Subscriber errors are still thrown in a microtask." {
+    file "src/vanilla.ts" {
+        in const withDelivery {
+            replace {
+                {
+                    ++batchState.depth
+                    try {
+                        $call
+                    } finally {
+                        --batchState.depth
+                        // also when a block throws, so that a later write doesn't deliver these
+                        reportErrors(deliverIfOutermost())
+                    }
+                }
+            } => { runBatch(() => $call, false) }
+        }
+    }
+}
+
+step "In `install`, the two subscription checks now compare booleans without negating both sides. Each still replaces a subscription only when the need differs from what exists." {
+    file "src/react.ts" {
+        in const install {
+            step "The new `needsPresence` is true when there are presence entries. It now decides both whether to replace the presence subscription and whether to subscribe again." {
+                add { const needsPresence = need.presence.length > 0 }
+                replace { !proxySubscriptions.presence.length !== !proxySubscriptions.unsubscribePresence } => { needsPresence !== !!proxySubscriptions.unsubscribePresence }
+                replace { proxySubscriptions.presence.length ? $a : undefined } => { needsPresence ? $a : undefined }
+            }
+            step "The check for the whole-object subscription now compares `need.whole` with whether that subscription exists." {
+                replace { !need.whole !== !proxySubscriptions.unsubscribeWhole } => { need.whole !== !!proxySubscriptions.unsubscribeWhole }
+            }
+        }
+    }
+}
+
+step "Seven comments in `src/react.ts` now state the behavior or its reason more exactly. No code changes with them." {
+    file "src/react.ts" {
+        step "The `ownValue` comment now says that reading the descriptor tells a getter apart without running it. The `isStale` comment now says why two snapshots are compared: a snapshot can wrap the getter." {
+            comment "Live state is read through descriptors" => "// Read through the descriptor, so that a getter is told apart and doesn't run."
+            comment "A redefined getter is a new function" => "// A snapshot can wrap the getter, so compare it with another snapshot's."
+        }
+        step "The `install` comment now names the case: a nested object with no reads under it at the commit. The `checkPending` comment now says that an installed entry's subscription reports the change after any batch." {
+            comment "A node that a commit only passes on" => "// A nested object with no reads under it at the commit is used whole. A\n// microtask can't tell, since a render or a later read can read under it."
+            comment "An installed entry's subscription covers" => "// An installed entry's subscription reports its change, after any batch."
+        }
+        step "The `takeSnapshot` comments now say that a repeated render reuses the object. An object left by a discarded render differs from the committed one, so React commits it. A change also gets a new object for the same snapshot." {
+            comment "React can repeat or discard a render" => "// A repeated render reuses the object. One left by a discarded render differs\n// from the committed one, so React sees a change and commits it."
+            comment "A change gets a new one" => "// A change gets a new object for the same snapshot too, so React commits."
+        }
+        step "The `useSnapshot` effect comment now says that Suspense hides a component without running this cleanup. A write can therefore still render the component." {
+            comment "Kept while Suspense hides it" => "// Suspense hides a component without this cleanup, so a write can render it."
+        }
+    }
+}
+
+step "New tests cover a write that lands after a transition rendered the state and before the commit subscribes to it. Each expects the current state in the commit, not the outdated one. The pull request says that no earlier test failed without the call to `checkPending`." {
+    file "tests/react/subscriptions.test.tsx" {
+        step "A table test mounts a reader and a writer in one transition. It writes `count` or the unread `item.done`, and expects exactly one commit, with the new value." {
+            add { type State = … }
+            add { it.each<…>(…)(…) }
+        }
+        step "A second test makes a mounted reader read `count` for the first time in a transition, while a new writer sets it to 1. It expects the commits `'none'` and then 1." {
+            add { it('should commit the current value when it changes after a transition read its key for the first time', …) }
+        }
+    }
+}

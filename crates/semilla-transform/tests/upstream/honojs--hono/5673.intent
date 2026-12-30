@@ -1,0 +1,26 @@
+step "JWT `verify` now accepts only the unpadded base64url form that re-encoding the decoded signature gives. Any other signature text throws `JwtTokenInvalid`. Before, correct `=` padding or changed unused bits in the last character still verified. `verifyWithJwks` calls `verify`, so it rejects these tokens too." {
+    file "src/utils/jwt/jwt.ts" {
+        in const verify {
+            step "The check moves after the decode step. It now compares the re-encoded bytes with the third token part, instead of testing a character pattern. A signature with whitespace, `+` or `/` still fails with `JwtTokenInvalid`." {
+                move { if (!/^[A-Za-z0-9_-]*={0,2}$/.test(tokenParts[2])) { … } } to after { try { … } catch { … } } {
+                    replace { !/^[A-Za-z0-9_-]*={0,2}$/.test(tokenParts[2]) } => { encodeSignaturePart(signature.buffer) !== tokenParts[2] }
+                }
+            }
+            step "The comment now gives the goal of the check: one token string for each signature." {
+                comment "the decoder ignores whitespace" => "// accept only the canonical encoding to keep one token string per signature"
+            }
+        }
+    }
+}
+
+step "A new test covers HS256 and HS512. It first verifies a signed token. It then expects `JwtTokenInvalid` after adding `=` or `==`, or after flipping the lowest bit of the last character. For each algorithm, one of the two padded forms has a wrong length, so the old code already rejected it." {
+    file "src/utils/jwt/jwt.test.ts" {
+        add { it.each([AlgorithmTypes.HS256, AlgorithmTypes.HS512])(…) }
+    }
+}
+
+step "The `verifyWithJwks` tests that build a signature by hand now remove all `=` characters from it. `verify` now rejects a padded signature, so the tests that expect success need this change." {
+    file "src/utils/jwt/jwt.test.ts" {
+        rewrite { const signature = encodeBase64Url(signatureBuffer) } => { const signature = encodeBase64Url(signatureBuffer).replace(/=/g, '') }
+    }
+}

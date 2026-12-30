@@ -1,0 +1,41 @@
+step "`eq` now takes a column or a raw value as its right argument. An `AbstractColumn` instance becomes a column reference in the SQL. Each other value stays a bound parameter, as before." {
+    file "orm/src/builders/requestBuilders/where/static.ts" {
+        in const eq {
+            step "The second parameter is now `right` instead of `value`. Its type also accepts a column of a second type, `TRight`. The first type parameter is now `TLeft`." {
+                rename T => TLeft
+                add { TRight extends AbstractColumn<ColumnType<any>, boolean, boolean> } after { T extends AbstractColumn<ColumnType<any>, boolean, boolean> }
+                replace { value: ExtractCodeType<T> } => { right: TRight | ExtractCodeType<TLeft> }
+            }
+            step "An `instanceof AbstractColumn` test chooses `Var` for a column and `Const` for each other input." {
+                replace { new Const(value) } => { right instanceof AbstractColumn ? new Var(right) : new Const(right) }
+            }
+        }
+    }
+}
+
+step "`onEq` is now marked as deprecated in favor of `eq`. It keeps its column-only signature and now returns `eq(left, right)`. The SQL for two columns stays the same." {
+    file "orm/src/builders/requestBuilders/where/static.ts" {
+        move { export const onEq = …; } to after { export const eq = …; } {
+            replace { new EqWhere(new Var<T>(left), new Var<T1>(right)) } => { eq(left, right) }
+            doc const onEq
+        }
+    }
+}
+
+step "A new test calls `eq` with the raw value 1 and with the column `age`. It expects the SQL `(test.\"id\"=$1 and test.\"id\"=test.\"age\")` and the single bound value 1. The file also imports `onEq`, but no test calls it." {
+    add file "orm/src/builders/requestBuilders/where/static.spec.ts"
+}
+
+step "The test command no longer limits `uvu` to the `tests` folder. This lets `uvu` find the new spec file beside the source under `src`." {
+    file "orm/package.json" changed "uvu -r esbuild-register tests" => "uvu -r esbuild-register"
+}
+
+step "The lint rule for extraneous dependencies now also lets `*.test.ts` and `*.spec.ts` files import development dependencies, such as `uvu`." {
+    file "orm/.eslintrc" changed "[\"webpack.config.ts\"]" => "[\"webpack.config.ts\", \"**/*.test.ts\", \"**/*.spec.ts\"]"
+}
+
+step "`tsconfig.json` now ends with a newline. No compiler setting changes." {
+    file "orm/tsconfig.json" changed {
+        insert "\n" at end
+    }
+}

@@ -1,0 +1,191 @@
+step "Each test job with `coverage: true` now uploads its lcov report as a workflow artifact instead of sending it to Codecov. The upload still runs after a passed or a failed test script, and not after a cancelled run." {
+    step "`resolve-inputs` has a new output `npmScript`: the script name with each `:` replaced by `-`. Artifact names cannot contain `:`, and test scripts such as `test-node:unit` contain it." {
+        file ".github/workflows/npm-script.yml" changed {
+            insert "      npmScript: ${{ steps.sanitize-npm-script.outputs.value }}\n" before "      os: ${{ steps.split-os.outputs.splitted }}\n"
+            insert "      # Artifact names cannot contain `:` (colon) which every test script uses.
+      # Replace `:` with `-` (dash) in artifact names
+      - id: sanitize-npm-script
+        env:
+          NPM_SCRIPT: ${{ inputs.npm-script }}
+        run: printf \"value=%s\\n\" \"${NPM_SCRIPT//:/-}\" >> \"$GITHUB_OUTPUT\"\n" before "      - id: split-os\n"
+        }
+    }
+    step "The step uploads `coverage/lcov.info` for one day, under a name with the script, the OS, and the Node version. `continue-on-error` is gone, so a failed upload now fails the test job. The last line, `overwrite:true`, has no space after the colon, so the workflow file is not valid YAML. GitHub cannot load this file, and the jobs of `mocha.yml` and `format.yml` that call it cannot start." {
+        file ".github/workflows/npm-script.yml" changed {
+            replace "      # https://github.com/marketplace/actions/codecov
+      # https://app.codecov.io/gh/mochajs/mocha
+      - id: upload-coverage
+        name: Upload coverage reports
+" => "      - name: Upload coverage report
+"
+            replace "        continue-on-error: true
+        uses: codecov/codecov-action@v7
+" => "        uses: actions/upload-artifact@v7
+"
+            replace "          fail_ci_if_error: true
+          use_oidc: true
+" => "          name: coverage-${{ needs.resolve-inputs.outputs.npmScript }}-${{ matrix.os }}-node-${{ matrix.node_version }}
+          path: coverage/lcov.info
+          retention-days: 1
+          overwrite:true
+"
+        }
+    }
+}
+
+step "CI no longer tracks Codecov upload failures. Before, a failed upload created the issue `Codecov upload failed`. When the issue existed, the step added a comment and reopened the issue if it was closed." {
+    file ".github/workflows/npm-script.yml" changed {
+        delete "      - name: Track Codecov failures
+        if: ${{ !cancelled() && inputs.coverage && (steps.npm-script.conclusion == 'success' || steps.npm-script.conclusion == 'failure') && steps.upload-coverage.outcome == 'failure' }}
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const issueTitle = 'Codecov upload failed';
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const issueBody = [
+              'Codecov failed to upload coverage reports for this repository.',
+              '',
+              `- Workflow run: ${runUrl}`,
+              `- Commit: ${context.sha}`,
+              `- Ref: ${context.ref}`,
+              '',
+              'This issue is automatically updated when the upload fails again in CI.',
+            ].join('\\n');
+
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner,
+              repo,
+              state: 'all',
+              per_page: 100,
+            });
+
+            const existingIssue = issues.find(issue => issue.title === issueTitle && !issue.pull_request);
+
+            if (existingIssue) {
+              if (existingIssue.state === 'closed') {
+                await github.rest.issues.update({
+                  owner,
+                  repo,
+                  issue_number: existingIssue.number,
+                  state: 'open',
+                });
+              }
+
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: existingIssue.number,
+                body: `Codecov upload failed again.\\n\\n${issueBody}`,
+              });
+
+              return;
+            }
+
+            await github.rest.issues.create({
+              owner,
+              repo,
+              title: issueTitle,
+              body: issueBody,
+              labels: ['status: in triage', 'area: repository tooling'],
+            });
+"
+    }
+}
+
+step "The workflows drop the write permissions that only Codecov needed. The job token no longer gets `id-token: write` for the OIDC login or `issues: write` for the failure issue." {
+    step "The reusable workflow `npm-script.yml` and its caller `format.yml` now ask only for `contents: read`." {
+        file ".github/workflows/npm-script.yml" changed {
+            delete "  id-token: write\n  issues: write\n"
+        }
+        file ".github/workflows/format.yml" changed {
+            delete "  id-token: write # for Codecov OIDC (required by npm-script.yml)\n  issues: write\n"
+        }
+    }
+    step "In `mocha.yml`, the workflow default and the job `test-node-all` keep only `contents: read`. The job `test-browser` keeps its own `issues: write`." {
+        file ".github/workflows/mocha.yml" changed {
+            delete "  id-token: write # for Codecov OIDC\n  issues: write\n"
+            replace "      id-token: write # for Codecov OIDC\n      contents: read # for Codecov OIDC\n      issues: write\n" => "      contents: read\n"
+        }
+    }
+}
+
+step "The new script `scripts/merge-coverage.js` merges all lcov reports below an input directory into one lcov file. It adds the hits of the same line, branch, or function across the reports." {
+    step "The script takes `<input-dir> <output-file>` and prints the covered share of branches, functions, and lines. It exits with code 1 and writes no file when an argument is missing, no `.info` file exists, or no report has data. One empty report among others gives only a warning. The script checks no coverage threshold." {
+        add file "scripts/merge-coverage.js"
+    }
+    step "`findReports` searches the input directory recursively for files that end in `.info` and returns their sorted paths." {
+        file "scripts/merge-coverage.js" { add fn findReports }
+    }
+    step "`parseReport` reads one report into a map by source path, with `\\` changed to `/` so that Windows and Linux paths match. The key of a function is its start line plus its position among the functions on that line, not its name. Hit counts pair with functions by their order in the record. A record with more `FNDA` than `FN` lines throws an error and stops the script." {
+        file "scripts/merge-coverage.js" { add fn parseReport }
+    }
+    step "`mergeInto` adds the hits of one parsed report to the merged map. A file, line, branch, or function that only one report has is kept. A merged function keeps the name from the first report." {
+        file "scripts/merge-coverage.js" { add fn mergeInto }
+    }
+    step "`formatReport` writes the merged data as lcov, with sorted files, functions, lines, and branches. It computes the found and hit totals of each file again. A branch that no job reached gets `0` instead of `-`." {
+        file "scripts/merge-coverage.js" { add fn formatReport }
+    }
+    step "`summarize` counts the covered and the total branches, functions, and lines over all files, for the printed percentages." {
+        file "scripts/merge-coverage.js" { add fn summarize }
+    }
+}
+
+step "New unit tests run the merge script as a child process on temporary report directories. One test merges a Linux and a Windows report of `lib/a.js` whose function names differ (`foo`, `foo$2`). It expects one file record with the summed hits and the name `foo`. Two tests expect exit code 1, an error message, and no output file: one with no report, one with only an empty report." {
+    add file "test/node-unit/merge-coverage.spec.cjs"
+}
+
+step "The new job `coverage` in `mocha.yml` merges the reports of the `test-node-all` jobs into one artifact named `coverage`. It also runs when some of these jobs fail, but not when `test-node-all` is skipped or the run is cancelled. The printed totals go to the run summary. No step compares the coverage with an earlier run, so a drop does not fail CI." {
+    file ".github/workflows/mocha.yml" changed {
+        insert "  coverage:
+    name: Merge coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    if: ${{ !cancelled() && needs.test-node-all.result != 'skipped' }}
+    needs: test-node-all
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: \"26\"
+      - uses: actions/download-artifact@v8
+        with:
+          path: coverage-reports
+          pattern: coverage-*
+      - name: Merge coverage reports
+        shell: bash
+        run: |
+          echo '```text' >> \"$GITHUB_STEP_SUMMARY\"
+          node scripts/merge-coverage.js coverage-reports coverage/lcov.info | tee -a \"$GITHUB_STEP_SUMMARY\"
+          echo '```' >> \"$GITHUB_STEP_SUMMARY\"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage/lcov.info
+          overwrite: true
+
+" before "  test-browser:\n"
+    }
+}
+
+step "The contributing guide, `AGENTS.md`, and the README no longer mention Codecov. The first two describe the merged coverage report instead." {
+    step "The contributing guide no longer says that a drop in coverage is a failed check. It says that the combined report is the `coverage` artifact of the workflow run. The Codecov entry leaves the list of external services." {
+        file ".github/CONTRIBUTING.md" changed {
+            replace "a coverage check is sent to [Codecov](https://app.codecov.io/gh/mochajs/mocha). You'll need to [add the Codecov GitHub app](https://app.codecov.io/login) to upload these results from your fork. This is recommended but not necessary to open a PR.\n     **A drop in code coverage % is considered a failed check**." => "the coverage each test job produces is combined into a single report, downloadable from the workflow run as the `coverage` artifact."
+            delete "- **[Codecov](https://app.codecov.io/gh/mochajs/mocha)**: Code coverage tracking. PRs must not decrease coverage. Contributors should add the Codecov GitHub app to upload coverage from forks.\n\n"
+        }
+    }
+    step "`AGENTS.md` now says that `npm-script.yml` can upload a coverage report and that the `coverage` job combines the reports." {
+        file "AGENTS.md" changed "coverage upload via Codecov" => "coverage report upload, combined by the `coverage` job in `mocha.yml`"
+    }
+    step "The README loses the Codecov coverage badge." {
+        file "README.md" changed {
+            delete "<a href=\"https://codecov.io/gh/mochajs/mocha\"><img src=\"https://codecov.io/gh/mochajs/mocha/branch/main/graph/badge.svg\" alt=\"Codecov Coverage Status\"></a>\n"
+        }
+    }
+}

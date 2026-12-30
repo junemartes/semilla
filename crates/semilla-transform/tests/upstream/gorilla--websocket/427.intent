@@ -1,0 +1,89 @@
+step "A message that fails now returns the write buffer to the pool. Before, a failed frame write kept the buffer on the connection." {
+    step "`fatal` becomes `endMessage`, which ends a message after success or failure." {
+        file "conn.go" { rename fn fatal => endMessage }
+    }
+    step "The old test `w.err != nil` was inverted, so a first error was not recorded. Now `endMessage` records the first error and clears `c.writer`. A later call changes nothing and returns its argument." {
+        file "conn.go" {
+            in fn fatal {
+                move { w.err = err } to after { if w.err != nil { … } }
+                replace { w.c.writer = nil } => { return err }
+                add { c := w.c } after { if w.err != nil { … } }
+            }
+        }
+    }
+    step "The code that returns the buffer moves from the final-frame path into `endMessage`. With a `writePool`, every end of a message now puts `writeBuf` into the pool." {
+        file "conn.go" {
+            move { c.writer = nil; if c.writePool != nil { … } } to after { w.err = err }
+        }
+    }
+    step "After a successful final frame, `flushFrame` calls `endMessage(errWriteClosed)`. `Close` no longer sets this error itself." {
+        file "conn.go" {
+            in fn flushFrame { in stmt { if final { … } } { add { w.endMessage(errWriteClosed) } before { return nil } } }
+            in fn Close { remove { w.err = errWriteClosed } }
+        }
+    }
+    step "An invalid control frame or a failed `c.write` now ends the message through `endMessage`. Later calls to `Write` or `Close` on this `messageWriter` return that error." {
+        file "conn.go" { in fn flushFrame {
+            replace { return w.fatal(errInvalidControlFrame) } => { return w.endMessage(errInvalidControlFrame) }
+            replace { return w.fatal(err) } => { return w.endMessage(err) }
+        } }
+    }
+    step "The internal error for `extra` data in client mode now also ends the message. Before, it only set the connection write error." {
+        file "conn.go" { in fn flushFrame {
+            replace { return c.writeFatal($e) } => { return w.endMessage(c.writeFatal($e)) }
+        } }
+    }
+}
+
+step "`prepWrite` becomes `beginMessage`, which also initializes a `messageWriter` that the caller supplies. `NextWriter` and `WriteMessage` then set up the writer in one shared place." {
+    step "`beginMessage` sets `c`, `frameType` and `pos` after the message type and write error checks pass." {
+        file "conn.go" {
+            rename fn prepWrite => beginMessage
+            in fn prepWrite {
+                add { mw *messageWriter }
+                add { mw.c = c; mw.frameType = messageType; mw.pos = maxFrameHeaderSize }
+            }
+            doc fn prepWrite
+        }
+    }
+    step "`NextWriter` declares a `messageWriter`, passes its address to `beginMessage` and stores that address in `c.writer`." {
+        file "conn.go" { in fn NextWriter {
+            add { var mw messageWriter } before { if err := c.prepWrite(messageType); … { … } }
+            replace { c.prepWrite(messageType) } => { c.beginMessage(&mw, messageType) }
+            remove { mw := &messageWriter{…} }
+            replace { c.writer = mw } => { c.writer = &mw }
+        } }
+    }
+    step "The `WriteMessage` fast path declares its `messageWriter` before the call and no longer builds it with a literal." {
+        file "conn.go" { in fn WriteMessage {
+            add { var mw messageWriter } before { if err := c.prepWrite(messageType); … { … } }
+            replace { c.prepWrite(messageType) } => { c.beginMessage(&mw, messageType) }
+            remove { mw := messageWriter{…} }
+        } }
+    }
+}
+
+step "The tests now cover buffer pooling for fragmented messages and for write errors." {
+    step "`TestWriteBufferPool` uses a longer message and a write buffer size one byte smaller, so `io.WriteString` sends the message in fragments. `rc` is now created before `wc`." {
+        file "conn_test.go" { in fn TestWriteBufferPool {
+            move { const message = "Hello World!" } to before { var buf bytes.Buffer } {
+                replace { "Hello World!" } => { "Now is the time for all good people to come to the aid of the party." }
+            }
+            move { rc := newTestConn(…) } to before { wc := newConn(…) }
+            replace { newConn($a, $b, $c, 1024, $..r) } => { newConn($a, $b, $c, len(message)-1, $..r) }
+            add comment "// Specify writeBufferSize smaller than message size to ensure that pooling\n// works with fragmented messages." before { wc := newConn(…) }
+        } }
+    }
+    step "A new comment says that `TestWriteBufferPoolSync` checks `*sync.Pool` as a buffer pool." {
+        file "conn_test.go" { doc fn TestWriteBufferPoolSync }
+    }
+    step "`errorWriter` is a new writer that fails every write." {
+        file "conn_test.go" {
+            add struct errorWriter before { func TestCloseFrameBeforeFinalMessageFrame … }
+            add fn Write before { func TestCloseFrameBeforeFinalMessageFrame … }
+        }
+    }
+    step "`TestWriteBufferPoolError` makes a write fail in `Close` after `NextWriter`, then in `WriteMessage`. Both times it expects an error and the same buffer back in the pool." {
+        file "conn_test.go" { add fn TestWriteBufferPoolError before { func TestCloseFrameBeforeFinalMessageFrame … } }
+    }
+}

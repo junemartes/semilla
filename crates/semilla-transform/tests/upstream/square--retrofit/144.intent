@@ -1,0 +1,79 @@
+step "A MIME type is now a plain String, and the public class MimeType is gone. This breaks the source of callers that create or implement typed values." {
+    step "The interface and the base class now take and return the full type name as a String. A null type still throws NullPointerException in the base class." {
+        file "retrofit/src/main/java/retrofit/io/TypedBytes.java" {
+            in interface TypedBytes { replace { MimeType mimeType(); } => { String mimeType(); } }
+        }
+        file "retrofit/src/main/java/retrofit/io/AbstractTypedBytes.java" {
+            replace { private final MimeType mimeType; } => { private final String mimeType; }
+            replace { public AbstractTypedBytes(MimeType mimeType) } => { public AbstractTypedBytes(String mimeType) }
+            replace { public MimeType mimeType() } => { public String mimeType() }
+        }
+    }
+    step "The public constructors of TypedByteArray and TypedFile now take a String. The unchanged TypedFile.moveTo compares types with `!=`, so it now compares String references. Equal literals match, but equal strings built at run time can throw \"Type mismatch.\"" {
+        file "retrofit/src/main/java/retrofit/io/TypedByteArray.java" {
+            replace { MimeType mimeType } => { String mimeType }
+        }
+        file "retrofit/src/main/java/retrofit/io/TypedFile.java" {
+            replace { MimeType mimeType } => { String mimeType }
+        }
+    }
+    step "MimeType held a type name and a file extension. No replacement keeps the extension." {
+        remove file "retrofit/src/main/java/retrofit/io/MimeType.java"
+    }
+    step "StringTypedBytes passes the same type name as before, \"text/plain; charset=UTF-8\", without the \"txt\" extension." {
+        file "retrofit/src/main/java/retrofit/io/StringTypedBytes.java" {
+            replace { new MimeType("text/plain; charset=UTF-8", "txt") } => { "text/plain; charset=UTF-8" }
+        }
+    }
+    step "The profiler data, the Apache request entity, the multipart body and TypedFile.toString use the String from mimeType() directly." {
+        file "retrofit/src/main/java/retrofit/http/RestAdapter.java", "retrofit/src/main/java/retrofit/http/client/ApacheClient.java" {
+            rewrite { $body.mimeType().mimeName() } => { $body.mimeType() }
+        }
+        file "retrofit/src/main/java/retrofit/io/TypedFile.java" {
+            in fn toString { replace { mimeType().mimeName() } => { mimeType() } }
+        }
+    }
+    step "The tests now pass the Strings \"image/gif\" and \"image/png\" as the MIME type." {
+        file "retrofit/src/test/java/retrofit/io/TypedByteArrayTest.java" {
+            replace { private static final MimeType GIF = new MimeType("image/gif", "gif"); } => { private static final String GIF = "image/gif"; }
+        }
+        file "retrofit/src/test/java/retrofit/io/TypedFileTest.java" {
+            replace { private static final MimeType PNG = new MimeType("image/png", "png"); } => { private static final String PNG = "image/png"; }
+        }
+    }
+}
+
+step "JSON bodies from GsonConverter now declare the type \"application/json; charset=UTF-8\". Before, the type was \"application/json\" with no charset. The package-visible constant JSON is gone." {
+    file "retrofit/src/main/java/retrofit/http/GsonConverter.java" {
+        step "JsonTypedBytes.mimeType() now returns the type as a String literal with the charset." {
+            in fn mimeType {
+                replace { public MimeType mimeType() } => { public String mimeType() }
+                replace { return JSON; } => { return "application/json; charset=UTF-8"; }
+            }
+        }
+        step "The constant and the MimeType import have no more use." {
+            remove field JSON
+            remove { import retrofit.io.MimeType; }
+        }
+    }
+}
+
+step "Multipart parts from ApacheClient no longer have a file name. Before, it was the part name, plus a dot and the extension if the type had one." {
+    file "retrofit/src/main/java/retrofit/http/client/ApacheClient.java" {
+        in class TypedBytesBody {
+            step "getFilename() now returns null. The message says that only FileBodyPart uses it. However, Apache HttpMime's FormBodyPart also reads it to write `filename=`, so servers can stop seeing uploads as files." {
+                replace { return name; } => { return null; }
+            }
+            step "The class no longer builds or stores the name. The constructor parameter baseName stays, but nothing reads it." {
+                remove field name
+                remove { String name = baseName; … this.name = name; }
+            }
+        }
+    }
+}
+
+step "TypedFileTest moves the JUnit import next to the java.io imports. This does not change behavior." {
+    file "retrofit/src/test/java/retrofit/io/TypedFileTest.java" {
+        move { import org.junit.Test; } to after { import java.io.IOException; }
+    }
+}

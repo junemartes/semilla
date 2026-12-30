@@ -1,0 +1,31 @@
+step "A chart slot now asserts that its range is above zero, so an equal minimum and maximum fails the assert. With the default NK_ASSERT and no NDEBUG, flat data now stops the program. The assert adds no fallback, so a build with an empty NK_ASSERT keeps the zero range." {
+    file "src/nuklear_chart.c", "nuklear.h" {
+        step "The first slot asserts after it computes its range. nk_chart_begin_colored returns before this assert when nk_widget returns false." {
+            in fn nk_chart_begin_colored {
+                rewrite { slot->range = slot->max - slot->min; } => { slot->range = slot->max - slot->min; NK_ASSERT(slot->range > 0); }
+            }
+        }
+        step "Each added slot makes the same check." {
+            in fn nk_chart_add_slot_colored {
+                rewrite { slot->range = slot->max - slot->min; } => { slot->range = slot->max - slot->min; NK_ASSERT(slot->range > 0); }
+            }
+        }
+    }
+}
+
+step "A line chart push now divides by the range that the slot stores. Before, it computed the same maximum minus minimum again in a local variable." {
+    file "src/nuklear_chart.c", "nuklear.h" {
+        in fn nk_chart_push_line {
+            rewrite { float range; } => { }
+            rewrite { range = g->slots[slot].max - g->slots[slot].min; } => { }
+            rewrite { ratio = $a / range; } => { ratio = $a / g->slots[slot].range; }
+        }
+    }
+}
+
+step "nk_plot and nk_plot_function now return early for a negative count, as they already did for zero. Before, a negative count still read one value and started a chart with equal minimum and maximum. A positive count with all values equal, such as a count of 1, now fails the new assert when the chart starts." {
+    file "src/nuklear_chart.c", "nuklear.h" {
+        in fn nk_plot { rewrite { !count } => { count <= 0 } }
+        in fn nk_plot_function { rewrite { !count } => { count <= 0 } }
+    }
+}

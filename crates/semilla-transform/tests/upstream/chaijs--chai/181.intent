@@ -1,0 +1,17 @@
+step "Indent the example code in three doc comments with five spaces after `*`, as in the nearby examples. The pull request title says that this fixes the highlight of the example code. Only comments change, so assertions behave as before. The bundled `chai.js` does not change and keeps the old indentation." {
+    file "lib/chai/core/assertions.js" {
+        step "The two `.undefined` examples had six spaces and lose one." {
+            text "      expect(undefined).to.be.undefined;" => "     expect(undefined).to.be.undefined;"
+            text "      expect(null).to.not.be.undefined;" => "     expect(null).to.not.be.undefined;"
+        }
+        step "The `respondTo` example for the `itself` flag had four spaces and gets one more." {
+            text "\n    *    Klass.baz" => "\n    *     Klass.baz"
+            text "\n    *    expect(Klass)" => "\n    *     expect(Klass)"
+        }
+        step "The `.itself` example had four spaces on all its lines and gets one more." {
+            text "\n    *    function Foo()" => "\n    *     function Foo()"
+            text "\n    *    Foo." => "\n    *     Foo."
+            text "\n    *    expect(Foo)" => "\n    *     expect(Foo)"
+        }
+    }
+}

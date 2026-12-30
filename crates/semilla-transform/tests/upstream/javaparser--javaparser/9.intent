@@ -1,0 +1,41 @@
+step "`DumpVisitor` now prints an `if` branch that is not a block on its own line, one level deeper, except an `if` after `else`. Before, such a branch stayed on the line of its condition or `else`." {
+    file "src/main/java/japa/parser/ast/visitor/DumpVisitor.java" {
+        step "A block then-branch still starts after `) ` on the condition line. Any other then-branch starts on a new, indented line, also an empty statement." {
+            replace { printer.print(") "); n.getThenStmt().accept(this, arg); } => {
+                final boolean thenBlock = n.getThenStmt() instanceof BlockStmt;
+                if (thenBlock) // block statement should start on the same line
+                    printer.print(") ");
+                else {
+                    printer.printLn(")");
+                    printer.indent();
+                }
+                n.getThenStmt().accept(this, arg);
+                if (!thenBlock)
+                    printer.unindent();
+            }
+        }
+        step "After a block then-branch, `else` stays on the line of the closing brace. After any other then-branch, `else` now starts a new line. A block or an `if` after `else` starts on the `else` line, so chains read `else if`. Any other else-branch goes on a new, indented line." {
+            replace { printer.print(" else "); } => {
+                if (thenBlock)
+                    printer.print(" ");
+                else
+                    printer.printLn();
+                final boolean elseIf = n.getElseStmt() instanceof IfStmt;
+                final boolean elseBlock = n.getElseStmt() instanceof BlockStmt;
+                if (elseIf || elseBlock) // put chained if and start of block statement on a same level
+                    printer.print("else ");
+                else {
+                    printer.printLn("else");
+                    printer.indent();
+                }
+            }
+            add { if (!(elseIf || elseBlock)) printer.unindent(); } after { n.getElseStmt().accept(this, arg); }
+        }
+    }
+}
+
+step "The round-trip fixture of `TestDumper` now expects the new layout. Its existing one-line `if`/`else` is split over four lines. A new `if`/`else if`/`else` chain with non-block branches checks that `else if` stays on one line." {
+    file "src/test/resources/japa/parser/ast/test/DumperTestClass.java" {
+        add { if (true) x = 1; else if (false) x = 3; else x = 2; } after { if (true) x = 1; else x = 3; }
+    }
+}

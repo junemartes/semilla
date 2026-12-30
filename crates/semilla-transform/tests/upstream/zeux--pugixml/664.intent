@@ -1,0 +1,22 @@
+step "`load_buffer_impl` now returns at once when `size` is 0, before it makes the private buffer. This avoids an allocation for an empty document. The status stays `status_ok` with `parse_fragment`, else `status_no_document_element`. An empty `load_buffer` or `load_string` can no longer fail with `status_out_of_memory`." {
+    step "The result now reports `encoding_auto`, not the detected or requested encoding. `offset_debug()` on the document node now returns -1, not 0, because no parse buffer is stored. With `own` set, the guard above frees `contents` on return, so the document no longer keeps it." {
+        file "src/pugixml.cpp" {
+            in fn load_buffer_impl {
+                add { if (size == 0) return make_parse_result((options & parse_fragment) ? status_ok : status_no_document_element); }
+            }
+        }
+    }
+}
+
+step "Add tests for empty inputs." {
+    step "`load_string` of an empty string must give `status_no_document_element`. With `parse_fragment` it must succeed. In both cases the document must have no child." {
+        file "tests/test_document.cpp" {
+            add { TEST(document_load_string_empty) { … } } before { TEST(document_load_file) { … } } unlike fn TEST: "a new test of empty strings; the compared test checks allocation failures in file loading"
+        }
+    }
+    step "`load_buffer_inplace_own` gets two allocated 1-byte blocks with size 0. It must succeed with `parse_fragment`, else give `status_no_document_element`. The test frees neither block, so the leak check of the test runner fails if the library never frees one." {
+        file "tests/test_document.cpp" {
+            add { TEST(document_load_buffer_inplace_own_empty) { … } } before { TEST(document_parse_result_bool) { … } }
+        }
+    }
+}

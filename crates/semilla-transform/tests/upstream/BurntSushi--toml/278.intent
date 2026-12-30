@@ -1,0 +1,42 @@
+step "`Decode` now returns parse failures as the exported `ParseError`, so callers can read their details. Before, the error type was a private string. The NULL byte check still returns a plain error." {
+    file "parse.go" {
+        step "The private `parseError` becomes the public `ParseError`. The panic recovery in `parse` catches that type and returns it as the error." {
+            rename parseError => ParseError
+        }
+        step "`ParseError` changes from a string to a struct with the fields `Message`, `Line`, and `LastKey`. Its new doc comment names invalid integers and duplicate keys as examples." {
+            replace { type parseError string } => {
+                // ParseError is used when a file can't be parsed: for example invalid integer
+                // literals, duplicate keys, etc.
+                type ParseError struct {
+                    Message string
+                    Line    int
+                    LastKey string
+                }
+            }
+        }
+        step "`panicf` now keeps the formatted text in `Message`, without the line and key prefix. `Line` gets the parser's approximate line number. `LastKey` gets the current key, with its table path." {
+            in fn panicf {
+                replace { fmt.Sprintf("Near line %d (last key parsed '%s'): %s",
+                    p.approxLine, p.current(), $m) } => { $m }
+                replace { parseError(msg) } => { ParseError{
+                    Message: msg,
+                    Line:    p.approxLine,
+                    LastKey: p.current(),
+                } }
+            }
+        }
+        step "`Error` now builds the text from the three fields. The text has the same format as before." {
+            in fn Error {
+                replace { return string(pe) } => { return fmt.Sprintf("Near line %d (last key parsed '%s'): %s",
+                    pe.Line, pe.LastKey, pe.Message) }
+            }
+        }
+    }
+}
+
+step "A new test decodes `c = 001` on line 3 and gets the `ParseError` with `errors.As`. It checks that `Line` is 3 and `LastKey` is `c`. It checks only that `Message` contains `Invalid integer \"001\"`, not the full text in `want`. `errors.As` needs Go 1.13, but `go.mod` declares Go 1.9 and `.travis.yml` tests Go 1.11." {
+    file "decode_test.go" {
+        add { "errors" }
+        add fn TestParseError
+    }
+}

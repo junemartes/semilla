@@ -1,0 +1,7 @@
+step "In the MSVC branch of `aligned_new`, pass the rounded `size` first and `align` second to `_aligned_malloc`. Before, the reversed order made the rounded `size` the alignment, which is invalid when it is not a power of two. When it was a power of two larger than `align`, the block held only `align` bytes." {
+    file "asio/include/asio/detail/memory.hpp" {
+        in fn aligned_new {
+            replace { _aligned_malloc(align, size) } => { _aligned_malloc(size, align) }
+        }
+    }
+}

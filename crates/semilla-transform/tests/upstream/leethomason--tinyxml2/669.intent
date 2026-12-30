@@ -1,0 +1,107 @@
+step "The parser now limits element nesting, so deep input no longer overflows the stack through parser recursion. It stops with a new error instead. The limit also rejects correct XML that is too deep. Trees that code builds through the DOM API get no depth check." {
+    step "`TINYXML2_MAX_ELEMENT_DEPTH` fixes the limit at 100 parser levels. The document itself counts as one level. The constant is outside namespace `tinyxml2`." {
+        file "tinyxml2.h" {
+            add { static const int TINYXML2_MAX_ELEMENT_DEPTH = 100; }
+        }
+    }
+    step "The new error `XML_ELEMENT_DEPTH_EXCEEDED` reports too deep nesting. It comes before `XML_ERROR_COUNT`, so the older error values stay the same. `ErrorIDToName` returns its name." {
+        file "tinyxml2.h" {
+            replace { XML_NO_TEXT_NODE, } => {
+                XML_NO_TEXT_NODE,
+                XML_ELEMENT_DEPTH_EXCEEDED,
+            }
+        }
+        file "tinyxml2.cpp" {
+            add { "XML_ELEMENT_DEPTH_EXCEEDED" }
+        }
+    }
+    step "`XMLDocument` counts the active parser levels in `_parsingDepth`. The count starts at 0, and `Clear()` sets it to 0 again." {
+        file "tinyxml2.h" {
+            replace { int _parseCurLineNum; } => {
+                int _parseCurLineNum;
+                int _parsingDepth;
+            }
+        }
+        file "tinyxml2.cpp" {
+            add { _parsingDepth(0) }
+            in fn XMLDocument::Clear { add { _parsingDepth = 0; } }
+        }
+    }
+    step "The private class `DepthTracker` calls `PushDepth` when it is made and `PopDepth` when it is destroyed. So each return path restores the count. `PushDepth` sets the new error with the current line number when the count reaches the limit. `PopDepth` asserts that the count is above 0." {
+        file "tinyxml2.h" {
+            add { class DepthTracker … void PopDepth(); } after { void SetError( XMLError error, int lineNum, const char* format, ... ); }
+            text "access to SetError, but" => "access to SetError and Push/PopDepth, but"
+        }
+        file "tinyxml2.cpp" {
+            add { void XMLDocument::PushDepth() … void XMLDocument::PopDepth() … } after { void XMLDocument::Parse() { … } }
+        }
+    }
+    step "`XMLNode::ParseDeep` now holds a `DepthTracker` and returns 0 at once when the document has an error. So an open element at nesting level 99 fails, and 98 levels still parse. The callers delete the unfinished elements and keep the depth error." {
+        file "tinyxml2.cpp" {
+            in fn XMLNode::ParseDeep {
+                add {
+                    XMLDocument::DepthTracker tracker(_document);
+                    if (_document->Error())
+                        return 0;
+                }
+            }
+        }
+    }
+}
+
+step "A new test loads three files from `resources` with `LoadFile`. For each file, it expects `XML_ELEMENT_DEPTH_EXCEEDED` as the error. No new test checks the exact limit." {
+    step "The new block in `main` compares `doc.ErrorID()` with the depth error after each load. The paths are relative, so the test reads `./resources` from the working directory." {
+        file "xmltest.cpp" {
+            in fn main {
+                add {
+                    {
+                        const char* TESTS[] = { … };
+                        for (…) { … }
+                    }
+                }
+            }
+        }
+    }
+    step "This input opens many nested `a` elements and then has malformed text." {
+        add file "resources/xmltest-5330.xml"
+    }
+    step "This input also starts with a long run of nested elements." {
+        add file "resources/xmltest-4636783552757760.xml"
+    }
+    step "This input opens many nested `b` elements, some with non-ASCII names." {
+        add file "resources/xmltest-5720541257269248.xml"
+    }
+}
+
+step "The checked-in Visual Studio projects move to Visual Studio 2017. The message gives a change of compiler as the reason." {
+    step "Both projects now declare tools version 15.0 instead of 14.0." {
+        files under "tinyxml2" ending ".vcxproj" changed "ToolsVersion=\"14.0\"" => "ToolsVersion=\"15.0\""
+    }
+    step "Both projects now target Windows SDK 10.0.16299.0 instead of 8.1." {
+        files under "tinyxml2" ending ".vcxproj" changed "<WindowsTargetPlatformVersion>8.1<" => "<WindowsTargetPlatformVersion>10.0.16299.0<"
+    }
+    step "All eight `-Lib` and `-Dll` configurations of the test project now use toolset v141 instead of v140." {
+        file "tinyxml2/test.vcxproj" changed {
+            replace "v140" => "v141" after "=='Debug-Lib|Win32'\" Label=\"Configuration\">\r\n    <ConfigurationType>Application</ConfigurationType>\r\n    <UseDebugLibraries>true</UseDebugLibraries>\r\n    <CharacterSet>Unicode</CharacterSet>\r\n    <PlatformToolset>"
+            replace "v140" => "v141" after "=='Debug-Lib|x64'\" Label=\"Configuration\">\r\n    <ConfigurationType>Application</ConfigurationType>\r\n    <UseDebugLibraries>true</UseDebugLibraries>\r\n    <CharacterSet>Unicode</CharacterSet>\r\n    <PlatformToolset>"
+            replace "v140" => "v141" after "=='Debug-Dll|Win32'\" Label=\"Configuration\">\r\n    <ConfigurationType>Application</ConfigurationType>\r\n    <UseDebugLibraries>true</UseDebugLibraries>\r\n    <CharacterSet>Unicode</CharacterSet>\r\n    <PlatformToolset>"
+            replace "v140" => "v141" after "=='Debug-Dll|x64'\" Label=\"Configuration\">\r\n    <ConfigurationType>Application</ConfigurationType>\r\n    <UseDebugLibraries>true</UseDebugLibraries>\r\n    <CharacterSet>Unicode</CharacterSet>\r\n    <PlatformToolset>"
+            replace "v140" => "v141" after "=='Release-Lib|Win32'\" Label=\"Configuration\">\r\n    <ConfigurationType>Application</ConfigurationType>\r\n    <UseDebugLibraries>false</UseDebugLibraries>\r\n    <WholeProgramOptimization>true</WholeProgramOptimization>\r\n    <CharacterSet>Unicode</CharacterSet>\r\n    <PlatformToolset>"
+            replace "v140" => "v141" after "=='Release-Lib|x64'\" Label=\"Configuration\">\r\n    <ConfigurationType>Application</ConfigurationType>\r\n    <UseDebugLibraries>false</UseDebugLibraries>\r\n    <WholeProgramOptimization>true</WholeProgramOptimization>\r\n    <CharacterSet>Unicode</CharacterSet>\r\n    <PlatformToolset>"
+            replace "v140" => "v141" after "=='Release-Dll|Win32'\" Label=\"Configuration\">\r\n    <ConfigurationType>Application</ConfigurationType>\r\n    <UseDebugLibraries>false</UseDebugLibraries>\r\n    <WholeProgramOptimization>true</WholeProgramOptimization>\r\n    <CharacterSet>Unicode</CharacterSet>\r\n    <PlatformToolset>"
+            replace "v140" => "v141" after "=='Release-Dll|x64'\" Label=\"Configuration\">\r\n    <ConfigurationType>Application</ConfigurationType>\r\n    <UseDebugLibraries>false</UseDebugLibraries>\r\n    <WholeProgramOptimization>true</WholeProgramOptimization>\r\n    <CharacterSet>Unicode</CharacterSet>\r\n    <PlatformToolset>"
+        }
+    }
+    step "The static and dynamic library builds in `tinyxml2.vcxproj` also move from v140 to v141, for both Win32 and x64." {
+        file "tinyxml2/tinyxml2.vcxproj" changed {
+            replace "v140" => "v141" after "=='Debug-Lib|Win32'\" Label=\"Configuration\">\r\n    <ConfigurationType>StaticLibrary</ConfigurationType>\r\n    <UseDebugLibraries>true</UseDebugLibraries>\r\n    <CharacterSet>Unicode</CharacterSet>\r\n    <PlatformToolset>"
+            replace "v140" => "v141" after "=='Debug-Dll|Win32'\" Label=\"Configuration\">\r\n    <ConfigurationType>DynamicLibrary</ConfigurationType>\r\n    <UseDebugLibraries>true</UseDebugLibraries>\r\n    <CharacterSet>Unicode</CharacterSet>\r\n    <PlatformToolset>"
+            replace "v140" => "v141" after "=='Debug-Lib|x64'\" Label=\"Configuration\">\r\n    <ConfigurationType>StaticLibrary</ConfigurationType>\r\n    <UseDebugLibraries>true</UseDebugLibraries>\r\n    <CharacterSet>Unicode</CharacterSet>\r\n    <PlatformToolset>"
+            replace "v140" => "v141" after "=='Debug-Dll|x64'\" Label=\"Configuration\">\r\n    <ConfigurationType>DynamicLibrary</ConfigurationType>\r\n    <UseDebugLibraries>true</UseDebugLibraries>\r\n    <CharacterSet>Unicode</CharacterSet>\r\n    <PlatformToolset>"
+            replace "v140" => "v141" after "=='Release-Lib|Win32'\" Label=\"Configuration\">\r\n    <ConfigurationType>StaticLibrary</ConfigurationType>\r\n    <UseDebugLibraries>false</UseDebugLibraries>\r\n    <WholeProgramOptimization>true</WholeProgramOptimization>\r\n    <CharacterSet>Unicode</CharacterSet>\r\n    <PlatformToolset>"
+            replace "v140" => "v141" after "=='Release-Dll|Win32'\" Label=\"Configuration\">\r\n    <ConfigurationType>DynamicLibrary</ConfigurationType>\r\n    <UseDebugLibraries>false</UseDebugLibraries>\r\n    <WholeProgramOptimization>true</WholeProgramOptimization>\r\n    <CharacterSet>Unicode</CharacterSet>\r\n    <PlatformToolset>"
+            replace "v140" => "v141" after "=='Release-Lib|x64'\" Label=\"Configuration\">\r\n    <ConfigurationType>StaticLibrary</ConfigurationType>\r\n    <UseDebugLibraries>false</UseDebugLibraries>\r\n    <WholeProgramOptimization>true</WholeProgramOptimization>\r\n    <CharacterSet>Unicode</CharacterSet>\r\n    <PlatformToolset>"
+            replace "v140" => "v141" after "=='Release-Dll|x64'\" Label=\"Configuration\">\r\n    <ConfigurationType>DynamicLibrary</ConfigurationType>\r\n    <UseDebugLibraries>false</UseDebugLibraries>\r\n    <WholeProgramOptimization>true</WholeProgramOptimization>\r\n    <CharacterSet>Unicode</CharacterSet>\r\n    <PlatformToolset>"
+        }
+    }
+}

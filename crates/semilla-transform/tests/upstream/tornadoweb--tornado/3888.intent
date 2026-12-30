@@ -1,0 +1,242 @@
+step "`SimpleAsyncHTTPClient` now fails a request with `ValueError` when its URL has no host or has a port above 65535. The checks run before the DNS lookup and also apply to each redirect." {
+    step "`run` raises `No host in url` for `http:///` and `http://user@/`. It raises `Port out of range in url` for a port such as 99999, which `getaddrinfo` would wrap around. A URL with only a port, such as `http://:80/`, passes the host check, because `split_host_and_port` returns `:80` as the host." {
+        file "tornado/simple_httpclient.py" {
+            in fn run in class _HTTPConnection {
+                add { if not host: … }
+                add { if port is not None and port > 65535: … }
+            }
+        }
+    }
+    step "The new test fetches a URL with port 99999 and two URLs with no host. Each fetch must raise `ValueError`." {
+        file "tornado/test/simple_httpclient_test.py" {
+            add fn test_invalid_host_or_port in class SimpleHTTPClientTestMixin
+        }
+    }
+}
+
+step "A cross-origin redirect to a bad URL with userinfo now fails `fetch` with a `ValueError`. Before, the exception left `finish`, the read loop logged it, and the caller got only `Connection closed`." {
+    step "To strip the userinfo, `finish` now keeps all text of the netloc after the last `@`. Before, it rebuilt the netloc from `hostname` and `port`. That code raised `ValueError` for port 99999, failed an assertion for an empty host, and dropped the brackets of an IPv6 address. An empty port, as in `user@h:`, now stays too, so the new request uses `h:` as the host." {
+        file "tornado/simple_httpclient.py" {
+            in fn finish in class _HTTPConnection {
+                replace {
+                    if parsed_new_url.port is not None:
+                        new_netloc = f"{parsed_new_url.hostname}:{parsed_new_url.port}"
+                    else:
+                        assert parsed_new_url.hostname is not None
+                        new_netloc = parsed_new_url.hostname
+                } => {
+                    # Strip the userinfo. This keeps the rest of the netloc
+                    # as it was (unlike rebuilding it from the hostname and
+                    # port, which would drop an IPv6 address's brackets).
+                    # The port is checked when the new request starts.
+                    new_netloc = parsed_new_url.netloc.rpartition("@")[2]
+                }
+            }
+        }
+    }
+    step "The parse of the new URL moves into the `try`, so its `ValueError` goes to `_handle_exception` and reaches the caller. The comment names `//x[` as an example. The old code already handled that input, because `urljoin` parses the location inside the same `try`." {
+        file "tornado/simple_httpclient.py" {
+            in fn finish in class _HTTPConnection {
+                move { parsed_new_url = urllib.parse.urlsplit(new_request.url) } to after { new_request.url = httputil._url_to_ascii(…) }
+                comment "Includes UnicodeDecodeError and invalid IDN hostnames." => "# Includes UnicodeDecodeError, invalid IDN hostnames, and URLs\n# that urllib can't parse (such as \"//x[\"). This is called from\n# the connection's read loop, which only logs exceptions, so\n# the error must go to _handle_exception."
+            }
+        }
+    }
+    step "The tests cover the error and the IPv6 address." {
+        step "Redirects to `//x[/`, `//user@example.com:99999/`, and `//user@/` must each make `fetch` raise `ValueError`." {
+            file "tornado/test/simple_httpclient_test.py" {
+                add fn test_redirect_invalid_url in class SimpleHTTPClientTestMixin
+            }
+        }
+        step "A redirect to `http://user@[::1]:8000/hello` must end at `http://[::1]:8000/hello`. The test app gets a `/redirect` route. A hostname mapping sends the IPv6 address to the test server, so the test needs no IPv6." {
+            file "tornado/test/simple_httpclient_test.py" {
+                in class HostnameMappingTestCase {
+                    in fn get_app {
+                        add { url("/redirect", httpclient_test.RedirectHandler) }
+                    }
+                    add fn test_redirect_strips_userinfo_from_ipv6_url
+                }
+            }
+        }
+    }
+}
+
+step "A malformed `Origin` header, such as `http://[`, no longer causes an uncaught `ValueError` in the cross-origin check. The check reads this header only when the request has no `Sec-Fetch-Site`." {
+    step "`_origin_matches_host` returns `False` when `urlsplit` rejects the origin. The request then goes to `check_trusted_origin`, or to `check_origin` for a websocket, and the default methods refuse it with 403. An override that calls `urlsplit` itself, as the documentation shows, can still raise." {
+        file "tornado/web.py" {
+            in fn _origin_matches_host in class RequestHandler {
+                wrap { origin = urllib.parse.urlsplit(origin).netloc.lower() } => {
+                    try:
+                        …
+                    except ValueError:
+                        # A malformed origin (such as "http://[") matches nothing.
+                        return False
+                }
+            }
+        }
+    }
+    step "The new test posts with three malformed origins. Each must get a 403 response and the log line `Origin … not allowed`." {
+        file "tornado/test/web_test.py" {
+            add fn test_fallback_malformed_origin in class CrossOriginProtectionTest
+        }
+    }
+}
+
+step "The security regression corpus gets inputs for fixes from 6.6.0, 6.6.1, and 6.7.0. The fixes themselves are already in the old tree. The new parser fuzzer uses all cases as seeds, and the new server fuzzer uses those of the `default` application." {
+    step "The `Content-Length` cases now test the bad value alone. Before, the `b\"\"` body made `request` add a valid `Content-Length: 0` too, so each request had two different lengths." {
+        step "The plus sign, underscore, and no-break space cases pass no body argument. They still expect 400." {
+            file "tornado/test/security_corpus_test.py" {
+                rewrite { request("POST", "/echo", $headers, b"") } => { request("POST", "/echo", $headers) }
+            }
+        }
+        step "The corpus no longer has the case `Content-Length: foo`." {
+            file "tornado/test/security_corpus_test.py" {
+                remove { Case("6.3.3", "content-length not a number", …) }
+            }
+        }
+        step "A new 6.6.1 case sends a list of two equal lengths with a no-break space after the comma. It expects 400." {
+            file "tornado/test/security_corpus_test.py" {
+                add { Case("6.6.1", "content-length list with no-break space", …) }
+            }
+        }
+    }
+    step "Eight new cases cover redirects, cookies, and static URLs. Most also check that the attack text or a `Location` header is not in the response." {
+        step "`RedirectHandler` must answer 400 when a substituted value would send the browser to `evil.com`." {
+            step "The 6.6.0 cases substitute `//evil.com` and `https://evil.com` for the whole URL." {
+                file "tornado/test/security_corpus_test.py" {
+                    add { Case("6.6.0", "RedirectHandler protocol-relative substitution", …) }
+                    add { Case("6.6.0", "RedirectHandler absolute URL substitution", …) }
+                }
+            }
+            step "The 6.6.1 cases use three slashes, and two slashes after the leading slash of the target URL." {
+                file "tornado/test/security_corpus_test.py" {
+                    add { Case("6.6.1", "RedirectHandler three slashes", …) }
+                    add { Case("6.6.1", "RedirectHandler slashes added to a leading slash", …) }
+                }
+            }
+            step "The two routes use the `RedirectHandler` of `tornado.web`. The import renames it, because the test module has its own `RedirectHandler`." {
+                file "tornado/test/security_corpus_test.py" {
+                    in use tornado.web { add { RedirectHandler as WebRedirectHandler } }
+                    in fn setUp in class SecurityCorpusTest {
+                        add { (r"/any/(.*)", WebRedirectHandler, {"url": "{0}"}) }
+                        add { (r"/(.*)/target", WebRedirectHandler, {"url": "/{0}/destination"}) }
+                    }
+                }
+            }
+        }
+        step "`@addslash` and `@removeslash` must answer 403 with no `Location` header for a path that starts with two slashes." {
+            step "The cases request `//add.evil.com` and `//rem.evil.com/`." {
+                file "tornado/test/security_corpus_test.py" {
+                    add { Case("6.6.1", "addslash protocol-relative redirect", …) }
+                    add { Case("6.6.1", "removeslash protocol-relative redirect", …) }
+                }
+            }
+            step "Each decorator gets a handler that answers `ok`." {
+                file "tornado/test/security_corpus_test.py" {
+                    add class AddSlashHandler unlike class AddSlashHandler: "a separate handler for the corpus server; the handler in web_test.py stays"
+                    add class RemoveSlashHandler unlike class RemoveSlashHandler: "a separate handler for the corpus server; the handler in web_test.py stays"
+                    in use tornado.web { add { addslash }; add { removeslash } }
+                }
+            }
+            step "The routes accept one or more leading slashes, so these paths reach the handlers." {
+                file "tornado/test/security_corpus_test.py" {
+                    in fn setUp in class SecurityCorpusTest {
+                        add { (r"/+add.*", AddSlashHandler) }
+                        add { (r"/+rem.*", RemoveSlashHandler) }
+                    }
+                }
+            }
+        }
+        step "A `max_age` of `1; HttpOnly` must give 400, and the response must not contain `HttpOnly`. The new handler passes the query argument to `set_cookie` as a string." {
+            file "tornado/test/security_corpus_test.py" {
+                add { Case("6.6.0", "cookie max_age injection", …) }
+                add class MaxAgeCookieHandler
+                in fn setUp in class SecurityCorpusTest { add { ("/max_age_cookie", MaxAgeCookieHandler) } }
+            }
+        }
+        step "`static_url` must give 403 for a path outside the static directory. The case runs in a new application, `static_url`, that sets `static_path`." {
+            file "tornado/test/security_corpus_test.py" {
+                add { Case("6.6.0", "static_url outside the static directory", …) }
+                add class StaticURLHandler
+                in fn setUp in class SecurityCorpusTest { add { "static_url": (…) } }
+            }
+        }
+        step "The handler list gets the type `list[typing.Any]`, because its tuples now have two or three items." {
+            file "tornado/test/security_corpus_test.py" {
+                in fn setUp in class SecurityCorpusTest { replace { handlers = $list } => { handlers: list[typing.Any] = $list } }
+            }
+        }
+    }
+    step "A websocket case sends a compressed frame with invalid deflate data. It expects the 101 handshake and no error log. This change does not touch `websocket.py`, which already closes such a connection with code 1007." {
+        file "tornado/test/security_corpus_test.py" {
+            add { Case("6.7.0", "websocket invalid compressed data", …) }
+            add fn get_compression_options in class EchoWebSocket unlike fn get_compression_options: "an override that turns compression on; the method of WebSocketHandler stays and returns None"
+        }
+    }
+    step "A new test sends two form bodies of 900 kB, one of repeated `%41` and one of repeated `%`. The process may allocate at most 16 bytes at once for each input byte, and the response must be 200. The test runs only on CPython." {
+        file "tornado/test/security_corpus_test.py" {
+            add fn test_percent_decoding_memory in class SecurityCorpusTest
+            replace { from tornado.test.util import $a, $b } => {
+                from tornado.test.util import (
+                    $a,
+                    $b,
+                    assert_memory_budget,
+                    skipNotCPython,
+                )
+            }
+        }
+    }
+    step "The module docstring names two more 6.6.1 fixes that other test files cover. They are NTFS alternate data streams and redirects to unsupported URL schemes." {
+        file "tornado/test/security_corpus_test.py" {
+            doc file "tornado/test/security_corpus_test.py"
+        }
+    }
+}
+
+step "New fuzzers in `maint/fuzz` run Tornado's HTTP code with atheris. They cover the parsers, the server, and the client." {
+    step "`common.py` holds the shared setup. `ErrorLog` collects records of level ERROR from the `tornado` and `asyncio` loggers. Its `check` raises `RuntimeError` when it holds any, and the fuzzer reports that as a crash." {
+        step "`main` passes the libFuzzer arguments on. By default it uses `corpus/<name>`, which it fills with the seeds when empty, and saves crashes in `artifacts/`. A PyInstaller build, as OSS-Fuzz makes, gets neither default. `--write-seeds=DIR` only writes the seeds and exits." {
+            add file "maint/fuzz/common.py"
+        }
+    }
+    step "`fuzz_httputil.py` calls the parsers of `tornado.httputil` directly. The first input byte selects one of seven parsers, and the rest is the parser's input. `HTTPInputError` is the expected rejection. The seeds come from the requests in the security corpus, plus one response start line." {
+        step "Other exceptions are crashes, with two exemptions. `header_params` ignores `ValueError`, and `multipart` ignores `UnicodeDecodeError`, because the callers in Tornado handle them. `headers` parses its own output again, and a different second result is a crash." {
+            step "The script installs an `ErrorLog` but never calls its `check`. So an error that a parser only logs is not a crash here, although the README says it is." {
+                add file "maint/fuzz/fuzz_httputil.py"
+            }
+        }
+    }
+    step "`fuzz_http_server.py` sends each input as all bytes of one connection to an `HTTPServer`. An exception that reaches the fuzzer or an error log is a crash. A connection that stays open for 5 seconds after the input ends is also a crash." {
+        step "The `/echo` handler reads the cookies, arguments, files, and host name. The `/ws` handler echoes messages with compression on. The application turns on `cross_origin_protection` with one trusted origin." {
+            step "The seeds are the corpus requests for the `default` application, plus more requests and websocket sessions. The sessions cover fragments, control frames, and compressed messages. Their handshake keys are random, so these seeds differ on each run." {
+                add file "maint/fuzz/fuzz_http_server.py" unlike class EchoHandler: "a separate handler for the fuzzer; it also reads the host name and serves more methods" unlike class EchoWebSocket: "a separate handler for the fuzzer; it also ignores WebSocketClosedError"
+            }
+        }
+    }
+    step "`fuzz_http_client.py` sends each input as the server's reply to a `SimpleAsyncHTTPClient` request. The client follows one redirect, which gets the same reply. `LocalResolver` resolves every host to the fake server, so a redirect never does a DNS lookup." {
+        step "An error log or an exception outside `EXPECTED` is a crash. `EXPECTED` includes `ValueError` and `HTTPClientError`. The timeout error is an `HTTPClientError`, so a request that reaches the 5-second timeout is not a crash." {
+            step "The eight seeds are written by hand and do not come from the security corpus. They cover fixed, chunked, gzip, and HTTP/1.0 bodies, and the codes 100, 302, 204, and 304." {
+                add file "maint/fuzz/fuzz_http_client.py"
+            }
+        }
+    }
+    step "The README explains how to run the fuzzers and asks for private reports of crashes. It says that the seeds come from the security corpus, which is not true for the client fuzzer." {
+        add file "maint/fuzz/README.md"
+    }
+}
+
+step "CI now runs each fuzzer briefly on every pull request, so that a change does not break the fuzzers." {
+    step "The new `fuzz` job starts after `test_quick`. It gives each fuzzer 5000 runs and 10 seconds for one input. The first crash ends the step, so later fuzzers do not run. A failed job uploads `maint/fuzz/artifacts/`." {
+        file ".github/workflows/test.yml" changed {
+            insert "  fuzz:\n    # Runs each fuzzer in maint/fuzz briefly, so that changes don't break the\n    # harnesses (which OSS-Fuzz runs for longer) and the seed inputs pass.\n    name: Run fuzzers briefly\n    needs: test_quick\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v6\n        with:\n          persist-credentials: false\n      - uses: actions/setup-python@v6\n        name: Install Python\n        with:\n          # [[[cog cog.outl(f\"python-version: '3.{default_python_minor}'\")]]]\n          python-version: '3.13'\n          # [[[end]]]\n      - name: Install atheris\n        run: python -m pip install -r maint/fuzz/requirements.txt\n      - name: Run fuzzers\n        env:\n          PYTHONPATH: .\n        run: |\n          for fuzzer in maint/fuzz/fuzz_*.py; do\n            echo \"::group::$fuzzer\"\n            python \"$fuzzer\" -runs=5000 -timeout=10\n            echo \"::endgroup::\"\n          done\n      - name: Upload crashing inputs\n        if: failure()\n        uses: actions/upload-artifact@v7\n        with:\n          name: fuzz-artifacts\n          path: maint/fuzz/artifacts/\n\n" before "  zizmor:\n"
+        }
+    }
+    step "The job installs `atheris` 3.1.0 from this new pinned requirements file." {
+        add file "maint/fuzz/requirements.txt"
+    }
+    step "Git ignores the `corpus/` and `artifacts/` directories that the fuzzers write in `maint/fuzz`." {
+        file ".gitignore" changed {
+            insert "\n# Fuzzer working directories (see maint/fuzz/README.md)\n/maint/fuzz/corpus/\n/maint/fuzz/artifacts/\n" at end
+        }
+    }
+}

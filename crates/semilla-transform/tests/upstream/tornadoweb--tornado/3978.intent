@@ -1,0 +1,40 @@
+step "TCPServer now closes an accepted socket when TLS wrapping raises an OSError that it re-raises. Before, the server did not close it, so a client could wait for its own timeout. The exception still propagates. Exceptions that are not an OSError skip both handlers, so this change does not close the socket for them." {
+    file "tornado/tcpserver.py" {
+        in fn _handle_connection {
+            step "For each ssl.SSLError except SSL_ERROR_EOF, the server closes the connection before it re-raises. One example is a certificate and key that do not match, with dict-form ssl_options." {
+                in arm { ssl.SSLError } {
+                    add { connection.close() } before { raise }
+                }
+            }
+            step "For each other OSError except ECONNABORTED and EINVAL, the server closes the connection before it re-raises. One example is a key file that someone removed after server creation." {
+                in arm { OSError } {
+                    add { connection.close() } before { raise }
+                }
+            }
+        }
+    }
+}
+
+step "A new test checks that the server ends the client connection when TLS wrapping fails with dict-form ssl_options." {
+    file "tornado/test/tcpserver_test.py" {
+        step "The test runs two cases: a certificate used as the key file, and a key file removed after server creation. In each case asyncio must log \"Exception in callback\" at ERROR level. The client read must end within 5 seconds, by a clean close or a StreamClosedError." {
+            in class TCPServerTest { add fn test_ssl_wrap_error_closes_connection }
+        }
+        step "The file imports the modules and the StreamClosedError name that the new test uses." {
+            add {
+                import datetime
+                import logging
+                import os
+            } before { import platform }
+            add { import shutil } after { import platform }
+            add { import tempfile } before { import textwrap }
+            in use tornado.iostream { add { StreamClosedError } after { IOStream } }
+        }
+    }
+}
+
+step "The 6.7.0 release notes announce the fix in a new tornado.tcpserver section." {
+    file "docs/releases/v6.7.0.rst" changed {
+        insert "`tornado.tcpserver`\n~~~~~~~~~~~~~~~~~~~\n\n- When an accepted connection can't be wrapped in TLS for a reason other than the client\n  disconnecting (for example, because the files named in dict-form ``ssl_options`` hold a\n  certificate and key that don't match, as can happen in the middle of replacing them), the\n  connection is now closed. The error is still logged. Previously the socket was left open,\n  and the client waited until its own timeout.\n\n" before "`tornado.template`\n"
+    }
+}

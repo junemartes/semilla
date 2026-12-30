@@ -1,0 +1,34 @@
+step "A redact path such as `constructor.secret` no longer makes logger construction throw `o[ns].push is not a function`. Before, the lookup of the first path segment found an inherited `Object.prototype` member. The single-segment path `__proto__` now creates a redactor, where before it only changed the prototype of the shape." {
+    file "lib/redaction.js" {
+        in fn redaction {
+            replace { paths.reduce($f, {}) } => { paths.reduce($f, Object.create(null)) }
+            add comment "// The keys here are the first segment of each redact path, so they are the\n// user's strings. On a plain object a path like 'constructor.secret' reads\n// the inherited function, and `o[ns] = o[ns] || []` keeps it." after { o[ns].push(nextPath); return o; }
+        }
+    }
+}
+
+step "The object that `redaction` returns now has no prototype, because its keys also come from the redact paths. The root logger already copied it into a prototype-less object, but `child` uses it directly. In a child with its own `redact` option, a string field `toString` no longer becomes invalid JSON. In such a child, a field `valueOf` also no longer makes the log call throw." {
+    file "lib/redaction.js" {
+        in fn redaction {
+            replace { const result = { $..props }; } => {
+                // Same reason as the shape above: the keys come from the redact paths, and
+                // this object is later indexed with them by `asJson`.
+                const result = Object.assign(Object.create(null), { $..props });
+            }
+        }
+    }
+}
+
+step "New tests cover redact paths whose first segment names an `Object.prototype` member." {
+    file "test/redact.test.js" {
+        step "A logger with the path `constructor.secret` must log `constructor.secret` as `[Redacted]` and keep `constructor.keep`." {
+            add { test('redact option – a path whose first segment names an Object.prototype member', …) }
+        }
+        step "Construction must not throw for paths under `toString`, `valueOf`, `hasOwnProperty`, `isPrototypeOf` or `__proto__`. The test does not check what these paths redact." {
+            add { test('redact option – other inherited names no longer throw while building', …) }
+        }
+        step "The single-segment path `constructor` must redact that field and keep the field `keep`. The pull request says that this case already worked before." {
+            add { test('redact option – top level path named after an Object.prototype member', …) }
+        }
+    }
+}

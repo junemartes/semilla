@@ -1,0 +1,40 @@
+step "Move the slot construction of the two `raw_hash_set` lazy emplace functions into a new public `lazy_emplace_at(idx, f)`. Their behavior stays the same. The new locked function of the parallel table also calls this helper." {
+    file "parallel_hashmap/phmap.h" {
+        step "`lazy_emplace` and `lazy_emplace_with_hash` now call the helper for a new key, in place of their own copies of the code." {
+            rewrite { slot_type* slot = slots_ + res.first; std::forward<F>(f)(constructor(&alloc_ref(), &slot)); assert(!slot); }
+                => { lazy_emplace_at(res.first, std::forward<F>(f)); }
+        }
+        step "The helper holds the removed code, with the parameter `idx` in place of `res.first`. It builds the element in slot `idx` through the callback, then asserts that the callback called the constructor. It takes `idx` as a non-const reference but does not change it." {
+            in class raw_hash_set {
+                // The helper is not new code: its body comes from the two callers.
+                add { template <class K = key_type, class F> void lazy_emplace_at(…) { … } }
+                    before { template <class K = key_type> size_type erase(const key_arg<K>& key) { auto it = find(key); … } }
+                    unlike { std : : forward < F }: "not new: moved from the two callers, stated as an add because the checker refuses the move on line breaks"
+            }
+        }
+    }
+}
+
+step "Add `lazy_emplace_l(key, fExists, fEmplace)`, because the iterator that `lazy_emplace` returns is not thread-safe. It holds the unique lock of the submap while either callback runs. It returns `true` when the key was new and `false` when it was present." {
+    file "parallel_hashmap/phmap.h" {
+        step "For a new key, `fEmplace` gets the constructor and must call it. Only a debug `assert` catches a missing call. Nothing checks that the built key equals `key`." {
+            step "For a present key, `fExists` gets the mapped value through `Policy::value`. The set policies have no `value`, so a call on a set does not compile. The code writes `typename` before the unqualified `Inner`, which standard C++ does not allow." {
+                in class parallel_hash_set {
+                    add { template <class K = key_type, class FExists, class FEmplace> bool lazy_emplace_l(…) { … } }
+                        before { template <class K = key_type> size_type erase(const key_arg<K>& key) { … } }
+                }
+            }
+        }
+    }
+}
+
+step "Test `lazy_emplace_l` on the map and correct a typo in two test comments." {
+    file "tests/parallel_hash_map_test.cc" {
+        step "For the new key 5, only `fEmplace` must run, and `m[5]` must be 13. For the then present key 5, only `fExists` must run, and `m[5]` must be 6. The test does not check the returned `bool`. Its `const auto&` lambdas need C++14, but the CMake build sets C++11." {
+            add { m.lazy_emplace_l(…); EXPECT_EQ(m[5], 13); m.lazy_emplace_l(…); EXPECT_EQ(m[5], 6); }
+        }
+        step "The comments now say \"value\" in place of \"valye\"." {
+            text "valye" => "value"
+        }
+    }
+}

@@ -1,0 +1,23 @@
+step "`JsonObject.toMap()` now returns each JSON array as a `List`, not as an `Object[]`. Before, `new JsonObject(object.toMap()).getArray(name)` threw a `ClassCastException` for an array field. The Groovy `Message` body and `Container` config use `toMap()`, so their arrays are now lists too." {
+    file "src/main/java/org/vertx/java/core/json/JsonArray.java" {
+        step "`convertList` now returns a new `ArrayList` with the elements in the same order. It still copies maps and lists recursively, so nested arrays are now lists too." {
+            in fn convertList {
+                replace { static Object[] } => { static List<Object> }
+                replace { Object[] arr = new Object[$size]; int index = 0; } => { List<Object> arr = new ArrayList<>($size); }
+                replace { arr[index] = JsonObject.convertMap($m); } => { arr.add(JsonObject.convertMap($m)); }
+                replace { arr[index] = convertList($l); } => { arr.add(convertList($l)); }
+                replace { arr[index] = obj; } => { arr.add(obj); }
+                remove { index++; }
+            }
+        }
+        step "`JsonArray.toArray()` still returns an `Object[]` at the top level. Its nested arrays are now `List` objects, not `Object[]`, so a caller that casts them to `Object[]` now fails." {
+            in fn toArray {
+                replace { return convertList(list); } => { return convertList(list).toArray(); }
+            }
+        }
+    }
+}
+
+step "The new test `expectJsonArrayToClone` builds a `JsonObject` from the `toMap()` result and calls `getArray(\"array\")`. It has no assertions, so only an exception makes it fail. The default Gradle and Ant test filters need a class name that ends in `Test`, so they skip `TestJsonArrayToMap`." {
+    add file "src/tests/java/vertx/tests/core/json/TestJsonArrayToMap.java"
+}

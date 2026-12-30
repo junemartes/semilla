@@ -1,0 +1,27 @@
+step "With `useFlowParser`, `format` now turns on Flow's options for class instance fields, class static fields, and `export * as`. The message says that the Flow parser needs a flag for these proposals. A parse error from Flow still makes `format` throw, and the Babylon path does not change." {
+    file "index.js" {
+        in fn format {
+            replace { flowParser.parse(text) } => {
+                flowParser.parse(text, {
+                    esproposal_class_instance_fields: true,
+                    esproposal_class_static_fields: true,
+                    esproposal_export_star_as: true,
+                })
+            }
+        }
+    }
+}
+
+step "The test helper `parse` now gives the same three options to the Flow parser. The `AST_COMPARE` tests use this helper to parse both the source and the formatted output." {
+    file "tests_config/run_spec.js" {
+        in fn parse {
+            replace { flowParser.parse(string) } => {
+                flowParser.parse(string, {
+                    esproposal_class_instance_fields: true,
+                    esproposal_class_static_fields: true,
+                    esproposal_export_star_as: true,
+                })
+            }
+        }
+    }
+}

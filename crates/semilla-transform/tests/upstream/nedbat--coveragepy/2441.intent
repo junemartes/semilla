@@ -1,0 +1,20 @@
+step "Make the SysMonitor lock re-entrant, so a nested sysmon_py_start on the same thread no longer deadlocks. Before, the process could hang if a measured signal handler first ran while start() or stop() held the lock. In the restart loop of start(), a nested call can now append to self.code_objects, and the loop also visits that entry." {
+    file "coverage/sysmon.py" {
+        in fn __init__ in class SysMonitor {
+            replace { threading.Lock() } => { threading.RLock() }
+            add comment "# A re-entrant lock: while start() or stop() holds it, a signal handler\n# or finalizer in measured code can run on the same thread, and its\n# PY_START event calls sysmon_py_start, which takes the lock again." before { self.lock = threading.Lock() }
+        }
+    }
+}
+
+step "Add a test that runs a measured signal handler while SysMonitor holds its lock. A nested Coverage makes the outer SysMonitor stop and then start again. A proxy for sys.monitoring raises SIGTERM when SysMonitor first looks up the chosen function. The test is skipped without sys.monitoring." {
+    step "The set_events case raises the signal in stop(), and the set_local_events case raises it in the restarting start(). Both expect lines 2 and 5 of handler_mod.py as measured. After 10 seconds, faulthandler ends a deadlocked process." {
+        file "tests/test_sysmon.py" {
+            add class SignalHandlerTest
+        }
+    }
+}
+
+step "Announce the fix in a release note. It says that a signal handler in measured code could deadlock the process while measurement started or stopped, with the sysmon core. It links issue 2437." {
+    add file "news/20261207_sysmon_signal_deadlock.rst"
+}

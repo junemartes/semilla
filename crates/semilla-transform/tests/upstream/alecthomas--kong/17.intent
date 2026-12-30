@@ -1,0 +1,166 @@
+step "Rename the public type `ParseContext` to `Context` and the public type `ParseTrace` to `Trace`. The old names have no alias, so code outside the package that uses them no longer compiles." {
+    file "context.go" {
+        rename ParseContext => Context
+        rename ParseTrace => Trace
+        text "ParseTrace records" => "Trace records"
+    }
+}
+
+step "Replace the public function `Trace(args, app)` with the method `Kong.Trace(args)`, which reads the grammar from `k.Model`. It still resets the target fields first and stores a parse error in `Context.Error`. It still returns a missing required flag as its own error, with no context." {
+    step "Move the function to `kong.go`. The `Context` literal now contains the first trace entry, for the application. This entry also gets the reflected CLI struct as its `Value`, which was not set before." {
+        file "context.go" {
+            move { func Trace(…) (…) { … } } to file "kong.go" {
+                replace { func Trace(args []string, app *Application) } => { func (k *Kong) Trace(args []string) }
+                replace { app: app } => { app: k.Model }
+                remove { p.Trace = append(…) }
+                add { Trace: []*Trace{…} }
+            }
+        }
+    }
+    step "`Parse` calls the new method." {
+        file "kong.go" { in fn Parse { replace { Trace(args, k.Model) } => { k.Trace(args) } } }
+    }
+    step "Move the trace test to `kong_test.go` and call the new method. For the arguments `one bad`, the test now also expects that `Command()` returns only `one`. The file `context_test.go` stays with only its package line." {
+        file "context_test.go" {
+            move { func TestTraceErrorPartiallySucceeds(…) { … } } to file "kong_test.go" {
+                replace { Trace($args, p.Model) } => { p.Trace($args) }
+                add { require.Equal(t, []string{"one"}, trace.Command()) }
+            }
+            remove { import (…) }
+        }
+    }
+}
+
+step "Keep in each grammar node the struct value from which it was built. The hooks use this value to match a node to a pointer." {
+    step "`Node` gets the public field `Target`. `buildNode` sets it for the application, each command, and each branching argument." {
+        file "model.go" { in struct Node { add { Target reflect.Value } } }
+        file "build.go" { in fn buildNode { replace { &Node{} } => { &Node{Target: v} } } }
+    }
+    step "The trace entry of a command now has the command struct as its `Value`, which was not set before. The comment on that field still says that it is for non-commands." {
+        file "context.go" { in arm { branch.Command != nil } { add { Value: branch.Command.Target } after { Flags: node.Flags } } }
+    }
+}
+
+step "Let a caller register a function that `Parse` runs when the command line contains a given element. The element can be a command, a branching argument, a positional argument, or a flag. A hook on the CLI struct itself runs at each parse that reaches the hooks." {
+    step "`Kong.Hook` stores a hook under a pointer into the CLI struct and returns the parser for chained calls. A second hook for the same pointer replaces the first. The method does not check the pointer, so a hook for a pointer outside the grammar never runs." {
+        file "kong.go" {
+            add type Hook
+            add fn Hook
+            step "Each parser holds its own map of hooks, which `New` creates empty. The key is the `reflect.Value` of the pointer." {
+                in struct Kong { add { hooks map[reflect.Value]Hook } }
+                in fn New { add { hooks: map[reflect.Value]Hook{} } }
+                add { "reflect" }
+            }
+        }
+    }
+    step "`applyHooks` goes through the trace in command-line order and calls the hook of each entry, if there is one. The parsed values are not yet in the CLI struct, so a flag or argument hook reads its value from `trace.Value`. For a branching argument, only a pointer to the branch struct matches, not a pointer to its first positional field. The first hook error stops the loop." {
+        file "kong.go" { add fn applyHooks }
+    }
+    step "`Parse` runs the hooks before it returns `ctx.Error`, so hooks also run for elements before an invalid argument or a missing command. When `Trace` returns a missing-flag error, no hook runs. When a hook fails, `Parse` returns its error and applies no parsed values." {
+        file "kong.go" { in fn Parse { add { if err := k.applyHooks(ctx); err != nil { … } } } }
+    }
+    step "`TestHooks` registers hooks on a command, its optional positional argument, and its flag. Four command lines check that only the hooks of the given elements run, and that the argument and flag hooks get the parsed values." {
+        file "kong_test.go" {
+            add fn TestHooks unlike { require . NoError ( t , … ) }: "the usual error check of a new test, not the check from TestHelp"
+            add { "strings" }
+        }
+    }
+}
+
+step "Remove the built-in `--help` flag. An application must now declare its own help flag and register the new `Help` hook on it. Without a declared flag, `--help` gives the error `unknown flag --help`." {
+    step "`build` no longer creates the flag, puts it first in the flag list, or reserves the name `help`. A CLI struct can now have its own `Help` field, which was a duplicate flag error before. The field `Application.HelpFlag` stays, but nothing sets it, so it is always nil." {
+        file "build.go" {
+            in fn build {
+                replace { &Application{HelpFlag: &Flag{Value: Value{Name: "help", Help: "Show context-sensitive help.", Flag: true, Value: reflect.New(reflect.TypeOf(false)).Elem(), Decoder: kindDecoders[reflect.Bool]}}} } => { &Application{} }
+                replace { map[string]bool{"help": true} } => { map[string]bool{} }
+                remove { node.Flags = append(…) }
+            }
+        }
+    }
+    step "`Parse` no longer checks for the help flag. Before, a valid command line with `--help` returned an empty command and no error, printed no help, and applied no parsed values." {
+        file "kong.go" { in fn Parse { remove { if value := ctx.FlagValue(k.Model.HelpFlag); … } } }
+    }
+    step "Replace the method `Kong.WriteHelp` with the function `Help(tmpl, tmplctx)`, which returns a hook. The hook writes the template to `app.Stdout` and calls `app.Exit(0)`, or returns the template error." {
+        step "Nothing in the package called `WriteHelp`. It could write to any `io.Writer` and used the template and context from the options." {
+            file "help.go" {
+                remove fn WriteHelp
+                remove { "io" }
+            }
+        }
+        step "The new hook takes the template and extra context from the arguments of `Help`. The options `HelpTemplate` and `HelpContext` still set fields of `Kong`, but no code reads these fields now. A nil `tmpl` does not select the default template: the hook panics on the nil pointer." {
+            file "help.go" { add fn Help }
+        }
+    }
+    step "Remove the body of `TestHelp` and move the empty function to the end of the file. It checked that `--flag=hello --help` gives no error and does not set the flag. No test covers the help output or the new `Help` hook." {
+        file "kong_test.go" {
+            move { func TestHelp(…) { … } } to file "kong_test.go" {
+                remove { var cli struct { … } … require.NotEqual(…) }
+            }
+        }
+    }
+}
+
+step "Make the exit function and the two writers of `Kong` public, so that a hook can use them." {
+    step "Rename the fields `terminate`, `stdout`, and `stderr` to `Exit`, `Stdout`, and `Stderr`. The defaults stay `os.Exit`, `os.Stdout`, and `os.Stderr`. The options `ExitFunction` and `Writers` set the renamed fields, and `TestOptions` reads them." {
+        file "kong.go", "options.go", "options_test.go" {
+            rename field terminate => Exit
+            rename field stdout => Stdout
+            rename field stderr => Stderr
+        }
+    }
+    step "`Errorf` now writes to `k.Stderr`. Before, it always wrote to `os.Stderr` and ignored the `Writers` option. `FatalIfErrorf` prints through `Errorf`, so its message also goes to the configured writer." {
+        file "kong.go" {
+            in fn Errorf { replace { os.Stderr } => { k.Stderr } }
+            doc fn Errorf
+        }
+    }
+    step "The new method `Printf` writes a message to `k.Stdout` with the application name and a colon in front." {
+        file "kong.go" { add fn Printf }
+    }
+    step "`Context` also gets public `Stdout` and `Stderr` fields, but no code sets them. They are nil in the context that a hook receives, so a hook must use the writers of `app`." {
+        file "context.go" {
+            in struct ParseContext { add { Stdout io.Writer … Stderr io.Writer } }
+            add { "io" }
+        }
+    }
+}
+
+step "Add `Must`, which creates a parser as `New` does but panics when `New` returns an error." {
+    file "kong.go" { add fn Must }
+}
+
+step "Document the result of `Parse` and the purpose of `FatalIfErrorf`." {
+    file "kong.go" {
+        text "Parse arguments into target." => "Parse arguments into target.\n//\n// The returned \"command\" is a space separated path to the final selected command, if any. Commands appear as\n// the command name while positional arguments are the argument name surrounded by \"<argument>\"."
+        step "The new comment names the method `FatalIfError`, but its name is `FatalIfErrorf`." { doc fn FatalIfErrorf }
+    }
+}
+
+step "Change the shell example to declare its commands and its own help flag." {
+    step "The `cmd` tag makes `Rm` and `Ls` commands. Before, `kong.Parse` panicked on this struct, because a struct field with no `cmd` or `arg` tag needs a decoder and none exists." {
+        file "_examples/shell/main.go" {
+            replace { `kong:"help='Remove files.'"` } => { `kong:"cmd,help='Remove files.'"` }
+            replace { `kong:"help='List paths.'"` } => { `kong:"cmd,help='List paths.'"` }
+        }
+    }
+    step "The paths of `rm` are now positional arguments. The paths of `ls` have no `arg` tag, so they stay a `--paths` flag." {
+        file "_examples/shell/main.go" {
+            replace { `kong:"help='Paths to remove.',type='path'"` } => { `kong:"arg,help='Paths to remove.',type='path'"` }
+        }
+    }
+    step "The example registers `kong.Help(nil, nil)` on its new `Help` flag. The template is nil, so `--help` causes a nil pointer panic and prints no help." {
+        file "_examples/shell/main.go" {
+            add { Help bool `kong:"help='Display help.'"` } before { Rm struct { … } `kong:"help='Remove files.'"` }
+            step "`main` now creates the parser with `kong.Must` and passes `os.Args[1:]` to `Parse` itself. `FatalIfErrorf` still prints a parse error and exits with code 1." {
+                in fn main {
+                    replace { cmd := kong.Parse(&CLI) } => {
+                        app := kong.Must(&CLI).Hook(&CLI.Help, kong.Help(nil, nil))
+                        cmd, err := app.Parse(os.Args[1:])
+                        app.FatalIfErrorf(err)
+                    }
+                }
+                add { "os" }
+            }
+        }
+    }
+}

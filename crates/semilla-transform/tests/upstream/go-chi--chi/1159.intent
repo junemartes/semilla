@@ -1,0 +1,12 @@
+step "`Mount()` now panics at registration when the handler is a `*Mux` with the same route tree as the mounting router. This covers the router itself and inline muxes from `With()` or `Group()`. Before, a mount at `/` of the router, or of an inline mux with routes, made an unmatched request re-enter the mount forever. The panic also applies to other patterns, such as `/api`, where each pass removes the prefix and so does not loop forever." {
+    file "mux.go" {
+        in fn Mount {
+            add { if ok && subr.tree == mx.tree { … } }
+        }
+    }
+}
+step "The new test `TestMountingSelf` expects a panic for `r.Mount(\"/\", r)` and for a `Group()` of a `With()` router mounted on that router. It checks only that a panic occurs, not the panic message. It sends no request." {
+    file "mux_test.go" {
+        add fn TestMountingSelf
+    }
+}

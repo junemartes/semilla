@@ -1,0 +1,334 @@
+step "Turn the anonymous printer of `Template.pretty` into the named nested class `RefasterPretty`. The existing methods move into the class, and four new helper methods come after them. The later steps change the methods and use the helpers. The move alone changes no printed text." {
+    file "core/src/main/java/com/google/errorprone/refaster/Template.java" {
+        in fn pretty {
+            replace {
+                new Pretty(writer, true) {
+                    { width = 0; }
+                    $..methods
+                }
+            } => { new RefasterPretty(inliner, unit, unitContents, writer) }
+        }
+        add {
+            private static final class RefasterPretty extends Pretty {
+                private final Inliner inliner;
+                private final JCCompilationUnit unit;
+                private final String unitContents;
+                private final Writer writer;
+                RefasterPretty(Inliner inliner, JCCompilationUnit unit, String unitContents, Writer writer) { … }
+                $..methods
+            }
+        } {
+            move { @Override public void visitAnnotation(JCAnnotation anno) { … } … public void visitTry(JCTry tree) { … } } to $methods {
+                step "`needsParens` compares the precedence of a tree with a required precedence. The overrides for receivers call it with `postfixPrec`." {
+                    add fn needsParens
+                }
+                step "`ownPrec` gives assignments, conditionals, binary operations, `instanceof`, casts, and unary operations their Java precedence. A postfix `i++` and a `switch` expression count as prefix expressions, so they get parentheses as a receiver. A string literal whose source text has a `+` token counts as an addition, because javac folds `\"a\" + \"b\"` into one literal. Each other tree, also a lambda or a negative number literal, has the highest precedence and gets no parentheses from this check." {
+                    add fn ownPrec
+                }
+                step "These helpers find the leading sign from the tree. A minus is a negation, a `--` prefix, or a negative number literal. A plus is a unary plus or a `++` prefix." {
+                    add fn startsWithMinus
+                    add fn startsWithPlus
+                }
+            }
+        }
+    }
+}
+
+step "Print parentheses around an expression that binds weaker than its place in the template requires. Before, `printExpr` ignored `prec` for each expression with a real end position and copied its source text. Thus `String.format(\"%s \" + \"another string\", \"test\")` became `\"%s \" + \"another string\".formatted(\"test\")`." {
+    file "core/src/main/java/com/google/errorprone/refaster/Template.java" {
+        step "`printExpr` compares the precedence of the tree with `prec`. It adds the parentheses to copied source text and to trees that the template created. A null tree or a modifiers tree goes directly to `Pretty`, before the lookup of the end position." {
+            in fn pretty {
+                in fn printExpr {
+                    replace {
+                        // Modifiers, and specifically flags like final, appear to just need weird special
+                        // handling.
+                        int endPos = getEndPos(tree, unit);
+                        boolean hasRealEndPosition = endPos != Position.NOPOS;
+                        if (!(tree instanceof ModifiersTree) && hasRealEndPosition) {
+                            writer.append($source);
+                        } else {
+                            super.printExpr(tree, prec);
+                        }
+                    } => {
+                        // Modifiers, and specifically flags like final, appear to just need weird special handling.
+                        if (tree == null || tree instanceof ModifiersTree) {
+                            super.printExpr(tree, prec);
+                            return;
+                        }
+                        int endPos = getEndPos(tree, unit);
+                        boolean needsParens = prec > TreeInfo.noPrec && ownPrec(tree, endPos) < prec;
+                        if (endPos != Position.NOPOS) {
+                            String source = $source;
+                            if (needsParens) {
+                                writer.append('(').append(source).append(')');
+                            } else {
+                                writer.append(source);
+                            }
+                        } else if (needsParens) {
+                            writer.append('(');
+                            super.printExpr(tree, TreeInfo.noPrec);
+                            writer.append(')');
+                        } else {
+                            super.printExpr(tree, prec);
+                        }
+                    }
+                }
+            }
+        }
+        step "Import the tree types, the precedence constants, and the tokenizer that `ownPrec` uses." {
+            add { import com.google.errorprone.util.ErrorProneTokens; }
+            add { import com.sun.tools.javac.parser.Tokens.TokenKind; }
+            add { import com.sun.tools.javac.tree.JCTree.JCAssign; }
+            add { import com.sun.tools.javac.tree.JCTree.JCAssignOp; }
+            add { import com.sun.tools.javac.tree.JCTree.JCBinary; }
+            add { import com.sun.tools.javac.tree.JCTree.JCConditional; }
+            add { import com.sun.tools.javac.tree.JCTree.JCInstanceOf; }
+            add { import com.sun.tools.javac.tree.JCTree.JCSwitchExpression; }
+            add { import com.sun.tools.javac.tree.TreeInfo; }
+        }
+    }
+}
+
+step "Print parentheses around a weak receiver at three places where javac `Pretty` does not pass `postfixPrec`. At these places the check in `printExpr` alone does not see the required precedence. Each override wraps the receiver in a `Parens` node and gives a new tree to `Pretty`." {
+    file "core/src/main/java/com/google/errorprone/refaster/Template.java" {
+        step "A method call with explicit type arguments keeps its receiver together, as in `(cond ? a : b).<Integer>map(fn)`. This override does not change a call without type arguments. The `Refaster.emitCommentBefore` branch now returns early and has the same output." {
+            in fn pretty {
+                in fn visitApply {
+                    replace {
+                        if ($emitsComment) { $..comment } else { $call:stmt }
+                    } => {
+                        if ($emitsComment) { $..comment return; }
+                        if (!tree.typeargs.isEmpty()
+                            && select instanceof JCFieldAccess left
+                            && needsParens(left.selected, TreeInfo.postfixPrec)) {
+                            // Pretty.visitApply prints left.selected without passing postfixPrec.
+                            super.visitApply(
+                                inliner.maker().Apply(
+                                    tree.typeargs,
+                                    inliner.maker().Select(inliner.maker().Parens(left.selected), left.name),
+                                    tree.args));
+                            return;
+                        }
+                        $call
+                    }
+                }
+            }
+            add { import com.sun.tools.javac.tree.JCTree.JCFieldAccess; }
+        }
+        step "A method reference keeps its receiver together, as in `(a + b)::equals`." {
+            in class Template { add fn visitReference }
+            add { import com.sun.tools.javac.tree.JCTree.JCMemberReference; }
+        }
+        step "A qualified `new` keeps its enclosing instance together, as in `(cond ? a : b).new ConditionObject()`. This override does not change a `new` without an enclosing instance." {
+            in class Template { add fn visitNewClass }
+            add { import com.sun.tools.javac.tree.JCTree.JCNewClass; }
+        }
+    }
+}
+
+step "Print parentheses around a signed operand inside a template when the sign would change the meaning. Precedence does not find these cases, because the operand is itself a prefix expression or a literal." {
+    file "core/src/main/java/com/google/errorprone/refaster/Template.java" {
+        step "A cast to a type that is not primitive puts parentheses around an operand that starts with `-` or `+`. `(Object)-5` now prints as `(Object)(-5)`, because Java reads the old text as a subtraction. A cast to a primitive type stays without them." {
+            in class Template { add fn visitTypeCast }
+            add { import com.sun.tools.javac.tree.JCTree.JCPrimitiveTypeTree; }
+            add { import com.sun.tools.javac.tree.JCTree.JCTypeCast; }
+        }
+        step "A unary minus puts parentheses around an operand that starts with `-`. A unary plus does the same for `+`. Before, `-x` with the bound value `-y` printed `--y`, which is a decrement." {
+            in class Template { add fn visitUnary }
+            add { import com.sun.tools.javac.tree.JCTree.JCUnary; }
+        }
+    }
+}
+
+step "Apply the same rules when the user code around the match is the parent of the replacement. `ExpressionTemplate.replace` prints the whole replacement, so it must also look at the parent of the matched expression." {
+    file "core/src/main/java/com/google/errorprone/refaster/ExpressionTemplate.java" {
+        step "`replace` now finds the matched tree and its parent one time and passes both to `getPrecedence`. `getPrecedence` no longer takes the `Inliner`. This part changes no result." {
+            in fn replace {
+                move { match.getLocation() } => { leaf } to let leaf after { if (annotations().containsKey(UseImportPolicy.class)) { … } }
+                replace { getPrecedence($leaf, inliner) } => { getPrecedence($leaf, parent) }
+            }
+            in fn getPrecedence {
+                replace { Inliner inliner } => { JCTree parent }
+                inline let comp
+            }
+            move { JCTree parent = …; } to before { int prec = …; }
+        }
+        step "`getPrecedence` returns `postfixPrec` when the match is the receiver of a method reference or the enclosing instance of a qualified `new`. Before, both cases returned `noPrec`, so `String.valueOf(a + b)::length` became `a + b::length`." {
+            in fn getPrecedence {
+                add { case JCMemberReference memberRef -> … }
+                add { case JCNewClass newClass -> … }
+            }
+            add { import com.sun.tools.javac.tree.JCTree.JCMemberReference; }
+            add { import com.sun.tools.javac.tree.JCTree.JCNewClass; }
+        }
+        step "`replace` puts parentheses around a replacement text that starts with a sign when the parent needs them." {
+            in fn replace {
+                replace { fix.replace($leaf, $text); } => {
+                    String replacement = $text;
+                    if (parentNeedsParensForSign(leaf, parent, replacement, inliner)) {
+                        replacement = "(" + replacement + ")";
+                    }
+                    fix.replace($leaf, replacement);
+                }
+            }
+            step "The parent needs them in three cases: a cast to a type that is not primitive, a unary operator with the same sign, and a binary operator with the same sign. The binary case applies only to the right operand." {
+                add fn parentNeedsParensForSign
+                add { import com.sun.tools.javac.tree.JCTree.JCPrimitiveTypeTree; }
+            }
+            step "The binary case also requires that the operator character is directly before the match in the source. Thus `y-Math.negateExact(x)` becomes `y-(-x)`, but `y - Math.negateExact(x)` becomes `y - -x`." {
+                add fn isImmediatelyPrecededBy
+            }
+        }
+    }
+}
+
+step "Wrap an `IOException` in `UncheckedIOException` instead of a plain `RuntimeException`. This applies to `ExpressionTemplate.replace`, `Template.pretty`, and the printer methods for annotations, calls, and `try`. Code that catches `RuntimeException` still catches it." {
+    file "core/src/main/java/com/google/errorprone/refaster/Template.java" {
+        in fn pretty { rewrite { new RuntimeException(e) } => { new UncheckedIOException(e) } }
+    }
+    file "core/src/main/java/com/google/errorprone/refaster/ExpressionTemplate.java" {
+        in fn replace { replace { new RuntimeException(e) } => { new UncheckedIOException(e) } }
+        add { import java.io.UncheckedIOException; }
+    }
+}
+
+step "Make the private method `callCheckMethod` static. It uses no instance state, and its behavior stays the same." {
+    file "core/src/main/java/com/google/errorprone/refaster/Template.java" {
+        add { static } before { Type.MethodType callCheckMethod }
+    }
+}
+
+step "Change the existing tests from the known broken output to the correct output. All of them now use `expectTransforms`, which also compiles the output. Only `boundExpressionPrecedenceInOperatorsAndCasts` used it before. It formats both sides before it compares them, so the other tests no longer check the exact spacing." {
+    file "core/src/test/java/com/google/errorprone/refaster/TemplateIntegrationTest.java" {
+        step "`receiverPrecedence` expects parentheses around a folded string, a longer concatenation, an assignment, and a `switch` expression before `.formatted(…)`." {
+            in fn receiverPrecedence {
+                comment "Parenthesize lower-precedence bound receivers" => ""
+                step "The four receivers get their parentheses. The cast only gets the space of the formatter." {
+                    text "println(\"%s \" + \"another string\".formatted" => "println((\"%s \" + \"another string\").formatted"
+                    text "println(a + \"%s \" + \"another string\".formatted" => "println((a + \"%s \" + \"another string\").formatted"
+                    text "((String)o)" => "((String) o)"
+                    text "println(a = \"%s\".formatted" => "println((a = \"%s\").formatted"
+                    text "println(switch (n) { default -> \"%s\"; }.formatted" => "println((switch (n) { default -> \"%s\"; }).formatted"
+                }
+                replace {
+                    JavaFileObject transformedInput = CodeTransformerTestHelper.create(transformer).transform(input);
+                    assertThat(transformedInput.getCharContent(false).toString())
+                        .isEqualTo(expectedOutput.getCharContent(false).toString());
+                } => { expectTransforms(transformer, input, expectedOutput); }
+            }
+        }
+        step "`postfixIncrementAsReceiver` expects `(i++).toString()` instead of `i++.toString()`." {
+            in fn postfixIncrementAsReceiver {
+                comment "Emit `(i++).toString()`" => ""
+                text "i++.toString()" => "(i++).toString()"
+                replace {
+                    JavaFileObject transformedInput = CodeTransformerTestHelper.create(transformer).transform(input);
+                    assertThat(transformedInput.getCharContent(false).toString())
+                        .isEqualTo(expectedOutput.getCharContent(false).toString());
+                } => { expectTransforms(transformer, input, expectedOutput); }
+            }
+        }
+        step "`boundExpressionPrecedenceInOperatorsAndCasts` expects `(a = b) * c`. The old output `a = b * c` compiled but assigned a different value to `a`." {
+            in fn boundExpressionPrecedenceInOperatorsAndCasts {
+                comment "Parenthesize `(a = b) * c`" => ""
+                text "int r5 = a = b * c;" => "int r5 = (a = b) * c;"
+            }
+        }
+        step "`boundExpressionPrecedenceInUnaryAndReferenceCast` expects parentheses around signed operands." {
+            in fn boundExpressionPrecedenceInUnaryAndReferenceCast {
+                step "The negation template gives `-(-5)`, `-(-x)`, and `-(--x)`." {
+                    step "`expectTransforms` replaces the exact text comparison of the negation output. The five `Math.negateExact` inputs stay the same and only lose eight spaces of indent." {
+                        comment "Parenthesize `-(-5)`" => ""
+                        replace {
+                            JavaFileObject negTransformed = CodeTransformerTestHelper.create(negTransformer).transform($input);
+                            assertThat(negTransformed.getCharContent(false).toString()).isEqualTo($output);
+                        } => { expectTransforms(negTransformer, $input, forSourceString("Example", $output)); }
+                        in stmt { JavaFileObject negTransformed = … } { text "\n        " => "\n" }
+                    }
+                    step "The old output was `--5`, `--x`, and `---x`. Java reads `--x` as a decrement of `x`, not as a double negation." {
+                        text "int b = --5;" => "int b = -(-5);"
+                        text "int c = --x;" => "int c = -(-x);"
+                        text "int d = ---x;" => "int d = -(--x);"
+                    }
+                }
+                step "The cast template gives `(Object) (-5)` and the same form for `-x`, `+x`, and `++x`. The literal `0x80000000` and the name `x` stay without parentheses." {
+                    step "The cast output now goes through `expectTransforms`, so it must compile. The `Integer.valueOf` inputs change only in their indent." {
+                        comment "Parenthesize `(Object) (-5)`" => ""
+                        replace {
+                            JavaFileObject castTransformed = CodeTransformerTestHelper.create(castTransformer).transform($input);
+                            assertThat(castTransformed.getCharContent(false).toString()).isEqualTo($output);
+                        } => { expectTransforms(castTransformer, $input, forSourceString("Example", $output)); }
+                        in stmt { JavaFileObject castTransformed = … } { text "\n        " => "\n" }
+                    }
+                    step "These operands get parentheses." {
+                        text "(Object)-5;" => "(Object) (-5);"
+                        text "(Object)-x;" => "(Object) (-x);"
+                        text "(Object)+x;" => "(Object) (+x);"
+                        text "(Object)++x;" => "(Object) (++x);"
+                        text "((Object)-x)" => "((Object) (-x))"
+                    }
+                    step "These casts only get the space of the formatter." {
+                        text "(Object)(x + y)" => "(Object) (x + y)"
+                        text "(Object)0x80000000" => "(Object) 0x80000000"
+                        text "(Object)x;" => "(Object) x;"
+                    }
+                }
+            }
+        }
+        step "`memberReferenceAndGenericCallReceiverPrecedence` expects parentheses around the receivers." {
+            in fn memberReferenceAndGenericCallReceiverPrecedence {
+                step "The method reference template gives `(\"a\" + \"b\")::equals` and `(a + b)::equals`." {
+                    step "`expectTransforms` compiles the method references and compares them after formatting. The `Predicate.isEqual` inputs change only in their indent." {
+                        comment "Parenthesize `(\"a\" + \"b\")::equals`" => ""
+                        replace {
+                            JavaFileObject refTransformed = CodeTransformerTestHelper.create(refTransformer).transform($input);
+                            assertThat(refTransformed.getCharContent(false).toString()).isEqualTo($output);
+                        } => { expectTransforms(refTransformer, $input, forSourceString("Example", $output)); }
+                        in stmt { JavaFileObject refTransformed = … } { text "\n        " => "\n" }
+                    }
+                    text "\"a\" + \"b\"::equals" => "(\"a\" + \"b\")::equals"
+                    text "a + b::equals" => "(a + b)::equals"
+                }
+                step "The template with explicit type arguments gives `(cond ? a : b).<Integer>map(fn)`." {
+                    step "The generic call output also uses `expectTransforms` in place of the text comparison. Its `Objects.requireNonNull(cond ? a : b).map(fn)` input changes only in its indent." {
+                        comment "Parenthesize `(cond ? a : b).<Integer>map(fn)`" => ""
+                        replace {
+                            JavaFileObject genericCallTransformed = CodeTransformerTestHelper.create(genericCallTransformer).transform($input);
+                            assertThat(genericCallTransformed.getCharContent(false).toString()).isEqualTo($output);
+                        } => { expectTransforms(genericCallTransformer, $input, forSourceString("Example", $output)); }
+                        in stmt { JavaFileObject genericCallTransformed = … } { text "\n        " => "\n" }
+                    }
+                    text "cond ? a : b.<Integer>map(fn)" => "(cond ? a : b).<Integer>map(fn)"
+                }
+            }
+        }
+        step "`bareFreeVariableAfterTemplatePreservesOuterPrecedence` expects parentheses when the user code calls `.length()` or `::length` on the replacement." {
+            in fn bareFreeVariableAfterTemplatePreservesOuterPrecedence {
+                step "The output of the identity template must now compile, because `expectTransforms` checks it. The `String.valueOf` inputs change only in their indent." {
+                    comment "Parenthesize `(\"a\" + \"b\").length()`" => ""
+                    replace {
+                        JavaFileObject transformed = CodeTransformerTestHelper.create(transformer).transform($input);
+                        assertThat(transformed.getCharContent(false).toString()).isEqualTo($output);
+                    } => { expectTransforms(transformer, $input, forSourceString("Example", $output)); }
+                    in stmt { JavaFileObject transformed = … } { text "\n        " => "\n" }
+                }
+                step "Three expected lines get parentheses." {
+                    text "= \"a\" + \"b\".length()" => "= (\"a\" + \"b\").length()"
+                    text "a + \"b\" + \"c\".length()" => "(a + \"b\" + \"c\").length()"
+                    text "a + b::length" => "(a + b)::length"
+                }
+            }
+        }
+    }
+}
+
+step "Add tests for the cases where the user code around the match decides about the parentheses." {
+    file "core/src/test/java/com/google/errorprone/refaster/TemplateIntegrationTest.java" {
+        step "`enclosingUnaryAndReferenceCastParenthesizeLeadingSign` puts replacements with a leading sign under a unary operator, a cast, and a binary operator. It expects `-(-x)`, `(Object) (-x)`, and `y - (-x)` for the input `y-Math.negateExact(x)`. It expects no parentheses for `(int) -x` and for `y - -x`, where the input has a space." {
+            add fn enclosingUnaryAndReferenceCastParenthesizeLeadingSign
+        }
+        step "`qualifiedNewClassEnclosingPrecedence` expects `(cond ? a : b).new ConditionObject()` in two cases. In the first case the template contains the qualified `new`. In the second case only the user code contains it." {
+            add fn qualifiedNewClassEnclosingPrecedence
+        }
+    }
+}

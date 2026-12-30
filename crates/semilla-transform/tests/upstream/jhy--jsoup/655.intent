@@ -1,0 +1,14 @@
+step "Attribute selectors now accept a value in single quotes, where before the quotes were part of the compared value." {
+    step "`AttributeKeyPair` now removes one pair of outer `'` as it does for `\"`, so `=`, `!=`, `^=`, `$=`, `*=` and their `getElementsByAttributeValue…` methods compare without that pair (`~=` and `getElementsByAttributeValueMatching` do not change), a space outside the quotes still keeps them, and a lone `'`, accepted before, now throws `StringIndexOutOfBoundsException` as a lone `\"` does." {
+        file "src/main/java/org/jsoup/select/Evaluator.java" {
+            in class AttributeKeyPair {
+                wrap { value.startsWith("\"") && value.endsWith("\"") } => { … || value.startsWith("'") && value.endsWith("'") }
+            }
+        }
+    }
+    step "A new test checks that `div[class='main']` finds the div that has `class='main'` in the HTML and that the result has the text `hello`." {
+        file "src/test/java/org/jsoup/parser/HtmlParserTest.java" {
+            add fn testUsingSingleQuotesInQueries
+        }
+    }
+}

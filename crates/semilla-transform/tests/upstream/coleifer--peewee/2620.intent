@@ -1,0 +1,7 @@
+step "On a big-endian host, `test_murmur_hash` is now skipped with the reason 'fails on big endian'. Before, the test also ran there, and the skip reason says that it fails. On little-endian hosts, the test still checks the same hash values." {
+    file "tests/sqlite.py" {
+        in fn test_murmur_hash in class TestMurmurHash {
+            add { @skip_if(sys.byteorder == 'big', 'fails on big endian') }
+        }
+    }
+}

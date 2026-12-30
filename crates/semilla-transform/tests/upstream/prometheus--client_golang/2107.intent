@@ -1,0 +1,95 @@
+step "Group the sub-benchmarks by data kind, with the library as the last name segment. A name such as marshal/encoding/json/floats becomes marshal/floats/json. This applies to both marshal and unmarshal." {
+    file "api/prometheus/v1/api_bench_test.go" {
+        step "In marshal and in unmarshal, new floats and histograms sub-benchmarks each hold the cases for that data." {
+            in stmt { b.Run("marshal", …) } {
+                wrap { b.Run("encoding/json/floats", $a); b.Run("jsoniter/floats", $c) } => { b.Run("floats", func(b *testing.B) { … }) }
+                wrap { b.Run("encoding/json/histograms", $a); b.Run("jsoniter/histograms", $c) } => { b.Run("histograms", func(b *testing.B) { … }) }
+            }
+            in stmt { b.Run("unmarshal", …) } {
+                wrap { b.Run("encoding/json/floats", $a); b.Run("jsoniter/floats", $c) } => { b.Run("floats", func(b *testing.B) { … }) }
+                wrap { b.Run("encoding/json/histograms", $a); b.Run("jsoniter/histograms", $c) } => { b.Run("histograms", func(b *testing.B) { … }) }
+            }
+        }
+        step "Inside each group, the standard library case is now named json and the json-iterator case jsoniter." {
+            rewrite { "encoding/json/floats" } => { "json" }
+            rewrite { "encoding/json/histograms" } => { "json" }
+            rewrite { "jsoniter/floats" } => { "jsoniter" }
+            rewrite { "jsoniter/histograms" } => { "jsoniter" }
+        }
+    }
+}
+step "Each unmarshal iteration now decodes into a new, empty model.Matrix. Before, all iterations of a sub-benchmark reused one variable. Thus the new time and allocation results are not directly comparable with old ones." {
+    file "api/prometheus/v1/api_bench_test.go" {
+        rewrite { var m model.Matrix; for i := 0; i < b.N; i++ { $..body } } => { for i := 0; i < b.N; i++ { var m model.Matrix; $..body } }
+    }
+}
+step "Add a jsonv2 case to each of the four groups. Each case runs only when supportsJSONv2 is true. Without Go 1.27, the case is not registered, so it does not show as skipped." {
+    file "api/prometheus/v1/api_bench_test.go" {
+        step "In marshal, the new cases encode the floats and the histograms with jsonv2Marshal. They report allocations and stop on an error." {
+            in stmt { b.Run("marshal", …) } {
+                add {
+                    if supportsJSONv2 {
+                        b.Run("jsonv2", func(b *testing.B) {
+                            b.ReportAllocs()
+                            for i := 0; i < b.N; i++ {
+                                if _, err := jsonv2Marshal(floats); err != nil {
+                                    b.Fatal(err)
+                                }
+                            }
+                        })
+                    }
+                } after { b.Run("encoding/json/floats", …) }
+                add {
+                    if supportsJSONv2 {
+                        b.Run("jsonv2", func(b *testing.B) {
+                            b.ReportAllocs()
+                            for i := 0; i < b.N; i++ {
+                                if _, err := jsonv2Marshal(histograms); err != nil {
+                                    b.Fatal(err)
+                                }
+                            }
+                        })
+                    }
+                } after { b.Run("encoding/json/histograms", …) }
+            }
+        }
+        step "In unmarshal, the new cases decode floatBytes and histogramBytes with jsonv2Unmarshal into a new matrix per iteration. Both inputs come from encoding/json." {
+            in stmt { b.Run("unmarshal", …) } {
+                add {
+                    if supportsJSONv2 {
+                        b.Run("jsonv2", func(b *testing.B) {
+                            b.ReportAllocs()
+                            for i := 0; i < b.N; i++ {
+                                var m model.Matrix
+                                if err := jsonv2Unmarshal(floatBytes, &m); err != nil {
+                                    b.Fatal(err)
+                                }
+                            }
+                        })
+                    }
+                } after { b.Run("encoding/json/floats", …) }
+                add {
+                    if supportsJSONv2 {
+                        b.Run("jsonv2", func(b *testing.B) {
+                            b.ReportAllocs()
+                            for i := 0; i < b.N; i++ {
+                                var m model.Matrix
+                                if err := jsonv2Unmarshal(histogramBytes, &m); err != nil {
+                                    b.Fatal(err)
+                                }
+                            }
+                        })
+                    }
+                } after { b.Run("encoding/json/histograms", …) }
+            }
+        }
+    }
+}
+step "Select the jsonv2 functions at build time with the go1.27 build tag. The new file names do not end in _test.go. Thus both files are part of the normal build of package v1, not only of its tests." {
+    step "With Go 1.27 or later, supportsJSONv2 is true and the two function variables point to encoding/json/v2. Every program that builds this package then also imports encoding/json/v2." {
+        add file "api/prometheus/v1/api_bench_test_127.go"
+    }
+    step "Before Go 1.27, supportsJSONv2 is false. The two stub functions only return an \"unsupported\" error, and the benchmark never calls them." {
+        add file "api/prometheus/v1/api_bench_test_pre127.go"
+    }
+}

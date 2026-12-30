@@ -1,0 +1,144 @@
+step "The class `FenwickTree` is now `range_queries::fenwick_tree`. Code that uses the old name no longer compiles." {
+    file "range_queries/fenwick_tree.cpp" {
+        replace {
+            /**
+             * n --> No. of elements present in input array.
+             * bit[0..n] --> Array that represents Binary Indexed Tree.
+             */
+            class FenwickTree { $..body };
+        } => {
+            /**
+             * @namespace
+             * @brief Range Queries
+             */
+            namespace range_queries {
+            /**
+             * @brief The class that initializes the Fenwick Tree.
+             */
+            class fenwick_tree { $..body };
+            }  // namespace range_queries
+        }
+    }
+}
+
+step "The size member `n` changes from an uninitialized `int` to a `size_t` with default 0. Comparisons of `int` indexes with `n` are now between signed and unsigned values. `bit` gets an explicit empty initializer." {
+    file "range_queries/fenwick_tree.cpp" {
+        replace { int n; } => { size_t n = 0;            ///< No. of elements present in input array
+        }
+        replace { std::vector<int> bit; } => { std::vector<int> bit{};  ///< Array that represents Binary Indexed Tree.
+        }
+    }
+}
+
+step "The constructors, `update`, and `sum` become templates. The tree still stores its values as `int`." {
+    file "range_queries/fenwick_tree.cpp" {
+        step "The array constructor now accepts `std::vector<T>` and sets `n` in its initializer list. It compiles only for `T = int`, because `update(i, arr[i])` needs one type for both arguments." {
+            replace {
+                /** Constructor
+                 * \param[in] arr --> Input array for which prefix sum is evaluated.
+                 */
+                explicit FenwickTree(const std::vector<int>& arr) { n = arr.size(); $..body }
+            } => {
+                /**
+                 * @brief Class Constructor
+                 * @tparam T the type of the array
+                 * @param[in] arr Input array for which prefix sum is evaluated.
+                 * @return void
+                 */
+                template <typename T> explicit fenwick_tree(const std::vector<T>& arr) : n(arr.size()) { $..body }
+            }
+        }
+        step "The size constructor now takes any type `T` that converts to `size_t`, instead of an `int` parameter. It initializes `n` from the argument in its initializer list." {
+            replace {
+                /** Constructor
+                 * \param[in] x --> Size of array that represents Binary Indexed Tree.
+                 */
+                explicit FenwickTree(int x) { n = x; $..body }
+            } => {
+                /**
+                 * @brief Class Constructor
+                 * @tparam T the type of the variable
+                 * @param[in] x Size of array that represents Binary Indexed Tree.
+                 * @return void
+                 */
+                template <typename T> explicit fenwick_tree(T x) : n(x) { $..body }
+            }
+        }
+        step "`update` now deduces one type `T` for `id` and `val`. A call with two different types, such as `size_t` and `int`, no longer compiles." {
+            replace { void update(int id, int val) { $..body } }
+                => { template <typename T> void update(T id, T val) { $..body } }
+        }
+        step "`sum` now takes `id` as type `T` and adds the values in a `T` variable. The return type stays `int`, so a narrow `T` such as `char` can truncate the sum." {
+            replace { int sum(int id) { id++; int res = 0; $..body } }
+                => { template <typename T> int sum(T id) { id++; T res = 0; $..body } }
+        }
+    }
+}
+
+step "The self-test moves from `main` into a new function `tests`, and `main` calls it. The test coverage changes." {
+    file "range_queries/fenwick_tree.cpp" {
+        step "`tests` builds the tree as `range_queries::fenwick_tree` and adds checks for the sums up to index 3 and 4. It drops the three checks after `update(0, 6)`, so no assertion checks that later update. The dropped checks expected wrong sums, because `update` adds `val` to the element. It prints a success message at the end." {
+            move { std::vector<int> arr = … ; … assert(fenwick_tree.sum_range(0, 2) == 11); } => { tests();  // run self-test implementations
+            } to fn tests {
+                replace { FenwickTree fenwick_tree(arr); } => { range_queries::fenwick_tree fenwick_tree(arr); }
+                add { assert(fenwick_tree.sum_range(0, 3) == 10); assert(fenwick_tree.sum_range(0, 4) == 15); }
+                remove { assert(fenwick_tree.sum_range(0, 0) == 6); }
+                remove { assert(fenwick_tree.sum_range(0, 1) == 8); }
+                remove { assert(fenwick_tree.sum_range(0, 2) == 11); }
+                add { std::cout << "All tests have successfully passed!\n"; }
+            }
+        }
+        step "The unused local `n` goes away." {
+            remove { int n = 5; }
+        }
+    }
+}
+
+step "The comments now use Doxygen tags and give more detail. No code changes in this step." {
+    file "range_queries/fenwick_tree.cpp" {
+        step "The file header now links to Wikipedia, names two authors, and describes the operations that the tree supports. Each include states what it is for." {
+        replace {
+            /**
+             * @file
+             * @brief Fenwick tree
+             *
+             * A Fenwick tree or binary indexed tree is a data structure
+             * that can efficiently update elements and calculate
+             * prefix sums in a table of numbers.
+             */
+            #include <cassert>
+            #include <iostream>
+            #include <vector>
+        } => {
+            /**
+             * @file
+             * @brief [Fenwick Tree](https://en.wikipedia.org/wiki/Fenwick_tree) algorithm
+             * implementation
+             * @details
+             * _From Wikipedia, the free encyclopedia._
+             *
+             * A Fenwick tree or binary indexed tree (BIT) is a clever implementation of a
+             * datastructure called bionomal tree. It can update values and solve range
+             * queries with operations that is; commulative, associative and has an
+             * inverse for this type of element. It can also solve immutable range queries
+             * (min/max), when operations only are associative over this type of element.
+             * Some of these restrictions can be removed, by storing redunant information;
+             * like in max/min range queries.
+             *
+             * @author [Mateusz Grzegorzek](https://github.com/mateusz-grzegorzek)
+             * @author [David Leal](https://github.com/Panquesito7)
+             */
+            #include <cassert>   /// for assert
+            #include <iostream>  /// for IO operations
+            #include <vector>    /// for std::vector
+        }
+        }
+        step "The comments of `offset`, `update`, `sum`, `sum_range`, and `main` now describe their parameters or return values." {
+            doc fn offset
+            doc fn update
+            doc fn sum
+            doc fn sum_range
+            doc fn main
+        }
+    }
+}

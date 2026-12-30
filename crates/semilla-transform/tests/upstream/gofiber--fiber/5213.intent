@@ -1,0 +1,71 @@
+step "`Type` now takes an argument with a `/` as a media type, not as a file extension. Before, `c.Type(\"application/json\")` sent `application/octet-stream`. An argument without a `/` follows the same path as before." {
+    step "For a `/` anywhere in the argument, `Type` sets the header from `mediaTypeWithCharset` and returns early. It does not call `GetMIME` then." {
+        file "res.go" {
+            in fn Type {
+                add { if strings.IndexByte(extension, '/') >= 0 { … } } before { mimeType := utils.GetMIME(extension) }
+            }
+        }
+    }
+    step "The new helper writes the trimmed type name, then each `key=value` parameter except `charset`, then at most one charset. It drops a parameter without `=`. A non-empty `charset` argument wins over the first non-empty charset of the media type. With neither, the lowercased name selects the default." {
+        file "res.go" {
+            add fn mediaTypeWithCharset
+        }
+    }
+    step "Import the parameter parser and the string lowercase helper that the new function uses." {
+        file "res.go" {
+            add { "github.com/gofiber/fiber/v3/internal/mediatype" }
+            replace { import ( $..before
+                "github.com/gofiber/utils/v2/swar"
+                $..after
+            ) } => { import ( $..before
+                utilsstrings "github.com/gofiber/utils/v2/strings"
+                "github.com/gofiber/utils/v2/swar"
+                $..after
+            ) }
+        }
+    }
+}
+
+step "`Test_Ctx_Type` gets rows for media type arguments. Each row checks the exact `Content-Type` value." {
+    step "The charset rows expect UTF-8 for `application/json` and `TEXT/HTML`, which keeps its upper case. They expect no charset for `image/png`. They expect the `charset` argument `iso-8859-1` for `text/html`." {
+        file "ctx_test.go" {
+            in fn Test_Ctx_Type {
+                add { {extension: "application/json", want: "application/json; charset=utf-8"}, … {extension: "text/html", charset: []string{"iso-8859-1"}, …}, }
+            }
+        }
+    }
+    step "The parameter rows expect other parameters to stay. A `Charset` key in the input comes out as `charset`. The `charset` argument replaces the input charset and follows the other parameters." {
+        file "ctx_test.go" {
+            in fn Test_Ctx_Type {
+                add { {extension: "text/csv; header=present", …}, … {extension: `text/csv; charset=utf-8; note="a;b"`, …}, }
+            }
+        }
+    }
+    step "The line break row expects `\\r\\n` as two spaces in the header value, so the argument cannot add a header." {
+        file "ctx_test.go" {
+            in fn Test_Ctx_Type {
+                add { {extension: "image/png\r\nX-Injected: 1", …}, }
+            }
+        }
+    }
+}
+
+step "The comment of `Type` now names both argument forms and the default charset for text-based types. The two interface files get the same comment." {
+    file "res.go", "res_interface_gen.go", "ctx_interface_gen.go" {
+        text "specified by the file extension." => "specified by the file extension (\"json\", \".json\")\nor to the media type (\"application/json\") given. A text-based type gets \"charset=utf-8\" unless a charset is set."
+    }
+}
+
+step "The API page of `Type` describes media type arguments, their parameters and charset, and shows two calls." {
+    file "docs/api/ctx.md" changed {
+        replace "specified by the file extension." => "specified by the file extension, or to the media type given: an argument with a `/`, such as `application/json`, is taken as a media type." after "mime.types) "
+        insert "A media type keeps its parameters. A `charset` among them is sent instead of the default, and the `charset` argument replaces it.\n\n" after "Pass `charset` to send another one.\n\n"
+        insert "  c.Type(\"application/json\")              // => \"application/json; charset=utf-8\"\n  c.Type(\"text/html; charset=iso-8859-1\") // => \"text/html; charset=iso-8859-1\"\n\n" after "  c.Type(\"html\", \"iso-8859-1\") // => \"text/html; charset=iso-8859-1\"\n\n"
+    }
+}
+
+step "The What's New page announces that `Type` accepts a media type. It names the old and the new header for `application/json`." {
+    file "docs/whats_new.md" changed {
+        insert "- **Type**: Accepts a media type as well as a file extension. `c.Type(\"application/json\")` used to send\n  `application/octet-stream` and sends `application/json; charset=utf-8` now.\n" before "- **Attachment and Download**:"
+    }
+}

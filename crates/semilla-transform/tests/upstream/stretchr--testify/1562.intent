@@ -1,0 +1,8 @@
+step "The internal `tHelper` in `assert` and `require` becomes an alias of `interface { Helper() }`, not a defined type. It only names that interface and declares no methods of its own. The `t.(tHelper)` checks accept the same values as before." {
+    file "assert/assertions.go" {
+        replace { type tHelper interface { $..m } } => { type tHelper = interface { $..m } }
+    }
+    file "require/requirements.go" {
+        replace { type tHelper interface { $..m } } => { type tHelper = interface { $..m } }
+    }
+}

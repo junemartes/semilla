@@ -1,0 +1,6 @@
+step "Add a type test that imports `MutationResult` and `UseMutationReturnType` from the package index, so a missing export is a type error. For a `mutationFn` from `string` to `string`, it expects `UseMutationReturnType` with `MutationResult<string, Error, string, unknown>` as its result type. That fifth type argument equals the default of `UseMutationReturnType`. No published code changes." {
+    file "packages/vue-query/src/__tests__/useMutation.test-d.tsx" {
+        add { import type { MutationResult, UseMutationReturnType } from '..' }
+        add { it('should return the result typed with the exported MutationResult', …) }
+    }
+}

@@ -1,0 +1,292 @@
+step "Inside tmux, the automatic image check first asks tmux whether passthrough is on. Only then does it send queries to the outer terminal, the one that tmux runs in. With passthrough off, the check no longer waits one second for answers that cannot come." {
+    step "`startImageQuery` starts the question to tmux in a goroutine and returns, so the event loop does not wait. This applies only inside tmux with `ImageProtocolAuto`. Outside tmux, or with a protocol that the program fixed, the queries go out at once, as before." {
+        file "image_detect.go" {
+            in fn startImageQuery {
+                add { if p.imageProtocol == ImageProtocolAuto && multiplexer(p.environ) == muxTmux { … } }
+            }
+            text "Inside tmux, the Kitty and\nname queries go through passthrough to the terminal tmux runs in, while\ntmux answers the others itself: it draws Sixel images itself.\n" => "Inside tmux, the Kitty,\nname, and a second device attributes query go through passthrough to the\nterminal tmux runs in, while tmux answers the others itself: it draws\nSixel images itself. They're only sent when tmux allows passthrough, which\nit doesn't by default. tmux sends the answers through passthrough as key\npresses while modifyOtherKeys is on, with extended-keys set, so it's off\nuntil the check ends.\n"
+            in struct imageQuery { add { probing bool } }
+        }
+    }
+    step "The answer of tmux comes back to the event loop as an `imagePassthroughMsg`, which the model does not see. `imagePassthrough` then sends the queries. It ignores the message when no question is open or the check does not run." {
+        file "image_detect.go" {
+            add struct imagePassthroughMsg
+            add fn imagePassthrough
+        }
+        file "tea.go" {
+            in fn eventLoop { add { case imagePassthroughMsg: … } }
+        }
+    }
+    step "The code that writes the queries moves from `startImageQuery` to `sendImageQueries`. Inside tmux, the Kitty, name, and second device attributes (DA1) queries now need `passthrough` to be true. Without it, only tmux gets queries, and one DA1 answer ends the check." {
+        file "image_detect.go" {
+            move { var seq strings.Builder … q.timer = time.AfterFunc(imageQueryTimeout, func() { … }) } => { p.sendImageQueries(false) } to fn sendImageQueries {
+                add { q := &p.imgQuery }
+                add { mux := multiplexer(p.environ) }
+                replace { multiplexer(p.environ) != muxScreen } => { mux != muxScreen && (mux != muxTmux || passthrough) }
+                rewrite { multiplexer(p.environ) == muxTmux } => { mux == muxTmux }
+                step "Before the first passthrough query, the check writes the reset of modifyOtherKeys and tells the renderer to hold it off. This happens only inside tmux with passthrough allowed. Otherwise, keys keep their modifiers during the check." {
+                    add { seq.WriteString(ansi.ResetModifyOtherKeys) … if p.renderer != nil { p.renderer.holdModifyOtherKeys(true) } } after { wrap = ansi.TmuxPassthrough }
+                }
+            }
+            text "when that answer doesn't come, e.g. through tmux\nwithout passthrough.\n" => "when that answer doesn't come.\n"
+        }
+    }
+    step "`tmuxPassthrough` runs `tmux show -Apv allow-passthrough` for the pane of the program, with a limit of 500 ms. Each value except `off` means allowed. An error, a timeout, or a tmux without the option gives `known` = false." {
+        file "image_detect.go" {
+            add fn tmuxPassthrough
+            add const tmuxTimeout
+            add { "context" }
+            add { "os" }
+            add { "os/exec" }
+        }
+    }
+    step "`passthrough` treats an unknown answer as allowed. It also returns true, and does not run tmux, when `TMUX` in the environment of the program differs from `TMUX` of the process. The new field `Program.tmuxPassthrough` lets a test replace the call to tmux." {
+        file "image_detect.go" { add fn passthrough }
+        file "tea.go" { in struct Program { add { tmuxPassthrough func(uv.Environ) (allowed, known bool) } } }
+    }
+}
+
+step "The image check keeps modifyOtherKeys off while it waits for answers through tmux passthrough. With `extended-keys` set, tmux otherwise sends these answers to the program as key presses. The check then misses the Kitty answer." {
+    step "The hold ends when the check ends, by an answer or by the timeout. A second `Run` of the same program also clears a hold that an unfinished check left." {
+        file "image_detect.go" {
+            in fn finishImageQuery {
+                add { if p.renderer != nil { p.renderer.holdModifyOtherKeys(false) } }
+            }
+        }
+        file "tea.go" {
+            in fn Run { add { if p.renderer != nil { … } } after { p.imgQuery = imageQuery{} } }
+        }
+    }
+    step "The `renderer` interface gets the method `holdModifyOtherKeys`. The nil renderer does nothing in it. In the cursed renderer, the end of a hold sets `keysOwed`, so that the next frame turns modifyOtherKeys on again." {
+        file "renderer.go" { in interface renderer { add fn holdModifyOtherKeys } }
+        file "nil_renderer.go" { add fn holdModifyOtherKeys }
+        file "cursed_renderer.go" {
+            add fn holdModifyOtherKeys
+            in struct cursedRenderer {
+                add { holdKeys bool }
+                add { keysOwed bool }
+            }
+        }
+    }
+    step "During a hold, a renderer start and a change of the keyboard enhancements or the screen no longer write `SetModifyOtherKeys2`. They still write the Kitty keyboard sequences." {
+        file "cursed_renderer.go" {
+            in fn start {
+                wrap { _, _ = s.scr.WriteString(ansi.SetModifyOtherKeys2) } => { if !s.holdKeys { … } }
+            }
+            in fn flushLocked {
+                wrap { _, _ = s.scr.WriteString(ansi.SetModifyOtherKeys2) } => { if !s.holdKeys { … } }
+            }
+        }
+    }
+    step "`keysOwed` makes the renderer draw a frame even when the view is the same. That frame writes `SetModifyOtherKeys2` once, unless input is disabled or a new hold started. `close` clears `keysOwed` when a view was drawn, because it resets modifyOtherKeys itself." {
+        file "cursed_renderer.go" {
+            in fn changed {
+                replace { $draws || !viewEquals($..views) } => { $draws || s.keysOwed || !viewEquals($..views) }
+            }
+            in fn flushLocked {
+                replace { $first && s.lastView != nil && viewEquals($..views) && $held } => { $first && !s.keysOwed && s.lastView != nil && viewEquals($..views) && $held }
+                add { if s.keysOwed { … } }
+            }
+            in fn close { add { s.keysOwed = false } }
+        }
+    }
+}
+
+step "Inside tmux, Sixel now needs a report from both tmux and the outer terminal. Before, the answer of tmux alone was enough. tmux then drew placeholder text in a terminal without Sixel." {
+    step "The second DA1 answer now keeps `sixel` only when it also lists attribute 4. Before, only the first answer counted." {
+        file "image_detect.go" {
+            in fn imageReply {
+                replace {
+                    if q.da1 == 1 {
+                        // Inside tmux, the first answer comes from tmux itself.
+                        q.sixel = slices.Contains(msg, 4)
+                    }
+                } => {
+                    switch q.da1 {
+                    case 1:
+                        q.sixel = slices.Contains(msg, 4)
+                    case 2:
+                        // Inside tmux, tmux and the terminal it runs in both answer.
+                        // tmux reports Sixel whenever it's built with it, but only
+                        // draws it in a terminal that does, and a placeholder text
+                        // otherwise.
+                        q.sixel = q.sixel && slices.Contains(msg, 4)
+                    }
+                }
+            }
+        }
+    }
+    step "When a check inside tmux ends with fewer than two DA1 answers, `sixel` becomes false. This covers passthrough that is off and an outer terminal that is silent or late. The automatic choice is then half blocks, unless the Kitty answer came in time." {
+        file "image_detect.go" {
+            in fn finishImageQuery {
+                add { if multiplexer(p.environ) == muxTmux && q.da1 < 2 { … } }
+            }
+            text "Inside tmux, that's when tmux\nsupports it.\n" => "Inside tmux, that's when both\ntmux and the terminal it runs in report it in time: without\npassthrough, the terminal can't, and it's half blocks.\n"
+        }
+    }
+    step "The README now says that Sixel inside tmux needs support in both tmux and its terminal, and passthrough to find out. It names half blocks as the result without passthrough." {
+        file "README.md" changed {
+            replace "allow-passthrough on`, and tmux draws Sixel images itself when it supports\nthem. Inside GNU screen, images are drawn with half blocks.\n" => "allow-passthrough on`. tmux draws Sixel images itself when both it and the\nterminal it runs in support them, which takes passthrough to find out too.\nWithout it, images are drawn with half blocks, as they are inside GNU screen.\n"
+        }
+    }
+}
+
+step "A Kitty or name answer that comes after the check ended now changes how images are drawn. Before, the program stored it but kept the protocol. Inside tmux with `extended-keys`, such late answers still come as key presses, because modifyOtherKeys is on again." {
+    step "The choice of the protocol moves from `finishImageQuery` to `pickImageProtocol`, with the same rules. The new function does nothing until the check is done." {
+        file "image_detect.go" {
+            move { q.protocol = p.imageProtocol … p.updateImageCaps() } => { p.pickImageProtocol() } to fn pickImageProtocol {
+                add { q := &p.imgQuery }
+                add { if q.state != imageQueryDone { return } }
+            }
+        }
+    }
+    step "`imageReply` picks the protocol again after each answer to the Kitty query and each name that does not start with `tmux`. The model gets a new `ImageSupportMsg` only when the result changes. A late DA1 answer does not change the protocol." {
+        file "image_detect.go" {
+            in fn imageReply {
+                add { p.pickImageProtocol() } after { q.kitty = q.kitty || string(msg.Payload) == "OK" }
+                add { p.pickImageProtocol() } after { q.name = msg.Name }
+            }
+            text "the check with its first DA1 answer once those sent before the check were\nanswered.\n" => "the check with its first DA1 answer once those sent before the check were\nanswered.\n\nKitty and name answers that come after the check ended, e.g. over a slow\nconnection, still change how images are drawn. Inside tmux with\nextended-keys they don't come as answers, but as key presses: the check\nturned modifyOtherKeys back on when it ended. Late DA1 answers don't\nchange how images are drawn: inside tmux, they can't be told from tmux's\nanswers to the program's own. They're counted in [Program.da1Owed]\ninstead.\n"
+        }
+        file "image.go" { text "for example with the font size.\n" => "for example with the font size, and when the\nterminal's answers come too late for the check, over a slow connection.\nInside tmux with extended-keys, such late answers come as key presses\ninstead.\n" }
+    }
+}
+
+step "The program now counts the DA1 answers that an ended image check still waits for. The terminal drain at an exit or an `ExecProcess` reads them, so they do not reach the next reader of the terminal." {
+    step "`finishImageQuery` adds the missing answers to the new counter `da1Owed`. It also notes a query, so that a drain within the next second does not skip its work." {
+        file "image_detect.go" {
+            in fn finishImageQuery { add { if owed := q.da1Want - q.da1; owed > 0 { … } } }
+        }
+        file "tea.go" { in struct Program { add { da1Owed atomic.Int64 } } }
+    }
+    step "A DA1 answer outside the check first reduces `da1Pending`, the requests of the program and the drain. It reduces `da1Owed` only when `da1Pending` is 0. The atomic loop moves to `decrement`, which reports whether it took one." {
+        file "image_detect.go" {
+            move {
+                for {
+                    n := p.da1Pending.Load()
+                    …
+                }
+            } => {
+                if !decrement(&p.da1Pending) {
+                    decrement(&p.da1Owed)
+                }
+            } to fn decrement {
+                replace { n := p.da1Pending.Load() } => { v := n.Load() }
+                replace { if n <= 0 || p.da1Pending.CompareAndSwap(n, n-1) { return } } => {
+                    if v <= 0 {
+                        return false
+                    }
+                    if n.CompareAndSwap(v, v-1) {
+                        return true
+                    }
+                }
+            }
+            text "counted in [Program.da1Pending] was\nanswered.\n" => "counted in [Program.da1Pending] or\n[Program.da1Owed] was answered. The program's requests come first: their\nanswers always come, while the image check's late ones may not, so a lost\none can't leave the program waiting for an answer it already got.\n"
+            add { "sync/atomic" }
+        }
+    }
+    step "A new image check also counts `da1Owed` in the answers that can come before its own. An old answer then does not end the new check early." {
+        file "image_detect.go" {
+            in fn startImageQuery {
+                replace { q.da1Ahead = $pending } => { q.da1Ahead = $pending + max(p.da1Owed.Load(), 0) }
+            }
+        }
+    }
+    step "`drainQueryReplies` now stops only when both counters are 0, not at the first DA1 answer. The limit stays 500 ms. A drain that sent its request sets `da1Owed` to 0 when it returns, so a lost answer to the check delays at most one drain. Nothing resets `da1Pending`: if a different process reads one of those answers, each later drain waits for the full limit." {
+        file "tty.go" {
+            in fn drainQueryReplies {
+                add { defer p.da1Owed.Store(0) }
+                text "after the drain gave up.\n" => "after the drain gave up. The image check's own late\nanswers are waited for once: inside tmux, they may never come.\n"
+                replace {
+                    // Every earlier reply has been read.
+                    p.da1Answered()
+                    cancel()
+                } => {
+                    p.da1Answered()
+                    if p.da1Pending.Load() <= 0 && p.da1Owed.Load() <= 0 {
+                        // Every earlier reply has been read.
+                        cancel()
+                    }
+                }
+            }
+            text "the terminal answers it. Terminals answer requests in order, so by then\nevery earlier reply has been read. Nothing" => "the terminal answers it and every earlier DA1 request still waiting for its\nanswer. Terminals answer requests in order, so by then every earlier reply\nhas been read. Nothing"
+        }
+    }
+}
+
+step "The tests cover the tmux question, the hold of modifyOtherKeys, the Sixel rule, late answers, and the drain." {
+    step "The table of `TestImageSupportQuery` gets two new columns, both false in the four old rows that keep their result. `noPassthrough` makes tmux report that passthrough is off. `slow` says whether the check must last until its one-second timeout." {
+        file "image_test.go" {
+            in fn TestImageSupportQuery {
+                replace { struct { $..fields } } => {
+                    struct {
+                        $..fields;
+                        noPassthrough bool // tmux says passthrough is off
+                        slow bool // the check waits for its timeout
+                    }
+                }
+                rewrite { {$name, []string{$..env}, $replies, $want} } => { {$name, []string{$..env}, $replies, $want, false, false} } where $name != { "tmux without passthrough" }
+            }
+        }
+    }
+    step "The row `tmux without passthrough` now expects half blocks before the timeout. It expected Sixel. Only tmux answers there, and tmux reports Sixel." {
+        file "image_test.go" {
+            in fn TestImageSupportQuery {
+                replace { cellSize + "\x1b[?1;2;4c", ImageProtocolSixel } => { cellSize + "\x1b[?1;2;4c", ImageProtocolHalfBlocks, true, false }
+                comment "Without passthrough, only tmux answers" => "// Without passthrough, only tmux is asked, which can't tell whether\n// the terminal it runs in draws Sixel."
+            }
+        }
+    }
+    step "Three new rows allow passthrough. A silent outer terminal gives half blocks after the timeout. foot, which reports Sixel, gives Sixel, and a terminal without Sixel gives half blocks." {
+        file "image_test.go" {
+            in fn TestImageSupportQuery {
+                add { {"tmux, terminal silent", …}, {"tmux in foot", …}, {"tmux in a terminal without sixel", …} } after { {"tmux without passthrough", …} }
+            }
+        }
+    }
+    step "Each row now also checks the duration of the check and the order of the output. Inside tmux with passthrough, the reset of modifyOtherKeys must come before the first passthrough query, and the set after it. The other rows must not turn modifyOtherKeys off before it is on. The row without passthrough must send no passthrough query." {
+        file "image_test.go" {
+            in fn TestImageSupportQuery {
+                step "The test replaces the call to tmux and measures the time until the `ImageSupportMsg`." {
+                    add { p.tmuxPassthrough = func(uv.Environ) (bool, bool) { … } }
+                    add { start := time.Now() }
+                    add { if took := time.Since(start); took >= imageQueryTimeout != tt.slow { … } }
+                }
+                step "`inTmux` becomes a variable of the subtest, because the new check of the output order uses it too." {
+                    replace { if inTmux := $found; $differs { $..b } } => {
+                        inTmux := $found
+                        if $differs { $..b }
+                    }
+                    add { out := term.String() … switch { … } } after { if inTmux := strings.Contains(strings.Join(tt.env, " "), "TMUX="); caps.tmux != inTmux { … } }
+                }
+            }
+        }
+    }
+    step "`TestImageCheckHoldsModifyOtherKeys` draws a frame during the check and expects no `SetModifyOtherKeys2` in it. The next frame after the check must write it, although the protocol stays half blocks." {
+        file "image_test.go" { add fn TestImageCheckHoldsModifyOtherKeys }
+    }
+    step "`TestImageSupportLateAnswers` ends a check after the answer of tmux only and expects half blocks. Late Kitty and name answers must then change the protocol to Kitty. A late DA1 answer must change only the counters, `da1Pending` first." {
+        file "image_test.go" {
+            add fn TestImageSupportLateAnswers
+            add { "github.com/charmbracelet/x/ansi/kitty" }
+        }
+    }
+    step "`TestImageCheckAsksTmuxAside` blocks the call to tmux and expects `startImageQuery` to return within one second. After tmux reports that passthrough is off, the output must have a DA1 query and no passthrough query. `answerTmuxProbe` gives the answer of tmux to the check in this test and in the two tests before it." {
+        file "image_test.go" {
+            add fn TestImageCheckAsksTmuxAside
+            add fn answerTmuxProbe
+        }
+    }
+    step "`TestTmuxPassthrough` runs a real tmux server and expects `off` to mean not allowed, and `on` and `all` to mean allowed. Without a server at the socket, the answer must be unknown. With `off`, a program whose `TMUX` differs from that of the process must still get true from `passthrough`. The test skips the server part when tmux is missing or a tmux command fails." {
+        file "image_test.go" {
+            add fn TestTmuxPassthrough
+            add { "os" }
+            add { "os/exec" }
+        }
+    }
+    step "Two new drain tests set `da1Owed` to 1. In the first, the late answer is there at once and the answer to the drain comes 50 ms later. The next reader must then get only the later input `abc`. In the second, one answer never comes: the first drain must last until its limit, and the second must not." {
+        file "tty_drain_test.go" {
+            add { func TestDrainQueryRepliesOwedByImageCheck … func (f writerFunc) Write }
+        }
+    }
+}

@@ -1,0 +1,47 @@
+step "The raw issue type gets an optional, read-only `schema` field for the schema that owns the issue. An error map can use it to read the metadata of that schema when `inst` is a check. `inst` keeps its meaning." {
+    file "packages/zod/src/v4/core/errors.ts" {
+        add { readonly schema?: $ZodType | undefined; } after { readonly inst?: $ZodType | $ZodCheck; }
+    }
+}
+
+step "When a check adds issues, the schema that runs the check now writes itself to `schema` on each new issue. An issue that already has a `schema` keeps it, so the stamp of an inner schema stays. A check that adds no issue causes no call." {
+    step "The new `attachSchema` sets `schema` with `??=` on each issue from index `start` to the end of the list. The stamp happens at parse time because a check has no link to its schema and clones of a schema share the check." {
+        file "packages/zod/src/v4/core/util.ts" {
+            add fn attachSchema
+        }
+    }
+    step "`runChecks` calls `attachSchema` after an asynchronous check that added issues, and also after a synchronous one." {
+        file "packages/zod/src/v4/core/schemas.ts" {
+            add { util.attachSchema(payload.issues, currLen, inst); } after { if (nextLen === currLen) return; }
+            add { util.attachSchema(payload.issues, currLen, inst); } after { if (nextLen === currLen) continue; }
+        }
+    }
+}
+
+step "Before `finalizeIssue` asks an error map for the message, it sets `schema` from `inst` when `inst` is a schema. A schema that is not also a check replaces an earlier stamp, so a type error inside `z.property()` names the property schema and not the outer object. A schema that is also a check, such as `z.email()` or the `ZodCustom` of `.refine()`, keeps an earlier stamp, so a refinement names the refined schema. This rule also applies when `z.email()` or `z.int()` inside `z.property()` gets a wrong input type, such as a number for `z.email()` or a string for `z.int()`: the stamp of the outer object stays, so `schema` names the object and not the property schema. When `inst` is missing or is not a Zod object, `schema` keeps the stamp of the check." {
+    file "packages/zod/src/v4/core/util.ts" {
+        in fn finalizeIssue {
+            add { const traits: Set<string> | undefined = (iss.inst as any)?._zod?.traits;
+                if (traits?.has("$ZodType")) { … } } before { const message = …; }
+        }
+    }
+}
+
+step "`finalizeIssue` removes `schema` from the final issue, as it removes `inst`, so a live schema object does not reach the `ZodError` and its JSON message. This also removes a `schema` property that user code put on its own issue, which stayed on the final issue before." {
+    file "packages/zod/src/v4/core/util.ts" {
+        in fn finalizeIssue {
+            add { schema: _schema } after { inst: _inst }
+        }
+    }
+}
+
+step "A new test file reads `schema` in a global `customError` and resets `customError` after each test. It checks the owner for check errors, type errors, `refine`, `superRefine`, async refinements, nested elements, pipe targets, `z.property()` over `z.string()`, a hand-pushed issue without `inst`, and a `.meta()` clone. It also checks that `inst` does not change and that final issues have no `schema` key. For `ctx.addIssue(\"bad stuff\")` it checks only the message: the error map does not run for that issue. No test puts a schema that is also a check inside `z.property()`." {
+    add file "packages/zod/src/v4/classic/tests/issue-schema.test.ts"
+}
+
+step "The error customization page lists `iss.schema` and explains how it differs from `iss.inst`. An example reads the `title` from the global registry and returns \"Password is invalid.\" for a failed `.min(5)`. The page says that `iss.schema` is always \"the schema\"; the type marks the field optional." {
+    file "packages/docs/content/error-customization.mdx" changed {
+        insert "    iss.schema; // the schema that owns this issue\n" after "    iss.inst; // the schema/check that originated this issue\n"
+        insert "Unlike `iss.inst`, `iss.schema` is always the schema, even when a check originated the issue. Use it to read the owning schema's [metadata](/metadata).\n\n```ts\nz.config({\n  customError: (iss) => {\n    const meta = iss.schema && z.globalRegistry.get(iss.schema);\n    return `${meta?.title ?? \"Field\"} is invalid.`;\n  },\n});\n\nz.string().min(5).meta({ title: \"Password\" }).safeParse(\"abc\");\n// => \"Password is invalid.\"\n```\n\n" before "Depending on the API you are using, there may be additional properties available."
+    }
+}

@@ -1,0 +1,27 @@
+step "Each test in `class.test.tsx` now runs with Vitest fake timers. Real timers come back after each test." {
+    step "The file now imports `afterEach`, `beforeEach`, and `vi` from `vitest` for the timer setup." {
+        file "tests/class.test.tsx" {
+            in use "vitest" { add { afterEach, beforeEach } before { expect }; add { vi } after { it } }
+        }
+    }
+    step "A file-level `beforeEach` calls `vi.useFakeTimers()`. A file-level `afterEach` calls `vi.useRealTimers()`." {
+        file "tests/class.test.tsx" {
+            add { beforeEach(() => { vi.useFakeTimers() }) } before { const useCommitCount = …; }
+            add { afterEach(() => { vi.useRealTimers() }) } before { const useCommitCount = …; }
+        }
+    }
+}
+
+step "The tests now wait with `vi.waitFor` instead of Testing Library. `vi.waitFor` advances the fake timers while it retries the callback." {
+    step "The 11 waits that check render counts now call `vi.waitFor`. Their assertions stay the same." {
+        file "tests/class.test.tsx" {
+            in use "@testing-library/react" { remove { waitFor } }
+            rewrite { waitFor($a) } => { vi.waitFor($a) }
+        }
+    }
+    step "The two tests of classes without methods no longer use `findByText`. They retry a `getByText` assertion until `count: 0` shows, and after the click until `count: 1` shows." {
+        file "tests/class.test.tsx" {
+            rewrite { expect(await screen.findByText($t)).toBeInTheDocument() } => { await vi.waitFor(() => expect(screen.getByText($t)).toBeInTheDocument()) }
+        }
+    }
+}

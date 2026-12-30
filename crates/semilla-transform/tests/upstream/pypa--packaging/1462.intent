@@ -1,0 +1,65 @@
+step "Pickling and copying a `Requirement` now save the `prereleases` override of each specifier. Before, the state held only the override of the `SpecifierSet`, so a restored requirement lost the inner ones." {
+    file "src/packaging/requirements.py" {
+        step "The state is now always a 3-tuple, whose third item holds each specifier's override or `None` in canonical order. Equal specifiers count once there, so a dropped duplicate also loses its override. packaging 26.3 does not accept a 3-tuple, so it cannot load these new pickles." {
+            replace fn __getstate__ in class Requirement
+        }
+        step "The class docstring announces for 26.4 that pickling and copying keep the override of each specifier." {
+            doc class Requirement
+        }
+    }
+}
+
+step "`__setstate__` reads the new 3-tuple and still loads the string, 2-tuple and `__dict__` states." {
+    file "src/packaging/requirements.py" {
+        in fn __setstate__ in class Requirement {
+            step "A tuple state can now have 2 or 3 items. A 3-tuple supplies the inner overrides in its third item." {
+                replace { len(state) == 2 } => { len(state) in {2, 3} }
+                replace {
+                    # New format (26.3+): (requirement string, specifier prereleases).
+                    requirement_string, prereleases = state
+                } => {
+                    # Format (26.3): (requirement string, specifier prereleases).
+                    # Format (26.4+): the same, then a tuple with the prereleases of
+                    # each specifier in canonical order.
+                    requirement_string, prereleases = state[:2]
+                    if len(state) == 3:
+                        inner = state[2]
+                }
+            }
+            step "Both override values now start as `None` before the format checks. A string state gets the same value as before." {
+                add { inner: object = None } before { if isinstance(state, str): … }
+                move { prereleases: bool | None = None } to before { if isinstance(state, str): … }
+            }
+            step "When the third item is not `None`, it must be a tuple with one `bool` or `None` for each parsed specifier. Otherwise the load raises `TypeError`. A third item of `None` is accepted and sets no inner override." {
+                add { if inner is not None: … }
+            }
+            step "The override of the set now goes onto the parsed set before `self` takes it. The restored value is the same as before." {
+                move { self.specifier._prereleases = prereleases } to before { self.name = tmp.name } {
+                    replace { self.specifier } => { tmp.specifier }
+                }
+            }
+        }
+    }
+}
+
+step "New tests cover the inner overrides through round trips, the state format, bad states and a stored 26.4 pickle." {
+    file "tests/test_requirements.py" {
+        step "`pickle`, `copy.copy` and `copy.deepcopy` must keep an inner `prereleases=True`, so the filter still returns `1.1rc1`. The copy must equal the original and share neither the set nor a specifier with it." {
+            add fn test_requirement_copy_preserves_inner_prereleases
+        }
+        step "`Callable` is imported only for type checking, to annotate the round-trip parameter." {
+            add { from typing import TYPE_CHECKING }
+            add { if TYPE_CHECKING: … }
+        }
+        step "With the set override `False`, the state of `foo` must be `(\"foo<3,>=1.0\", False, (None, True))`. The inner values follow the canonical order, not the input order." {
+            add fn test_pickle_requirement_state
+        }
+        step "`__setstate__` must raise `TypeError` for a third item with a wrong length, a wrong value type or a list. It must also raise it for a second item that is not a `bool` or `None`." {
+            add fn test_pickle_requirement_setstate_rejects_bad_prereleases
+        }
+        step "Protocol 2 bytes from packaging 26.4 for `demo>=1` with an inner `prereleases=True` must load. The result must equal `Requirement(\"demo>=1\")` and accept `1.1rc1`." {
+            add const _PACKAGING_26_4_PICKLE_DEMO_GE_1_INNER_PRERELEASES
+            add fn test_pickle_requirement_26_4_format_preserves_inner_prereleases
+        }
+    }
+}

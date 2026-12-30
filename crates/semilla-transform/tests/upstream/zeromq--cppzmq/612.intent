@@ -1,0 +1,72 @@
+step "Let a class derived from `monitor_t` poll the monitor socket itself, for example with `zmq::active_poller_t`. A new `protected:` section holds `process_event(short events)` and `monitor_socket()`. `monitor_socket()` returns a non-owning `socket_ref` to `_monitor_socket`, which was private with no accessor. For callers of `check_event`, the signature and the results stay the same." {
+    file "zmq.hpp" {
+        step "`check_event` still polls, but the code after the poll moves to `process_event`, together with the buffer `eventMsg`. `check_event` passes the polled `revents` to it and returns its result. Without `ZMQ_POLLIN` in `events`, `process_event` returns `false` and reads nothing. With `ZMQ_POLLIN`, it receives with flags 0, so a call blocks when no message waits." {
+            in class monitor_t {
+                replace {
+                    bool check_event($..timeout)
+                    {
+                        $assertion
+                        zmq::message_t eventMsg;
+                        $..poll
+                        if (items[0].revents & ZMQ_POLLIN) $receive else $nothing
+                        $..dispatch
+                    }
+                    $..handlers
+                    private:
+                } => {
+                    bool check_event($..timeout)
+                    {
+                        $assertion
+
+                        $..poll
+
+                        return process_event(items[0].revents);
+                    }
+
+                    $..handlers
+
+                    protected:
+                    bool process_event(short events)
+                    {
+                        zmq::message_t eventMsg;
+
+                        if (events & ZMQ_POLLIN) $receive else $nothing
+
+                        $..dispatch
+                    }
+
+                    socket_ref monitor_socket() {return _monitor_socket;}
+
+                    private:
+                }
+            }
+        }
+    }
+}
+
+step "Test that a class derived from `monitor_t` receives its events through `zmq::active_poller_t`." {
+    file "tests/monitor.cpp" {
+        step "The test compiles only with the draft API, full C++11 support, and `ZMQ_HAVE_POLLER`. Inside this guard, the file includes `zmq_addon.hpp`, which defines `active_poller_t`." {
+            add {
+                #if defined(ZMQ_BUILD_DRAFT_API) && defined(ZMQ_CPP11)                              \
+                  && !defined(ZMQ_CPP11_PARTIAL) && defined(ZMQ_HAVE_POLLER)
+            } after {
+                { zmq::context_t ctx; zmq::socket_t sock; … }
+                #endif
+            }
+            add { #include "zmq_addon.hpp" } after {
+                { zmq::context_t ctx; zmq::socket_t sock; … }
+                #endif
+            }
+        }
+        step "One poller watches a server socket and its monitor, and the monitor handler passes the poller flags to `process_event`. After the client connects, the test expects one accepted event and no disconnected event. After the client closes, it expects one disconnected event and one call of the server message handler, which ignores the result of `recv`. Each wait loop stops after at most 100 polls of 50 ms." {
+            add {
+                TEST_CASE("poll monitor events using active poller", "[monitor]") { … }
+                #endif
+            } after {
+                { zmq::context_t ctx; zmq::socket_t sock; … }
+                #endif
+            }
+        }
+    }
+}

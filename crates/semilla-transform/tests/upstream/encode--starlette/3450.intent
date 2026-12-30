@@ -1,0 +1,89 @@
+step "The request-body benchmarks and the new multipart benchmarks share one chunked `receive` helper. `BodyReceive` moves from `request_benchmark.py` to `benchmarks/_utils.py` and gets the name `ChunkedReceive`. Its body does not change: one `http.request` message for each chunk, and an `AssertionError` for a read after the last chunk." {
+    rename BodyReceive => ChunkedReceive
+    file "benchmarks/request_benchmark.py" {
+        move { class BodyReceive: … } to file "benchmarks/_utils.py"
+        in use benchmarks._utils { add { ChunkedReceive } after { ASGIRunner } }
+    }
+}
+
+step "`ASGIRunner.close()` now runs `loop.shutdown_asyncgens()` before it closes the event loop. Before, it closed the loop directly, and an async generator that was still open did not get its `aclose()` call. The multipart error cases can leave such a generator: the parser raises while `Request.stream()` waits at a `yield`. The change applies to each benchmark that uses `ASGIRunner`." {
+    file "benchmarks/_utils.py" {
+        in fn close in class ASGIRunner {
+            add { self.loop.run_until_complete(self.loop.shutdown_asyncgens()) } before { self.loop.close() }
+        }
+    }
+}
+
+step "A new benchmark module measures `Request.form()` on multipart bodies. It has ten cases: six that parse and four that fail with a `MultiPartException`. Each case checks the full ASGI response after the measurement." {
+    step "The module imports the shared `ASGIRunner` and `ChunkedReceive`. All bodies use one fixed boundary, which the `Content-Type` header also names." {
+        add file "benchmarks/multipart_benchmark.py"
+    }
+    step "`BenchmarkCase` and `CASES` define the workloads." {
+        file "benchmarks/multipart_benchmark.py" {
+            step "A case sets its fields, its files, the chunk size, and the three form limits. The default chunk size is 64 KiB, and `None` sends the body in one message. The default limits are 1000 files, 1000 fields, and 1 MiB for each part. A case with an `expected_error` must fail with exactly that message." {
+                add class BenchmarkCase
+            }
+            step "Five passing cases cover 1000 fields, a 512 KiB file, a mixed form, a boundary-like 1 MiB file, and a 10 MiB file in chunks. The sixth sends the 10 MiB file in one message; of the passing cases, only these two exceed the 1 MiB spool limit. One failing case has a part with no `name` after a spooled 2 MiB file. The other three go over the limit for fields (101 of 100), files (2 of 1), or part size (2 KiB of 1 KiB)." {
+                add const CASES
+            }
+        }
+    }
+    step "The benchmark app parses the form and reports the result as a response." {
+        file "benchmarks/multipart_benchmark.py" {
+            step "`MultipartApp` passes the limits of the case to `request.form()`. On success it sends status 200 with `fields:files:file_bytes`. It catches `MultiPartException` and sends status 400 with the error message. The measured time includes the cleanup: `async with` closes the uploads on success, and the parser closes them on an error." {
+                add class MultipartApp
+            }
+            step "`send_result` sends the start message with no headers and then the full body in one message." {
+                add fn send_result
+            }
+        }
+    }
+    step "Helpers build the multipart body and split it into chunks." {
+        file "benchmarks/multipart_benchmark.py" {
+            step "`field_part` and `file_part` build one part each and fill it with one repeated letter. With `boundary_like`, the file repeats a delimiter that differs from the real one only in its last byte." {
+                add fn field_part
+                add fn file_part
+            }
+            step "`make_body` puts the fields before the files and ends with the closing boundary. For a malformed case, it adds a last part whose `Content-Disposition` has no `name`." {
+                add fn make_body
+            }
+            step "`make_chunks` cuts the body into slices of `chunk_size` bytes. With `None` it returns the full body as one chunk." {
+                add fn make_chunks unlike fn make_chunks: "it splits a given body and accepts None; the old function builds its own payload from a size"
+            }
+        }
+    }
+    step "The scope and the dispatch function are copies of those in `request_benchmark.py`." {
+        step "The copied HTTP scope differs only in its headers: it sends the multipart `Content-Type`, not an empty list. It has no `app` key, so `Request.form()` raises `MultiPartException` and not `HTTPException`." {
+            copy fn http_scope in file "benchmarks/request_benchmark.py" to http_scope in file "benchmarks/multipart_benchmark.py" {
+                replace { "headers": [] } => { "headers": [(b"content-type", CONTENT_TYPE)] }
+            }
+        }
+        step "The copied `dispatch` makes a new scope and a new `ChunkedReceive` for each request. A repeated run thus starts at the first chunk." {
+            copy fn dispatch in file "benchmarks/request_benchmark.py" to dispatch in file "benchmarks/multipart_benchmark.py" {
+                replace { BodyReceive } => { ChunkedReceive }
+            }
+        }
+    }
+    step "The warm-up and the measured test use these helpers." {
+        file "benchmarks/multipart_benchmark.py" {
+            step "An automatic module fixture warms the code before the first measurement. It sends a small form with one field and one file 100 times. It then sends one file of 1 MiB plus one byte, which goes over the spool limit." {
+                add fn warm_multipart
+            }
+            step "`test_multipart` builds the body and the chunks outside the measured call and runs one round. It expects status 200 with the counts of the case, or status 400 with `expected_error`. It records the body size, chunk size, chunk count, field count, and file count in `extra_info`." {
+                add fn test_multipart
+            }
+        }
+    }
+}
+
+step "The CodSpeed workflow now also runs `benchmarks/multipart_benchmark.py`. The job names each benchmark file, so without this line CI does not run the new module." {
+    file ".github/workflows/benchmark.yml" changed {
+        insert "            benchmarks/multipart_benchmark.py\n" before "            benchmarks/request_benchmark.py\n"
+    }
+}
+
+step "The benchmark README gets a section on multipart forms. It lists the payloads and the failure cases, the 64 KiB chunks with one single-message control, and the local command. It says that the measured region contains the parsing and the upload cleanup. The construction of the body is outside it." {
+    file "benchmarks/README.md" changed {
+        insert "## Multipart forms\n\nThe multipart benchmark measures `Request.form()` with field-heavy, in-memory\nfile, spooled file, mixed form, and boundary-like payloads. It also covers\nmalformed forms and field, file, and part-size limit failures.\n\nFile workloads use 64 KiB ASGI chunks. The 10 MiB file also has a single-message\ncontrol case. Multipart body and chunk construction happen outside the measured\nregion, while parsing and upload cleanup happen inside it.\n\nRun it locally with:\n\n```console\nuv run pytest benchmarks/multipart_benchmark.py --codspeed\n```\n\n" before "## Routing\n"
+    }
+}

@@ -1,0 +1,89 @@
+step "When `%j` throws on a non-Error value such as a BigInt, `ctx.onerror()` now formats it with `util.inspect`. Before, `onerror` threw there, so Koa sent no 500 response and emitted no `error` event. When `%j` does not throw, the message stays the same." {
+    file "lib/context.js" {
+        // If `util.format` throws, the message comes from `util.inspect` of the value.
+        // `customInspect: false` stops `util.inspect` from calling a custom inspection hook of the value.
+        // The `util.inspect` call has no `try` of its own.
+        // A circular value alone does not reach the `catch`: `%j` formats it as `[Circular]`.
+        replace { if (!isNativeError) err = new Error(util.format($f, err)) } => {
+            if (!isNativeError) {
+                let message
+                try {
+                    message = util.format($f, err)
+                } catch {
+                    message = `non-error thrown: ${util.inspect(err, { customInspect: false })}`
+                }
+                err = new Error(message)
+            }
+        }
+    }
+}
+
+step "The `headerSent` test now runs for an Error and for the BigInt `1n`. It also checks the emitted error after the response ends." {
+    file "__tests__/context/onerror.test.js" {
+        step "A loop makes one test for each value. For `1n`, the expected message is `non-error thrown: 1n`." {
+            wrap { it('should ignore error after headerSent', …) } => {
+                for (const [name, value, message] of [
+                    ['an Error', new Error('mock error'), 'mock error'],
+                    ['a BigInt', 1n, 'non-error thrown: 1n']
+                ]) {
+                    …
+                }
+            }
+            replace { 'should ignore error after headerSent' } => { `should ignore ${name} after headerSent` }
+            replace { await Promise.reject(new Error('mock error')) } => { await Promise.reject(value) }
+        }
+        step "The `error` listener now only stores the error and ends the response. Before, it made the assertions itself." {
+            replace {
+                app.on('error', (err, { res }) => {
+                    assert.strictEqual(err.message, 'mock error')
+                    assert.strictEqual(err.headerSent, true)
+                    res.end()
+                })
+            } => {
+                const errors = []
+                app.on('error', (err, { res }) => {
+                    errors.push(err)
+                    res.end()
+                })
+            }
+        }
+        step "The request now has a deadline of 1000 ms. After it, the test checks for exactly one `Error` with the expected message and `headerSent` true." {
+            replace {
+                await request(app.callback())
+                    .get('/')
+                    .expect('X-Foo', 'Bar')
+                    .expect(200)
+            } => {
+                await request(app.callback())
+                    .get('/')
+                    .timeout({ deadline: 1000 })
+                    .expect('X-Foo', 'Bar')
+                    .expect(200)
+
+                assert.strictEqual(errors.length, 1)
+                assert(errors[0] instanceof Error)
+                assert.strictEqual(errors[0].message, message)
+                assert.strictEqual(errors[0].headerSent, true)
+            }
+        }
+    }
+}
+
+step "New HTTP tests reject with values that `%j` cannot format. Each expects a plain-text 500 response and exactly one emitted `Error` that starts with `non-error thrown: `." {
+    file "__tests__/context/onerror.test.js" {
+        step "The test file imports `inspect` to define a custom inspection hook." {
+            add { const { inspect } = require('node:util') }
+        }
+        step "Four cases reject with `1n`, an object with a BigInt, a circular one, and one with a throwing inspection hook. Each message must contain `1n`." {
+            add { const circular = { value: 1n } }
+            add { circular.self = circular }
+            add { for (const [name, value] of [['a BigInt', …], …]) { … } }
+        }
+        step "An object with a throwing `toJSON` must get the response. `toJSON` must run exactly once, so the fallback does not call it again." {
+            add { it('should respond when toJSON throws without calling it again', …) }
+        }
+        step "An object with a throwing getter must get the response. The getter must run exactly once, so the fallback does not call it again." {
+            add { it('should respond when a getter throws without calling it again', …) }
+        }
+    }
+}

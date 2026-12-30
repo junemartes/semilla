@@ -1,0 +1,101 @@
+step "Prepare the 4.20.1 release. The package version changes from the development version 4.21.0.dev0 to 4.20.1." {
+    file "pymongo/_version.py" {
+        replace { __version__ = "4.21.0.dev0" } => { __version__ = "4.20.1" }
+    }
+}
+
+step "The changelog now describes 4.20.1 as the newest release." {
+    step "The 4.20.1 heading gets the release date 2026/11/19 in place of the placeholder." {
+        file "doc/changelog.rst" changed {
+            replace "2026/XX/XX" => "2026/11/19"
+        }
+    }
+    step "The changelog removes the unreleased 4.21.0 section. Its only entry, the cancelled async command fix (PYTHON-6187), moves to 4.20.1 with the same text." {
+        file "doc/changelog.rst" changed {
+            delete "Changes in Version 4.21.0 (unreleased)\n--------------------------------------\n\nBug fixes\n.........\n\n- Fixed a bug where a cancelled async command published a\n  ``CommandStartedEvent`` (and its \"Command started\" log message) without a\n  correlating ``CommandFailedEvent``. A cancellation now publishes the failure\n  before the ``CancelledError`` propagates (`PYTHON-6187`_).\n\n.. _PYTHON-6187: https://jira.mongodb.org/browse/PYTHON-6187\n\n"
+            insert "- Fixed a bug where a cancelled async command published a\n  ``CommandStartedEvent`` (and its \"Command started\" log message) without a\n  correlating ``CommandFailedEvent``. A cancellation now publishes the failure\n  before the ``CancelledError`` propagates (`PYTHON-6187`_).\n" after "  (`PYTHON-6262`_).\n"
+            insert ".. _PYTHON-6187: https://jira.mongodb.org/browse/PYTHON-6187\n" after "browse/PYTHON-6262\n"
+        }
+    }
+    step "The 4.20.1 notes also announce sanitized parsing error messages (PYTHON-6058) and improved credential validation (PYTHON-6073). This change contains no code for these two entries." {
+        file "doc/changelog.rst" changed {
+            insert "- Sanitize parsing error messages. (`PYTHON-6058`_)\n- Improved credential validation. (`PYTHON-6073`_)\n" before "\n.. _PYTHON-6262"
+            insert ".. _PYTHON-6058: https://jira.mongodb.org/browse/PYTHON-6058\n.. _PYTHON-6073: https://jira.mongodb.org/browse/PYTHON-6073\n" before "\nChanges in Version 4.20.0"
+        }
+    }
+}
+
+step "Type annotations now use the `X | None` and `X | Y` forms in place of `Optional` and `Union`. The two modules did not import these old names. Both modules postpone annotation evaluation, so calls behave the same." {
+    step "In `common.py`, four annotations replace `Optional[T]` with `T | None`." {
+        file "pymongo/common.py" {
+            rewrite { Optional[$t] } => { $t | None }
+        }
+    }
+    step "The `value` parameter of `validate_compressors` replaces `Union` with `|`." {
+        file "pymongo/compression_support.py" {
+            in fn validate_compressors { replace { Union[str, Iterable[str]] } => { str | Iterable[str] } }
+        }
+    }
+}
+
+step "The `typing` import in `common.py` goes onto one line without parentheses. It imports the same names." {
+    file "pymongo/common.py" {
+        replace {
+            from typing import (
+                TYPE_CHECKING,
+                Any,
+                NoReturn,
+                Self,
+                overload,
+            )
+        } => { from typing import TYPE_CHECKING, Any, NoReturn, Self, overload }
+    }
+}
+
+step "The return annotation of `validate_is_callable_or_none` now declares a callable with two arguments, not any arguments. The function still accepts each callable. It validates `server_selector` and `srv_host_validator`, and the driver types both as one-argument callables, so the new annotation does not match them." {
+    file "pymongo/common.py" {
+        in fn validate_is_callable_or_none { replace { Callable[..., Any] } => { Callable[[Any, Any], Any] } }
+    }
+}
+
+step "`get_validated_options` tells the type checker to ignore the `from_uri` keyword in its validator call. The declared validator type takes only two arguments. The call behaves as before." {
+    file "pymongo/common.py" {
+        in fn get_validated_options {
+            replace { validated = validator(opt, value, from_uri=True) } => {
+                validated = validator(opt, value, from_uri=True)  # type: ignore[call-arg]
+            }
+        }
+    }
+}
+
+step "`split_options` now passes the type to `cast` as a string. The returned value is the same." {
+    file "pymongo/uri_parser_shared.py" {
+        in fn split_options {
+            replace { cast(_CaseInsensitiveDictionary, $..a) } => { cast("_CaseInsensitiveDictionary", $..a) }
+        }
+    }
+}
+
+step "Two docstrings now start with \"Validate\" in place of \"Validates\". The `validate_options` summary now reads \"Validate and normalizes\", so its second verb does not agree." {
+    file "pymongo/common.py" { doc fn validate_readable }
+    file "pymongo/uri_parser_shared.py" { doc fn validate_options }
+}
+
+step "Two URI parser tests split a long expected error pattern into two adjacent string literals. The joined pattern is the same, so the tests check the same messages." {
+    file "test/test_uri_parser.py" {
+        rewrite { expected = r"Unknown option. Did you mean one of \(authsource, authmechanism, timeoutms\) or maybe a camelCase version of one\? Refer to docstring." } => {
+            expected = (
+                r"Unknown option. Did you mean one of \(authsource, authmechanism, timeoutms\) "
+                r"or maybe a camelCase version of one\? Refer to docstring."
+            )
+        }
+        in fn test_read_preference_mode_error_message {
+            replace { expected = r"Not a valid read preference\. Must be one of: primary, primaryPreferred, secondary, secondaryPreferred, nearest" } => {
+                expected = (
+                    r"Not a valid read preference\. Must be one of: primary, primaryPreferred, "
+                    r"secondary, secondaryPreferred, nearest"
+                )
+            }
+        }
+    }
+}

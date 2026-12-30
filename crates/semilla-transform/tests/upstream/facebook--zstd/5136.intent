@@ -1,0 +1,65 @@
+step "On 32-bit builds, lower the largest accepted `hashLog` from 30 to 29, so the hash table byte size fits in `size_t`. Before, 2^30 entries of 4 bytes wrapped to 0, and the compressor could access memory past the table. The 64-bit maximum stays 30." {
+    file "lib/zstd.h" {
+        add macro ZSTD_HASHLOG_MAX_32
+        add macro ZSTD_HASHLOG_MAX_64
+        replace macro ZSTD_HASHLOG_MAX
+    }
+}
+
+step "Give `ldmHashLog` its own bound: 28 on 32-bit builds and 30 on 64-bit builds. Before, it used `ZSTD_HASHLOG_MAX`. On 32-bit, the byte size of 2^29 or 2^30 LDM entries of 8 bytes does not fit in `size_t`." {
+    step "Define the public LDM maximum by pointer size. A 32-bit build now rejects an `ldmHashLog` of 29 or 30 as out of bound." {
+        file "lib/zstd.h" {
+            add macro ZSTD_LDM_HASHLOG_MAX_32
+            replace macro ZSTD_LDM_HASHLOG_MAX
+        }
+    }
+    step "When `ldmHashLog` is 0, `ZSTD_ldm_adjustParameters` derives it as `windowLog - hashRateLog`. It now caps that value at the LDM maximum, so a large window cannot give 29 on 32-bit." {
+        file "lib/compress/zstd_ldm.c" {
+            in fn ZSTD_ldm_adjustParameters {
+                replace { BOUNDED($a, $b, ZSTD_HASHLOG_MAX) } => { BOUNDED($a, $b, ZSTD_LDM_HASHLOG_MAX) }
+            }
+        }
+    }
+    step "The assert on a caller-set `hashLog` in the same function now checks the LDM maximum." {
+        file "lib/compress/zstd_ldm.c" {
+            in fn ZSTD_ldm_adjustParameters {
+                replace { assert($a <= ZSTD_HASHLOG_MAX) } => { assert($a <= ZSTD_LDM_HASHLOG_MAX) }
+            }
+        }
+    }
+    step "The `ZSTD_c_ldmHashLog` comment now names the LDM minimum and maximum macros." {
+        file "lib/zstd.h" {
+            text "ZSTD_HASHLOG_MIN and ZSTD_HASHLOG_MAX\n" => "ZSTD_LDM_HASHLOG_MIN and ZSTD_LDM_HASHLOG_MAX\n"
+        }
+    }
+}
+
+step "Document the new 32-bit maxima for `hashLog` and `ldmHashLog` in the CLI manual source." {
+    file "programs/zstd.1.md" changed {
+        replace "the maximum is 30 (1B entries / 4 GiB)." => "the maximum is 29 (512M entries / 2 GiB) on 32-bit platforms\n    and 30 (1B entries / 4 GiB) on 64-bit platforms."
+        replace "the maximum is 30 (default: `windowLog - ldmHashRateLog`)." => "the maximum is 28 on 32-bit platforms and 30 on 64-bit platforms\n    (default: `windowLog - ldmHashRateLog`)."
+    }
+}
+
+step "Add a unit test for the two upper bounds that `ZSTD_cParam_getBounds` reports. It fails when the byte size of one table at its bound does not fit in `size_t`. It does not allocate or compress, and it does not check the sum of the table sizes." {
+    file "tests/fuzzer.c" {
+        step "The new test checks `hashLog` with 4-byte entries and `ldmHashLog` with 8-byte entries." {
+            add fn test_hashLogUpperBounds
+        }
+        step "`basicUnitTests` runs it after `test_compressBound`, so each later test number increases by one." {
+            in fn basicUnitTests {
+                replace {
+                    test_compressBound(testNb++);
+
+                    test_decompressBound(testNb++);
+                } => {
+                    test_compressBound(testNb++);
+
+                    test_hashLogUpperBounds(testNb++);
+
+                    test_decompressBound(testNb++);
+                }
+            }
+        }
+    }
+}

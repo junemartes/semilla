@@ -1,0 +1,23 @@
+step "With `secureErrorLogMessage` set, an unknown HTTP version in a request or response first line no longer appears in the error. Before, the error quoted the protocol token. It now wraps a fixed, unexported error with the text `unsupported http version`. With the option off, the error still quotes the token and the buffer." {
+    file "header.go" {
+        add var errUnsupportedHTTPVersion
+        rewrite { return 0, fmt.Errorf("unsupported http version %q", protoStr) } => { return 0, errUnsupportedHTTPVersion }
+    }
+}
+
+step "With `secureErrorLogMessage` set, a rejected request URI no longer appears in the error. Before, the error quoted the URI. The parser now returns the `ErrorInvalidURI` from `validateRequestURI`. So `errors.Is(err, ErrorInvalidURI)` now holds in secure mode. A request line without a second space still quotes the buffer in secure mode, because this change does not touch that branch." {
+    file "header.go" {
+        in fn RequestHeader.parseFirstLine {
+            replace { return 0, fmt.Errorf("invalid request uri %q", b[:n]) } => {
+                // The validation error carries no request bytes; the URI can.
+                return 0, err
+            }
+        }
+    }
+}
+
+step "A new test reads three bad first lines in secure mode: a bad request URI, request version, and response version. Each must fail with an error that does not contain the crafted token from the input. For the URI case, the error must also match `ErrorInvalidURI`." {
+    file "header_test.go" {
+        add fn TestSecureFirstLineErrorsDoNotQuoteRequestBytes
+    }
+}

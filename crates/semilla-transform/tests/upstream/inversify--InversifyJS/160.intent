@@ -1,0 +1,56 @@
+step "Let a target tell whether it is a `@multiInject` of one given service. `isArray()` only tells that the target has some `@multiInject` tag." {
+    step "`matchesArray(name)` returns true only when the metadata holds a `MULTI_INJECT_TAG` whose value is strictly equal to `name`. Without that tag, or with a different service, it returns false." {
+        file "src/planning/target.ts" { add fn matchesArray }
+    }
+    step "Both declarations of `ITarget` require the new method: the internal one and the published one. An external class that implements `ITarget` must now add it to compile." {
+        file "src/interfaces/planning/target.d.ts", "type_definitions/inversify/inversify.d.ts" {
+            add { matchesArray(name: string|Symbol|any): boolean; }
+        }
+    }
+    step "The unit test gives one target a multi-inject tag for `IKatana` and an inject tag for `IShuriken`. `matchesArray` must return true for `IKatana` and false for `IShuriken`." {
+        file "test/planning/target.test.ts" {
+            add { it("Should be able to match mutli-inject for a specified service metadata", …); }
+        }
+    }
+}
+
+step "Resolve a `@multiInject` parameter to an array at one place, for one binding as for many. The planner makes one request for the parameter, with one child request for each binding. All of these requests share one target." {
+    file "src/resolution/resolver.ts" {
+        in fn _resolve {
+            step "The number of bindings no longer selects the array branch. A multi-inject request now gives an array unless its parent request has a target with a multi-inject tag for the same service. That exception is the child request of one binding, which still gives one instance." {
+                replace { bindings.length > 1 } => { (!request.parentRequest.target || !request.parentRequest.target.matchesArray(request.target.service)) }
+            }
+            step "The constructor injections no longer wrap the result of a multi-inject child with one binding in an array. The array branch now returns that array itself. Before, a parameter with one class binding skipped that branch. The resolver then called the constructor of that class a second time, with an array of the first instance as the only argument." {
+                replace {
+                    const res = $call;
+                    // if the target has a multi_inject tag and has one binding, return the resolved dep in an array
+                    return (childRequest.target && childRequest.target.isArray() && childRequest.bindings.length === 1) ?
+                        [res] :
+                        res;
+                } => {
+                    return $call;
+                }
+            }
+        }
+    }
+}
+
+step "Test nested dependencies below `@multiInject` for string, class, and Symbol keys. Each nested test binds every multi-injected service two times. No new test covers a multi-injected class with one binding and its own dependencies." {
+    file "test/inversify.test.ts" {
+        step "With string keys, the existing test moves unchanged into a `describe` group. The nested `@inject` test expects `fight()` to give `cut!` and `sneak()` to give `hit!` for both ninjas of a school. The nested `@multiInject` test expects the same for both ninjas in each of two schools." {
+            add { describe("Injection of multiple values with string as keys", () => { $test; … }); } {
+                move { it("Should support the injection of multiple values", …); } to $test
+            }
+        }
+        step "With class keys, the existing test moves unchanged into its own group. The two nested tests make the same checks. `Ninja` gets its katana and shuriken from the constructor types, with no `@inject`." {
+            add { describe("Injection of multiple values with class as keys", () => { $test; … }); } {
+                move { it("Should support the injection of multiple values when using classes as keys", …); } to $test
+            }
+        }
+        step "With Symbol keys, the existing test moves unchanged into its own group. The two nested tests make the same checks of `fight()` and `sneak()`. Their `@inject` and `@multiInject` decorators take Symbols from a local `TYPES` object." {
+            add { describe("Injection of multiple values with Symbol as keys", () => { $test; … }); } {
+                move { it("Should support the injection of multiple values when using Symbols as keys", …); } to $test
+            }
+        }
+    }
+}

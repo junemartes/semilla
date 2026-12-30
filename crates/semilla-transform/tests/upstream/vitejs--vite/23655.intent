@@ -1,0 +1,39 @@
+step "The transform pipeline now applies the `server.fs` access check to IDs with a `vite-wasm-instance` query. The wasm plugin's `load` hook reads such a file itself, and the old check did not cover this query. This fixes GHSA-vfpm-58rq-9qcg." {
+    step "The new pattern matches `vite-wasm-instance` after `?` or `&`, followed by `&` or the end of the ID. The wasm plugin uses the same pattern to select instance requests." {
+        file "packages/vite/src/node/server/middlewares/transform.ts" {
+            add const wasmInstanceRE
+        }
+    }
+    step "`isServerAccessDeniedForTransform` now returns true for a matching ID unless both the path without query and the full ID are allowed. Before, it returned false for an ID that matched only this query. Its caller `loadAndTransform` now throws `ERR_DENIED_ID` for such an ID before any plugin loads it, unless `skipFsCheck` is set or the ID starts with a null byte. With `server.fs.strict`, this also denies imported instance files outside `server.fs.allow`, because safe module paths have no query." {
+        file "packages/vite/src/node/server/middlewares/transform.ts" {
+            in fn isServerAccessDeniedForTransform {
+                replace { svgRE.test(id) } => { svgRE.test(id) || wasmInstanceRE.test(id) }
+            }
+        }
+    }
+}
+
+step "The `fs-serve` matrix tests now expect status 403 and `403 Restricted` content for two `vite-wasm-instance` requests." {
+    step "The first case requests `/unsafe.json?import&vite-wasm-instance`, a file outside the allowed directory. It runs only in the `/@fs/` variant." {
+        file "playground/fs-serve/__tests__/commonTests.ts" {
+            add { { name: 'unsafe fetch with vite wasm instance query', … } }
+        }
+        file "playground/fs-serve/root/matrixTestResultPlugin.ts" {
+            add { 'unsafe-vite-wasm-instance' }
+        }
+        file "playground/fs-serve/root/src/index.html" changed {
+            insert "    // outside of allowed dir, vite wasm instance query\n    {\n      testId: 'unsafe-vite-wasm-instance',\n      path: '/unsafe.json?import&vite-wasm-instance',\n    },\n" before "    // outside of allowed dir, relative path after query\n"
+        }
+    }
+    step "The second case requests the denied file `/root/src/.env?vite-wasm-instance`. It runs in both the normal and the `/@fs/` variant." {
+        file "playground/fs-serve/__tests__/commonTests.ts" {
+            add { { name: 'denied .env with vite wasm instance query', … } }
+        }
+        file "playground/fs-serve/root/matrixTestResultPlugin.ts" {
+            add { 'unsafe-dotenv-vite-wasm-instance' }
+        }
+        file "playground/fs-serve/root/src/index.html" changed {
+            insert "    // .env with ?vite-wasm-instance\n    {\n      testId: 'unsafe-dotenv-vite-wasm-instance',\n      path: '/root/src/.env?vite-wasm-instance',\n    },\n" before "    // .env with NTFS ADS suffix\n"
+        }
+    }
+}

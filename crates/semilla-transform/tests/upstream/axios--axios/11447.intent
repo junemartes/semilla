@@ -1,0 +1,44 @@
+step "The fetch adapter now releases cancellation and timeout resources for a stream response without a body. This applies to `responseType` `'stream'` or `'response'` when `response.body` is `null`. Before, the abort listener, the cancel token subscription and the `timeout` timer stayed active after such a response passed `validateStatus`." {
+    file "lib/adapters/fetch.js" {
+        step "The new `streamTracked` flag is true only when the adapter wraps the response body in `trackStream`." {
+            add { let streamTracked = false; }
+            add { streamTracked = true; }
+        }
+        step "After the body resolver, the adapter now also calls `unsubscribe` for a stream response that it did not wrap. For a wrapped stream response, this line still does not call `unsubscribe`. Other response types release them as before." {
+            replace { !isStreamResponse && unsubscribe && $call; } => { (!isStreamResponse || !streamTracked) && unsubscribe && $call; }
+        }
+    }
+}
+
+step "New tests check when the fetch adapter releases or keeps the abort listener, the cancel token subscription and the timeout." {
+    file "tests/unit/adapters/fetchStreamCleanup.test.js" {
+        step "The tests import `getEventListeners` to count the `abort` listeners on the caller's signal." {
+            add { import { getEventListeners } from 'node:events'; }
+        }
+        step "A 204 GET and a 200 HEAD with `responseType: 'stream'` must give `null` data. The caller's signal must then have no `abort` listener." {
+            add { const bodilessResponses = …; }
+            add { for (const [label, method, status] of bodilessResponses) { … } }
+        }
+        step "A 204 response with `responseType: 'response'` must also leave no `abort` listener on the signal." {
+            add { it("removes the abort listener of a 'response' type response without a body", …); }
+        }
+        step "A text request has a 50 ms `timeout` and a body that does not end in time. It must reject with `ETIMEDOUT`, so the adapter must not release the timeout before it reads the body. The mock closes the body after 500 ms, so an early release fails fast." {
+            add { it('keeps the timeout armed while a text body is read', …); }
+        }
+        step "A 204 stream request with a `cancelToken` must subscribe once. It must then unsubscribe that same listener." {
+            add { it('unsubscribes from the cancel token of a stream response without a body', …); }
+        }
+        step "A stream response with a body that stays open must keep one `abort` listener after 10 ms. After the caller aborts, the signal must have none." {
+            add { it('keeps the abort listener of a stream response with a body until the request is aborted', …); }
+        }
+        step "A 204 stream request with a 1000 ms `timeout` runs on fake timers. After 1000 ms the signal given to `fetch` must not be aborted, and no timer must remain." {
+            add { it('clears the timeout of a stream response without a body', …); }
+        }
+    }
+}
+
+step "The pre-release changelog announces the fix under the bug fixes. It says that the problem started in v1.16.0 and that no public API or type changes." {
+    file "PRE_RELEASE_CHANGELOG.md" changed {
+        insert "- **Fetch stream responses without a body:** With `responseType: 'stream'` or `'response'`, the fetch adapter now releases the request's cancellation and timeout resources when the runtime returns the response without a body (`response.body` is `null`), such as a `204`, `205` or `304` response or a `HEAD` request in Node.js, Bun and Deno. It released them only when the response stream finished, but these responses have no stream, so the abort listener stayed on `config.signal`, the subscription stayed on `config.cancelToken`, and the `timeout` timer stayed armed until it fired, which kept a Node.js process alive for the rest of the timeout. A signal or token shared by many requests collected one listener per request. Responses with a body and other response types are unchanged. This regressed in v1.16.0. No public API or type changes. ([#11446](https://github.com/axios/axios/issues/11446), [#11447](https://github.com/axios/axios/pull/11447))\n" before "\n## Documentation"
+    }
+}

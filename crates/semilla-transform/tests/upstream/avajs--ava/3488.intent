@@ -1,0 +1,43 @@
+step "A test with a pending promise can finish early on a timeout or inactivity. Before, a promise that settled later called `finish()` again and ran each `t.teardown()` callback again. Now a test finishes only once, and each later `finish()` call gets the result of the first one." {
+    file "lib/test.js" {
+        step "The old body of `finish()` moves unchanged to the new private method `#doFinish()`. `finish()` now starts `#doFinish()` on the first call only and stores its promise in `this.finished`. A later call does not check the plan or assertions, run teardowns, or set the duration again, also while teardowns still run." {
+            move { this.finishing = true; … return {…}; } => {
+                if (this.finished) {
+                    return this.finished;
+                }
+
+                this.finished = this.#doFinish();
+                return this.finished;
+            } to fn #doFinish in class Test
+        }
+        step "`finish()` moves from the end of the class to the place before `run()`." {
+            move { async finish() {…} } to before { run() {…} }
+        }
+        step "The constructor sets `this.finished` to `null`, which means that no finish has started. `runTeardowns()` does not change and does not empty `this.teardowns`, so only this cache stops a second run." {
+            add { this.finished = null; }
+        }
+    }
+}
+
+step "The TAP reporter logs for Node.js 22, 24, and 26 now expect the stack frame `#doFinish` instead of `Test.finish`. The frame is in the failure of a `test.failing` test that succeeds, because `#doFinish()` now creates that error." {
+    file "test-tap/reporters/tap.regular.v22.log" changed "at: 'Test.finish (/lib/test.js)'" => "at: '#doFinish (/lib/test.js)'"
+    file "test-tap/reporters/tap.regular.v24.log" changed "at: 'Test.finish (/lib/test.js)'" => "at: '#doFinish (/lib/test.js)'"
+    file "test-tap/reporters/tap.regular.v26.log" changed "at: 'Test.finish (/lib/test.js)'" => "at: '#doFinish (/lib/test.js)'"
+}
+
+step "Three new tests check that a teardown runs only once when a test finishes before its promise settles." {
+    file "test-tap/test.js" {
+        step "The tests import `setImmediate` as `immediate`, to wait after they resolve the test promise." {
+            in use "node:timers/promises" { add { setImmediate as immediate } before { setTimeout as delay } }
+        }
+        step "A test with a 20 ms timeout must fail with a timeout error. After its promise then resolves, the teardown call count must still be 1." {
+            add { test('teardown runs once when timeout finishes before promise settles', …); }
+        }
+        step "The test calls `finishDueToInactivity()` itself and expects a `never resolved` failure. After the promise then resolves, the teardown call count must still be 1." {
+            add { test('teardown runs once when inactivity finishes before promise settles', …); }
+        }
+        step "The test calls `finish()` while an async teardown still waits. A further call must keep the same `finished` promise, which must not settle before the teardown ends. All callers must then get the same failed result, with one teardown call." {
+            add { test('finishing again waits for an in-progress teardown', …); }
+        }
+    }
+}

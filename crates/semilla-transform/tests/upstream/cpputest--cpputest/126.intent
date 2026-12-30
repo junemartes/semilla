@@ -1,0 +1,123 @@
+step "Custom type comparators now receive const object pointers. This lets the mock library compare const objects without a cast. A comparator subclass that still declares `void*` parameters stays abstract, so code that creates it does not compile." {
+    step "`isEqual` and `valueToString` of `MockNamedValueComparator` take `const void*`. `MockFunctionComparator` and its function pointer types use the same signatures." {
+        file "include/CppUTestExt/MockNamedValue.h" {
+            in class MockNamedValueComparator {
+                replace { virtual bool isEqual(void* object1, void* object2)=0; } => { virtual bool isEqual(const void* object1, const void* object2)=0; }
+                replace { virtual SimpleString valueToString(void* object)=0; } => { virtual SimpleString valueToString(const void* object)=0; }
+            }
+            in class MockFunctionComparator {
+                replace { typedef bool (*isEqualFunction)(void*, void*); } => { typedef bool (*isEqualFunction)(const void*, const void*); }
+                replace { typedef SimpleString (*valueToStringFunction)(void*); } => { typedef SimpleString (*valueToStringFunction)(const void*); }
+                in fn isEqual { replace { void* object1, void* object2 } => { const void* object1, const void* object2 } }
+                in fn valueToString { replace { void* object } => { const void* object } }
+            }
+        }
+    }
+    step "The C callback types `MockTypeEqualFunction_c` and `MockTypeValueToStringFunction_c` take `const void*`. Existing C callbacks with `void*` parameters no longer match these types. The C++ adapter for these callbacks takes `const void*` too." {
+        file "include/CppUTestExt/MockSupport_c.h" {
+            replace { typedef int (*MockTypeEqualFunction_c)(void* object1, void* object2); } => { typedef int (*MockTypeEqualFunction_c)(const void* object1, const void* object2); }
+            replace { typedef char* (*MockTypeValueToStringFunction_c)(void* object1); } => { typedef char* (*MockTypeValueToStringFunction_c)(const void* object1); }
+        }
+        file "src/CppUTestExt/MockSupport_c.cpp" {
+            in fn isEqual { replace { void* object1, void* object2 } => { const void* object1, const void* object2 } }
+            in fn valueToString { replace { void* object } => { const void* object } }
+        }
+    }
+}
+
+step "`withParameterOfType` in the C++ API now accepts a `const void*` value, so a mock can pass a const argument. Before, the compiler could not convert a const pointer to `void*`. The C interface function `withParameterOfType` still takes `void*`." {
+    step "The pure virtual method in `MockFunctionCall` and all its overrides declare the value as `const void*`." {
+        file "include/CppUTestExt/MockActualFunctionCall.h", "include/CppUTestExt/MockExpectedFunctionCall.h", "include/CppUTestExt/MockFunctionCall.h" {
+            rewrite { virtual MockFunctionCall& withParameterOfType($a, $b, void* value) } => { virtual MockFunctionCall& withParameterOfType($a, $b, const void* value) }
+        }
+        file "include/CppUTestExt/MockFunctionCall.h" {
+            rewrite { virtual MockFunctionCall& withParameterOfType($a, $b, void*) } => { virtual MockFunctionCall& withParameterOfType($a, $b, const void*) }
+        }
+    }
+    step "The definitions for actual, expected, composite, and trace calls take the same `const void*` value. Their bodies do not change." {
+        file "src/CppUTestExt/MockActualFunctionCall.cpp", "src/CppUTestExt/MockExpectedFunctionCall.cpp", "src/CppUTestExt/MockFunctionCall.cpp" {
+            rewrite { MockFunctionCall& $c::withParameterOfType($a, $b, void* value) } => { MockFunctionCall& $c::withParameterOfType($a, $b, const void* value) }
+        }
+    }
+}
+
+step "`MockNamedValue` now keeps an object pointer as `const void*`, because `withParameterOfType` passes const pointers to it. Code that reads the pointer back gets a const pointer." {
+    step "`setObjectPointer` accepts `const void*`, and the stored member has the same type." {
+        file "include/CppUTestExt/MockNamedValue.h" {
+            replace { virtual void setObjectPointer(const SimpleString& type, void* objectPtr); } => { virtual void setObjectPointer(const SimpleString& type, const void* objectPtr); }
+            replace { void* objectPointerValue_; } => { const void* objectPointerValue_; }
+        }
+        file "src/CppUTestExt/MockNamedValue.cpp" {
+            in fn setObjectPointer { replace { void* objectPtr } => { const void* objectPtr } }
+        }
+    }
+    step "`getObjectPointer` now returns `const void*`. A caller that assigns the result to a `void*` needs a cast." {
+        file "include/CppUTestExt/MockNamedValue.h" {
+            replace { virtual void* getObjectPointer() const; } => { virtual const void* getObjectPointer() const; }
+        }
+        file "src/CppUTestExt/MockNamedValue.cpp" {
+            replace { void* MockNamedValue::getObjectPointer() const } => { const void* MockNamedValue::getObjectPointer() const }
+        }
+    }
+    step "The `objectValue` field of the C struct `MockValue_c` is now `const void*`." {
+        file "include/CppUTestExt/MockSupport_c.h" {
+            replace { void* objectValue; } => { const void* objectValue; }
+        }
+    }
+}
+
+step "The comparators in the examples and tests use the new `const void*` signatures. Their results do not change." {
+    step "The comparator classes in the examples and C++ tests declare `const void*` parameters in `isEqual` and `valueToString`." {
+        file "examples/AllTests/AllTests.cpp", "examples/AllTests/EventDispatcherTest.cpp", "examples/AllTests/MockDocumentationTest.cpp", "tests/CppUTestExt/TestMemoryReporterPlugin.cpp", "tests/CppUTestExt/TestMockExpectedFunctionCall.cpp", "tests/CppUTestExt/TestMockPlugin.cpp", "tests/CppUTestExt/TestMockSupport.cpp" {
+            rewrite { bool isEqual(void* object1, void* object2) } => { bool isEqual(const void* object1, const void* object2) }
+        }
+        file "examples/AllTests/AllTests.cpp", "examples/AllTests/EventDispatcherTest.cpp", "examples/AllTests/MockDocumentationTest.cpp", "tests/CppUTestExt/TestMemoryReporterPlugin.cpp", "tests/CppUTestExt/TestMockExpectedFunctionCall.cpp", "tests/CppUTestExt/TestMockSupport.cpp" {
+            rewrite { SimpleString valueToString(void* object) } => { SimpleString valueToString(const void* object) }
+        }
+        file "tests/CppUTestExt/TestMockPlugin.cpp" {
+            replace { SimpleString valueToString(void*) } => { SimpleString valueToString(const void*) }
+        }
+    }
+    step "The comparison and string callbacks in the documentation example, the C++ tests, and the C interface tests take `const void*`." {
+        file "examples/AllTests/MockDocumentationTest.cpp" {
+            in fn equalMethod { replace { void* object1, void* object2 } => { const void* object1, const void* object2 } }
+            replace { static char* toStringMethod(void*) } => { static char* toStringMethod(const void*) }
+        }
+        file "tests/CppUTestExt/TestMockSupport.cpp" {
+            in fn myTypeIsEqual { replace { void* object1, void* object2 } => { const void* object1, const void* object2 } }
+            in fn myTypeValueToString { replace { void* object } => { const void* object } }
+        }
+        file "tests/CppUTestExt/TestMockSupport_c.cpp", "tests/CppUTestExt/TestMockSupport_cCFile.c" {
+            rewrite { static int typeNameIsEqual(void* object1, void* object2) } => { static int typeNameIsEqual(const void* object1, const void* object2) }
+        }
+        file "tests/CppUTestExt/TestMockSupport_c.cpp" {
+            replace { void* PUNUSED(object) } => { const void* PUNUSED(object) }
+        }
+        file "tests/CppUTestExt/TestMockSupport_cCFile.c" {
+            in fn typeNameValueToString { replace { void* object } => { const void* object } }
+        }
+    }
+}
+
+step "A new test, `shouldSupportConstParameters`, passes the address of a const object to `withParameterOfType` in an actual call. Its comparator always returns true, so the test does not check which values match." {
+    step "`StubComparator` returns true for each pair of objects and an empty string for each value. `SomeClass` is an empty type for the parameter." {
+        file "tests/CppUTestExt/TestMockSupport.cpp" {
+            add class StubComparator before { IGNORE_TEST(MockSupportTest, testForPerformanceProfiling) { … } }
+            add class SomeClass before { IGNORE_TEST(MockSupportTest, testForPerformanceProfiling) { … } }
+        }
+    }
+    step "`functionWithConstParam` takes a `const SomeClass` by value and passes its address to the actual call. The test expects this call, runs the function, and checks the expectations." {
+        file "tests/CppUTestExt/TestMockSupport.cpp" {
+            add fn functionWithConstParam before { IGNORE_TEST(MockSupportTest, testForPerformanceProfiling) { … } }
+            add { TEST(MockSupportTest, shouldSupportConstParameters) { … } } before { IGNORE_TEST(MockSupportTest, testForPerformanceProfiling) { … } }
+        }
+    }
+}
+
+step "The Travis script now runs its three CMake build and test blocks when `BUILDTOOL` is `cmake`. Before, each condition compared `x$BUILDTOOL` with `cmake`, which has no `x`. So CMake jobs skipped all three blocks." {
+    file "scripts/travis_ci_build.sh" changed {
+        replace "\"cmake\" ]; then \n\tcmake .. -DCMAKE_BUILD_TYPE" => "\"xcmake\" ]; then \n\tcmake .. -DCMAKE_BUILD_TYPE"
+        replace "\"cmake\" ]; then \n\tcmake .. -DGMOCK=ON" => "\"xcmake\" ]; then \n\tcmake .. -DGMOCK=ON"
+        replace "\"cmake\" ]; then \n\tcmake .. -DGMOCK=OFF" => "\"xcmake\" ]; then \n\tcmake .. -DGMOCK=OFF"
+    }
+}

@@ -1,0 +1,45 @@
+step "The INT, UINT, HEX, HEX8, HEX16, and HEX32 `_WITHIN_MESSAGE` assertions now print the caller's message when they fail. Before, their internal macros ignored `message` and passed `NULL`. The HEX64 macro does not change and still passes `NULL`, so its message is still lost." {
+    file "src/unity_internals.h" {
+        step "The INT and UINT macros now give `message` to `UnityAssertNumbersWithin`. The forms without `_MESSAGE` still pass `NULL` from `unity.h`." {
+            in macro UNITY_TEST_ASSERT_INT_WITHIN { replace { NULL } => { (message) } }
+            in macro UNITY_TEST_ASSERT_UINT_WITHIN { replace { NULL } => { (message) } }
+        }
+        step "The HEX8, HEX16, and HEX32 macros now give `message` to the same function. `TEST_ASSERT_HEX_WITHIN_MESSAGE` uses the HEX32 macro, so it also prints the message." {
+            in macro UNITY_TEST_ASSERT_HEX8_WITHIN { replace { NULL } => { (message) } }
+            in macro UNITY_TEST_ASSERT_HEX16_WITHIN { replace { NULL } => { (message) } }
+            in macro UNITY_TEST_ASSERT_HEX32_WITHIN { replace { NULL } => { (message) } }
+        }
+    }
+}
+
+step "New tests call the INT, UINT, HEX8, HEX16, and HEX32 `_MESSAGE` assertions with \"Custom Message.\". They check only pass or fail. No test checks that the output contains the message, so they do not detect the old bug." {
+    file "test/testunity.c" {
+        step "INT: one test expects passes for differences within delta, also with negative values. One test expects a failure for 5000 and 5006 with delta 5." {
+            add fn testIntsWithinDeltaAndCustomMessage
+            add fn testIntsNotWithinDeltaAndCustomMessage
+        }
+        step "UINT: one test expects passes within delta. One test expects a failure for 2147483647u and 2147483649u with delta 1." {
+            add fn testUIntsWithinDeltaAndCustomMessage
+            add fn testUIntsNotWithinDeltaAndCustomMessage
+        }
+        step "UINT with -1: two tests expect a failure for 1 and -1 in both orders with delta 5. The unsigned comparison makes the difference large." {
+            add fn testUIntsNotWithinDeltaEvenThoughASignedIntWouldPassSmallFirstAndCustomMessage
+            add fn testUIntsNotWithinDeltaEvenThoughASignedIntWouldPassBigFirstAndCustomMessage
+        }
+        step "HEX32: the tests expect passes within delta. They expect failures for 2147483647u against 2147483649u, and for 1 against -1." {
+            add fn testHEX32sWithinDeltaAndCustomMessage
+            add fn testHEX32sNotWithinDeltaAndCustomMessage
+            add fn testHEX32sNotWithinDeltaEvenThoughASignedIntWouldPassAndCustomMessage
+        }
+        step "HEX16: the tests expect passes within delta, also when values differ only above bit 15. They expect a failure for 65535 and 0 with delta 2." {
+            add fn testHEX16sWithinDeltaAndCustomMessage
+            add fn testHEX16sWithinDeltaWhenThereAreDifferenceOutsideOf16BitsAndCustomMessage
+            add fn testHEX16sNotWithinDeltaAndCustomMessage
+        }
+        step "HEX8: the tests expect passes within delta, also when values differ only above bit 7. They expect a failure for 255 and 0 with delta 2." {
+            add fn testHEX8sWithinDeltaAndCustomMessage
+            add fn testHEX8sWithinDeltaWhenThereAreDifferenceOutsideOf8BitsAndCustomMessage
+            add fn testHEX8sNotWithinDeltaAndCustomMessage
+        }
+    }
+}

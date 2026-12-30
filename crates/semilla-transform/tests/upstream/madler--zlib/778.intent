@@ -1,0 +1,32 @@
+step "minizip can now open an empty zip file, whose end record is at offset 0. Before, offset 0 also meant \"not found\", so unzOpen returned NULL. The unzip code now marks \"not found\" with the largest ZPOS64_T value." {
+    file "contrib/minizip/unzip.c" {
+        step "CENTRALDIRINVALID is (ZPOS64_T)(-1), a value that cannot be a real record offset. A build can define the macro first to override it." {
+            add { #ifndef CENTRALDIRINVALID … #endif } before { local ZPOS64_T unz64local_SearchCentralDir(…) { … } }
+        }
+        step "unz64local_SearchCentralDir now returns CENTRALDIRINVALID for a failed end seek, a failed allocation, or a missing signature. A signature at offset 0 is now a result that stops the search." {
+            in fn unz64local_SearchCentralDir {
+                replace { uPosFound=0 } => { uPosFound=CENTRALDIRINVALID }
+                rewrite { return 0; } => { return CENTRALDIRINVALID; }
+                replace { uPosFound!=0 } => { uPosFound!=CENTRALDIRINVALID }
+            }
+        }
+        step "unz64local_SearchCentralDir64 now returns CENTRALDIRINVALID for each failure: seek, allocation, read, missing locator, or a bad field or signature." {
+            in fn unz64local_SearchCentralDir64 {
+                step "The locator search starts at CENTRALDIRINVALID and tests for that value. A locator at offset 0 is now accepted." {
+                    replace { uPosFound=0 } => { uPosFound=CENTRALDIRINVALID }
+                    replace { uPosFound!=0 } => { uPosFound!=CENTRALDIRINVALID }
+                    replace { uPosFound == 0 } => { uPosFound == CENTRALDIRINVALID }
+                }
+                step "Each failure return gives CENTRALDIRINVALID instead of 0." {
+                    rewrite { return 0; } => { return CENTRALDIRINVALID; }
+                }
+            }
+        }
+        step "unzOpenInternal compares both search results with CENTRALDIRINVALID. A Zip64 record at offset 0 is now read as Zip64. An empty zip gets a handle with 0 entries, although its internal unzGoToFirstFile call fails." {
+            in fn unzOpenInternal {
+                replace { (central_pos) } => { (central_pos!=CENTRALDIRINVALID) }
+                replace { central_pos==0 } => { central_pos==CENTRALDIRINVALID }
+            }
+        }
+    }
+}

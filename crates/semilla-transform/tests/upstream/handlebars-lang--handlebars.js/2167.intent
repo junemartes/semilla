@@ -1,0 +1,18 @@
+step "The inline branch of `append` now converts each non-null value to a string before the output is joined. Before, `{{a}}{{b}}` with `noEscape` gave `3` for the numbers 1 and 2, and now gives `12`. Raw `{{{a}}}{{{b}}}` had the same fault. `null` and `undefined` still give an empty string. A block body that is only `{{{a}}}` now returns a string from `options.fn`, not the raw value." {
+    file "lib/handlebars/compiler/javascript-compiler.js" {
+        // In `append`, the generated code gets `"" +` in front of each non-null value. The new comment gives the reason: the merge `+` added adjacent numbers.
+        // Side effect: a block body that is only `{{{a}}}` now returns a string from `options.fn`. Before, it returned the raw value, such as a number or a `SafeString` object.
+        replace { this.replaceStack((current) => [' != null ? ', current, ' : ""']); } => {
+            // Coerce non-null values to a String so that adjacent buffer appends are
+            // concatenated rather than combined by the merge `+` (e.g. numeric values
+            // such as `{{a}}{{b}}` with `noEscape` must yield "12", not 3).
+            this.replaceStack((current) => [' != null ? "" + ', current, ' : ""']);
+        }
+    }
+}
+
+step "A new test checks that adjacent numeric values are joined as text. With `noEscape`, two values must give `12` and three values must give `123`. Two raw triple-stash values without `noEscape` must give `12`." {
+    file "spec/basic.js" {
+        add { it('does not add adjacent numeric values with noEscape or raw mustaches', …); }
+    }
+}

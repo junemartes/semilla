@@ -1,0 +1,15 @@
+step "The class tests no longer poll with `vi.waitFor`. Each assertion now runs once and fails immediately when its text is not in the document. The assertions for the first render run directly after `render`." {
+    file "tests/class.test.tsx" {
+        rewrite { await vi.waitFor(() => expect($e).toBeInTheDocument()) } => { expect($e).toBeInTheDocument() }
+        rewrite { await vi.waitFor(() => { $..body }) } => { $..body }
+    }
+}
+step "After each button click, the tests now advance the fake timers by 0 ms inside `act`. `valtio` notifies subscribers in a promise callback, and this wait lets React apply the update before the next assertions." {
+    file "tests/class.test.tsx" {
+        in use "@testing-library/react" { add { act } before { fireEvent } }
+        rewrite { fireEvent.click($target); } => {
+            fireEvent.click($target);
+            await act(() => vi.advanceTimersByTimeAsync(0));
+        }
+    }
+}

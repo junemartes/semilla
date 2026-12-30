@@ -1,0 +1,79 @@
+step "Add float types with optional exclusive bounds, built like the integer types. A field first converts the input with `float`, then checks the bounds." {
+    step "`ConstrainedFloat` copies `ConstrainedInt` for `float`. A value at or below `gt`, or at or above `lt`, raises `ValueError`. Unlike a plain `float` field, it skips the `Config` number-size limits. So NaN passes, and infinity passes when no bound rejects it." {
+        file "pydantic/types.py" {
+            copy class ConstrainedInt to ConstrainedFloat {
+                replace { (int) } => { (float) }
+                replace { gt: int = None } => { gt: Union[int, float] = None }
+                replace { lt: int = None } => { lt: Union[int, float] = None }
+                replace { yield int } => { yield float }
+                replace { value: int } => { value: float }
+                replace { -> int } => { -> float }
+            }
+        }
+    }
+    step "`confloat` takes keyword-only `gt` and `lt`, both `None` by default. It returns a new subclass of `ConstrainedFloat` named `ConstrainedFloatValue`." {
+        file "pydantic/types.py" {
+            copy fn conint to confloat {
+                replace { Type[int] } => { Type[float] }
+                replace { 'ConstrainedIntValue' } => { 'ConstrainedFloatValue' }
+                replace { (ConstrainedInt,) } => { (ConstrainedFloat,) }
+            }
+        }
+    }
+    step "`PositiveFloat` rejects values at or below 0. `NegativeFloat` rejects values at or above 0." {
+        file "pydantic/types.py" {
+            copy class PositiveInt to PositiveFloat { replace { ConstrainedInt } => { ConstrainedFloat } }
+            copy class NegativeInt to NegativeFloat { replace { ConstrainedInt } => { ConstrainedFloat } }
+        }
+    }
+    step "`__all__` lists the four new names, so the package root exports them." {
+        file "pydantic/types.py" {
+            in const __all__ { add { 'ConstrainedFloat', 'confloat', 'PositiveFloat', 'NegativeFloat' } }
+        }
+    }
+}
+
+step "Test the float types with one valid input and one invalid input for each field." {
+    step "The test module imports the three new names. `FloatModel` declares `PositiveFloat`, `NegativeFloat` and `confloat(gt=4, lt=12.2)` fields." {
+        file "tests/test_types.py" {
+            in use pydantic {
+                add { NegativeFloat }
+                add { PositiveFloat }
+                add { confloat }
+            }
+            add class FloatModel
+        }
+    }
+    step "The test expects `a=5.1`, `b=-5.2` and `c=5.3` to pass unchanged. It expects `a=-5.1`, `b=5.2` and `c=-5.3` to give 3 errors." {
+        file "tests/test_types.py" { add fn test_float_validation }
+    }
+}
+
+step "Show the float types in the exotic types example. It adds a `confloat(gt=1000, lt=1024)` field, a `PositiveFloat` field and a `NegativeFloat` field." {
+    step "The example imports the three new names. It also sorts the import list, which moves `PositiveInt`, `NegativeInt` and `PyObject`." {
+        file "docs/examples/exotic.py" {
+            replace { from pydantic import (DSN, BaseModel, EmailStr, NameEmail, PyObject, conint, constr, PositiveInt, NegativeInt) } => { from pydantic import (DSN, BaseModel, EmailStr, NameEmail, NegativeFloat, NegativeInt, PositiveFloat, PositiveInt, PyObject, confloat, conint, constr) }
+        }
+    }
+    step "The example declares the three new fields, each with default `None`." {
+        file "docs/examples/exotic.py" {
+            in class Model {
+                add { big_float: confloat(gt=1000, lt=1024) = None }
+                add { pos_float: PositiveFloat = None }
+                add { neg_float: NegativeFloat = None }
+            }
+        }
+    }
+    step "The example passes 1002.1, 2.2 and -2.3. The expected printed dict shows the same values." {
+        file "docs/examples/exotic.py" {
+            add { big_float=1002.1, pos_float=2.2, neg_float=-2.3 }
+            text "'neg_int': -1,\n" => "'neg_int': -1,\n    'big_float': 1002.1,\n    'pos_float': 2.2,\n    'neg_float': -2.3,\n"
+        }
+    }
+}
+
+step "Announce the new float types in the v0.8.1 release notes." {
+    file "HISTORY.rst" changed {
+        insert "* add ``ConstrainedFloat``, ``confloat``, ``PositiveFloat`` and ``NegativeFloat`` types #166\n" after "by default values is `False` #163\n"
+    }
+}

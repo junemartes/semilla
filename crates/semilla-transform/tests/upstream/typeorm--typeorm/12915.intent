@@ -1,0 +1,5 @@
+step "The Kapa docs widget now gets two attributes that enable the TypeORM MCP server at https://typeorm.mcp.kapa.ai. The pull request reports that the widget then shows a \"Use MCP\" option. The site adds the widget script only when NODE_ENV is \"production\", so other builds do not change." {
+    file "docs/docusaurus.config.ts" {
+        add { "data-mcp-enabled": "true", "data-mcp-server-url": "https://typeorm.mcp.kapa.ai" }
+    }
+}

@@ -1,0 +1,31 @@
+step "jsrouting now builds the JavaScript in plain Python instead of with werkzeug.templates. The generated code is broken: the rules are no longer inserted." {
+    file "werkzeug/contrib/jsrouting.py" {
+        step "The new render_template never reads its rules argument and emits the literal text `var rules = $rules;`. The generated JavaScript then throws a ReferenceError unless a global `$rules` exists. It builds the name prefix in Python and inserts converters with % formatting. The prefix lines that create parent objects lose their trailing semicolon." {
+            add fn render_template
+        }
+        step "The old Template constant goes, and with it the only use of werkzeug.templates in this module." {
+            remove const _javascript_routing_template
+            remove { from werkzeug.templates import Template }
+        }
+        step "generate_map calls render_template with the same name parts, JSON rules and converter list that it gave to the template." {
+            in fn generate_map {
+                replace { return _javascript_routing_template.render({ 'name_parts': $a, 'rules': $b, 'converters': $c }); } => { return render_template(name_parts=$a, rules=$b, converters=$c); }
+            }
+        }
+    }
+}
+step "Without simplejson, jsrouting now takes dumps from the standard json module. The RuntimeError stub, which still names only simplejson, is used only when both imports fail." {
+    file "werkzeug/contrib/jsrouting.py" {
+        wrap { def dumps(*args): … } => {
+            try:
+                from json import dumps
+            except ImportError:
+                …
+        }
+    }
+}
+step "Importing werkzeug.templates now issues a DeprecationWarning that announces its removal in Werkzeug 1.0. The kickstart, debug.utils and debug.render modules still import Template from it. Importing any of them therefore also runs this warning." {
+    file "werkzeug/templates.py" {
+        add { from warnings import warn … warn(…) } after { from werkzeug.datastructures import MultiDict }
+    }
+}

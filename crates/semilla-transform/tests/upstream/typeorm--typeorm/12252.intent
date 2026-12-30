@@ -1,0 +1,29 @@
+step "Run the cascade soft-remove suite again. The old `describe.skip` disabled the whole suite, so its test ran on no driver." {
+    file "test/functional/persistence/cascades/cascades-soft-remove/cascades-soft-remove.test.ts" {
+        step "Remove `.skip` and its `todo` comment. Rename the suite from `remove` to `softRemove`." {
+            replace {
+                describe.skip("persistence > cascades > remove", $..body)
+            } => {
+                describe("persistence > cascades > softRemove", $..body)
+            }
+            comment "todo: fix later" => ""
+        }
+        step "Remove `enabledDrivers: [\"mysql\"]`. The suite now runs on each driver that the test config enables by default, not only on MySQL." {
+            remove { enabledDrivers: ["mysql"] }
+        }
+    }
+}
+
+step "Add a test for `recover` on a one-to-many cascade. It soft-removes a user with two photos, then recovers the user. It expects both photos to be visible to a normal `find` again. It does not check that the user is recovered." {
+    file "test/functional/persistence/cascades/cascades-soft-remove/cascades-soft-remove.test.ts" {
+        add { it("recovers 1-many relations after soft-remove cascade", …) }
+    }
+}
+
+step "Add a skipped test for `recover` on a many-to-many cascade, so it does not run. A comment says recovery fails with a duplicate key constraint error." {
+    file "test/functional/persistence/cascades/cascades-soft-remove/cascades-soft-remove.test.ts" {
+        step "The test saves two photos but expects only one from `find` with `withDeleted`. It later expects two after `recover`. `softRemove` keeps the rows, so the count of one looks wrong." {
+            add { it.skip("recovers many-many relations after soft-remove cascade", …) }
+        }
+    }
+}

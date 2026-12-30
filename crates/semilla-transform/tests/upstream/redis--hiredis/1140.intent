@@ -1,0 +1,10 @@
+step "Show how to call `redisCommandArgv` in the example program." {
+    file "examples/example.c" {
+        step "The new function sends one `RPUSH` that appends `n` generated elements to the key `argvlist`. It passes each argument and its length in two arrays. It exits with status 1 on a null reply or a context error. It prints only an integer reply, so a Redis error reply prints nothing." {
+            add fn example_argv_command
+        }
+        step "`main` now calls the function with 10 elements before it frees the context. The program does not delete `argvlist` first, so the list grows on each run." {
+            in fn main { add { example_argv_command(c, 10); } before { redisFree(c); return 0; } }
+        }
+    }
+}

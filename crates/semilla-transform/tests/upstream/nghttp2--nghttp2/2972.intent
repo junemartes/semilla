@@ -1,0 +1,169 @@
+step "A PUSH_PROMISE on a closed or closing associated stream no longer passes its header fields to the application. Before, the header callbacks still ran while the promised stream existed. The library still decodes the header block." {
+    file "lib/nghttp2_session.c" {
+        in fn inflate_header_block {
+            // With no subject stream, HTTP header checks and header callbacks are skipped. A decompression error also queues no RST_STREAM for the promised stream. The new comment says HEADERS behaves the same, but a closing HEADERS stream still gets header callbacks.
+            wrap { subject_stream = nghttp2_session_get_stream(…); } => {
+                /* The associated stream might have been closed or be closing
+                   while the header block is being received (e.g., RST_STREAM was
+                   submitted by the application).  In that case, don't call the
+                   callbacks with the frame on the closed stream, just as we don't
+                   for HEADERS. */
+                if (!stream || stream->state == NGHTTP2_STREAM_CLOSING) {
+                    subject_stream = NULL;
+                } else {
+                    …
+                }
+            }
+        }
+    }
+}
+step "If the associated stream is closed or closing when the header block ends, the library now cancels the promised stream. Before, it returned without doing anything to the promised stream." {
+    file "lib/nghttp2_session.c" {
+        in fn session_after_header_block_received {
+            // It queues RST_STREAM with CANCEL and does not call on_invalid_frame_recv_callback. A promised stream that is already closing gets no second one. A promised stream that is already removed still gets one. A queueing error is returned.
+            in stmt { if (!stream || stream->state == NGHTTP2_STREAM_CLOSING) } {
+                add {
+                    if (frame->hd.type == NGHTTP2_PUSH_PROMISE) {
+                        rv = session_handle_invalid_stream2(…);
+                        …
+                    }
+                } before { return 0; }
+            }
+        }
+    }
+}
+step "A PUSH_PROMISE whose promised stream is closed or closing when the header block ends is now dropped. The library skips the HTTP messaging check and on_frame_recv_callback. Before, it could still call on_frame_recv_callback." {
+    step "Look up the promised stream before the HTTP messaging check, and return 0 when it is gone or closing. This also applies when HTTP messaging enforcement is off. A closing promised stream with invalid request headers no longer reaches on_invalid_frame_recv_callback here." {
+        file "lib/nghttp2_session.c" {
+            in fn session_after_header_block_received {
+                move { nghttp2_stream *subject_stream; } to after { nghttp2_stream *stream; } {
+                    replace { nghttp2_stream *subject_stream; } => { nghttp2_stream *subject_stream = NULL; }
+                }
+                add {
+                    if (frame->hd.type == NGHTTP2_PUSH_PROMISE) {
+                        $a
+                        if (!subject_stream || subject_stream->state == NGHTTP2_STREAM_CLOSING) {
+                            return 0;
+                        }
+                    }
+                } after { if (!stream || stream->state == NGHTTP2_STREAM_CLOSING) { … } } {
+                    move { subject_stream = nghttp2_session_get_stream(…); } to $a
+                }
+            }
+        }
+    }
+    step "The HTTP request header check now always has a promised stream here, so its NULL test goes away." {
+        file "lib/nghttp2_session.c" {
+            in fn session_after_header_block_received {
+                replace { if (subject_stream) { $s:stmt } } => { $s }
+            }
+        }
+    }
+}
+step "A new test splits a PUSH_PROMISE after the promised stream ID, resets the promised stream, sends the RST_STREAM, then feeds the rest. It checks that no header callback and no on_frame_recv_callback runs. It does not cover a closed associated stream or the new CANCEL." {
+    file "tests/nghttp2_session_test.c" {
+        // This adds the new test function. It is written in full as a workaround, because the checker loses a line break with `add fn`. The body of the next test stays the same.
+        replace { void test_nghttp2_session_recv_headers_with_extpri(void) { $..b } } => {
+void test_nghttp2_session_recv_push_promise_for_closed_stream(void) {
+  nghttp2_session *session;
+  static const nghttp2_session_callbacks callbacks = {
+    .on_frame_recv_callback = on_frame_recv_callback,
+    .on_header_callback = on_header_callback,
+    .on_begin_headers_callback = on_begin_headers_callback,
+  };
+  nghttp2_nv *nva;
+  size_t nvlen;
+  nghttp2_frame frame;
+  nghttp2_bufs bufs;
+  nghttp2_buf *buf;
+  nghttp2_ssize rv;
+  my_user_data ud;
+  nghttp2_hd_deflater deflater;
+  nghttp2_stream *stream;
+  nghttp2_mem *mem;
+  const uint8_t *data;
+  size_t hdlen;
+
+  mem = nghttp2_mem_default();
+  frame_pack_bufs_init(&bufs);
+
+  nghttp2_session_client_new(&session, &callbacks, &ud);
+
+  open_sent_stream(session, 1);
+
+  nghttp2_hd_deflate_init(&deflater, mem);
+
+  /* Make sure that on_frame_recv callback never be invoked for
+     PUSH_PROMISE if the promised stream has been closed while its
+     header block is still being received. */
+  nvlen = ARRLEN(reqnv);
+  nghttp2_nv_array_copy(&nva, reqnv, nvlen, mem);
+
+  nghttp2_frame_push_promise_init(&frame.push_promise, NGHTTP2_FLAG_END_HEADERS,
+                                  1, 2, nva, nvlen);
+
+  rv = nghttp2_frame_pack_push_promise(&bufs, &frame.push_promise, &deflater);
+
+  assert_ptrdiff(0, ==, rv);
+  assert_size(0, <, nghttp2_bufs_len(&bufs));
+
+  nghttp2_frame_push_promise_free(&frame.push_promise, mem);
+
+  buf = &bufs.head->buf;
+  assert(nghttp2_bufs_len(&bufs) == nghttp2_buf_len(buf));
+
+  /* frame header + promised stream ID */
+  hdlen = NGHTTP2_FRAME_HDLEN + 4;
+
+  ud.begin_headers_cb_called = 0;
+  ud.header_cb_called = 0;
+  ud.frame_recv_cb_called = 0;
+
+  rv = nghttp2_session_mem_recv2(session, buf->pos, hdlen);
+
+  assert_ptrdiff((nghttp2_ssize)hdlen, ==, rv);
+  assert_int(1, ==, ud.begin_headers_cb_called);
+  assert_int(0, ==, ud.header_cb_called);
+  assert_int(0, ==, ud.frame_recv_cb_called);
+
+  stream = nghttp2_session_get_stream(session, 2);
+
+  assert_not_null(stream);
+
+  rv = nghttp2_submit_rst_stream(session, NGHTTP2_FLAG_NONE, 2, NGHTTP2_CANCEL);
+
+  assert_ptrdiff(0, ==, rv);
+
+  rv = nghttp2_session_mem_send2(session, &data);
+
+  assert_ptrdiff(0, <, rv);
+
+  stream = nghttp2_session_get_stream(session, 2);
+
+  assert_null(stream);
+
+  ud.header_cb_called = 0;
+  ud.frame_recv_cb_called = 0;
+
+  rv = nghttp2_session_mem_recv2(session, buf->pos + hdlen,
+                                 nghttp2_buf_len(buf) - hdlen);
+
+  assert_ptrdiff((nghttp2_ssize)(nghttp2_buf_len(buf) - hdlen), ==, rv);
+  assert_int(0, ==, ud.header_cb_called);
+  assert_int(0, ==, ud.frame_recv_cb_called);
+
+  nghttp2_bufs_free(&bufs);
+  nghttp2_hd_deflate_free(&deflater);
+  nghttp2_session_del(session);
+}
+
+void test_nghttp2_session_recv_headers_with_extpri(void) {
+  $..b
+}
+        }
+        add { munit_void_test(test_nghttp2_session_recv_push_promise_for_closed_stream) }
+    }
+    file "tests/nghttp2_session_test.h" {
+        add { munit_void_test_decl(test_nghttp2_session_recv_push_promise_for_closed_stream) }
+    }
+}

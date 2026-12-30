@@ -1,0 +1,32 @@
+step "In the polyline and polygon editor, a click on a vertex marker now does nothing when the edited ring or line has fewer than 3 points. No point is removed and `edit` does not fire. Before, clicks could reduce a polygon to 1 point, but a polygon with 3 points can still drop to 2." {
+    file "src/layer/vector/Polyline.Edit.js" {
+        add { if (this._poly._latlngs.length < 3) { return; } } before { var marker = e.target, i = marker._index; }
+    }
+}
+
+step "A click on an end point of a polyline no longer throws a JavaScript error. The editor now creates a middle marker and links the neighbors only when both neighbors exist. The neighbor of a removed end point keeps its stale link, so a later click on it can add a stray middle marker." {
+    file "src/layer/vector/Polyline.Edit.js" {
+        wrap { this._createMiddleMarker(marker._prev, marker._next); this._updatePrevNext(marker._prev, marker._next); } => {
+            // Check existence of previous and next markers since they wouldn't exist for edge points on the polyline
+            if (marker._prev && marker._next) {
+                …
+            }
+        }
+    }
+}
+
+step "The editor now removes the clicked marker first, then each adjacent middle marker only if it exists. An end point of a polyline has a middle marker on one side only." {
+    file "src/layer/vector/Polyline.Edit.js" {
+        replace { this._markerGroup.removeLayer(marker._middleLeft).removeLayer(marker._middleRight).removeLayer(marker); } => {
+            // The marker itself is guaranteed to exist and present in the layer, since we managed to click on it
+            this._markerGroup.removeLayer(marker);
+            // Check for the existence of middle left or middle right
+            if (marker._middleLeft) {
+                this._markerGroup.removeLayer(marker._middleLeft);
+            }
+            if (marker._middleRight) {
+                this._markerGroup.removeLayer(marker._middleRight);
+            }
+        }
+    }
+}

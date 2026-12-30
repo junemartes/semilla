@@ -1,0 +1,5 @@
+step "`ARRAY_PREFIX` changes from `char` to `String`, so `ToStringHelper.render` now starts each rendered array with `[`. Before, `new StringBuilder(ARRAY_PREFIX)` used the `char` as the initial capacity and added no text. A `String[]` with the one element `a` gave `a]` and now gives `[a]`." {
+    file "slf4j-ext/src/main/java/org/slf4j/instrumentation/ToStringHelper.java" {
+        replace { private static final char ARRAY_PREFIX = '['; } => { private static final String ARRAY_PREFIX = "["; }
+    }
+}

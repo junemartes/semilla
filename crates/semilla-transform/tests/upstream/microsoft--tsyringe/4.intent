@@ -1,0 +1,13 @@
+step "Add the public decorator `decorators.autoInject`, so `new` can build a decorated class without its dependencies as arguments. It records the constructor types and `@inject` tokens with `injectable`. It returns an anonymous subclass that fills the missing arguments on each `new`." {
+    step "The subclass counts the given arguments and resolves only the parameters after them, so an explicit `undefined` stays `undefined`. It always resolves from the global container, also when a child container constructs the class." {
+        file "src/decorators.ts" {
+            add fn autoInject
+        }
+    }
+}
+
+step "Add six tests for `autoInject`, and reset the global container after each test. They check injection with no arguments and that a given argument is the same object in the instance. They check that only the missing trailing parameter is injected." {
+    step "Two tests check that a subclass of a decorated class gets the injected value and keeps both constructor bodies. One test checks that a resolved `@injectable` dependency also gets its own dependency." {
+        add file "tests/auto-inject.test.ts"
+    }
+}

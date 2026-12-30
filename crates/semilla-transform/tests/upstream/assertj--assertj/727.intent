@@ -1,0 +1,7 @@
+step "Delete the redundant failure test class of `assertNotEqualsIgnoringWhitespace`. `Strings_assertNotEqualsIgnoringWhitespace_Test` stays and already checks the same 11 input pairs. For each pair, it expects the `shouldNotBeEqualIgnoringWhitespace` failure." {
+    remove file "src/test/java/org/assertj/core/internal/strings/Strings_assertNotEqualsIgnoringWhitespace_Failure_Test.java"
+}
+
+step "Delete the redundant success test class of the same assertion. The remaining `Strings_assertNotEqualsIgnoringWhitespace_Test` already passes the same 4 unequal input pairs and expects no error." {
+    remove file "src/test/java/org/assertj/core/internal/strings/Strings_assertNotEqualsIgnoringWhitespace_Successful_Test.java"
+}

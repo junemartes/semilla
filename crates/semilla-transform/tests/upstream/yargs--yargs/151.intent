@@ -1,0 +1,161 @@
+step "The help text gets its table layout from the new dependency `cliui`. The hand-written layout code and the `wordwrap` dependency go away. The order of the sections stays: usage, commands, options, examples, epilog. The spacing inside the tables changes." {
+    step "`cliui` `^2.1.0` becomes a runtime dependency. `wordwrap` `0.0.2` is no longer one." {
+        file "package.json" changed {
+            insert "    \"cliui\": \"^2.1.0\",\n" before "    \"decamelize\""
+            delete ",\n    \"wordwrap\": \"0.0.2\""
+        }
+        file "lib/usage.js" {
+            replace { var decamelize = $d, wordwrap = require('wordwrap'), wsize = $w } => { var cliui = require('cliui'), decamelize = $d, wsize = $w }
+        }
+    }
+    step "`self.help()` now adds rows to one `cliui` object and returns `ui.toString()`. Before, it joined an array of lines. The object gets the `wrap` setting as its width. Its own wrapping is off when `wrap` is falsy, for example after `.wrap(null)`." {
+        file "lib/usage.js" {
+            in stmt { self.help = … } {
+                replace { var demanded = $d, options = $o, keys = $k } => { var demanded = $d, options = $o, keys = $k, ui = cliui({ width: wrap, wrap: wrap ? true : false }) }
+                remove { var help = keys.length ? [ 'Options:' ] : [] }
+                replace { help.join('\n') } => { ui.toString() }
+            }
+        }
+    }
+    step "The usage string and the epilog go to `ui.div` with a line break at the end. `cliui` now wraps them, not `wordwrap`. The usage block moves above the commands block because rows print in the order of the calls. The old code put the usage string in front with `unshift`." {
+        file "lib/usage.js" {
+            in stmt { self.help = … } {
+                move { if (usage) { … } } to before { if (commands.length) { … } } {
+                    replace { if (wrap) u = wordwrap(0, wrap)(u); help.unshift(u, '') } => { ui.div(u + '\n') }
+                }
+                replace { if (wrap) e = wordwrap(0, wrap)(e); help.push(e, '') } => { ui.div(e + '\n') }
+            }
+        }
+    }
+    step "Each command is one row with two columns. The gap after the longest command name is now two spaces, not four. The old table used the command name as its key, so a repeated name printed only its last description. Now each registered command prints its own row." {
+        file "lib/usage.js" {
+            in stmt { if (commands.length) } {
+                step "The `Commands:` row now starts the section, and an empty row ends it. Before, the code built the section in front of the options lines." {
+                    replace { help.unshift('') } => { ui.div('Commands:') }
+                    replace { help = ['Commands:'].concat(formatTable(commandsTable, 5), help) } => { ui.div() }
+                }
+                step "The row replaces the entry in `commandsTable`. The width of the first column is the `maxWidth` result plus four for its padding." {
+                    remove { var commandsTable = {} }
+                    replace { commandsTable[command[0]] = { desc: command[1], extra: '' } } => {
+                        ui.div(
+                            {text: command[0], padding: [0, 2, 0, 2], width: maxWidth(commands) + 4},
+                            {text: command[1]}
+                        )
+                    }
+                }
+            }
+        }
+    }
+    step "Each option is one row: the switches, the description, and the type, required, and default marks. The section still prints only when there is at least one option." {
+        file "lib/usage.js" {
+            in stmt { self.help = … } {
+                step "One `if (keys.length)` block now holds the heading, the rows, and the empty row at the end. Before, the heading and the end line had separate checks." {
+                    wrap { keys.forEach(function (key) { … }) } => {
+                        if (keys.length) {
+                            ui.div('Options:')
+                            …
+                            ui.div()
+                        }
+                    }
+                    remove { help.push.apply(help, formatTable(switchTable, 3)) }
+                    remove { if (keys.length) help.push('') }
+                }
+                step "The marks go into a right-aligned column only when the option has one. One space now separates two marks, not two: `[string] [required]`." {
+                    remove { var switchTable = {} }
+                    in let extra { replace { '  ' } => { ' ' } }
+                    replace { switchTable[kswitch] = { desc: desc, extra: extra } } => {
+                        ui.span(
+                            {text: kswitch, padding: [0, 2, 0, 2], width: maxWidth(switches) + 4},
+                            desc
+                        )
+                        if (extra) ui.div({text: extra, padding: [0, 0, 0, 2], align: 'right'})
+                        else ui.div()
+                    }
+                }
+            }
+        }
+    }
+    step "Each example is one row with two columns. The gap after the longest example is now two spaces, not four. Two examples with the same command text now print two rows. Before, only the last description printed." {
+        file "lib/usage.js" {
+            in stmt { if (examples.length) } {
+                step "The code adds the `Examples:` row before the `$0` replacement. After the last example it adds an empty row." {
+                    add { ui.div('Examples:') }
+                    replace { help.push.apply(help, ['Examples:'].concat(formatTable(examplesTable, 5), '')) } => { ui.div() }
+                }
+                step "The row replaces the entry in `examplesTable`. The width of the first column comes from the text after the `$0` replacement." {
+                    remove { var examplesTable = {} }
+                    replace { examplesTable[example[0]] = { desc: example[1], extra: '' } } => {
+                        ui.div(
+                            {text: example[0], padding: [0, 2, 0, 2], width: maxWidth(examples) + 4},
+                            example[1]
+                        )
+                    }
+                }
+            }
+        }
+    }
+    step "`maxWidth` gives the text width of the left column for all three tables. It accepts an array of rows, or an object of strings such as `switches`. With `wrap` on, it limits the width to half of `wrap`. The callers add four for padding, so the full column can be wider than half." {
+        file "lib/usage.js" { add fn maxWidth }
+    }
+    step "The old layout helpers go away. `formatTable` padded and wrapped the columns by hand. `longest` measured them. `strcpy` merged a wrapped left column into the lines of the right column." {
+        file "lib/usage.js" {
+            remove fn formatTable
+            remove fn longest
+            remove fn strcpy
+        }
+    }
+}
+
+step "The usage tests expect the new layout." {
+    file "test/usage.js" {
+        step "With `.wrap(null)`, the examples and commands tests expect a gap of two spaces after the longest left text. They also expect no spaces after a short description." {
+            step "The rows for `something` and `something else` had a gap of four spaces after the longest example." {
+                replace { '  ./usage something         description      ' } => { '  ./usage something       description' }
+                replace { '  ./usage something else    other description' } => { '  ./usage something else  other description' }
+            }
+            step "The `upload` and `download` rows had a gap of four spaces after the longest command." {
+                replace { '  upload      upload something                 ' } => { '  upload    upload something' }
+                replace { '  download    download something from somewhere' } => { '  download  download something from somewhere' }
+            }
+        }
+        step "With `.wrap(null)`, the option tests no longer expect the marks of different rows to line up. Each mark now comes two spaces after the text before it." {
+            step "The rows for a required option, with and without a description." {
+                rewrite { '  -x  an option       [required]' } => { '  -x  an option  [required]' }
+                replace { '  -y                 [required]' } => { '  -y  [required]' }
+                replace { '  -f, --foo             [required]' } => { '  -f, --foo  [required]' }
+            }
+            step "The row for a string option." {
+                replace { '  -f, --foo  bar        [string]' } => { '  -f, --foo  bar  [string]' }
+            }
+        }
+        step "The rows for the help option no longer expect spaces at the end." {
+            replace { '  --help      Show help  ' } => { '  --help      Show help' }
+            replace { '  -h         Show help ' } => { '  -h         Show help' }
+        }
+        step "The test for a `null` demand message now sets `.wrap(null)`. Its expected output stays the same." {
+            replace { $c.demand(1, null).argv } => { $c.demand(1, null).wrap(null).argv }
+        }
+        step "The test for wrapped descriptions now wraps at 50 columns, not 40. It checks only that no line is longer than 50. The check that each line is longer than 30 is gone." {
+            in stmt { it('should wrap argument descriptions onto multiple lines', …) } {
+                rewrite { 40 } => { 50 }
+                remove { line.length.should.gt(30) }
+            }
+        }
+        step "The test for a wide left column uses a shorter example and a longer description. It now expects 8 lines, not 9. Lines must still fit in 40 columns, but they no longer must be longer than 30." {
+            in stmt { it('should wrap the left-hand-column if it takes up more than 50% of the screen', …) } {
+                step "The example text has 26 characters, so it is still longer than half of 40. The longer description must now wrap too." {
+                    replace { 'i am a fairly long example command and should wrap' } => { 'i am a fairly long example' }
+                    replace { 'description' } => { 'description that is also fairly long' }
+                }
+                step "The line count changes to 8, and only the upper limit of 40 stays for the line length." {
+                    replace { 9 } => { 8 }
+                    remove { line.length.should.gt(30) }
+                }
+            }
+        }
+    }
+}
+
+step "The coverage command in the Travis `after_script` loads `patched-blanket`, not `blanket`. `package.json` already lists `patched-blanket` as a development dependency, and `npm test` already loads it." {
+    file ".travis.yml" changed "--require blanket" => "--require patched-blanket"
+}

@@ -1,0 +1,7 @@
+step "`WaveCrop` now casts `wave->data` from `void *` to `unsigned char *` before it adds the start offset. Standard C does not allow arithmetic on `void *`, and Visual Studio 2015 stopped with error C2036. The offset stays a count of bytes, so compilers that step `void *` by one byte copy the same data." {
+    file "src/audio.c" {
+        in fn WaveCrop {
+            replace { memcpy(data, wave->data + $off, $n); } => { memcpy(data, (unsigned char*)wave->data + $off, $n); }
+        }
+    }
+}

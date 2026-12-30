@@ -1,0 +1,123 @@
+step "`is_valid_utf8` now stops a UTF-8 sequence at the end of the given length. Before, a lead byte near the end could make the check read past `string_len`. `json_value_init_string_with_len` now returns NULL for such a cut sequence, even when the bytes after the length would complete it." {
+    file "parson.c" {
+        step "`verify_utf8_sequence` now takes the number of bytes left as `string_len`. It renames its output parameter `len` to `out_seq_len`, in the prototype and the definition." {
+            replace { static JSON_Status verify_utf8_sequence(const unsigned char *string, int *len); }
+                 => { static JSON_Status verify_utf8_sequence(const unsigned char *string, size_t string_len, int *out_seq_len); }
+            in fn verify_utf8_sequence {
+                replace { int *len } => { size_t string_len, int *out_seq_len }
+            }
+        }
+        step "A lead byte that needs more than `string_len` bytes now returns `JSONFailure` before any continuation byte is read." {
+            in fn verify_utf8_sequence {
+                wrap { if (…) { cp = string[0]; } else if … else { return JSONFailure; } }
+                  => { if ((size_t)seq_len > string_len) { return JSONFailure; } else … }
+            }
+        }
+        step "The sequence length now stays in a local `seq_len`. `*out_seq_len` is -1 on failure and gets the length only after all checks pass. Before, the output held the length from the lead byte also on failure." {
+            in fn verify_utf8_sequence {
+                add { int seq_len = -1; } after { unsigned int cp = 0; }
+                add { *out_seq_len = -1; }
+                replace { *len = num_bytes_in_utf8_sequence(string[0]); } => { seq_len = num_bytes_in_utf8_sequence(string[0]); }
+                rewrite { *len == $n } => { seq_len == $n }
+                rewrite { *len > $n } => { seq_len > $n }
+                add { *out_seq_len = seq_len; } before { return JSONSuccess; }
+            }
+        }
+        step "`is_valid_utf8` passes `string_end - string`, the bytes left in the input, to each call." {
+            in fn is_valid_utf8 {
+                replace { verify_utf8_sequence($s, &len) }
+                     => { verify_utf8_sequence($s, (size_t)(string_end - string), &seq_len) }
+            }
+        }
+    }
+}
+
+step "In `is_valid_utf8`, the local `len` is now `seq_len`. The return type of the definition changes from `int` to `parson_bool_t`, which the prototype already uses." {
+    file "parson.c" {
+        in fn is_valid_utf8 {
+            rename local len => seq_len
+        }
+        replace { static int is_valid_utf8(const char *string, size_t string_len) { $..b } }
+             => { static parson_bool_t is_valid_utf8(const char *string, size_t string_len) { $..b } }
+    }
+}
+
+step "The new `test_suite_12` tests `json_value_init_string_with_len` with 2, 3 and 4 byte sequences. The inputs are static arrays, not heap buffers of the exact size. `tests_main` runs it after `test_suite_11`." {
+    file "tests.c" {
+        step "Nine calls with a length that cuts a sequence must return NULL. The array holds the rest of the sequence after that length. Four calls with the full length must return a string of 4, 8, 5 and 4 bytes." {
+            // Adds only test_suite_12. The text of test_memory_leaks is on both sides, but it does not change.
+            replace { void test_memory_leaks(void) {
+                    g_malloc_count = 0;
+
+                    TEST(json_object_set_string(NULL, "lorem", "ipsum") == JSONFailure);
+                    TEST(json_object_set_number(NULL, "lorem", 42) == JSONFailure);
+                    TEST(json_object_set_boolean(NULL, "lorem", 0) == JSONFailure);
+                    TEST(json_object_set_null(NULL, "lorem") == JSONFailure);
+
+                    TEST(json_parse_string("{\"\\u0000\"") == NULL);
+
+                    TEST(g_malloc_count == 0);
+            } } => { void test_suite_12(void) {
+                    static const char buf_no_prefix[] = "\xf0\x9f\x98\x80";
+                    static const char buf_4_byte[] = "abcd\xf0\x9f\x98\x80";
+                    static const char buf_3_byte[] = "ab\xe2\x82\xac";
+                    static const char buf_2_byte[] = "ab\xc2\xa9";
+                    JSON_Value *value = NULL;
+
+                    TEST(json_value_init_string_with_len(buf_no_prefix, 1) == NULL);
+                    TEST(json_value_init_string_with_len(buf_no_prefix, 2) == NULL);
+                    TEST(json_value_init_string_with_len(buf_no_prefix, 3) == NULL);
+                    TEST(json_value_init_string_with_len(buf_4_byte, 5) == NULL);
+                    TEST(json_value_init_string_with_len(buf_4_byte, 6) == NULL);
+                    TEST(json_value_init_string_with_len(buf_4_byte, 7) == NULL);
+                    TEST(json_value_init_string_with_len(buf_3_byte, 3) == NULL);
+                    TEST(json_value_init_string_with_len(buf_3_byte, 4) == NULL);
+                    TEST(json_value_init_string_with_len(buf_2_byte, 3) == NULL);
+
+                    value = json_value_init_string_with_len(buf_no_prefix, 4);
+                    TEST(value != NULL && json_value_get_string_len(value) == 4);
+                    json_value_free(value);
+                    value = json_value_init_string_with_len(buf_4_byte, 8);
+                    TEST(value != NULL && json_value_get_string_len(value) == 8);
+                    json_value_free(value);
+                    value = json_value_init_string_with_len(buf_3_byte, 5);
+                    TEST(value != NULL && json_value_get_string_len(value) == 5);
+                    json_value_free(value);
+                    value = json_value_init_string_with_len(buf_2_byte, 4);
+                    TEST(value != NULL && json_value_get_string_len(value) == 4);
+                    json_value_free(value);
+                }
+
+            void test_memory_leaks(void) {
+                    g_malloc_count = 0;
+
+                    TEST(json_object_set_string(NULL, "lorem", "ipsum") == JSONFailure);
+                    TEST(json_object_set_number(NULL, "lorem", 42) == JSONFailure);
+                    TEST(json_object_set_boolean(NULL, "lorem", 0) == JSONFailure);
+                    TEST(json_object_set_null(NULL, "lorem") == JSONFailure);
+
+                    TEST(json_parse_string("{\"\\u0000\"") == NULL);
+
+                    TEST(g_malloc_count == 0);
+            } }
+        }
+        step "Declare the suite and call it." {
+            replace {
+                void test_suite_11(void); /* Additional things that require testing */
+                void test_memory_leaks(void);
+            } => {
+                void test_suite_11(void); /* Additional things that require testing */
+                void test_suite_12(void); /* Reading past string's end */
+                void test_memory_leaks(void);
+            }
+            replace {
+                test_suite_11();
+                test_memory_leaks();
+            } => {
+                test_suite_11();
+                test_suite_12();
+                test_memory_leaks();
+            }
+        }
+    }
+}

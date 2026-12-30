@@ -1,0 +1,43 @@
+step "Name the three states of the `keepon` field, which controls how CONNECT reads the proxy response. This is a refactor: the stored values and the behavior stay the same." {
+    step "The `int` field becomes the new `enum keeponval`. `KEEPON_DONE` is 0, `KEEPON_CONNECT` is 1 and `KEEPON_IGNORE` is 2, as before. The unchanged `while(s->keepon)` loop thus still stops at `KEEPON_DONE`." {
+        file "lib/urldata.h" {
+            in struct http_connect_state {
+                replace { int keepon; } => {
+                    enum keeponval {
+                        KEEPON_DONE,
+                        KEEPON_CONNECT,
+                        KEEPON_IGNORE
+                    } keepon;
+                }
+            }
+        }
+    }
+    step "`connect_init` sets `KEEPON_CONNECT` instead of `TRUE`, both for a new state and for a reinitialized one." {
+        file "lib/http_proxy.c" {
+            in fn connect_init {
+                replace { s->keepon = TRUE; } => { s->keepon = KEEPON_CONNECT; }
+            }
+        }
+    }
+    step "`CONNECT` sets `KEEPON_IGNORE` instead of 2. This happens at the end of the headers of a 407 response with no auth problem. The function then skips a body that has a `Content-Length` or chunked encoding." {
+        file "lib/http_proxy.c" {
+            in fn CONNECT {
+                replace { s->keepon = 2; } => { s->keepon = KEEPON_IGNORE; }
+            }
+        }
+    }
+    step "The test for body-ignore mode changes from `s->keepon > TRUE` to `s->keepon == KEEPON_IGNORE`. The result is the same, because the code stores only the three named values." {
+        file "lib/http_proxy.c" {
+            in fn CONNECT {
+                replace { s->keepon > TRUE } => { s->keepon == KEEPON_IGNORE }
+            }
+        }
+    }
+    step "Each place in `CONNECT` that set `FALSE` now sets `KEEPON_DONE`. These places handle a read error, a closed connection and the end of an ignored body. They also handle the end of headers with no body to skip." {
+        file "lib/http_proxy.c" {
+            in fn CONNECT {
+                rewrite { s->keepon = FALSE; } => { s->keepon = KEEPON_DONE; }
+            }
+        }
+    }
+}

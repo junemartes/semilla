@@ -1,0 +1,31 @@
+step "Add the constant `Cwe.DOWNLOAD_OF_CODE_WITHOUT_INTEGRITY_CHECK` with the value 494, so that an issue can link to CWE-494. The new check B615 is its only user. The sample output in the pull request message shows CWE-20, but the code reports CWE-494." {
+    file "bandit/core/issue.py" {
+        in class Cwe { add { DOWNLOAD_OF_CODE_WITHOUT_INTEGRITY_CHECK = 494 } }
+    }
+}
+
+step "Add the check B615, which reports a Hugging Face download that is not pinned to a commit, because the owner of a tag or a branch can later point it to malicious content." {
+    step "The new plugin examines each call in a file that has already imported a name containing `transformers`, `datasets`, or `huggingface_hub`. It reports `from_pretrained` when `transformers` is a part of the resolved dotted name, `load_dataset` with `datasets`, and `hf_hub_download`, `snapshot_download`, and `repository_id` with `huggingface_hub`. The issue has severity MEDIUM, confidence HIGH, and CWE-494. A call passes when the keyword `revision`, or `commit_id` if `revision` is absent or empty, is a string of 7 or more hexadecimal digits. The check does not verify that this string is a commit, so a branch with the name `20240101` also passes. A call also passes when its first positional argument starts with `./`, `/`, or `../`. A local path in a keyword argument, or a relative path without such a prefix, is still reported. A revision in a variable is judged by the name of the variable, not by its value, so `revision=COMMIT` is reported even if the value is a full hash. A name from `from transformers import *` does not resolve to the module, so its calls are not reported." {
+        add file "bandit/plugins/huggingface_unsafe_download.py"
+    }
+    step "Register the function under the `bandit.plugins` entry points. Bandit finds its plugins there, so B615 runs by default after an installation of the package." {
+        file "setup.cfg" changed {
+            insert "    # bandit/plugins/huggingface_unsafe_download.py\n    huggingface_unsafe_download = bandit.plugins.huggingface_unsafe_download:huggingface_unsafe_download\n\n" before "[build_sphinx]"
+        }
+    }
+}
+
+step "Add the documentation page of B615. It shows the module docstring of the plugin, and `:no-index:` keeps its entries out of the general index. The plugin list includes each page of the folder by a glob, so the list itself does not change." {
+    add file "doc/source/plugins/b615_huggingface_unsafe_download.rst"
+}
+
+step "Test B615 on a new example file." {
+    step "The example has 15 unsafe calls: no revision, `main`, and `v1.0.0`, each for `AutoModel`, `AutoTokenizer`, `load_dataset`, `hf_hub_download`, and `snapshot_download`. It also has 8 safe calls: a hash of 40 digits for each of these five, and three local paths that start with `./` or `/`. The comment `Example #7` is only a heading and has no call. No example uses `commit_id`, `repository_id`, a short hash, a `../` path, or a revision in a variable." {
+        add file "examples/huggingface_unsafe_download.py"
+    }
+    step "The new functional test expects exactly 15 issues with severity MEDIUM and confidence HIGH in the example file, and no issue of a different level. It compares only the counts, not the lines or the CWE." {
+        file "tests/functional/test_functional.py" {
+            add fn test_huggingface_unsafe_download
+        }
+    }
+}

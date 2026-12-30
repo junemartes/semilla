@@ -1,0 +1,40 @@
+step "`resolveNextParams` is restructured to create its null-prototype object in one place. It returns the same result for each input. Both `buildLocation` callers, for destination params and route mask params, stay unchanged." {
+    file "packages/router-core/src/router.ts" {
+        step "The function moves unchanged in name and signature from below `findGlobalNotFoundRouteId` to above `applySearchMiddleware`." {
+            move { function resolveNextParams … } to before { function applySearchMiddleware … } {
+                step "The inherit check now runs first and names `undefined` and `true` explicitly. Both still return `base` itself, not a copy." {
+                    move { if ((spec ?? true) === true) { … } } to before { if (spec === false || spec === null) { … } } {
+                        replace { (spec ?? true) === true } => { spec === undefined || spec === true }
+                    }
+                }
+                step "One null-prototype `next` is now created before the clear check. For `false` or `null`, the function returns it empty, as before." {
+                    move { const next = Object.assign(Object.create(null), base) } to before { if (spec === false || spec === null) { … } } {
+                        replace { Object.assign(Object.create(null), base) } => { Object.create(null) }
+                    }
+                    replace { return Object.create(null) } => { return next }
+                }
+                step "An updater function gets `next` with `base` copied into it, and its result is merged into `next`. The function now calls `spec` directly instead of through `functionalUpdate`." {
+                    add { if (typeof spec === 'function') { … } } before { return Object.assign(next, functionalUpdate(spec as any, next)) }
+                }
+                step "For each other value, one `Object.assign` copies `base` and then `spec` into `next`, so `spec` keys still win." {
+                    replace { functionalUpdate(spec as any, next) } => { base, spec }
+                }
+            }
+        }
+    }
+}
+
+step "Two new tests in `buildLocation - params edge cases` cover param inheritance, clearing and copying. They do not mark a behavior change, because the old function handles these inputs the same way." {
+    file "packages/router-core/tests/build-location.test.ts" {
+        step "A mutating updater must get a new null-prototype copy of `{ userId: '123' }` on each of two calls, and both build `/users/456`. Later builds with no params or `params: true` keep `/users/123`, and `params: false` builds `/users`." {
+            add { test('isolates mutating params updaters while preserving inherit and clear modes', …) }
+        }
+        step "A static params object with a `userId` getter must build `/users/456` and read the getter once. A later `params: true` build still gives `/users/123`." {
+            add { test('copies static param getters once without mutating inherited params', …) }
+        }
+    }
+}
+
+step "A changeset announces a patch release of `@tanstack/router-core` for the reduced duplication." {
+    add file ".changeset/quick-otters-switch.md"
+}

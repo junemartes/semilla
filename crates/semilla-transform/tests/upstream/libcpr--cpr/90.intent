@@ -1,0 +1,50 @@
+step "`cpr::Timeout` now stores a `std::chrono::milliseconds` and accepts one in its constructor. Before, it stored a 32-bit integer. Code that reads the public member `ms` as an integer must now call `ms.count()`." {
+    file "include/cpr/timeout.h" {
+        add { #include <chrono> } before { #include <cstdint> }
+        replace { std::int32_t ms; } => { std::chrono::milliseconds ms; }
+    }
+    step "Add the constructor from `std::chrono::milliseconds`. `Timeout{std::chrono::seconds(1)}` works, because coarser durations convert to milliseconds. A bare `seconds` value does not convert implicitly to `Timeout`, so `SetTimeout` does not accept it." {
+        file "include/cpr/timeout.h" {
+            in class Timeout {
+                add { Timeout(const std::chrono::milliseconds& duration) : ms{duration} {} }
+            }
+        }
+    }
+}
+
+step "The `std::int32_t` constructor stays, and its value still means milliseconds. It now converts the value to `std::chrono::milliseconds` and delegates to the new constructor." {
+    file "include/cpr/timeout.h" {
+        replace { Timeout(const std::int32_t& timeout) : ms(timeout) {} } => {
+            Timeout(const std::int32_t& milliseconds)
+                    : Timeout{std::chrono::milliseconds(milliseconds)} {}
+        }
+    }
+}
+
+step "`SetTimeout` now gets a `long` from the new `Timeout::Milliseconds()` and passes it to `CURLOPT_TIMEOUT_MS`. A duration outside the range of `long` now makes `SetTimeout` throw, when `Session` has a curl handle." {
+    step "Declare `Milliseconds()` as a public `const` member that returns `long`." {
+        file "include/cpr/timeout.h" {
+            in class Timeout {
+                add { long Milliseconds() const; }
+            }
+        }
+    }
+    step "`Milliseconds()` throws `std::overflow_error` above the `long` maximum and `std::underflow_error` below the minimum. The message gives the value in ms. Other values, also negative ones, return unchanged. This limit matters where `long` has 32 bits, above about 24.8 days." {
+        add file "cpr/timeout.cpp"
+    }
+    step "Add `timeout.cpp` to the sources of the library." {
+        file "cpr/CMakeLists.txt" changed {
+            insert "    timeout.cpp\n" after "    session.cpp\n"
+        }
+    }
+    step "Pass the result of `Milliseconds()` to curl in place of the raw member `ms`." {
+        file "cpr/session.cpp" {
+            in fn Impl::SetTimeout {
+                replace { curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, timeout.ms); } => {
+                    long milliseconds = timeout.Milliseconds();
+                    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, milliseconds);
+                }
+            }
+        }
+    }
+}

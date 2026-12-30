@@ -1,0 +1,571 @@
+step "The internal encode functions no longer return an error: they panic, and `Encode` turns the panic into its returned error. The signature of `Encode` stays the same. Not each failure uses the recovered type, so some inputs that returned an error now panic out of `Encode`." {
+    step "`encPanic` wraps an error in `tomlEncodeError` and panics. `safeEncode` recovers only that type and returns the inner error unchanged. It panics again with each other value." {
+        file "encode.go" {
+            add { type tomlEncodeError struct{ error } }
+            add fn safeEncode
+            add fn encPanic
+            in fn Encode { replace { enc.encode(Key([]string{}), rv) } => { enc.safeEncode(Key([]string{}), rv) } }
+        }
+    }
+    step "The encoder methods and their local closures lose the `error` result. A failure in a nested value now stops the whole encode through the panic." {
+        file "encode.go" {
+            step "The methods that stay lose the result, except the public `Encode`." {
+                rewrite { func (enc *Encoder) $f($..p) error { $..b } } => { func (enc *Encoder) $f($..p) { $..b } } where $f != { Encode }
+            }
+            step "The closures `addFields`, `writeMapKeys`, and `writeFields` lose the result too." {
+                in fn eStruct {
+                    replace { var addFields func(rt reflect.Type, rv reflect.Value, start []int) error } => { var addFields func(rt reflect.Type, rv reflect.Value, start []int) }
+                    replace { addFields = func(rt reflect.Type, rv reflect.Value, start []int) error { $..b } } => { addFields = func(rt reflect.Type, rv reflect.Value, start []int) { $..b } }
+                    replace { func(fields [][]int) error { $..b } } => { func(fields [][]int) { $..b } }
+                }
+                in fn eMap { replace { func(mapKeys []string) error { $..b } } => { func(mapKeys []string) { $..b } } }
+            }
+        }
+    }
+    step "The calls between these functions no longer pass an error up. The order of the calls stays the same." {
+        file "encode.go" {
+            step "A check that only returned the error of a call becomes the plain call." {
+                rewrite { if err := $a; err != nil { return err } } => { $a } except in fn Encode, in fn encode, in fn eTable, in fn eArrayOfTables
+                in fn eArrayOfTables { replace {
+                    err = enc.eMapOrStruct(key, trv)
+                    if err != nil { return err }
+                } => { enc.eMapOrStruct(key, trv) } }
+            }
+            step "The direct keys are still written before the sub-tables, for a map and for a struct." {
+                in fn eMap {
+                    replace {
+                        err := writeMapKeys(mapKeysDirect)
+                        if err != nil { return err }
+                    } => { writeMapKeys(mapKeysDirect) }
+                    replace {
+                        err = writeMapKeys(mapKeysSub)
+                        if err != nil { return err }
+                        return nil
+                    } => { writeMapKeys(mapKeysSub) }
+                }
+                in fn eStruct {
+                    replace {
+                        err := writeFields(fieldsDirect)
+                        if err != nil { return err }
+                    } => { writeFields(fieldsDirect) }
+                    replace {
+                        err = writeFields(fieldsSub)
+                        if err != nil { return err }
+                        return nil
+                    } => { writeFields(fieldsSub) }
+                }
+            }
+            step "A `return` of a method call becomes the plain call." {
+                rewrite { return enc.$f($..a) } => { enc.$f($..a) } where $f != { eArrayOrSlice }
+            }
+            step "`encode` still writes nothing for a nil interface, map, or pointer. The final `return nil` of the other functions goes." {
+                in fn encode { rewrite { return nil } => { return } }
+                in fn eStruct { replace {
+                    for i := 0; i < rt.NumField(); i++ { $..b }
+                    return nil
+                } => { for i := 0; i < rt.NumField(); i++ { $..b } } }
+            }
+        }
+    }
+    step "Two failures panic with a plain error, which `safeEncode` does not recover. `Encode` returned these errors before and now panics." {
+        file "encode.go" {
+            step "This is the path for a top-level value of an unsupported kind, such as a channel." {
+                in fn encode {
+                    replace {
+                        switch k {
+                        $..c
+                        case reflect.Struct:
+                            return enc.eTable(key, rv)
+                        }
+                        return e("Unsupported type for key '%s': %s", key, k)
+                    } => {
+                        switch k {
+                        $..c
+                        case reflect.Struct:
+                            enc.eTable(key, rv)
+                        default:
+                            panic(e("Unsupported type for key '%s': %s", key, k))
+                        }
+                    }
+                }
+            }
+            step "This is the path for an array element that `eElement` cannot write. A `[]*int` with non-nil elements is an example, because `eElement` has no pointer case." {
+                in fn eElement { replace { return e("Unexpected primitive type: %s", k) } => { panic(e("Unexpected primitive type: %s", rv.Kind())) } }
+            }
+        }
+    }
+}
+
+step "The error values become private and cover more failures. Code outside the package can no longer compare with `ErrArrayMixedElementTypes` or `ErrArrayNilElement`." {
+    step "The two public array errors get private names. Their texts stay the same, and the tests now compare with the new names." {
+        rename ErrArrayMixedElementTypes => errArrayMixedElementTypes
+        rename ErrArrayNilElement => errArrayNilElement
+    }
+    step "Two errors that were made at the point of failure become package variables with the same text. They cover a map with a non-string key type and an embedded field that is not a struct." {
+        file "encode.go" {
+            add { errNonString = $a } after { ErrArrayNilElement = … } { move { errors.New("can't encode a map with non-string key type") } to $a }
+            add { errAnonNonStruct = $b } after { ErrArrayNilElement = … } { move { errors.New("can't encode an anonymous field that is not a struct") } to $b }
+            in fn eMap { replace { return errors.New("can't encode a map with non-string key type") } => { encPanic(errNonString) } }
+        }
+    }
+    step "`errArrayNoTable` takes the text of the old check for a table inside a nested array. `errNoKey` is a new error for a top-level value that is not a map or a struct." {
+        file "encode.go" {
+            add { errArrayNoTable = … } after { ErrArrayNilElement = … }
+            add { errNoKey = … } after { ErrArrayNilElement = … }
+        }
+    }
+}
+
+step "All output goes through `wf`, which formats into the buffered writer. It panics through `encPanic` when the write fails. It sets `hasWritten` after each write, where before only the map, struct, and table-array loops set it after an entry." {
+    file "encode.go" {
+        step "`wf` replaces the direct writes, and `indentStr` replaces the repeated indent expression. The indent stays one level for each key part after the first." {
+            add fn wf
+            add fn indentStr
+        }
+        step "`eElement` writes each primitive with `wf`. The text of booleans, integers, floats, and strings stays the same." {
+            in fn eElement {
+                remove { ws := … }
+                remove { var err error }
+                rewrite { err = ws($a) } => { enc.wf($a) }
+                replace { err = writeQuoted(rv.String()) } => { enc.writeQuoted(rv.String()) }
+                replace {
+                    k := rv.Kind()
+                    switch k { $..c }
+                    return err
+                } => { switch rv.Kind() { $..c } }
+            }
+        }
+        step "The closures of `eElement` for quotes and floats become package-level code. The escape table is now built once, not at each call." {
+            in fn eElement { remove { writeQuoted := … } }
+            add { var quotedReplacer = $r } { move { strings.NewReplacer(…) } to $r }
+            add fn writeQuoted
+            in fn eElement { remove { floatAddDecimal := … } }
+            add { func floatAddDecimal(fstr string) string { if $test { … } … } } { move { !strings.Contains(fstr, ".") } to $test }
+        }
+        step "One type switch in `eElement` handles `time.Time` and `TextMarshaler`. The time case stays first, so a time is still written in UTC. An error from `MarshalText` still reaches the caller of `Encode`." {
+            in fn eElement {
+                replace {
+                    // Special case time.Time as a primitive. Has to come before TextMarshaler
+                    // below because time.Time implements encoding.TextMarshaler, but we need to
+                    // always use UTC.
+                    if t, ok := rv.Interface().(time.Time); ok {
+                        t = t.In($utc)
+                        return ws(t.Format($layout))
+                    }
+
+                    // Special case. Use text marshaler if it's available for this value.
+                    if v, ok := rv.Interface().(TextMarshaler); ok {
+                        s, err := v.MarshalText()
+                        if err != nil {
+                            return err
+                        }
+                        return writeQuoted(string(s))
+                    }
+                } => {
+                    switch v := rv.Interface().(type) {
+                    case time.Time:
+                        // Special case time.Time as a primitive. Has to come before
+                        // TextMarshaler below because time.Time implements
+                        // encoding.TextMarshaler, but we need to always use UTC.
+                        enc.wf(v.In($utc).Format($layout))
+                        return
+                    case TextMarshaler:
+                        // Special case. Use text marshaler if it's available for this value.
+                        if s, err := v.MarshalText(); err != nil {
+                            encPanic(err)
+                        } else {
+                            enc.writeQuoted(string(s))
+                        }
+                        return
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Each `key = value` line now ends with a line break, also the last line of the output. Before, the loops wrote a break only between entries." {
+    file "encode.go" {
+        step "`keyEqElement` writes the indent, the key, the value, and the line break. With an empty key it reports `errNoKey`. Before, a top-level primitive, array, or time panicked on a negative indent count." {
+            add { func (enc *Encoder) keyEqElement(key Key, val reflect.Value) { … enc.wf("%s%s = ", enc.indentStr(key), $name) … } } { move { key[len(key)-1] } to $name }
+            remove fn eKeyEq
+        }
+        step "`encode` uses `keyEqElement` for all values that are not tables. A time or a `TextMarshaler` no longer gets a blank line before it when it follows an earlier entry." {
+            in fn encode {
+                replace {
+                    // Extra special case. Time needs to be in ISO8601 format.
+                    switch rv.Interface().(type) {
+                    case time.Time:
+                        if err := enc.writeNewLine(); err != nil {
+                            return err
+                        }
+                        if err := enc.eKeyEq(key); err != nil {
+                            return err
+                        }
+                        return enc.eElement(rv)
+                    }
+
+                    // Special case. If we can marshal the type to text, then we used that.
+                    if _, ok := rv.Interface().(TextMarshaler); ok {
+                        if err := enc.writeNewLine(); err != nil {
+                            return err
+                        }
+                        if err := enc.eKeyEq(key); err != nil {
+                            return err
+                        }
+                        return enc.eElement(rv)
+                    }
+                } => {
+                    // Special case. Time needs to be in ISO8601 format.
+                    // Special case. If we can marshal the type to text, then we used that.
+                    // Basically, this prevents the encoder for handling these types as
+                    // generic structs (or whatever the underlying type of a TextMarshaler is).
+                    switch rv.Interface().(type) {
+                    case time.Time, TextMarshaler:
+                        enc.keyEqElement(key, rv)
+                        return
+                    }
+                }
+                replace {
+                    err := enc.eKeyEq(key)
+                    if err != nil {
+                        return err
+                    }
+                    return enc.eElement(rv)
+                } => { enc.keyEqElement(key, rv) }
+            }
+        }
+        step "The loops over map keys and struct fields no longer write separators or set `hasWritten`. The extra break between direct fields and sub-tables of a struct goes too." {
+            in fn eMap {
+                replace {
+                    for i, mapKey := range mapKeys {
+                        $..b
+                        if i != len(mapKeys)-1 {
+                            if _, err := enc.w.Write([]byte{'\n'}); err != nil { return err }
+                        }
+                        enc.hasWritten = true
+                    }
+                    return nil
+                } => { for _, mapKey := range mapKeys { $..b } }
+            }
+            in fn eStruct {
+                replace {
+                    for i, fieldIndex := range fields {
+                        $..b
+                        if i != len(fields)-1 {
+                            if _, err := enc.w.Write([]byte{'\n'}); err != nil { return err }
+                        }
+                        enc.hasWritten = true
+                    }
+                    return nil
+                } => { for _, fieldIndex := range fields { $..b } }
+                remove { if len(fieldsDirect) > 0 && len(fieldsSub) > 0 { … } }
+            }
+        }
+        step "`newline` is the old `writeNewLine` without the error result. It still writes nothing before the first output." {
+            rename fn writeNewLine => newline
+            in fn writeNewLine {
+                remove { (err error) }
+                replace { _, err = enc.w.Write([]byte{'\n'}) } => { enc.wf("\n") }
+            }
+        }
+        step "`eTable` writes a blank line only before a top-level table. A nested table such as `[a.b]` now follows the line above it directly." {
+            in fn eTable {
+                replace { if err := enc.writeNewLine(); err != nil { return err } } => {
+                    if len(key) == 1 {
+                        // Output an extra new line between top-level tables.
+                        // (The newline isn't written if nothing else has been written though.)
+                        enc.newline()
+                    }
+                }
+                replace {
+                    _, err := fmt.Fprintf(enc.w, "%s[%s]\n", strings.Repeat(enc.Indent, len(key)-1), key.String())
+                    if err != nil { return err }
+                } => {
+                    enc.wf("%s[%s]", enc.indentStr(key), key.String())
+                    enc.newline()
+                }
+            }
+        }
+        step "`eArrayOfTables` writes a blank line before each `[[key]]` at any depth, unless it is the first output. An array of tables with an empty key now reports `errNoKey`." {
+            in fn eArrayOfTables {
+                replace { if err := enc.writeNewLine(); err != nil { return err } } => { if len(key) == 0 { encPanic(errNoKey) } }
+                replace {
+                    _, err := fmt.Fprintf(enc.w, "%s[[%s]]\n", strings.Repeat(enc.Indent, len(key)-1), key.String())
+                    if err != nil { return err }
+                } => {
+                    enc.newline()
+                    enc.wf("%s[[%s]]", enc.indentStr(key), key.String())
+                    enc.newline()
+                }
+                replace {
+                    for i := 0; i < rv.Len(); i++ {
+                        $..b
+                        if i != rv.Len()-1 {
+                            if _, err := enc.w.Write([]byte("\n\n")); err != nil { return err }
+                        }
+                        enc.hasWritten = true
+                    }
+                    return nil
+                } => { for i := 0; i < rv.Len(); i++ { $..b } }
+            }
+        }
+    }
+}
+
+step "The encoder now uses the `tomlType` values of the parser to classify Go values. Before, it used type names in strings and two separate table tests." {
+    step "`tomlTypeOfGo` is the old `tomlTypeName` with a `tomlType` result. It returns nil for a nil or invalid value." {
+        file "encode.go" {
+            step "The function gets a new name, one result, and a new doc. The old comment about `tomlTypeName` and `valueIsNil` stays above the new doc and is out of date." {
+                rename fn tomlTypeName => tomlTypeOfGo
+                replace {
+                    // tomlTypeName returns the TOML type name of the Go value's type. It is used to
+                    // determine whether the types of array elements are mixed (which is forbidden).
+                    // If the Go value is nil, then it is illegal for it to be an array element, and
+                    // valueIsNil is returned as true.
+                    func tomlTypeName(rv reflect.Value) (typeName string, valueIsNil bool) { $..b }
+                } => {
+                    // tomlTypeName returns the TOML type name of the Go value's type. It is used to
+                    // determine whether the types of array elements are mixed (which is forbidden).
+                    // If the Go value is nil, then it is illegal for it to be an array element, and
+                    // valueIsNil is returned as true.
+
+                    // Returns the TOML type of a Go value. The type may be `nil`, which means
+                    // no concrete TOML type could be found.
+                    func tomlTypeOfGo(rv reflect.Value) tomlType { $..b }
+                }
+                in fn tomlTypeName { replace { if isNil(rv) { return "", true } } => { if isNil(rv) || !rv.IsValid() { return nil } } }
+            }
+            step "Each kind returns the matching parser type in place of a string and `false`." {
+                in fn tomlTypeName {
+                    replace { return "bool", false } => { return tomlBool }
+                    replace { return "integer", false } => { return tomlInteger }
+                    replace { return "float", false } => { return tomlFloat }
+                    replace { return "array", false } => { return tomlArray }
+                    replace { return "string", false } => { return tomlString }
+                    replace { case reflect.Map: return "table", false } => { case reflect.Map: return tomlHash }
+                }
+            }
+            step "A struct that implements `TextMarshaler` now counts as a string, not as a table. As a field, it is written before the sub-tables. A slice of such structs becomes an array of strings, not an array of tables." {
+                in fn tomlTypeName {
+                    replace {
+                        if _, isDate := rv.Interface().(time.Time); isDate {
+                            return "datetime", false
+                        } else {
+                            return "table", false
+                        }
+                    } => {
+                        switch rv.Interface().(type) {
+                        case time.Time:
+                            return tomlDatetime
+                        case TextMarshaler:
+                            return tomlString
+                        default:
+                            return tomlHash
+                        }
+                    }
+                }
+            }
+            step "The local variable `k` for the kind goes. An unsupported kind still panics with the same text." {
+                in fn tomlTypeName {
+                    replace {
+                        k := rv.Kind()
+                        switch k { $..c }
+                    } => { switch rv.Kind() { $..c } }
+                    replace { k.String() } => { rv.Kind().String() }
+                }
+            }
+        }
+    }
+    step "`typeEqual` returns false when one of the types is nil, also when both are nil. Before, a nil type caused a nil dereference." {
+        file "type_check.go" { in fn typeEqual { add { if t1 == nil || t2 == nil { … } } } }
+    }
+    step "Map values and struct fields go to the sub-tables when their TOML type is `tomlHash`. A value of an unsupported kind, such as a channel, now panics in this test. Before, `Encode` returned an error for it. The panic also hits a struct field with the tag `toml:\"-\"`, which was skipped before." {
+        file "encode.go" {
+            remove fn isStructOrMap
+            rewrite { isStructOrMap($x) } => { typeEqual(tomlHash, tomlTypeOfGo($x)) }
+            in fn eMap { in stmt { for _, mapKey := range rv.MapKeys() } { inline let mrv } }
+        }
+    }
+    step "`encode` chooses between an array of tables and an inline array by the element values, not by the static Go type. An `[]interface{}` of maps or structs therefore becomes an array of tables, where before it failed." {
+        file "encode.go" {
+            step "`tomlArrayType` returns the type of the first element, or nil for an empty array. It reports nil elements, mixed types, and tables in a nested array. When the elements are arrays, it looks inside only the first one." {
+                add fn tomlArrayType
+                remove fn isTOMLTableType
+            }
+            step "An empty slice that is not nil is now always written as `key = []`. Before, an empty slice of maps wrote no key, and an empty slice of structs panicked." {
+                remove fn eArrayOrSlice
+                in fn encode { replace { return enc.eArrayOrSlice(key, rv) } => {
+                    if typeEqual(tomlHash, tomlArrayType(rv)) {
+                        enc.eArrayOfTables(key, rv)
+                    } else {
+                        enc.keyEqElement(key, rv)
+                    }
+                } }
+            }
+            step "`eArrayOrSliceElement` no longer checks its elements. So mixed types in a second or later nested array, such as `[[1], [1, \"a\"]]`, are now written without an error. A nil interface element there now panics, where before `Encode` returned the nil-element error." {
+                in fn eArrayOrSliceElement {
+                    remove { if _, err := enc.w.Write([]byte{'['}); err != nil { … } }
+                    add { enc.wf("[") } after { length := rv.Len() }
+                    replace {
+                        if length > 0 {
+                            arrayElemType, isNil := tomlTypeName(rv.Index(0))
+                            if isNil {
+                                return ErrArrayNilElement
+                            }
+
+                            for i := 0; i < length; i++ {
+                                elem := $elem
+
+                                // Ensure that the array's elements each have the same TOML type.
+                                elemType, isNil := tomlTypeName(elem)
+                                if isNil {
+                                    return ErrArrayNilElement
+                                }
+                                if elemType != arrayElemType {
+                                    return ErrArrayMixedElementTypes
+                                }
+
+                                $..rest
+                            }
+                        }
+                    } => {
+                        for i := 0; i < length; i++ {
+                            elem := $elem
+                            $..rest
+                        }
+                    }
+                    replace { if _, err := enc.w.Write([]byte(", ")); err != nil { return err } } => { enc.wf(", ") }
+                    replace {
+                        if _, err := enc.w.Write([]byte{']'}); err != nil { return err }
+                        return nil
+                    } => { enc.wf("]") }
+                }
+            }
+        }
+    }
+}
+
+step "`eindirect` now follows interfaces as well as pointers. `Encode` with a pointer to a nil interface now panics, where before it wrote nothing." {
+    file "encode.go" {
+        step "The recursion stops at the first value that is neither a pointer nor an interface." {
+            in fn eindirect {
+                replace {
+                    if v.Kind() != reflect.Ptr {
+                        return v
+                    }
+                    return eindirect(reflect.Indirect(v))
+                } => {
+                    switch v.Kind() {
+                    case reflect.Ptr, reflect.Interface:
+                        return eindirect(v.Elem())
+                    default:
+                        return v
+                    }
+                } unlike { reflect . Ptr , reflect . }: "eindirect gets its own case list; the case of eMapOrStruct goes because its switch now calls eindirect"
+            }
+        }
+        step "`eMapOrStruct` uses `eindirect` in place of its own case for pointers and interfaces." {
+            in fn eMapOrStruct {
+                replace { switch rv.Kind() { $..c } } => { switch rv := eindirect(rv); rv.Kind() { $..c } }
+                remove { case reflect.Ptr, reflect.Interface: … }
+            }
+        }
+        step "`eStruct` uses `eindirect` for an embedded field. An embedded interface returned the non-struct error before. Now a nil one panics, and one that holds a struct with exported fields panics at the field lookup." {
+            in fn eStruct {
+                add { frv := eindirect(frv) } before { t := frv.Type() }
+                remove { if t.Kind() == reflect.Ptr { … } }
+                replace { return errors.New("can't encode an anonymous field that is not a struct") } => { encPanic(errAnonNonStruct) }
+            }
+        }
+    }
+}
+
+step "Two declarations in `encode.go` change their place only." {
+    file "encode.go" {
+        move { w *bufio.Writer } to after { hasWritten bool }
+        move { func isNil(rv reflect.Value) bool { … } } to after { func eindirect(v reflect.Value) reflect.Value { … } }
+    }
+}
+
+step "The tests expect the new line breaks and cover the new errors." {
+    file "encode_test.go" {
+        step "Each expected output that ended in a value now ends with a line break." {
+            step "These are the cases with primitive fields and times." {
+                in fn TestEncode {
+                    replace { "BoolTrue = true\nBoolFalse = false" } => { "BoolTrue = true\nBoolFalse = false\n" }
+                    replace { "Int = 1\nInt8 = 2\nInt16 = 3\nInt32 = 4\nInt64 = 5" } => { "Int = 1\nInt8 = 2\nInt16 = 3\nInt32 = 4\nInt64 = 5\n" }
+                    replace { "\nUint64 = 5" } => { "\nUint64 = 5\n" }
+                    replace { "Float32 = 1.5\nFloat64 = 2.5" } => { "Float32 = 1.5\nFloat64 = 2.5\n" }
+                    rewrite { `String = "foo"` } => { "String = \"foo\"\n" }
+                    replace { "Date = %s" } => { "Date = %s\n" }
+                    replace { "Date = %s\nInt = 1" } => { "Date = %s\nInt = 1\n" }
+                }
+            }
+            step "These are the cases with arrays and slices." {
+                in fn TestEncode {
+                    replace { "IntArray0 = []\nIntArray3 = [1, 2, 3]" } => { "IntArray0 = []\nIntArray3 = [1, 2, 3]\n" }
+                    replace { "IntSlice0 = []\nIntSlice3 = [1, 2, 3]" } => { "IntSlice0 = []\nIntSlice3 = [1, 2, 3]\n" }
+                    replace { "DatetimeSlice = [%s, %s]" } => { "DatetimeSlice = [%s, %s]\n" }
+                    text "ArrayOfMixedSlices = [[1, 2], [\"a\", \"b\"]]" => "ArrayOfMixedSlices = [[1, 2], [\"a\", \"b\"]]\n"
+                    replace { `Empty = []` } => { "Empty = []\n" }
+                    replace { "MixedFloats = [1.5, 2.5]" } => { "MixedFloats = [1.5, 2.5]\n" }
+                }
+            }
+            step "These are the cases with maps and nested structs." {
+                in fn TestEncode {
+                    replace { "a = 1\nb = 2" } => { "a = 1\nb = 2\n" }
+                    replace { "a = 1\nb = \"c\"" } => { "a = 1\nb = \"c\"\n" }
+                    replace { "[a]\n  b = 1\n\n[c]\n  d = 2" } => { "[a]\n  b = 1\n\n[c]\n  d = 2\n" }
+                    replace { "[Struct]\n  Int = 1" } => { "[Struct]\n  Int = 1\n" }
+                    replace { "Bool = true\n\n[Struct]\n  Int = 1" } => { "Bool = true\n\n[Struct]\n  Int = 1\n" }
+                    replace { "[Struct1]\n  Int = 1\n\n[Struct2]\n  Int = 2" } => { "[Struct1]\n  Int = 1\n\n[Struct2]\n  Int = 2\n" }
+                }
+            }
+            step "These are the cases with tags and embedded structs." {
+                in fn TestEncode {
+                    replace { "_bool = true\n\n[_struct]\n  _int = 1" } => { "_bool = true\n\n[_struct]\n  _int = 1\n" }
+                    rewrite { "_int = 1" } => { "_int = 1\n" }
+                    rewrite { "[_struct]\n  _int = 1" } => { "[_struct]\n  _int = 1\n" }
+                }
+            }
+        }
+        step "The map case with a struct value now also expects a blank line between `b = 1` and `[a]`." {
+            in fn TestEncode { replace { "b = 1\n[a]\n  Int = 2" } => { "b = 1\n\n[a]\n  Int = 2\n" } }
+        }
+        step "The array-of-tables case drops its nil element. The encoder skipped such an element before and now returns `errArrayNilElement`. No test covers the new result for a table array." {
+            in fn TestEncode {
+                replace { []*struct{ Int int }{ {1}, nil, {3}, } } => { []*struct{ Int int }{ {1}, {3} } }
+                replace { "[[struct]]\n  Int = 1\n\n[[struct]]\n  Int = 3" } => { "[[struct]]\n  Int = 1\n\n[[struct]]\n  Int = 3\n" }
+            }
+        }
+        step "Four new cases expect an error: a top-level slice, a slice of slices of structs, a map with `int` keys, and an embedded `NonStruct` integer." {
+            in fn TestEncode {
+                add type NonStruct
+                add { "(error) top-level slice": … } after { "array of tables": … }
+                add { "(error) slice of slice": … } after { "array of tables": … }
+                add { "(error) map no string key": … } after { "array of tables": … }
+                add { "(error) anonymous non-struct": … } after { "array of tables": … }
+            }
+        }
+        step "The check of one case moves from the loop of `TestEncode` to the helper `encodeExpected`. It still compares the error by identity and skips the output check after an error." {
+            in fn TestEncode {
+                move {
+                    var buf bytes.Buffer
+                    …
+                    if got := buf.String(); test.wantOutput != got { … }
+                } => { encodeExpected(t, label, test.input, test.wantOutput, test.wantError) } to fn encodeExpected {
+                    replace { e := NewEncoder(&buf) } => { enc := NewEncoder(&buf) }
+                    replace { e.Encode(test.input) } => { enc.Encode(val) }
+                    rewrite { test.wantError } => { wantErr }
+                    replace { continue } => { return }
+                    replace { test.wantOutput != got } => { wantStr != got }
+                    replace { t.Errorf("%s: want %q, got %q", label, test.wantOutput, got) } => { t.Errorf("%s: want\n-----\n%q\n-----\nbut got\n-----\n%q\n-----\n", label, wantStr, got) }
+                }
+            }
+        }
+        step "`TestEncodeNestedTableArrays` encodes two albums with two songs each. It expects a blank line before each `[[albums]]` and `[[albums.songs]]` header except the first." {
+            add fn TestEncodeNestedTableArrays
+        }
+    }
+}

@@ -1,0 +1,102 @@
+step "Replace some Python 2 print statements with direct stream writes that keep the same text. The message reports a failed Python 3 install, but this change does not make Fabric run on Python 3. Other code, such as `except ImportError, e`, is still Python 2 only, and no `__future__` print import is added." {
+    step "Ctrl-C in `fab` still writes a newline, `Stopped.` and a newline to stderr when status output is on." {
+        file "fabric/main.py" {
+            replace { print >> sys.stderr, "\nStopped." } => { sys.stderr.write("\nStopped.\n") }
+        }
+    }
+    step "A failed SSH library import still writes the same message to stderr before exit status 1." {
+        file "fabric/network.py" {
+            replace { print >> sys.stderr, $text.rstrip() } => {
+                msg = $text.rstrip()
+                sys.stderr.write(msg + '\n')
+            }
+        }
+    }
+    step "With debug output on, `connect` still writes an error line to stderr for each attempt that fails with a socket error or timeout." {
+        file "fabric/network.py" {
+            replace { print >>sys.stderr, err } => { sys.stderr.write(err + '\n') }
+        }
+    }
+    step "With status output on, `disconnect_all` still shows `Disconnecting from HOST... done.` on one stdout line. The first write now holds the space that the trailing comma of `print` produced. A comment says `print(x, end=\" \")` is not usable because of Python 2.5 support." {
+        file "fabric/network.py" {
+            in fn disconnect_all {
+                replace { print "Disconnecting from %s..." % denormalize(key), } => {
+                    # Here we can't use the py3k print(x, end=" ")
+                    # because 2.5 backwards compatibility
+                    sys.stdout.write("Disconnecting from %s... " % denormalize(key))
+                }
+                replace { print "done." } => { sys.stdout.write("done.\n") }
+            }
+        }
+    }
+    step "A parallel task that raises anything but `SystemExit` still writes the same `!!!` header with the host name to stderr." {
+        file "fabric/tasks.py" {
+            replace { print >> sys.stderr, "!!! Parallel execution exception under host %r:" % name } => { sys.stderr.write("!!! Parallel execution exception under host %r:\n" % name) }
+        }
+    }
+    step "`abort` still writes the `Fatal error:` line and the `Aborting.` line to stderr, with the same blank lines." {
+        file "fabric/utils.py" {
+            in fn abort {
+                replace { print >> sys.stderr, "\nFatal error: " + str(msg) } => { sys.stderr.write("\nFatal error: %s\n" % str(msg)) }
+                replace { print >> sys.stderr, "\nAborting." } => { sys.stderr.write("\nAborting.\n") }
+            }
+        }
+    }
+}
+
+step "`warn` now writes one newline less after the message, so the blank line after each warning is gone. The old `print` added a newline after the one in the string, and the new `write` does not. `test_warn` still expects `\\nWarning: Test\\n\\n`, so it now fails." {
+    file "fabric/utils.py" {
+        in fn warn {
+            replace { print >> sys.stderr, "\nWarning: %s\n" % msg } => { sys.stderr.write("\nWarning: %s\n" % msg) }
+        }
+    }
+}
+
+step "Write single-value prints with parentheses, which prints the same text on Python 2." {
+    step "The parallel pool size debug line and running `version.py` as a script print as before." {
+        file "fabric/tasks.py" {
+            replace { print "Parallel tasks now using pool size of %d" % pool_size } => { print("Parallel tasks now using pool size of %d" % pool_size) }
+        }
+        file "fabric/version.py" {
+            replace { print get_version('all') } => { print(get_version('all')) }
+        }
+    }
+    step "The `hello` and `world` tasks of the test fabfile module print the same words." {
+        file "tests/support/module_fabtasks.py" {
+            replace { print "hello" } => { print("hello") }
+            replace { print "world" } => { print("world") }
+        }
+    }
+    step "The task bodies in the runs-once test and the closure-hiding test use the call form, with unchanged assertions." {
+        file "tests/test_decorators.py" {
+            replace { print "yolo" } => { print("yolo") }
+        }
+        file "tests/test_tasks.py" {
+            replace { print env.host_string } => { print(env.host_string) }
+        }
+    }
+}
+
+step "The test helper `p`, which replaces `raw_input` in prompt tests, now writes a newline after the prompt text. The old trailing comma wrote none. The two `prompt` tests that use `p` compare stdout exactly, so they now fail." {
+    file "tests/test_operations.py" {
+        in fn p {
+            replace { print x, } => { print(x) }
+        }
+    }
+}
+
+step "Change the prints in `handle_error` of the bundled test copy of `SocketServer` to the call form." {
+    file "tests/Python26SocketServer.py" {
+        in fn handle_error {
+            step "The two separator lines of 40 dashes print as before." {
+                rewrite { print '-' * 40 } => { print('-' * 40) }
+            }
+            step "The two prints of the header become one `%` format of `client_address`. For a TCP server the address is a `(host, port)` tuple, so this line raises `TypeError`. The traceback of the original request error is then not printed." {
+                replace {
+                    print 'Exception happened during processing of request from',
+                    print client_address
+                } => { print('Exception happened during processing of request from %s' % client_address) }
+            }
+        }
+    }
+}

@@ -1,0 +1,16 @@
+step "The color environment tests now pass when the test runner sets a color variable such as `NO_COLOR`. Before, an outside `NO_COLOR` made the `FORCE_COLOR` and `CLICOLOR_FORCE` cases get `false` instead of `true`." {
+    file "tests/command.configureOutput.test.js" {
+        step "Before each subtest, a new hook saves `NO_COLOR`, `FORCE_COLOR` and `CLICOLOR_FORCE` and then deletes all three. Each subtest then sets only its own variable to `1`." {
+            add { const envvars = testCases.map(([envvar]) => envvar); }
+            add { let holdEnv; }
+            add { t.beforeEach(…); }
+        }
+        step "A new hook after each subtest restores all three variables. It deletes a variable that was unset before." {
+            add { t.afterEach(…); }
+        }
+        step "The subtest body no longer saves and restores its own variable, because the hooks do this. Before, a failed assertion skipped the restore." {
+            remove { const holdEnv = process.env[envvar]; } keep comment
+            remove { if (holdEnv === undefined) delete process.env[envvar]; else process.env[envvar] = holdEnv; }
+        }
+    }
+}

@@ -1,0 +1,26 @@
+step "Without an SLF4J provider, substitute loggers now get NOP loggers as delegates. Before, a logger obtained during initialization kept adding each logging call to the event queue. The pull request reports this as a memory leak." {
+    file "slf4j-api/src/main/java/org/slf4j/LoggerFactory.java" {
+        in fn bind {
+            step "`bind` now fixes the loggers, drains the queue and clears the substitute factory after both branches. Before, only the branch that found a provider did this. Without a provider, the queued calls are now discarded without a replay warning. A failure here without a provider now also makes initialization fail with `IllegalStateException`." {
+                move {
+                    fixSubstituteLoggers();
+                    replayEvents();
+                    SUBST_PROVIDER.getSubstituteLoggerFactory().clear();
+                } to after { if (providersList != null && !providersList.isEmpty()) { … } else { … } }
+            }
+        }
+    }
+}
+
+step "A new test runs the multithreaded initialization scenario in `slf4j-api`, for the case without a provider." {
+    step "`NoBindingMultithreadedInitializationTest` resets `LoggerFactory` before and after the inherited test. Its check is the inherited one: no collected substitute logger may still delegate to an `EventRecodingLogger`. That check covers only loggers that threads obtain while initialization runs, so it depends on thread timing. The check cannot fail if an earlier initialization ran in the same JVM, because `reset` keeps the `postInitialization` flag." {
+        add file "slf4j-api/src/test/java/org/slf4j/NoBindingMultithreadedInitializationTest.java"
+    }
+    step "`eventCount` becomes `protected`, so the new subclass can return it as the recorded event count. In this subclass, the inherited count assertions compare `eventCount` with itself, so they cannot detect lost or extra events." {
+        file "slf4j-api/src/test/java/org/slf4j/testHarness/MultithreadedInitializationTest.java" {
+            in class MultithreadedInitializationTest {
+                replace { final private AtomicLong eventCount = $v; } => { final protected AtomicLong eventCount = $v; }
+            }
+        }
+    }
+}

@@ -1,0 +1,26 @@
+step "Fastify now handles the `clientError` event of its HTTP or HTTPS server with its own 400 response. The check reads only the first character of the Node version string. Thus Node 6 to 9 get the handler, but Node 10 and later do not. Before, Fastify did not listen for this event." {
+    step "`build` registers `handleClientError` on the server when that first character is 6 or more." {
+        file "fastify.js" {
+            in fn build { add { if (Number(process.versions.node[0]) >= 6) { … } } }
+        }
+    }
+    step "The handler logs the error as `client error`, but the default `fatal` log level hides this line. For each client error, it sends a 400 response and ends the socket. The JSON body holds `Bad Request`, `Client Error` and status 400. The `Content-Type` value wrongly includes single quotes: `'application/json'`." {
+        file "fastify.js" {
+            add fn handleClientError
+        }
+    }
+}
+
+step "A new test sends `oooops!` over a raw TCP connection and expects the exact 400 response, with the quoted `Content-Type`. The test exists only under the same first-character version check, so Node 10 and later do not define it." {
+    file "test/reply-error.test.js" {
+        add { const net = require('net') }
+        add { if (Number(process.versions.node[0]) >= 6) { … } }
+    }
+}
+
+step "The Koa benchmark now creates its app with `new Koa()` instead of the plain call `koa()`. The import variable is now `Koa`." {
+    file "benchmarks/koa.js" {
+        replace { var koa = require('koa') } => { var Koa = require('koa') }
+        replace { var app = koa() } => { var app = new Koa() }
+    }
+}

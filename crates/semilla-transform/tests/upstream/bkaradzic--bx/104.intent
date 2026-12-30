@@ -1,0 +1,65 @@
+step "`mtxProj`, `mtxProjLh` and `mtxProjRh` now accept four separate extents `_ut`, `_dt`, `_lt`, `_rt`. Before, these three names took only a `_fov[4]` array or `_fovy` with `_aspect`. `mtxProj` and `mtxProjLh` build a left-handed matrix, and `mtxProjRh` builds a right-handed one." {
+    file "include/bx/fpumath.h" {
+        add { inline void mtxProj(float* _result, float _ut, …) { … } } before { inline void mtxProj(float* _result, const float _fov[4], …) { … } } unlike fn mtxProj: "a new overload for separate extents; the other overloads stay"
+        add { inline void mtxProjLh(float* _result, float _ut, …) { … } } before { inline void mtxProjLh(float* _result, const float _fov[4], …) { … } } unlike fn mtxProjLh: "a new overload for separate extents; the other overloads stay"
+        add { inline void mtxProjRh(float* _result, float _ut, …) { … } } before { inline void mtxProjRh(float* _result, const float _fov[4], …) { … } } unlike fn mtxProjRh: "a new overload for separate extents; the other overloads stay"
+    }
+}
+
+step "The perspective wrappers are now grouped by name: all `mtxProj` overloads, then `mtxProjLh`, then `mtxProjRh`. No moved code changes." {
+    step "The `_fovy`/`_aspect` wrappers of `mtxProj` and `mtxProjLh` move up, next to the `_fov[4]` wrapper of the same name." {
+        file "include/bx/fpumath.h" {
+            move { inline void mtxProj(float* _result, float _fovy, …) { … } } to before { inline void mtxProjLh(float* _result, const float _fov[4], …) { … } }
+            move { inline void mtxProjLh(float* _result, float _fovy, …) { … } } to before { inline void mtxProjRh(float* _result, const float _fov[4], …) { … } }
+        }
+    }
+    step "The `_fovy`/`_aspect` template `mtxProj_impl` moves above the wrappers, so that the moved `mtxProj` wrapper can still call it." {
+        file "include/bx/fpumath.h" {
+            move { template <Handness::Enum HandnessT> inline void mtxProj_impl(float* _result, float _fovy, …) { … } } to before { inline void mtxProj(float* _result, const float _fov[4], …) { … } }
+        }
+    }
+}
+
+step "`mtxProjInf`, `mtxProjInfLh` and `mtxProjInfRh` now accept all three frustum forms: extents, a `_fov[4]` array, or `_fovy` with `_aspect`. Before, these three names took only the array." {
+    step "The `_fovy`/`_aspect` template `mtxProjInf_impl` moves above the public wrappers, so that the new wrappers can call it. Its code does not change." {
+        file "include/bx/fpumath.h" {
+            move { template <bool NearFarT, Handness::Enum HandnessT> inline void mtxProjInf_impl(float* _result, float _fovy, …) { … } } to before { inline void mtxProjInf(float* _result, const float _fov[4], …) { … } }
+        }
+    }
+    step "The new overloads take the extents `_ut`, `_dt`, `_lt`, `_rt`. They use the default depth direction. `mtxProjInf` and `mtxProjInfLh` are left-handed, and `mtxProjInfRh` is right-handed." {
+        file "include/bx/fpumath.h" {
+            add { inline void mtxProjInf(float* _result, float _ut, …) { … } } unlike fn mtxProjInf: "a new overload for separate extents; the array overload stays"
+            add { inline void mtxProjInfLh(float* _result, float _ut, …) { … } } unlike fn mtxProjInfLh: "a new overload for separate extents; the array overload stays"
+            add { inline void mtxProjInfRh(float* _result, float _ut, …) { … } } unlike fn mtxProjInfRh: "a new overload for separate extents; the array overload stays"
+        }
+    }
+    step "The new overloads take a vertical field of view `_fovy` and an `_aspect` ratio. They use the default depth direction. Their handedness follows the same rule as the extent overloads." {
+        file "include/bx/fpumath.h" {
+            add { inline void mtxProjInf(float* _result, float _fovy, …) { … } } unlike fn mtxProjInf: "a new overload for field of view and aspect; the array overload stays"
+            add { inline void mtxProjInfLh(float* _result, float _fovy, …) { … } } unlike fn mtxProjInfLh: "a new overload for field of view and aspect; the array overload stays"
+            add { inline void mtxProjInfRh(float* _result, float _fovy, …) { … } } unlike fn mtxProjInfRh: "a new overload for field of view and aspect; the array overload stays"
+        }
+    }
+}
+
+step "`mtxProjRevInfLh` and `mtxProjRevInfRh` now accept extents or a `_fov[4]` array. Before, they took only `_fovy` with `_aspect`. All new overloads use the reversed depth direction, with the handedness of their suffix. The change adds no `mtxProjRevInf` without a suffix." {
+    step "`mtxProjRevInfLh` gets one overload for `_ut`, `_dt`, `_lt`, `_rt` and one for `_fov[4]`. Both pass `Handness::Left`." {
+        file "include/bx/fpumath.h" {
+            add { inline void mtxProjRevInfLh(float* _result, float _ut, …) { … } } before { inline void mtxProjRevInfLh(float* _result, float _fovy, …) { … } } unlike fn mtxProjRevInfLh: "a new overload for separate extents; the field-of-view overload stays"
+            add { inline void mtxProjRevInfLh(float* _result, const float _fov[4], …) { … } } before { inline void mtxProjRevInfLh(float* _result, float _fovy, …) { … } } unlike fn mtxProjRevInfLh: "a new overload for the array; the field-of-view overload stays"
+        }
+    }
+    step "The right-handed `mtxProjRevInfRh` gains the same two input forms and selects `Handness::Right`." {
+        file "include/bx/fpumath.h" {
+            add { inline void mtxProjRevInfRh(float* _result, float _ut, …) { … } } before { inline void mtxProjRevInfRh(float* _result, float _fovy, …) { … } } unlike fn mtxProjRevInfRh: "a new overload for separate extents; the field-of-view overload stays"
+            add { inline void mtxProjRevInfRh(float* _result, const float _fov[4], …) { … } } before { inline void mtxProjRevInfRh(float* _result, float _fovy, …) { … } } unlike fn mtxProjRevInfRh: "a new overload for the array; the field-of-view overload stays"
+        }
+    }
+}
+
+step "The existing calls inside namespace `bx` drop the redundant `bx::` prefix on their `NearFar` and `Handness` template arguments. The selected templates stay the same." {
+    file "include/bx/fpumath.h" {
+        rewrite { bx::NearFar::$n } => { NearFar::$n }
+        rewrite { bx::Handness::$h } => { Handness::$h }
+    }
+}

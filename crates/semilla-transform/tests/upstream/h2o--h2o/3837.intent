@@ -1,0 +1,37 @@
+step "`h2o_http2_casper_consume_cookie` now drops decoded keys that are `1 << capacity_bits` or larger, before it copies or merges them. `calc_key` never generates such keys, but the old code kept them and `h2o_http2_casper_get_cookie` sent them back. The connection now holds at most `1 << capacity_bits` keys." {
+    file "lib/http2/casper.c" {
+        in fn h2o_http2_casper_consume_cookie {
+            add {
+                while (num_keys != 0 && keys[num_keys - 1] >= (uint64_t)1 << casper->capacity_bits)
+                    --num_keys;
+            } before { if (num_keys == 0) { … } else if (…) { … } else { … } }
+        }
+    }
+    step "A new test decodes a cookie with keys 1, 2, 8192 and 8193 into a casper with 13 capacity bits. It checks that the casper holds only keys 1 and 2." {
+        file "t/00unit/lib/http2/casper.c" {
+            add fn test_cookie_out_of_range_keys
+            in fn test_lib__http2__casper {
+                add { subtest("cookie-out-of-range-keys", test_cookie_out_of_range_keys); }
+            }
+        }
+    }
+}
+
+step "A merge into a casper that already holds keys now discards `cookie_cache`. Before, after `h2o_http2_casper_get_cookie` had built the cookie, later calls returned it without the merged keys until a lookup added a new key. The next call now builds the cookie again." {
+    file "lib/http2/casper.c" {
+        in fn h2o_http2_casper_consume_cookie {
+            add {
+                free(casper->cookie_cache.base);
+                casper->cookie_cache = (h2o_iovec_t){NULL};
+            } after { free(orig_keys); }
+        }
+    }
+    step "A new test builds the cookie for `/index.html`, then merges a cookie for `/index.php`. It checks that a fresh casper decodes both keys from the next cookie." {
+        file "t/00unit/lib/http2/casper.c" {
+            add fn test_cookie_merge_updates_cookie
+            in fn test_lib__http2__casper {
+                add { subtest("cookie-merge-updates-cookie", test_cookie_merge_updates_cookie); }
+            }
+        }
+    }
+}

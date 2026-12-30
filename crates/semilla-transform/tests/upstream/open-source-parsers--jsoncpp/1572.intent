@@ -1,0 +1,21 @@
+step "The sample input of the `readFromStream` example changes from one object to an array of two objects. Each element holds a `key` object with an integer `id` and a string `val`. The head comment, the comment before the first value, and both closing comments stay." {
+    file "example/readFromStream/withComment.json" changed {
+        replace "{\n" => "[\n"
+        replace "    \"key\" : \"value\"\n" => "    {\n        \"key\" : {\n            \"id\": 1,\n            \"val\": \"value 1\"\n        }\n\n    },\n    {\n       \"key\" : {\n            \"id\": 2,\n            \"val\": \"value 2\"\n        }\n    }\n"
+        replace "}// comment tail" => "]// comment tail"
+    }
+}
+
+step "After printing the document, the example now prints `key.id` and `key.val` of each root element, one per line. A missing `id` prints as 0, and a missing `val` as an empty line. A non-null, non-object element or `key`, or an unconvertible `id` or `val`, fails a library check. With `JSONCPP_USE_SECURE_MEMORY`, this example no longer compiles, because `val` is a `std::string`." {
+    file "example/readFromStream/readFromStream.cpp" {
+        in fn main {
+            add { for (Json::Value::const_iterator it = root.begin(); it != root.end(); ++it) { … } }
+        }
+    }
+}
+
+step "The comment above `main` now says that the example also accesses data. Its sample output shows the new array, with `// comment tail` now on the closing bracket line. The four values from the new loop follow." {
+    file "example/readFromStream/readFromStream.cpp" {
+        doc fn main
+    }
+}

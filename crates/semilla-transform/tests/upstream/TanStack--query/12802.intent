@@ -1,0 +1,67 @@
+step "Both Solid devtools components now forward a changed `client` prop after mount. Before, the `client` memo returned the client resolved at setup, so its effect never sent a new one." {
+    step "Both components import `QueryClientContext` and `useContext` to read the provider client reactively." {
+        file "packages/solid-query-devtools/src/devtools.tsx" {
+            in use "@tanstack/solid-query" { add { QueryClientContext } before { onlineManager } }
+            in use "solid-js" { add { useContext } after { onMount } }
+            add { const contextClient = useContext(QueryClientContext) }
+        }
+        file "packages/solid-query-devtools/src/devtoolsPanel.tsx" {
+            in use "@tanstack/solid-query" { add { QueryClientContext } before { onlineManager } }
+            in use "solid-js" { add { useContext } after { onMount } }
+            add { const contextClient = useContext(QueryClientContext) }
+        }
+    }
+    step "The memo takes `props.client` first, then the current provider client, then the client resolved at setup. So it also follows a changed provider client when there is no prop. Without a provider, a removed prop gives the setup client, not the last prop value." {
+        file "packages/solid-query-devtools/src/devtools.tsx", "packages/solid-query-devtools/src/devtoolsPanel.tsx" {
+            rewrite { createMemo(() => queryClient) } => { createMemo(() => props.client ?? contextClient?.() ?? queryClient) }
+        }
+    }
+}
+
+step "New tests check the `client` prop changes of both Solid components. Each one expects exactly one `setClient` call with the expected client instance after mount." {
+    step "For `SolidQueryDevtools`, one test sets a new client. The other removes the prop under a `QueryClientProvider` and expects the provider client." {
+        file "packages/solid-query-devtools/src/__tests__/devtools.test.tsx" {
+            add { it('should forward a "client" change to the devtools instance after mount', …) }
+            add { it('should fall back to the context client when the "client" prop is removed after mount', …) }
+        }
+    }
+    step "For `SolidQueryDevtoolsPanel`, the same two cases run: a new client, and a removed prop under a provider. The file now imports `createSignal` to change the prop." {
+        file "packages/solid-query-devtools/src/__tests__/devtoolsPanel.test.tsx" {
+            add { import { createSignal } from 'solid-js' }
+            add { it('should forward a "client" change to the devtools instance after mount', …) }
+            add { it('should fall back to the context client when the "client" prop is removed after mount', …) }
+        }
+    }
+}
+
+step "`SvelteQueryDevtools` now passes a changed `client` prop to `devtools.setClient` in a new `$effect`. Before, only the constructor received the client. A removed prop takes the `useQueryClient()` default, so without a provider it throws." {
+    file "packages/svelte-query-devtools/src/SvelteQueryDevtools.svelte" changed {
+        insert "    $effect(() => {\n      devtools?.setClient(client)\n    })\n\n" before "    $effect(() => {\n      devtools?.setButtonPosition(buttonPosition)"
+    }
+}
+
+step "New Svelte tests check that a changed or removed `client` prop reaches `setClient` after mount." {
+    step "The mocked devtools class gets a `setClient` mock, so the tests can count its calls." {
+        file "packages/svelte-query-devtools/tests/SvelteQueryDevtools.svelte.test.ts" {
+            add { const setClientMock = vi.fn<TanstackQueryDevtools['setClient']>() }
+            add { this.setClient = setClientMock }
+        }
+    }
+    step "One test rerenders with a new client. The other removes the prop inside `Wrapper`. Each expects exactly one `setClient` call, with the new client or the provider client." {
+        file "packages/svelte-query-devtools/tests/SvelteQueryDevtools.svelte.test.ts" {
+            add { it('should forward a "client" change to the devtools instance after mount', …) }
+            add { it('should fall back to the context client when the "client" prop is removed after mount', …) }
+        }
+    }
+    step "The test `Wrapper` accepts an optional `client` prop and passes it to `SvelteQueryDevtools`. Without the prop, the devtools still use the provider client." {
+        file "packages/svelte-query-devtools/tests/Wrapper.svelte" changed {
+            insert "    client?: QueryClient\n" after "    queryClient: QueryClient\n"
+            replace "let { queryClient }" => "let { queryClient, client }"
+            replace "<SvelteQueryDevtools />" => "<SvelteQueryDevtools {client} />"
+        }
+    }
+}
+
+step "A changeset announces a patch release of `@tanstack/solid-query-devtools` and `@tanstack/svelte-query-devtools` for this fix." {
+    add file ".changeset/devtools-follow-client-prop.md"
+}

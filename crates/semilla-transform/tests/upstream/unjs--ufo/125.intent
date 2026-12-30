@@ -1,0 +1,28 @@
+step "Add the public function `parseFilename`, which returns the last segment of the path that `parseURL` finds in the input. It returns `undefined` when that path does not end with `/` followed by a matching name. The options argument has no default, so a call without it throws a `TypeError`." {
+    file "src/parse.ts" {
+        step "With a falsy `strict`, any non-empty last segment matches, also `.hidden-file` or `..`. A truthy `strict` requires a dot with at least one character on each side of it." {
+            add const FILENAME_STRICT_REGEX
+            add const FILENAME_REGEX
+        }
+        step "The query and the hash are not part of the result. A path with a trailing `/` or a bare name such as `filename.ext` gives `undefined`. The function does not percent-decode the name." {
+            add fn parseFilename
+        }
+    }
+}
+
+step "Document `parseFilename` in the README with two examples. The first example omits the options argument and promises `filename.ext`, but this code throws a `TypeError` for that call." {
+    file "README.md" changed {
+        insert "### `parseFilename`\n\n```ts\n// Result: filename.ext\nparseFilename('http://example.com/path/to/filename.ext')\n\n// Result: undefined\nparseFilename('/path/to/.hidden-file', { strict: true })\n```\n\n" before "### `$URL`"
+    }
+}
+
+step "Test `parseFilename` with plain paths and with `http`, `ftp`, and `file` URLs, each with `strict` false and true. Each case passes an options object, so no test covers a call without it." {
+    file "test/parse.test.ts" {
+        step "Import `parseFilename` from `../src`." {
+            in use "../src" { add { parseFilename } after { parseHost } }
+        }
+        step "Each case compares the result with `toStrictEqual`. Trailing slashes and URLs with no path expect `undefined`. `.hidden-file` expects its name without `strict` and `undefined` with it. Strict cases with `..` in the path expect only the last segment to count." {
+            add { describe("parseFilename", …); }
+        }
+    }
+}

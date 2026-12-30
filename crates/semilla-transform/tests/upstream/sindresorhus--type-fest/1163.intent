@@ -1,0 +1,40 @@
+step "`Every` now checks all elements when `Type` is `never`. It also gives fixed results for `any` and `never` inputs." {
+    step "When an element and `Type` are both `never`, `Every` now continues with the rest of the tuple. Before, it returned `true` at once, so `Every<[never, number], never>` was wrongly `true`." {
+        file "source/internal/array.d.ts" {
+            in type Every {
+                replace { IsNever<First> extends true ? IsNever<Type> : $c } => { IsNever<First> extends true ? IsNever<Type> extends true ? Every<Rest, Type> : false : $c }
+            }
+        }
+    }
+    step "If `TArray` itself is `any` or `never`, `Every` now returns `false`, where a `never` input gave `never` before. If `Type` is `any`, it returns `true` for other `TArray` inputs and does not check the elements. Before, a `never` element did not match `any`. `IsLowercase<never>` and `IsUppercase<never>`, which use `Every`, now return `false` instead of `never`." {
+        file "source/internal/array.d.ts" {
+            in type Every {
+                wrap { TArray extends readonly [infer First, ...infer Rest] ? $a : true } => { IfNotAnyOrNever<TArray, If<IsAny<Type>, true, …>, false, false> }
+            }
+            add { import type {IsAny} from '../is-any.d.ts'; }
+            add { import type {IfNotAnyOrNever} from './type.d.ts'; }
+        }
+    }
+    step "The documentation note now says that a `never` element also matches when the target type is `any`." {
+        file "source/internal/array.d.ts" {
+            text "the target type itself is `never`" => "the target type is `never` or `any`"
+        }
+    }
+    step "The tests add `never` elements to the `any` cases. They expect `true` for `[never, never]` and for a mixed tuple that ends in `never`." {
+        file "test-d/internal/every.ts" {
+            add { never } after { string[] }
+            add { expectType<Every<[never, never], any>>(true); }
+        }
+    }
+    step "New tests with target `never` expect `false` when a `number` element stands before or after `never` elements. They expect `boolean` for a tuple of only `never` and `any` elements." {
+        file "test-d/internal/every.ts" {
+            add { expectType<Every<[never, never, number], never>>(false); … expectType<Every<[never, any, never, any], never>>({} as boolean); }
+        }
+    }
+    step "New tests expect `false` for `Every<any, never>` and for `Every<never, any>`." {
+        file "test-d/internal/every.ts" {
+            add { expectType<Every<any, never>>(false); }
+            add { expectType<Every<never, any>>(false); }
+        }
+    }
+}

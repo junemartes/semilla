@@ -1,0 +1,36 @@
+step "The array list gets array_list_sort, which reorders its elements in place with the C library qsort. It sorts the first length slots, including NULL slots. The comparison function receives pointers to two slots, not the stored values." {
+    file "arraylist.c" {
+        add fn array_list_sort
+    }
+    file "arraylist.h" {
+        add { extern void array_list_sort(…); }
+    }
+}
+step "The public JSON API gets json_object_array_sort, which passes the array list of jso and sort_fn to array_list_sort. It does not check jso for NULL or for the type json_type_array, so the caller must pass an array. The new header comment names the first parameter obj, but the declaration names it jso." {
+    file "json_object.c" {
+        add fn json_object_array_sort
+    }
+    file "json_object.h" {
+        add fn json_object_array_sort
+    }
+}
+step "test1 now sorts an array of integers that has one NULL element, and compares the printed result with the expected output." {
+    file "test1.c" {
+        step "The new comparator sort_fn orders NULL elements before all others, and two NULL elements compare equal. It compares other elements by the difference of their json_object_get_int values. It assigns const void pointers to non-const pointers, so GCC rejects test1.c under the -Werror flag in Makefile.am." {
+            add fn sort_fn
+        }
+        in fn main {
+            step "main releases the first array and builds a new one with 3, 1, 2 at indexes 0 to 2 and 0 at index 4. Index 3 stays NULL. It prints this array before the sort." {
+                add { json_object_put(my_array); my_array = json_object_new_array(); … printf("my_array.to_string()=%s\n", json_object_to_json_string(my_array)); } before { my_object = json_object_new_object(); }
+            }
+            step "main sorts the new array with sort_fn and prints it again, element by element and as one JSON string." {
+                add { json_object_array_sort(my_array, sort_fn); … printf("my_array.to_string()=%s\n", json_object_to_json_string(my_array)); } before { my_object = json_object_new_object(); }
+            }
+        }
+    }
+    step "The expected output gets both listings. The array reads [ 3, 1, 2, null, 0 ] before the sort and [ null, 0, 1, 2, 3 ] after it." {
+        file "test1.expected" changed {
+            insert "my_array=\n\t[0]=3\n\t[1]=1\n\t[2]=2\n\t[3]=null\n\t[4]=0\nmy_array.to_string()=[ 3, 1, 2, null, 0 ]\nmy_array=\n\t[0]=null\n\t[1]=0\n\t[2]=1\n\t[3]=2\n\t[4]=3\nmy_array.to_string()=[ null, 0, 1, 2, 3 ]\n" before "my_object=\n\tabc: 12"
+        }
+    }
+}

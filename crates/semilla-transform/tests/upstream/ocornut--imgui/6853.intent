@@ -1,0 +1,8 @@
+step "Comments named a flag `ImGuiHoveredFlags_Tooltip`, but the declared flag is `ImGuiHoveredFlags_ForTooltip`. The comments now use the declared name. Only comments change, so the behavior of the library stays the same." {
+    step "In `imgui.h`, the comment above `BeginItemTooltip()` and `SetItemTooltip()` now writes their equivalent idioms with the correct flag. It also uses that name where it explains the two style fields that the flag reads." {
+        file "imgui.h" { text "ImGuiHoveredFlags_Tooltip" => "ImGuiHoveredFlags_ForTooltip" }
+    }
+    step "In `ShowDemoWindowWidgets()`, the comment about passing the flag to `IsItemHovered()` and about its default value now uses the correct name." {
+        file "imgui_demo.cpp" { text "ImGuiHoveredFlags_Tooltip" => "ImGuiHoveredFlags_ForTooltip" }
+    }
+}

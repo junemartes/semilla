@@ -1,0 +1,255 @@
+step "Stop guessing the length of a `ReadableStream` or `Response` body. Without a `Content-Length` header, `response.length` is now `undefined` for these bodies. Before, the getter measured their JSON text `{}` and returned 2, and a HEAD response sent this 2 as its `Content-Length`." {
+    step "The getter now returns `undefined` for the two web body types, as it already did for an empty body and a Node stream. A `Content-Length` header that is present still wins. A `Blob` whose header was removed still yields 2, because the getter has no check for it." {
+        file "lib/response.js" {
+            replace { if (!body || isStream(body)) return undefined } => {
+                const isWebStream = isReadableStream(body)
+                const isWebResponse = isResponse(body)
+                const isNodeStream = isStream(body)
+                const isStreamingBody = isNodeStream || isWebStream
+                const hasUnknownLength = !body || isStreamingBody || isWebResponse
+                if (hasUnknownLength) return undefined
+            }
+        }
+    }
+    step "The HEAD tests now expect no `content-length` for a web stream and for a `Response`. The older test with an empty `Response` and status 201 expected the wrong value `2`. It now expects that the header is absent." {
+        file "__tests__/application/respond.test.js" {
+            add { for (const [name, body] of […]) { … } }
+            replace { .expect('content-length', '2') } => { .expect(res => assert.strictEqual(res.headers['content-length'], undefined)) }
+        }
+    }
+    step "A table of 12 body kinds replaces the one test that measured several bodies in sequence. Each case removes `Content-Length` and then reads `length`. The table adds the two web bodies, which must give `undefined`. The old checks that read the length with the header still present are gone from this test." {
+        file "__tests__/response/length.test.js" {
+            in stmt { describe('when Content-Length is not defined', …) } {
+                remove { describe('and a .body is set', …) }
+                add { const bodies = […] }
+                add {
+                    for (const [name, makeBody, expected] of bodies) {
+                        it(`deduces the length of a ${name} body`, () => {
+                            $setup:stmt res.body = makeBody()
+                            res.remove('Content-Length')
+                            assert.strictEqual(res.length, expected)
+                        })
+                    }
+                } { in stmt { describe('and a .body is set', …) } { move { const res = response() } to $setup } } unlike { res . remove ( 'Content-Length' ) }: "one call in the loop stands for the three calls of the old test"
+            }
+        }
+    }
+    step "Two tests guard the limits of the change. An explicit `Content-Length` of a `Response` still gives the length. The getter still measures a string when the global `Response` does not exist, which a child process checks." {
+        file "__tests__/response/length.test.js" {
+            add { it('honors a Response Content-Length', …) } after { describe('when Content-Length is not defined', …) }
+            add { it('deduces a string length when the Response global is absent', …) } before { describe('when Content-Length is defined', …) }
+            add { const { execFileSync } = require('node:child_process') } after { const fs = require('fs') }
+        }
+    }
+}
+
+step "Recognize a `ReadableStream` or a `Response` when `instanceof` fails, for example after the global constructor was replaced. Before, Koa sent such a body as JSON. An object that only imitates the tag or the methods of these types stays JSON." {
+    step "`isResponse` and `isReadableStream` first try `instanceof`. If it fails, the object must have the right `toString` tag, and the `status` or `locked` getter of the current global prototype must accept it. An object that this getter rejects gives `false`, so a `Response` from a separate implementation can still fail the check. A missing global constructor or a throwing tag getter also gives `false`." {
+        add file "lib/is-web-body.js"
+    }
+    step "The body setter uses the two functions to choose the branch for a web stream or a `Response`." {
+        file "lib/response.js" {
+            add { const { isReadableStream, isResponse } = require('./is-web-body') }
+            replace { val instanceof ReadableStream } => { isReadableStream(val) }
+            replace { val instanceof Response } => { isResponse(val) }
+        }
+    }
+    step "`respond` uses the same functions when it turns the body into a Node stream. The setter and the sender thus agree on the type of the body." {
+        file "lib/application.js" {
+            add { const { isReadableStream, isResponse } = require('./is-web-body') }
+            replace { body instanceof ReadableStream } => { isReadableStream(body) }
+            replace { body instanceof Response } => { isResponse(body) }
+        }
+    }
+    step "Two test helpers make bodies that fail `instanceof`. `foreignReadableStream` builds a real stream whose prototype comes from a different `vm` context. `withForeignResponseConstructor` replaces the global `Response` during a callback, passes the native constructor to it, and then restores the global." {
+        add file "test-helpers/web-bodies.js"
+        file "__tests__/response/length.test.js" {
+            add { const { foreignReadableStream, withForeignResponseConstructor } = require('../../test-helpers/web-bodies') } after { const fs = require('fs') }
+        }
+    }
+    step "Unit tests check that foreign bodies get no guessed length and that a foreign `Response` still passes on its status, type, and length. Objects with a fake tag, with a fake API, or with a throwing tag getter must stay `application/json` with their JSON length." {
+        file "__tests__/response/length.test.js" {
+            add { it('does not infer a length for a stream with a foreign prototype', …) } before { describe('when Content-Length is defined', …) } unlike { assert . strictEqual ( res . … ) }: "a new test of a foreign stream; the old check was for a null body"
+            add { it('does not infer a Response length when the current constructor is foreign', …) } before { describe('when Content-Length is defined', …) } unlike { assert . strictEqual ( res . … ) }: "a new test of a foreign Response; the old check was for a null body"
+            add { it('copies Response metadata when the current constructor is foreign', …) } before { describe('when Content-Length is defined', …) }
+            step "The four statements here cover the objects that must stay JSON. The fake `Response` also must not change the status, which stays 200." {
+                add { ;['ReadableStream', 'Response'].forEach(…) } before { describe('when Content-Length is defined', …) } unlike { assert . strictEqual ( res . … ) }: "a new test of a fake tag; the old check was for an object with no tag"
+                add { it('keeps an object imitating the ReadableStream API as JSON', …) } before { describe('when Content-Length is defined', …) }
+                add { it('keeps an object imitating the Response API as JSON', …) } before { describe('when Content-Length is defined', …) }
+                add { it('keeps an object with a throwing tag getter as JSON', …) } before { describe('when Content-Length is defined', …) } unlike { assert . strictEqual ( res . … ) }: "a new test of a throwing getter; the old check was for an object with no tag"
+            }
+        }
+    }
+}
+
+step "Clear the old `Content-Length` when a web stream or a `Response` replaces a body. Before, the length of the first body could stay and describe the wrong content. A length that the application set by hand before the replacement is cleared too. A length set after the last body assignment stays." {
+    step "The setter now names three facts. `hasPreviousBody` is true when the old body is neither `null` nor `undefined`. `isBodyReplacement` also requires that the new value is a different one." {
+        file "lib/response.js" {
+            add { const hasPreviousBody = original !== null && original !== undefined }
+            add { const isDifferentBody = original !== val }
+            add { const isBodyReplacement = hasPreviousBody && isDifferentBody }
+        }
+    }
+    step "A different web stream now removes the header. The same stream assigned again keeps it, and so does a stream that is the first body." {
+        file "lib/response.js" {
+            replace {
+                if (setType) this.type = 'bin'
+                cleanupPreviousStream()
+            } => {
+                if (isBodyReplacement) this.remove('Content-Length')
+                if (setType) this.type = 'bin'
+                cleanupPreviousStream()
+            }
+        }
+    }
+    step "A `Response` removes the header after any previous body, also when the same instance is assigned again. The setter then copies the current headers of the `Response`. A `Content-Length` that was changed or deleted on it thus takes effect only at this new assignment." {
+        file "lib/response.js" {
+            add { if (hasPreviousBody) this.remove('Content-Length') }
+        }
+    }
+    step "The branch for Node streams uses the new names. Its behavior does not change: only a different stream removes the length and cleans up the previous stream." {
+        file "lib/response.js" {
+            replace {
+                if (original !== val) {
+                    if (original != null) $clear:expr
+                    $cleanup:expr
+                }
+            } => {
+                if (isBodyReplacement) $clear
+                if (isDifferentBody) $cleanup
+            }
+        }
+    }
+    step "The documentation tells the application to set `ctx.length` after it assigns the final body. It also states that a `Response` clears the previous length even when it is the same instance." {
+        file "docs/api/response.md" changed {
+            insert "  Replacing an existing body with a different `Stream` or `ReadableStream` clears the previous Content-Length.\n  Set an explicit `ctx.length` after assigning the final body.\n  Replacing an existing body with a `Response`, including reassigning the same instance, clears the previous Content-Length before copying its headers.\n" before "  Whenever a stream is set as the response body"
+        }
+    }
+    step "Unit tests replace 8 bodies of known length with a web stream or a `Response`. They set the length in 6 ways before the replacement, where it must go, and after it, where it must stay. They also cover a length set before any body, a repeated assignment, and two independent responses." {
+        file "__tests__/response/length.test.js" {
+            add { describe('when a known-length body is replaced', …) } after { describe('when Content-Length is not defined', …) } unlike { assert . strictEqual ( res . … ) }: "new tests of a replaced body; the old check was for a null body"
+            add { it('clears a deleted Content-Length when the same Response is reassigned', …) } after { describe('when Content-Length is not defined', …) } unlike { assert . strictEqual ( res . … ) }: "a new test of a reassigned Response; the old check was for a null body"
+            add { it('copies an updated Content-Length when the same Response is reassigned', …) } after { describe('when Content-Length is not defined', …) }
+        }
+    }
+    step "One test checks that Koa does not replace the `setHeader` method of the Node response. The `nativeResponse` helper gives other tests a real `ServerResponse` in place of the usual mock." {
+        file "__tests__/response/length.test.js" {
+            add { it('keeps the native header setter unchanged', …) } after { describe('when Content-Length is not defined', …) }
+            step "The helper builds the context from a real request and response. `Koa` and the `node:http` classes are imported for it." {
+                add fn nativeResponse before { describe('res.length', …) }
+                add { const { IncomingMessage, ServerResponse } = require('node:http') } after { const fs = require('fs') }
+                add { const Koa = require('../../lib/application') } after { const fs = require('fs') }
+            }
+        }
+    }
+    step "Tests over HTTP check GET and HEAD after the same replacement. The client must see no `content-length`, and GET must return the full new body. A length of 11 set after the last body must reach the client, also through a `setHeader` reference taken before Koa ran." {
+        file "__tests__/application/respond.test.js" {
+            add { describe('when replacing a known-length body with a web stream body', …) }
+        }
+    }
+}
+
+step "Never keep `Content-Length` together with `Transfer-Encoding` when Koa sets a header or infers a body length. Before, `ctx.set` could leave both headers on the response." {
+    step "`set` now checks after each header that it writes. If `Transfer-Encoding` is present, it removes `Content-Length`, so the order of the fields does not matter. The rule also holds when Node rejects a later header with an error. A direct `res.setHeader` call gets no check of its own." {
+        file "lib/response.js" {
+            in fn set {
+                add { if (this.has('Transfer-Encoding')) this.remove('Content-Length') }
+            }
+        }
+    }
+    step "A string, `Buffer`, or `Blob` body now sets its length through the new `setBodyLength`. With `Transfer-Encoding` present, this function removes an old `Content-Length`. Before, the `length` setter only skipped the write, so the old value stayed. After the headers are sent, it does nothing." {
+        file "lib/response.js" {
+            add fn setBodyLength
+            step "Each of the three branches passes the same byte count as before." {
+                replace { this.length = Buffer.byteLength(val) } => {
+                    const length = Buffer.byteLength(val)
+                    setBodyLength(this, length)
+                }
+                replace { this.length = val.length } => { setBodyLength(this, val.length) }
+                replace { this.length = val.size } => { setBodyLength(this, val.size) }
+            }
+        }
+    }
+    step "The documentation limits the rule to the header setters of Koa." {
+        file "docs/api/response.md" changed {
+            insert "  Content-Length is removed whenever Transfer-Encoding is set through Koa's header setters.\n\n" before "  Whenever a stream is set as the response body"
+        }
+    }
+    step "Two tests of `ctx.set` with one field check that `Transfer-Encoding` removes an existing length and blocks a later one. The first test writes the header name in mixed case." {
+        file "__tests__/response/set.test.js" {
+            add { it('should remove Content-Length when Transfer-Encoding is set', …) }
+            add { it('should not set Content-Length when Transfer-Encoding is present', …) }
+        }
+    }
+    step "Tests of `ctx.set` with an object give both headers in each field order. Only `Transfer-Encoding` must remain." {
+        file "__tests__/response/set.test.js" {
+            add { const framingHeaders = […] }
+            add { framingHeaders.forEach(…) }
+        }
+    }
+    step "Three tests give Node an invalid header value. When a different header fails, `Transfer-Encoding` stays and `Content-Length` is absent. When `Transfer-Encoding` itself fails, the length of the body stays 5." {
+        file "__tests__/response/length.test.js" {
+            add { it('clears Content-Length when a header after Transfer-Encoding is rejected', …) } after { describe('when Content-Length is not defined', …) }
+            add { it('clears a conflicting length before a later header is rejected', …) } after { describe('when Content-Length is not defined', …) }
+            add { it('preserves Content-Length when Transfer-Encoding itself is rejected', …) } after { describe('when Content-Length is not defined', …) }
+        }
+    }
+    step "Tests of the body setter check that `Transfer-Encoding` also wins over the `Content-Length` of a `Response`. They check that a new string, `Buffer`, or `Blob` clears an inferred or explicit length. After the headers are sent, the old length must stay." {
+        file "__tests__/response/length.test.js" {
+            add { it('ignores a Response Content-Length when Transfer-Encoding is already set', …) } after { describe('when Content-Length is not defined', …) }
+            add { it('prefers Transfer-Encoding when both framing headers are copied from a Response', …) } after { describe('when Content-Length is not defined', …) }
+            add { describe('when transfer encoding replaces length inference', …) } after { describe('when Content-Length is not defined', …) }
+        }
+    }
+    step "Tests over HTTP send six body kinds with GET and HEAD. They set `Transfer-Encoding` before or after the final body. The client must see `chunked`, no `content-length`, and the full body for GET." {
+        file "__tests__/application/respond.test.js" {
+            add { describe('when transfer encoding replaces a known-length body', …) }
+        }
+    }
+}
+
+step "Test the combined behavior through a real HTTP server for GET and HEAD." {
+    step "Four cases run for each method. A stream with a foreign prototype and a `Response` under a foreign constructor must arrive intact with no `content-length`. A caught header error must leave only `Transfer-Encoding`. A `Response` whose length was deleted before a new assignment must send none." {
+        file "__tests__/application/respond.test.js" {
+            add { const methods = ['get', 'head'] }
+            add { methods.forEach(…) }
+        }
+    }
+    step "The new `listen` helper starts the server on a free port of 127.0.0.1 and closes it after the test. It uses `once` to wait for the start and `promisify` to wait for the close." {
+        file "__tests__/application/respond.test.js" {
+            add fn listen
+            add { const { once } = require('node:events') }
+            add { const { promisify } = require('node:util') }
+        }
+    }
+    step "The HTTP tests import what they need to make bodies and servers." {
+        file "__tests__/application/respond.test.js" {
+            step "`createServer` lets a test take a `setHeader` reference before Koa runs. `Readable` makes the Node stream bodies. The two helpers make the foreign bodies." {
+                add { const { createServer } = require('node:http') }
+                add { const { Readable } = require('node:stream') }
+                add { const { foreignReadableStream, withForeignResponseConstructor } = require('../../test-helpers/web-bodies') }
+            }
+        }
+    }
+}
+
+step "List `ReadableStream` and `Response` as body types in the documentation. Koa accepted both types before this change, but the list did not name them." {
+    file "docs/api/response.md" changed {
+        insert "  - `ReadableStream` streamed\n  - `Response` headers copied and body streamed\n" before "  - `Object` || `Array` json-stringified"
+    }
+}
+
+step "Tidy the imports with no change in behavior." {
+    step "The two library files load `is-stream` and `only` without the `.js` extension. The same modules load." {
+        file "lib/response.js", "lib/application.js" {
+            rewrite { require('./is-stream.js') } => { require('./is-stream') }
+            rewrite { require('./only.js') } => { require('./only') }
+        }
+    }
+    step "The length tests make their Node stream with `Readable.from` and no longer open `package.json`, so they do not need `fs`. `Duplex` is the socket of the real request. The import of `response` moves below the new imports." {
+        file "__tests__/response/length.test.js" {
+            replace { const fs = require('fs') } => { const { Readable, Duplex } = require('node:stream') }
+            move { const response = require('../../test-helpers/context').response } to before { describe('res.length', …) }
+        }
+    }
+}

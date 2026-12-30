@@ -1,0 +1,81 @@
+step "Add the method `brand(schema, name)`, which marks the output type of a schema with a brand name. Two schemas with the same structure but different brand names then have different output types. The brand exists only in the types, so `parse` returns the same value as before. A second brand with a different literal name makes the output type `never`." {
+    step "Each overload, except the two for `never`, keeps the schema kind and changes its output type to `Output<TSchema> & Brand<TBrandName>`. Each schema kind has one overload for the sync type and one for the async type. An overload such as `StringSchema` accepts only outputs that fit `string`. A string schema that `transform` changed to a number output is therefore a type error." {
+        add file "library/src/methods/brand/brand.ts"
+    }
+    step "`Brand<TBrandName>` is an object type with one property, whose key is a module-private symbol and whose type is the brand name. A brand name can be a string, a number, or a symbol. No code writes this property to a parsed value. The output type `any` stays `any` when it is combined with `Brand`, so a brand on `any()` has no effect." {
+        file "library/src/methods/brand/brand.ts" {
+            add const symbol
+            add type BrandName
+            add type Brand
+        }
+    }
+    step "The two overloads for `never` schemas take a function `action` as the second argument, not a brand name. A call such as `brand(never(), 'x')` is therefore a type error. These overloads return the plain `NeverSchema` or `NeverSchemaAsync`." {
+        file "library/src/methods/brand/brand.ts" {
+            add { export function brand<TSchema extends NeverSchema>(…): NeverSchema; }
+            add { export function brand<TSchema extends NeverSchemaAsync>(…): NeverSchemaAsync; }
+        }
+    }
+    step "The implementation returns the same schema object that it receives, not a copy. It ignores `name` at runtime." {
+        file "library/src/methods/brand/brand.ts" { add fn brand }
+    }
+    step "The library now exports the function `brand`. The new index file does not export the type `Brand`, so a user of the package cannot import that type by name." {
+        add file "library/src/methods/brand/index.ts"
+        file "library/src/methods/index.ts" { add { export * from './brand/index.ts'; } }
+    }
+}
+
+step "Three tests check only types: a brand changes the schema type, brands `'1'` and `'2'` differ, and a double brand equals `string & Brand<'1'> & Brand<'2'>`. The type check `tsc --noEmit` of the `lint` script verifies them. The test 'should not affect parse' compares `output` with itself, not with `input`. It therefore cannot detect a changed parse result." {
+    add file "library/src/methods/brand/brand.test.ts"
+}
+
+step "Accept more schema kinds in `transform` and `transformAsync`. Before, no overload matched these kinds, so such a call was a type error. Only the types change: the two implementations stay the same." {
+    step "`transform` now accepts blob, instance, and special schemas. The result keeps the schema kind and takes the return type of `action` as its output type. For an instance schema it also keeps the class, and for a special schema the input type." {
+        file "library/src/methods/transform/transform.ts" {
+            add { export function transform<TSchema extends BlobSchema, TOutput>(…): BlobSchema<TOutput>; } before { export function transform<TSchema extends DateSchema, TOutput>(…): DateSchema<TOutput>; } unlike fn transform: "a new overload for blob schemas; each old overload stays"
+            add { export function transform<TSchema extends InstanceSchema<any>, TOutput>(…): InstanceSchema<TSchema['class'], TOutput>; } before { export function transform<TSchema extends LiteralSchema<any>, TOutput>(…): LiteralSchema<TSchema['literal'], TOutput>; } unlike fn transform: "a new overload for instance schemas; each old overload stays"
+            add { export function transform<TSchema extends SpecialSchema<any>, TOutput>(…): SpecialSchema<Input<TSchema>, TOutput>; } before { export function transform<TSchema extends StringSchema, TOutput>(…): StringSchema<TOutput>; } unlike fn transform: "a new overload for special schemas; each old overload stays"
+        }
+        step "The new overloads of `transform` need the types of the three schema kinds." {
+            file "library/src/methods/transform/transform.ts" {
+                in use "../../schemas/index.ts" {
+                    add { BlobSchema }
+                    add { InstanceSchema }
+                    add { SpecialSchema }
+                }
+            }
+        }
+    }
+    step "`transformAsync` now accepts sync and async blob and special schemas, and returns the async schema type. It gets no overload for instance schemas, so `transformAsync` on an instance schema is still a type error." {
+        file "library/src/methods/transform/transformAsync.ts" {
+            add { export function transformAsync<TSchema extends BlobSchema | BlobSchemaAsync, TOutput>(…): BlobSchemaAsync<TOutput>; } before { export function transformAsync<TSchema extends DateSchema | DateSchemaAsync, TOutput>(…): DateSchemaAsync<TOutput>; } unlike fn transformAsync: "a new overload for blob schemas; each old overload stays"
+            add { export function transformAsync<TSchema extends SpecialSchema<any> | SpecialSchemaAsync<any>, TOutput>(…): SpecialSchemaAsync<Input<TSchema>, TOutput>; } before { export function transformAsync<TSchema extends StringSchema | StringSchemaAsync, TOutput>(…): StringSchemaAsync<TOutput>; } unlike fn transformAsync: "a new overload for special schemas; each old overload stays"
+        }
+        step "The new overloads of `transformAsync` need the sync and the async type of both schema kinds." {
+            file "library/src/methods/transform/transformAsync.ts" {
+                in use "../../schemas/index.ts" {
+                    add { BlobSchema, BlobSchemaAsync }
+                    add { SpecialSchema, SpecialSchemaAsync }
+                }
+            }
+        }
+    }
+}
+
+step "Announce `brand` in the changelog and on the website. The changelog does not name the new overloads of `transform` and `transformAsync`." {
+    step "The changelog lists `brand` as a new method for branded types, with a reference to pull request #85." {
+        file "library/CHANGELOG.md" changed {
+            insert "- Add `brand` method to support branded types (pull request #85)\n" after "- Rename `useDefault` method to `withDefault` (issue #80)\n"
+        }
+    }
+    step "The new API page for `brand` is a placeholder. It says that the content is not yet ready and links to the source file on the `main` branch." {
+        add file "website/src/routes/api/(methods)/brand/index.mdx"
+    }
+    step "The API menu and the list of schema methods in the methods guide now link to `/api/brand`. In both lists `brand` is the first method." {
+        file "website/src/routes/api/menu.md" changed {
+            insert "- [brand](/api/brand)\n" before "- [coerce](/api/coerce)\n"
+        }
+        file "website/src/routes/guides/(main-concepts)/methods/index.mdx" changed {
+            insert "<Link href=\"/api/brand\">`brand`</Link>, " after "Schema methods: "
+        }
+    }
+}

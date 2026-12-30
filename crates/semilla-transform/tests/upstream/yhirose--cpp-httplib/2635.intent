@@ -1,0 +1,598 @@
+step "`WebSocketClient` can connect through an HTTP proxy. For `ws://` and `wss://`, `connect()` opens a CONNECT tunnel and then does the WebSocket handshake inside it. Without a proxy setting, the client connects directly as before." {
+    step "The class gets the proxy setters of `Client`. `set_proxy_digest_auth()` exists only in SSL builds." {
+        file "httplib.h" {
+            in class WebSocketClient {
+                replace {
+                    void set_hostname_addr_map(std::map<std::string, std::string> addr_map);
+                } => {
+                    void set_hostname_addr_map(std::map<std::string, std::string> addr_map);
+
+                    void set_proxy(const std::string &host, int port);
+                    void set_proxy_basic_auth(const std::string &username,
+                                              const std::string &password);
+                    void set_proxy_bearer_token_auth(const std::string &token);
+                    void set_no_proxy(const std::vector<std::string> &patterns);
+                }
+                replace {
+                    void set_session_verifier(
+                        std::function<SSLVerifierResponse(tls::session_t)> verifier);
+                } => {
+                    void set_session_verifier(
+                        std::function<SSLVerifierResponse(tls::session_t)> verifier);
+                    void set_proxy_digest_auth(const std::string &username,
+                                               const std::string &password);
+                }
+            }
+        }
+    }
+    step "The setters only store their values, so a change takes effect at the next `connect()`. An open connection stays open, while `Client::set_no_proxy()` disconnects." {
+        step "Three setters store the proxy address, the Basic credentials, and the bearer token. `set_no_proxy()` replaces the whole bypass list and silently drops malformed patterns." {
+            file "httplib.h" {
+                replace {
+                    #ifdef CPPHTTPLIB_SSL_ENABLED
+                    inline void
+                    WebSocketClient::set_ca_cert_path(const std::string &ca_cert_file_path,
+                                                      const std::string &ca_cert_dir_path) {
+                        $..body
+                    }
+                } => {
+                    inline void WebSocketClient::set_proxy(const std::string &host, int port) {
+                        proxy_host_ = host;
+                        proxy_port_ = port;
+                    }
+
+                    inline void WebSocketClient::set_proxy_basic_auth(const std::string &username,
+                                                                      const std::string &password) {
+                        proxy_basic_auth_username_ = username;
+                        proxy_basic_auth_password_ = password;
+                    }
+
+                    inline void
+                    WebSocketClient::set_proxy_bearer_token_auth(const std::string &token) {
+                        proxy_bearer_token_auth_token_ = token;
+                    }
+
+                    inline void
+                    WebSocketClient::set_no_proxy(const std::vector<std::string> &patterns) {
+                        no_proxy_entries_ = detail::parse_no_proxy_entries(patterns);
+                    }
+
+                    #ifdef CPPHTTPLIB_SSL_ENABLED
+
+                    inline void
+                    WebSocketClient::set_ca_cert_path(const std::string &ca_cert_file_path,
+                                                      const std::string &ca_cert_dir_path) {
+                        $..body
+                    }
+                }
+            }
+        }
+        step "The digest setter stores a separate username and password." {
+            file "httplib.h" {
+                replace {
+                    inline void WebSocketClient::enable_system_ca(bool enabled) {
+                        $..body
+                    }
+                } => {
+                    inline void WebSocketClient::enable_system_ca(bool enabled) {
+                        $..body
+                    }
+
+                    inline void
+                    WebSocketClient::set_proxy_digest_auth(const std::string &username,
+                                                           const std::string &password) {
+                        proxy_digest_auth_username_ = username;
+                        proxy_digest_auth_password_ = password;
+                    }
+                }
+            }
+        }
+    }
+    step "New private members hold the settings. The port default of -1 means that no proxy is set. Four private functions choose the route, open the socket, send CONNECT, and set up the tunnel." {
+        file "httplib.h" {
+            in class WebSocketClient {
+                replace {
+                    void prepare_default_headers(Request &req);
+                } => {
+                    void prepare_default_headers(Request &req);
+                    bool is_proxy_enabled() const;
+                    bool create_and_connect_socket(Error &error);
+                    bool send_proxy_connect(Request &req, Response &proxy_res, Error &error);
+                    bool connect_with_proxy(Response &proxy_res, Error &error);
+                }
+                replace {
+                    std::map<std::string, std::string> addr_map_;
+                } => {
+                    std::map<std::string, std::string> addr_map_;
+
+                    std::string proxy_host_;
+                    int proxy_port_ = -1;
+                    std::string proxy_basic_auth_username_;
+                    std::string proxy_basic_auth_password_;
+                    std::string proxy_bearer_token_auth_token_;
+                    std::vector<detail::NoProxyEntry> no_proxy_entries_;
+                } unlike { std::vector<detail }: "a new member of WebSocketClient; the similar code is a local variable of ClientImpl::set_no_proxy()"
+                replace {
+                    std::function<SSLVerifierResponse(tls::session_t)> session_verifier_;
+                } => {
+                    std::function<SSLVerifierResponse(tls::session_t)> session_verifier_;
+                    std::string proxy_digest_auth_username_;
+                    std::string proxy_digest_auth_password_;
+                }
+            }
+        }
+    }
+    step "`is_proxy_enabled()` is true when a host and a port are set and no `set_no_proxy()` pattern matches the target host. `create_and_connect_socket()` takes the socket code of `connect()`. With an active proxy, it connects to the proxy address and ignores the `set_hostname_addr_map()` entry of the target. `send_proxy_connect()` writes one CONNECT request and reads the head of the reply, with the handshake timeout as the limit of each read." {
+        file "httplib.h" {
+            replace {
+                inline void WebSocketClient::set_hostname_addr_map(
+                    std::map<std::string, std::string> addr_map) {
+                    $..body
+                }
+            } => {
+                inline void WebSocketClient::set_hostname_addr_map(
+                    std::map<std::string, std::string> addr_map) {
+                    $..body
+                }
+
+                inline bool WebSocketClient::is_proxy_enabled() const {
+                    if (proxy_host_.empty() || proxy_port_ == -1) { return false; }
+                    if (no_proxy_entries_.empty()) { return true; }
+                    return !detail::host_matches_no_proxy(detail::normalize_target(host_),
+                                                          no_proxy_entries_);
+                }
+
+                inline bool WebSocketClient::create_and_connect_socket(Error &error) {
+                    $host
+                    $ip
+                    auto port = port_;
+                    if (is_proxy_enabled()) {
+                        connect_host = proxy_host_;
+                        port = proxy_port_;
+                    } else {
+                        $map
+                    }
+
+                    $create
+                    if (sock_ != INVALID_SOCKET) { return true; }
+                    $fallback
+                    return false;
+                }
+
+                inline bool WebSocketClient::send_proxy_connect(Request &req,
+                                                                Response &proxy_res,
+                                                                Error &error) {
+                    auto timeout = handshake_timeout();
+                    detail::SocketStream strm(sock_, timeout.first, timeout.second,
+                                              write_timeout_sec_, write_timeout_usec_);
+
+                    if (!detail::write_request_head(strm, req, error)) { return false; }
+                    if (!detail::read_response_head(strm, proxy_res.status, proxy_res.headers)) {
+                        error = Error::Read;
+                        return false;
+                    }
+                    return true;
+                }
+            } {
+                file "httplib.h" {
+                    in fn WebSocketClient::connect {
+                        move { std::string connect_host; } to $host { comment "Check is custom IP" => "" }
+                        move { std::string ip; } to $ip
+                        move { detail::apply_addr_map(addr_map_, host_, connect_host, ip); } to $map
+                        move { sock_ = detail::create_client_socket(…); } to $create { replace { port_ } => { port } }
+                        move { if (error == Error::Success) { error = Error::Connection; } } to $fallback
+                    }
+                }
+            }
+        }
+    }
+    step "`connect()` calls `create_and_connect_socket()`. A failure still gives the socket error, or `Error::Connection` when no error is set." {
+        file "httplib.h" {
+            in fn WebSocketClient::connect { replace { sock_ == INVALID_SOCKET } => { !create_and_connect_socket(error) } }
+        }
+    }
+    step "`connect()` opens the tunnel before the TLS setup and the upgrade request. When the tunnel fails, it closes the socket and returns the error with the status and headers of the proxy reply. Without a reply, the status is -1." {
+        file "httplib.h" {
+            in fn WebSocketClient::connect {
+                replace {
+                    std::unique_ptr<Stream> strm;
+                } => {
+                    if (is_proxy_enabled()) {
+                        Response proxy_res;
+                        if (!connect_with_proxy(proxy_res, error)) {
+                            shutdown_and_close();
+                            return Result{error, proxy_res.status, std::move(proxy_res.headers)};
+                        }
+                    }
+
+                    std::unique_ptr<Stream> strm;
+                }
+            }
+        }
+    }
+    step "`connect_with_proxy()` sends CONNECT with the target `host:port`, which always includes the port. The request carries only `Host`, the default `User-Agent`, and the proxy credentials, so no constructor header goes to the proxy. A failed read of the reply gives `Error::Read`. Any status other than 200 gives `Error::ProxyConnection`." {
+        step "In SSL builds, a 407 with a usable Digest challenge gets one retry on a new socket. The retry needs a non-empty digest username and a non-empty password. It replaces a Basic or Bearer `Proxy-Authorization` with the Digest answer." {
+            file "httplib.h" {
+                add fn WebSocketClient::connect_with_proxy
+            }
+        }
+    }
+    step "The comment of `Result` says that `status()` and `headers()` describe the proxy reply when `error()` is `ProxyConnection`." {
+        file "httplib.h" { text "when one was received (status() is -1 otherwise)." => "when one was received (status() is -1 otherwise), or the proxy's reply to\nCONNECT when error() is ProxyConnection." }
+    }
+}
+
+step "`handshake_timeout()` now computes the time limit that `create_stream()` computed for the TLS handshake. The CONNECT exchange uses the same limit. The value stays the same: the read timeout, or the connection timeout when the read timeout is 0." {
+    step "The new function returns seconds and microseconds as a pair." {
+        file "httplib.h" {
+            in class WebSocketClient {
+                replace {
+                    void shutdown_and_close();
+                } => {
+                    void shutdown_and_close();
+                    std::pair<time_t, time_t> handshake_timeout() const;
+                }
+            }
+            add fn WebSocketClient::handshake_timeout
+        }
+    }
+    step "The two local variables of `create_stream()` go away. Their unused-variable casts for builds without SSL go away too." {
+        file "httplib.h" {
+            in fn WebSocketClient::create_stream {
+                remove { time_t hs_sec = …; time_t hs_usec = …; }
+                remove { (void)hs_sec; (void)hs_usec; }
+            }
+        }
+    }
+    step "`create_stream()` calls the function only for `wss://` and passes the pair to the TLS setup." {
+        file "httplib.h" {
+            in fn WebSocketClient::create_stream {
+                replace {
+                    detail::ClientTlsSessionError tls_error;
+                } => {
+                    auto timeout = handshake_timeout();
+                    detail::ClientTlsSessionError tls_error;
+                }
+                replace {
+                    hs_sec, hs_usec, &tls_error,
+                    options
+                } => {
+                    timeout.first, timeout.second,
+                    &tls_error, options
+                }
+            }
+        }
+    }
+}
+
+step "Code that the proxy support needs moves into shared `detail` functions. The requests and errors of the existing callers stay the same." {
+    step "`read_response_head()` takes the code that reads a status line and headers from `read_websocket_upgrade_response()`. It returns false when it cannot read the status line or `read_headers()` fails. An unparsable status line returns true and leaves `status` unchanged, so an upgrade still fails with `Error::WebSocketHandshake` and status -1." {
+        file "httplib.h" {
+            add {
+                inline bool read_response_head(Stream &strm, int &status, Headers &headers) {
+                    $..read
+                    return read_headers(strm, headers);
+                }
+            } {
+                in fn read_websocket_upgrade_response {
+                    move { const auto bufsiz = 2048; … if (!parse_status_line(line_reader.ptr(), version, upgrade.status, reason)) { … } } to $read {
+                        replace { { upgrade.error = Error::Read; return false; } } => { { return false; } }
+                        replace { upgrade.status } => { status }
+                        replace {
+                            {
+                                upgrade.error = Error::WebSocketHandshake;
+                                return false;
+                            }
+                        } => {
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "`read_websocket_upgrade_response()` calls `read_response_head()`. A failed read still gives `Error::Read`, and the headers of a refused upgrade still reach the caller." {
+        file "httplib.h" {
+            in fn read_websocket_upgrade_response {
+                replace { read_headers(strm, upgrade.headers) } => { read_response_head(strm, upgrade.status, upgrade.headers) }
+                comment "Read status line" => ""
+                comment "Read the headers even" => "// The headers of a rejection are kept so the caller can see why the server\n// refused the upgrade."
+            }
+        }
+    }
+    step "`write_request_head()` takes code from `perform_websocket_handshake()`: it builds the request line and headers in memory, then sends them. An invalid header still fails before any byte goes to the peer. The function now sets the caller's error directly." {
+        file "httplib.h" {
+            replace {
+                inline bool perform_websocket_handshake(Stream &strm, Request &req,
+                                                        WebSocketUpgradeResponse &upgrade) {
+                    $..body
+                }
+            } => {
+                // Built in memory first, like ClientImpl::write_request, so a rejected header
+                // never leaves a partial request on the wire.
+                inline bool write_request_head(Stream &strm, Request &req, Error &error) {
+                    $..write
+                    return true;
+                }
+
+                inline bool perform_websocket_handshake(Stream &strm, Request &req,
+                                                        WebSocketUpgradeResponse &upgrade) {
+                    $..body
+                }
+            } {
+                file "httplib.h" {
+                    in fn perform_websocket_handshake {
+                        move { BufferStream bstrm; … if (!write_data(strm, data.data(), data.size())) { … } } to $write {
+                            rewrite { upgrade.error = Error::Write } => { error = Error::Write }
+                            comment "Build the request in memory first" => ""
+                            remove { auto error = Error::Success; }
+                            remove { upgrade.error = error; }
+                        }
+                    }
+                }
+            }
+            in fn perform_websocket_handshake {
+                add { if (!write_request_head(strm, req, upgrade.error)) { return false; } } before { auto expected_accept = websocket_accept_key(client_key); }
+            }
+        }
+    }
+    step "`add_authorization_header()` takes the choice of credentials from `ClientImpl::write_request()`: Basic when a username or password is set, else a bearer token. It does nothing when the request already has the header. `write_request()` calls it for each hop under the same conditions as before." {
+        file "httplib.h" {
+            add {
+                namespace detail {
+                inline void add_authorization_header(Request &req, const std::string &username, const std::string &password, const std::string &token, bool is_proxy) {
+                    if (req.has_header(is_proxy ? "Proxy-Authorization" : "Authorization")) { return; }
+                    $choice
+                }
+                }
+            } before { inline size_t Request::get_header_value_u64(…) const { … } } {
+                in fn ClientImpl::write_request {
+                    move { if (!basic_auth_password_.empty() || !basic_auth_username_.empty()) { … } else if (!bearer_token_auth_token_.empty()) { … } } to $choice {
+                        replace { !basic_auth_password_.empty() || !basic_auth_username_.empty() } => { !username.empty() || !password.empty() }
+                        replace {
+                            req.headers.insert(make_basic_authentication_header(
+                                basic_auth_username_, basic_auth_password_, false));
+                        } => {
+                            req.headers.insert(
+                                make_basic_authentication_header(username, password, is_proxy));
+                        }
+                        replace { !bearer_token_auth_token_.empty() } => { !token.empty() }
+                        replace {
+                            req.headers.insert(make_bearer_token_authentication_header(
+                                bearer_token_auth_token_, false));
+                        } => {
+                            req.headers.insert(
+                                make_bearer_token_authentication_header(token, is_proxy));
+                        }
+                    }
+                }
+            }
+            in fn ClientImpl::write_request {
+                replace {
+                    if (!is_connect && !req.has_header("Authorization")) {
+                        $moved
+                    }
+                } => {
+                    if (!is_connect) {
+                        detail::add_authorization_header(req, basic_auth_username_,
+                                                         basic_auth_password_,
+                                                         bearer_token_auth_token_, false);
+                    }
+                }
+                replace {
+                    if ((!proxy_basic_auth_username_.empty() || !proxy_basic_auth_password_.empty()) && !req.has_header("Proxy-Authorization")) {
+                        req.headers.insert(make_basic_authentication_header(proxy_basic_auth_username_, proxy_basic_auth_password_, true));
+                    }
+                    if (!proxy_bearer_token_auth_token_.empty() && !req.has_header("Proxy-Authorization")) {
+                        req.headers.insert(make_bearer_token_authentication_header(proxy_bearer_token_auth_token_, true));
+                    }
+                } => {
+                    detail::add_authorization_header(req, proxy_basic_auth_username_,
+                                                     proxy_basic_auth_password_,
+                                                     proxy_bearer_token_auth_token_, true);
+                }
+            }
+        }
+    }
+    step "`parse_no_proxy_entries()` takes the pattern loop of `ClientImpl::set_no_proxy()`. It still skips empty and malformed patterns." {
+        file "httplib.h" {
+            replace {
+                inline NormalizedTarget normalize_target(const std::string &host) {
+                    $..rest
+                }
+            } => {
+                inline std::vector<NoProxyEntry>
+                parse_no_proxy_entries(const std::vector<std::string> &patterns) {
+                    $..parse
+                    return entries;
+                }
+
+                inline NormalizedTarget normalize_target(const std::string &host) {
+                    $..rest
+                }
+            } {
+                file "httplib.h" {
+                    in fn ClientImpl::set_no_proxy {
+                        move { std::vector<detail::NoProxyEntry> parsed; … for (const auto &p : patterns) { … } } to $parse {
+                            rename parsed => entries
+                            replace { std::vector<detail::NoProxyEntry> } => { std::vector<NoProxyEntry> }
+                            replace { detail::NoProxyEntry entry; } => { NoProxyEntry entry; }
+                            replace { detail::trim_copy } => { trim_copy }
+                            replace { detail::parse_no_proxy_entry } => { parse_no_proxy_entry }
+                        }
+                    }
+                }
+            }
+            in fn ClientImpl::set_no_proxy { replace { std::move(parsed) } => { detail::parse_no_proxy_entries(patterns) } }
+        }
+    }
+}
+
+step "The in-process CONNECT proxy of the tests becomes portable and can reject a request. It now also builds on Windows and without SSL, so the `ProxyTunnelTest` cases run on Windows too." {
+    step "`ScopedConnectProxy` moves out of the SSL-only block into its own `proxy_tunnel_test` block. The SSL block loses its `!defined(_WIN32)` condition. The new declarations of `detail::select_read()` and `detail::shutdown_socket()` let the test use them in split builds." {
+        file "test/test.cc" {
+            add { namespace httplib { … } } after { TEST(NoProxyTest, KeepAliveSocketInvalidatedOnSetNoProxy) { … } }
+            replace {
+                #if defined(CPPHTTPLIB_SSL_ENABLED) && !defined(_WIN32)
+                namespace proxy_tunnel_test {
+                $..rest
+                }
+            } => {
+                #ifdef CPPHTTPLIB_SSL_ENABLED
+                namespace proxy_tunnel_test {
+                $..rest
+                }
+            }
+            add {
+                namespace proxy_tunnel_test {
+                const char *const kTunnelEstablished = "HTTP/1.1 200 Connection established\r\n\r\n";
+                using ConnectReply = std::function<std::string(const std::string &head)>;
+                $proxy
+                }
+            } after { TEST(NoProxyTest, KeepAliveSocketInvalidatedOnSetNoProxy) { … } } {
+                move { class ScopedConnectProxy { … }; } to $proxy
+            }
+        }
+    }
+    step "The constructor takes an optional `reply` function that answers each CONNECT head. Without it, the proxy still answers 200. When the socket setup fails, the port stays 0. Before, a failed `listen()` left the port set." {
+        file "test/test.cc" {
+            in class ScopedConnectProxy {
+                replace fn ScopedConnectProxy
+                replace { int forward_port_ = -1; } => { int forward_port_; }
+                replace { int listen_fd_ = -1; } => { ConnectReply reply_; socket_t listen_sock_ = INVALID_SOCKET; }
+            }
+        }
+    }
+    step "The class comment names the `reply` function, its default of 200, and the two loopback addresses." {
+        file "test/test.cc" {
+            comment "Accepts CONNECT, replies 200" => "// Accepts CONNECT on 127.0.0.1, answers it with `reply` (200 by default) and,\n// once tunnelled, byte-forwards to 127.0.0.1:forward_port."
+        }
+    }
+    step "The accept loop blocks in `accept()` instead of a 100 ms `select()` poll. The destructor sets `stop_` and connects to the port once to wake the loop." {
+        file "test/test.cc" {
+            in class ScopedConnectProxy {
+                replace fn ~ScopedConnectProxy
+                replace fn run
+            }
+        }
+    }
+    step "`serve()` handles one client. It waits at most 5 seconds for each part of the request head. It forwards bytes only when the reply starts with `HTTP/1.1 200`. When one direction stops, it shuts down both sockets, where the old code only ended writes to the other side." {
+        file "test/test.cc" {
+            in class ScopedConnectProxy {
+                add {
+                    void serve(socket_t client) {
+                        std::string head;
+                        $buf
+                        while (head.find("\r\n\r\n") == std::string::npos) { … }
+                        if (head.compare(0, 8, "CONNECT ") != 0) { return; }
+                        $hits
+                        $store
+                        auto res = reply_ ? reply_(head) : std::string(kTunnelEstablished);
+                        …
+                    }
+                } {
+                    file "test/test.cc" {
+                        in class ScopedConnectProxy {
+                            in fn run {
+                                move { char buf[2048]; } to $buf
+                                move { connect_hits_++; } to $hits
+                                move { { std::lock_guard<std::mutex> lock(connect_request_mutex_); connect_request_ = req; } } to $store {
+                                    replace { connect_request_ = req } => { connect_request_ = head }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "Three static helpers build a loopback address, connect to a loopback port, and send all bytes." {
+        file "test/test.cc" {
+            in class ScopedConnectProxy {
+                add {
+                    static sockaddr_in loopback(int port) {
+                        $decl
+                        $family
+                        $address
+                        a.sin_port = htons(static_cast<unsigned short>(port));
+                        return a;
+                    }
+                } {
+                    file "test/test.cc" {
+                        in class ScopedConnectProxy {
+                            in fn ScopedConnectProxy {
+                                move { sockaddr_in a{}; } to $decl
+                                move { a.sin_family = AF_INET; } to $family
+                                move { a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); } to $address
+                            }
+                        }
+                    }
+                }
+                add fn connect_to
+                add fn send_all
+            }
+        }
+    }
+}
+
+step "`WebSocketProxyTest` covers `WebSocketClient` behind the CONNECT proxy." {
+    step "`require_proxy_auth()` answers 407 unless the CONNECT request has one exact `Proxy-Authorization` value. `ScopedWebSocketOrigin` reports the credentials that it receives and then echoes. `WebSocketCredentialsStayWithTheirHop` checks that the origin gets only its own `Authorization`. It also checks that the CONNECT request has no `Authorization`." {
+        file "test/test.cc" {
+            add {
+                #endif
+                namespace proxy_tunnel_test { … }
+            } after { TEST(ProxyTunnelTest, OriginReturning407InsideTunnelDoesNotLeakProxyDigest) { … } }
+        }
+    }
+    step "These tests check the tunnel and the credentials." {
+        step "An echo works through one tunnel. The CONNECT line and the `Host` header name the origin with its port." {
+            file "test/test.cc" { add { TEST(WebSocketProxyTest, TunnelsThroughConnect) { … } } after { TEST(ProxyTunnelTest, OriginReturning407InsideTunnelDoesNotLeakProxyDigest) { … } } }
+        }
+        step "Basic and bearer credentials each reach only their own hop. Basic credentials with an empty password are still sent." {
+            file "test/test.cc" {
+                add { TEST(WebSocketProxyTest, BasicCredentialsStayWithTheirHop) { … } } after { TEST(ProxyTunnelTest, OriginReturning407InsideTunnelDoesNotLeakProxyDigest) { … } }
+                add { TEST(WebSocketProxyTest, BearerCredentialsStayWithTheirHop) { … } } after { TEST(ProxyTunnelTest, OriginReturning407InsideTunnelDoesNotLeakProxyDigest) { … } }
+                add { TEST(WebSocketProxyTest, BasicCredentialsWithEmptyPasswordAreSent) { … } } after { TEST(ProxyTunnelTest, OriginReturning407InsideTunnelDoesNotLeakProxyDigest) { … } }
+            }
+        }
+    }
+    step "These tests check rejection, bypass, and reconnect." {
+        step "A 407 without client credentials gives `Error::ProxyConnection`, status 407, and the `Proxy-Authenticate` header of the proxy. The client is not open." {
+            file "test/test.cc" { add { TEST(WebSocketProxyTest, ProxyRejectionReportsProxyConnection) { … } } after { TEST(ProxyTunnelTest, OriginReturning407InsideTunnelDoesNotLeakProxyDigest) { … } } }
+        }
+        step "A host in `set_no_proxy()` gets a direct connection: the proxy sees no CONNECT, and the origin sees no proxy credentials." {
+            file "test/test.cc" { add { TEST(WebSocketProxyTest, NoProxyBypassesProxy) { … } } after { TEST(ProxyTunnelTest, OriginReturning407InsideTunnelDoesNotLeakProxyDigest) { … } } }
+        }
+        step "Two `connect()` calls on one client open two tunnels." {
+            file "test/test.cc" { add { TEST(WebSocketProxyTest, ProxySettingAppliesOnReconnect) { … } } after { TEST(ProxyTunnelTest, OriginReturning407InsideTunnelDoesNotLeakProxyDigest) { … } } }
+        }
+    }
+    step "Two tests run only in SSL builds. After a Digest challenge, the client connects with a second CONNECT, and the origin sees no proxy credentials. For `wss://`, one CONNECT with a bearer token opens the tunnel, and the token does not reach the origin." {
+        file "test/test.cc" {
+            add {
+                #ifdef CPPHTTPLIB_SSL_ENABLED
+                TEST(WebSocketProxyTest, DigestRetriesConnectOnFreshSocket) { … }
+                TEST(WebSocketProxyTest, WssTunnelsThroughConnect) { … }
+            } after { TEST(ProxyTunnelTest, OriginReturning407InsideTunnelDoesNotLeakProxyDigest) { … } }
+        }
+    }
+}
+
+step "The documentation describes the new proxy setters." {
+    step "The WebSocket README lists the setters. It says that `status()` and `headers()` come from the CONNECT reply of the proxy when `error()` is `Error::ProxyConnection`." {
+        file "README-websocket.md" changed {
+            replace "(-1 if none)\n//   res.headers()           headers of the upgrade response\n" => "(-1 if none),\n//                           or of the proxy's CONNECT reply when error() is\n//                           Error::ProxyConnection\n//   res.headers()           headers of that same response\n"
+            insert "// Proxy - the same setters Client has. connect() opens a CONNECT tunnel\n// through the proxy for ws:// as well as wss:// (RFC 6455 4.1); the proxy\n// credentials are sent only on the CONNECT request, never through the tunnel.\n// Hosts matching set_no_proxy() are connected to directly.\nvoid set_proxy(const std::string &host, int port);\nvoid set_proxy_basic_auth(const std::string &username,\n                          const std::string &password);\nvoid set_proxy_bearer_token_auth(const std::string &token);\nvoid set_no_proxy(const std::vector<std::string> &patterns);\nvoid set_proxy_digest_auth(const std::string &username,\n                           const std::string &password); // SSL builds only\n\n" before "// Timeouts\nvoid set_read_timeout(time_t sec, time_t usec = 0);"
+        }
+    }
+    step "The English and Japanese proxy recipes get a WebSocket section with an example. It says that both URL schemes use a CONNECT tunnel and that `set_no_proxy()` works the same way." {
+        file "docs-src/pages/en/cookbook/c16-proxy.md" changed {
+            insert "## Use a proxy for WebSocket\n\n`ws::WebSocketClient` has the same proxy setters.\n\n```cpp\nhttplib::ws::WebSocketClient cli(\"wss://ws.example.com/chat\");\ncli.set_proxy(\"proxy.internal\", 8080);\ncli.set_proxy_basic_auth(\"user\", \"password\");\n\nauto res = cli.connect();\n```\n\nFor both `ws://` and `wss://`, the client opens a tunnel with the CONNECT method and then performs the WebSocket handshake through it. `set_no_proxy()` works the same way.\n\n" before "## Read proxy settings from the environment"
+        }
+        file "docs-src/pages/ja/cookbook/c16-proxy.md" changed {
+            insert "## WebSocketでもプロキシを使う\n\n`ws::WebSocketClient`にも同じプロキシ設定があります。\n\n```cpp\nhttplib::ws::WebSocketClient cli(\"wss://ws.example.com/chat\");\ncli.set_proxy(\"proxy.internal\", 8080);\ncli.set_proxy_basic_auth(\"user\", \"password\");\n\nauto res = cli.connect();\n```\n\n`ws://`でも`wss://`でも、CONNECTメソッドでトンネルを張ってからWebSocketのハンドシェイクを行います。`set_no_proxy()`も同じように使えます。\n\n" before "## 環境変数からプロキシ設定を読み込む"
+        }
+    }
+}

@@ -1,0 +1,161 @@
+step "Finalization walks a new non-draft value with an explicit stack instead of recursion, so a deeply nested value no longer overflows the call stack. When auto-freeze applies and iteration is loose, the same walk can also freeze each object. The deep freeze in `processResult` then stops at these frozen objects instead of walking them again." {
+    file "src/core/finalize.ts" {
+        step "`walkValue` takes the loop body out of `handleValue` and pushes nested draftable values on a stack. It still replaces each draft of this scope with its final value." {
+            step "With loose iteration, plain loops over `Object.keys` or array indexes handle objects and arrays. Maps, Sets, and every value under strict iteration still go through `each`. With `doFreeze`, an unmodified draft's base value also goes on the stack, because the final freeze stops at its frozen container. Without `doFreeze`, `handledSet` stops cycles, but the plain loops omit objects and arrays of at most 8 entries that hold no object or function." {
+                add fn walkValue unlike { handledSet . add ( target ) }: "the new plain loops track an object only on a condition; the old unconditional call moves to the `each` path"
+                in use "../internal" { add { isArray } after { getArchtype }; add { getPrototypeOf } }
+            }
+            step "The Set snapshot and the `each` loop move from `handleValue` into `walkValue`. The loop pushes a nested value on the stack where it called `handleValue` before." {
+                move { handledSet.add(target); … each(entries, …); } to fn walkValue {
+                    replace {
+                        handledSet.add(target);
+                        // Rebuild Sets from a snapshot so replaced drafts do not remain in the Set
+                        // and insertion order is preserved when finalized values are added.
+                        const targetType = getArchtype(target);
+                    } => {
+                        // Rebuild Sets from a snapshot so replaced drafts do not remain in the Set
+                        // and insertion order is preserved when finalized values are added.
+                        handledSet?.add(target);
+                    }
+                    comment "Process ALL properties/entries" => ""
+                    replace {
+                        if (isDraftable(value)) {
+                            // Recursively handle nested values
+                            handleValue(value, rootScope)
+                        }
+                    } => { if (isDraftable(value)) stack.push(value); }
+                    replace { markStateFinalized(state); } => { markStateFinalized(state); if (doFreeze && !state.modified_) stack.push(updatedValue); }
+                    replace { rootScope.immer_.shouldUseStrictIteration() } => { strict }
+                }
+            }
+        }
+        step "`handleValue` now rejects drafts and undraftable values, then selects the mode of the walk. The walk freezes only when `shouldAutoFreeze` allows it, iteration is loose, and `freezable` is true. In every other case the walk uses the scope's `handledSet_` and freezes nothing." {
+            in fn handleValue {
+                replace {
+                    const handledSet = (rootScope.handledSet_ ??= new Set())
+                    if (isDraft(target) || handledSet.has(target) || !isDraftable(target) || isFrozen(target)) {
+                        return target
+                    }
+                } => {
+                    if (!isDraft(target) && isDraftable(target)) {
+                        const strict = rootScope.immer_.shouldUseStrictIteration()
+                        // The deep freeze in processResult visits the same keys, so freezing here
+                        // lets it stop at this object instead of walking the subtree a second time.
+                        const doFreeze = freezable && !strict && shouldAutoFreeze(rootScope)
+                        walkValue(
+                            target,
+                            rootScope,
+                            doFreeze ? undefined : (rootScope.handledSet_ ??= new Set()),
+                            strict,
+                            doFreeze
+                        )
+                    }
+                } unlike { rootScope . immer_ . shouldUseStrictIteration ( … ) }: "the option is now read once before the walk; the old call read it again for each nested object"
+            }
+        }
+        step "`handleValue` gets a third parameter `freezable`, which is `true` by default. The cleanup of a value assigned to an object, array, or Map draft passes `false` when a deep freeze would not visit the key. Values under symbol keys therefore stay unfrozen, as before." {
+            in fn handleValue { add { freezable = true } }
+            in fn handleCrossReference {
+                replace { handleValue(get($..args), scope_) } => { handleValue(get($..args), scope_, isWalkedByFreeze(target, target.copy_, key)) }
+            }
+        }
+    }
+}
+
+step "`freeze(obj, true)` uses a local stack instead of recursion, so a deeply nested value no longer overflows the call stack. It still skips drafts, values that are not draftable, frozen subtrees, and symbol or non-enumerable keys." {
+    file "src/utils/common.ts" {
+        step "`freezeShallow` takes the checks and the freeze of one object out of `freeze`. It returns `false` for a skipped value and `true` for a value that it froze." {
+            in fn freeze {
+                move {
+                    if (isFrozen(obj) || isDraft(obj) || !isDraftable(obj)) return obj
+                    …
+                    O.freeze(obj)
+                } => { if (!freezeShallow(obj) || !deep) return obj; } to fn freezeShallow {
+                    replace { return obj } => { return false }
+                    add { return true } after { O.freeze(obj) }
+                }
+            }
+        }
+        step "The deep path freezes each child before it pushes the child on the stack, so cycles end. The stack is local to the call, so a `freeze` call from a getter does not disturb a deep freeze in progress. The loop replaces the recursive helper `freezeChild`." {
+            remove { if (deep) each(obj, freezeChild, false) }
+            add {
+                const stack: any[] = [obj];
+                while (stack.length) {
+                    …
+                    if (type < ArchType.Map) {
+                        …
+                        for (let i = 0; i < length; i++) {
+                            const value = cur[keys ? keys[i] : i];
+                            if ($check && freezeShallow(value)) stack.push(value);
+                        }
+                    } else { … }
+                }
+            } after { if (deep) each(obj, freezeChild, false) } {
+                move { value !== null && (typeof value === "object" || typeof value === "function") } to $check
+            }
+            remove fn freezeChild
+        }
+    }
+}
+
+step "`markChanged` marks the parent drafts in a loop instead of by recursion, so a change in a very deep draft no longer overflows the call stack. It still stops at the first draft that is already modified. It still creates a missing copy for an object or array parent." {
+    file "src/core/proxy.ts" {
+        in fn markChanged {
+            replace {
+                if (!state.modified_) {
+                    state.modified_ = true
+                    const parent = state.parent_
+                    if (parent) {
+                        // A parent that only handed out a cached child has no copy yet
+                        if (!parent.copy_ && $typeCheck) prepareCopy(parent)
+                        markChanged(parent)
+                    }
+                }
+            } => {
+                let current: ImmerState | undefined = state
+                while (current && !current.modified_) {
+                    current.modified_ = true
+                    const parent: ImmerState | undefined = current.parent_
+                    // A parent that only handed out a cached child has no copy yet
+                    if (parent && !parent.copy_ && $typeCheck)
+                        prepareCopy(parent)
+                    current = parent
+                }
+            }
+        }
+    }
+}
+
+step "`getPath` climbs from a draft to the root in a loop instead of by recursion, so patches for a very deep draft no longer overflow the call stack. The checks at each level and the `null` results stay the same. `deepClonePatchValue` stays recursive, so `applyPatches` can still overflow when a patch value is itself very deep." {
+    file "src/plugins/patches.ts" {
+        in fn getPath {
+            step "The parameter is now `target`, because the local variable `state` holds the current level." {
+                replace { state: ImmerState } => { target: ImmerState }
+            }
+            step "The loop starts at `target`, runs the checks for one level, then goes to the parent. It ends at the draft with no parent." {
+                wrap { if (state.key_ !== undefined) { … } if (state.parent_) { … } } => {
+                    let state = target
+                    while (true) { … }
+                }
+                replace {
+                    // Step 6: Recurse to parent if exists
+                    if (state.parent_) { return getPath(state.parent_, path) }
+                } => {
+                    if (!state.parent_) break
+                    state = state.parent_
+                }
+            }
+        }
+    }
+}
+
+step "New tests cover deep data and the freeze of base values in new containers." {
+    step "The new file tests values nested 50,000 levels deep. It checks no-op produces on objects, arrays, and Maps, an inserted value, a returned value, a leaf update, and patches for a leaf update. One test calls `freeze` from a getter during a deep freeze. Another test inserts a cycle of two objects into a draft and expects a frozen result." {
+        add file "__tests__/deep-nesting.js"
+    }
+    step "A new test puts an unmodified draft into a new object and expects a deeply frozen result. It covers a returned object, a reassigned key, a deleted key, and a Map entry. The old separate deep freeze also reached these base values, so the test guards the new combined walk." {
+        file "__tests__/frozen-finalize.js" {
+            add { it("deep freezes unmodified drafts moved into new objects", …) }
+        }
+    }
+}

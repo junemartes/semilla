@@ -1,0 +1,8 @@
+step "When `_WIN32` is defined, `LLHTTP_EXPORT` now expands to `__declspec(dllexport)` instead of nothing. A Windows DLL build thus exports the functions marked with it. The condition does not test for a DLL build, so static builds get the attribute too. The `__wasm__` branch comes first and does not change." {
+    file "src/native/api.h" {
+        add {
+            #elif defined(_WIN32)
+            #define LLHTTP_EXPORT __declspec(dllexport)
+        }
+    }
+}

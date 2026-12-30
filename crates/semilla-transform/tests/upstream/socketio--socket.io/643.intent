@@ -1,0 +1,99 @@
+step "The manager no longer connects a client whose transport already ended during its construction. An example is a hybi websocket request with a refused origin. Before, a handshaken, unconnected client still went through `onConnect`, and its namespaces fired `connection`." {
+    step "`handleClient` checks `transport.disconnected` directly after it creates the transport. When it is true, the function ends the request connection and returns." {
+        file "lib/manager.js" {
+            in const handleClient {
+                add { if (transport.disconnected) { … } } before { if (handshaken) { … } }
+            }
+        }
+    }
+    step "The two tests for a mismatched websocket origin now check the refusal. Before, they called `done()` directly after the request and asserted nothing." {
+        file "test/transports.websocket.test.js" {
+            step "Each test sets `notConnected` to false when the server fires `connection`." {
+                rewrite { io.set('origins', 'foo.bar.com:*'); } => {
+                    io.set('origins', 'foo.bar.com:*');
+                    var notConnected = true;
+                    io.sockets.on('connection', function() {
+                        notConnected = false;
+                    });
+                }
+            }
+            step "Each test now waits for the first `close` event of the request. It then expects `notConnected` to be true, and it ignores an exception from `io.server.close()`." {
+                rewrite {
+                    $request:expr;
+                    $endClient:expr;
+                    $closeServer:expr;
+                    $finish:expr;
+                } => {
+                    var req = $request;
+                    var closed = false;
+                    req.on('close', function() {
+                        if (closed) return;
+                        closed = true;
+                        notConnected.should.be.true;
+                        $endClient;
+                        try {
+                            $closeServer;
+                        }
+                        catch (e) {}
+                        $finish;
+                    });
+                } where $request == { cl.get(url, {headers: headers}, function (res, data) {}) } and $closeServer == { io.server.close() }
+            }
+            step "The comment above the handshake call loses a typing error. The many other changed lines in the test files, outside the tests that this file names, change only whitespace." {
+                text "actuall websocket" => "actual websocket"
+            }
+        }
+    }
+}
+
+step "An origin URL with no port now counts as port 80 in the check against the `origins` setting. Thus `http://foo.bar.com` matches `foo.bar.com:80` and `*:80`. Before, the port was empty, so only an entry with a `*` port could match. The default ignores the scheme: an `https` origin with no port also gets 80, not 443." {
+    step "The handshake check of the manager uses the default for the `Origin` header, or for `Referer` when `Origin` is absent. An `Origin` of `null` now passes this check when `origins` is `*:80`." {
+        file "lib/manager.js" {
+            in const verifyOrigin { add { parts.port = parts.port || 80; } after { var parts = url.parse(origin); } }
+        }
+    }
+    step "The hybi-07-12 and hybi-16 transports use the same default when they check the websocket request." {
+        file "lib/transports/websocket/hybi-07-12.js" {
+            in const verifyOrigin { add { parts.port = parts.port || 80; } after { var parts = url.parse(origin); } }
+        }
+        file "lib/transports/websocket/hybi-16.js" {
+            in const verifyOrigin { add { parts.port = parts.port || 80; } after { var parts = url.parse(origin); } }
+        }
+    }
+    step "A new manager test expects status 200 for a handshake with the referer `http://foo.bar.com/something` when `origins` is `foo.bar.com:80`." {
+        file "test/manager.test.js" {
+            add { 'test that a referer with implicit port 80 is accepted for foo.bar.com:80 origin': … }
+        }
+    }
+    step "Two new websocket tests send an origin with no port while `origins` is `foo.bar.com:80`." {
+        file "test/transports.websocket.test.js" {
+            step "The hybi-07-12 test checks nothing. Its first line is `done();return;`, so the test passes before it creates a server." {
+                add { 'hybi-07-12 origin filter accepts implicit port 80 for sec-websocket-origin': … } before { 'test that not responding to a heartbeat drops client': … }
+            }
+            step "The hybi-16 test finishes only when the server fires `connection`. Its comment about blocking the websocket call is wrong, because the test expects acceptance." {
+                add { 'hybi-16 origin filter accepts implicit port 80 for sec-websocket-origin': … } before { 'test that not responding to a heartbeat drops client': … }
+            }
+        }
+    }
+}
+
+step "The hybi-16 parser now stops at a frame that has a reserved bit set. It reports `reserved fields must be empty` and returns. Before, it reported the error and then still processed the frame by its opcode." {
+    file "lib/transports/websocket/hybi-16.js" {
+        in const processPacket {
+            wrap { this.error('reserved fields must be empty'); } => {
+                {
+                    …
+                    return;
+                }
+            }
+        }
+    }
+}
+
+step "The same check in the hybi-07-12 parser only gets braces, with no `return`. Its behavior stays the same: after the error, the parser still processes the frame that has a reserved bit set." {
+    file "lib/transports/websocket/hybi-07-12.js" {
+        in const processPacket {
+            wrap { this.error('reserved fields must be empty'); } => { { … } }
+        }
+    }
+}

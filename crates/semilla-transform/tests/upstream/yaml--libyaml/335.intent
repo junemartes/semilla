@@ -1,0 +1,52 @@
+step "Wrappers can now read the nesting limit with the new function yaml_get_max_nest_level(). It returns the process-wide MAX_NESTING_LEVEL. This is 1000, or the last value given to yaml_set_max_nest_level()." {
+    file "src/parser.c" {
+        add { YAML_DECLARE(int) yaml_get_max_nest_level() { … } }
+        add comment "/*\n * Recursion limit controls.\n */" after { static int yaml_parser_append_tag_directive(…); }
+    }
+}
+
+step "The public header adds the empty macro LIBYAML_FEATURE_NEST_DEPTH_CONTROL, so wrappers can compile conditionally. It declares the getter with (), which is not a prototype in C before C23. The documented default of 1000 moves from the setter to the getter. A new group end after the getter closes the parser group too early, before the setter." {
+    file "include/yaml.h" {
+        replace { /**
+                        * Set the maximum depth of nesting.
+                        *
+                        * Default: 1000
+                        *
+                        * Each nesting level increases the stack and the number of previous
+                        * starting events that the parser has to check.
+                        *
+                        * @param[in]       max         The maximum number of allowed nested events
+                        */
+
+                YAML_DECLARE(void)
+                yaml_set_max_nest_level(int max); } => { #define LIBYAML_FEATURE_NEST_DEPTH_CONTROL
+
+                /**
+                        * Get the maximum depth of nesting.
+                        *
+                        * Default: 1000
+                        *
+                        * Each nesting level increases the stack and the number of previous
+                        * starting events that the parser has to check.
+                        *
+                        * @returns The maximum number of allowed nested events.
+                        */
+
+                YAML_DECLARE(int)
+                yaml_get_max_nest_level();
+
+                /** @} */
+
+                /**
+                        * Set the maximum depth of nesting.
+                        *
+                        * Each nesting level increases the stack and the number of previous
+                        * starting events that the parser has to check.
+                        *
+                        * @param[in]       max         The maximum number of allowed nested events
+                        */
+
+                YAML_DECLARE(void)
+                yaml_set_max_nest_level(int max); }
+    }
+}

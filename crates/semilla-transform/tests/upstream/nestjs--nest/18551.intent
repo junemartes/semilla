@@ -1,0 +1,20 @@
+step "`DefaultValuePipe` now gives the copy of an array default the length of the source array. Before, the copy lost trailing empty slots, so `new Array(7)` became `[]`. This also applies to arrays nested in a copied array or plain object." {
+    file "packages/common/pipes/default-value.pipe.ts" {
+        in fn copyDefaultValue {
+            add { if (isArray) { copy.length = value.length; } }
+        }
+    }
+}
+step "New regression tests check three sparse defaults. Each test checks that the copied array is separate from its source and has length 7." {
+    file "packages/common/test/pipes/default-value.pipe.spec.ts" {
+        step "An array with only empty slots gives a copy with no own enumerable keys." {
+            add { it('should preserve the length of an array containing only empty slots', …); }
+        }
+        step "An array with a value only at index 1 keeps that value, and `'1'` is its only key." {
+            add { it('should preserve trailing empty slots when copying an array', …); }
+        }
+        step "An all-empty array in the `slots` property of a plain object gives a copy with no keys." {
+            add { it('should preserve the length of a nested sparse array', …); }
+        }
+    }
+}

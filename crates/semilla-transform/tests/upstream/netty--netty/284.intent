@@ -1,0 +1,174 @@
+step "Limit the payload length of one frame in the decoders for protocol versions 08 and 13. The check applies to each frame alone. The total size of a fragmented message stays unlimited." {
+    step "The decoder compares the length in the frame header with the limit, before it reads the masking key and the payload. A frame above the limit is a protocol violation: the decoder closes a connected channel and throws `CorruptedFrameException`. A length equal to the limit is accepted." {
+        file "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocket08FrameDecoder.java" {
+            add { private long maxFramePayloadLength; }
+            in fn decode {
+                add { if (framePayloadLength > this.maxFramePayloadLength) { … } }
+            }
+        }
+    }
+    step "A new public constructor of `WebSocket08FrameDecoder` takes the limit. The constructor with two parameters now calls it with `Long.MAX_VALUE`, so its callers get no new limit. A frame above `Integer.MAX_VALUE` bytes still fails later with `TooLongFrameException`." {
+        file "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocket08FrameDecoder.java" {
+            text "Constructor" => "Constructor with default values"
+            add { public WebSocket08FrameDecoder(boolean maskedPayload, boolean allowExtensions, long maxFramePayloadLength) { $..body this.maxFramePayloadLength = maxFramePayloadLength; } } { move { super(State.FRAME_START); this.maskedPayload = maskedPayload; this.allowExtensions = allowExtensions; } to $body }
+            add { this(maskedPayload, allowExtensions, Long.MAX_VALUE); }
+        }
+    }
+    step "`WebSocket13FrameDecoder` gets the same new constructor and passes the limit to its superclass, which does the check. Its constructor with two parameters also uses `Long.MAX_VALUE`." {
+        file "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocket13FrameDecoder.java" {
+            text "Constructor" => "Constructor with default values"
+            add { public WebSocket13FrameDecoder(boolean maskedPayload, boolean allowExtensions, long maxFramePayloadLength) { $..body } } { move { super(maskedPayload, allowExtensions); } to $body { add { maxFramePayloadLength } } }
+            add { this(maskedPayload, allowExtensions, Long.MAX_VALUE); }
+        }
+    }
+}
+
+step "Store the sum of the read bytes and the readable bytes of a frame in a `long`. Both operands are still `int`, so Java adds them as `int` first. A sum above `Integer.MAX_VALUE` still overflows." {
+    file "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocket08FrameDecoder.java" {
+        in fn decode {
+            replace { int willHaveReadByteCount = $sum; } => { long willHaveReadByteCount = $sum; }
+        }
+    }
+}
+
+step "`WebSocket00FrameDecoder` accepts its maximum frame size as a `long` through a new public constructor. The field becomes a `long` too. The constructor without parameters keeps the limit of 16384 bytes, and the `int` constructor stays. A binary frame length above `Integer.MAX_VALUE` within the limit now gets a wrong `int` cast." {
+    file "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocket00FrameDecoder.java" {
+        replace { private final int maxFrameSize; } => { private final long maxFrameSize; }
+        copy { public WebSocket00FrameDecoder(int maxFrameSize) { … } } {
+            replace { int maxFrameSize } => { long maxFrameSize }
+        }
+    }
+}
+
+step "The client handshakers accept a maximum frame payload length and give it to the frame decoder that they install at the end of the handshake. Each old constructor stays and passes `Long.MAX_VALUE`." {
+    step "The base class `WebSocketClientHandshaker` stores the limit from a new public constructor. The new public method `getMaxFramePayloadLength()` returns it." {
+        file "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocketClientHandshaker.java" {
+            step "The new constructor takes the limit as its fifth parameter. The code that sets the other fields moves into it without a change." {
+                add { private final long maxFramePayloadLength; }
+                add { public WebSocketClientHandshaker(URI webSocketUrl, WebSocketVersion version, String subprotocol, Map<String, String> customHeaders, long maxFramePayloadLength) { $..body this.maxFramePayloadLength = maxFramePayloadLength; } } { move { this.webSocketUrl = webSocketUrl; … this.customHeaders = customHeaders; } to $body }
+            }
+            step "The constructor with four parameters calls the new one with `Long.MAX_VALUE`." {
+                text "Base constructor" => "Base constructor with default values"
+                add { this(webSocketUrl, version, subprotocol, customHeaders, Long.MAX_VALUE); }
+            }
+            step "The subclasses read the private field through this getter when they create the decoder." {
+                add fn getMaxFramePayloadLength
+            }
+        }
+    }
+    step "A new public constructor of `WebSocketClientHandshaker00` takes the limit after `customHeaders`. It passes the limit to the client base class." {
+        file "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocketClientHandshaker00.java" {
+            text "Constructor specifying the destination web socket location and version to initiate" => "Constructor with default values"
+            add { public WebSocketClientHandshaker00(URI webSocketURL, WebSocketVersion version, String subprotocol, Map<String, String> customHeaders, long maxFramePayloadLength) { $..body } } { move { super(webSocketURL, version, subprotocol, customHeaders); } to $body { add { maxFramePayloadLength } } }
+            add { this(webSocketURL, version, subprotocol, customHeaders, Long.MAX_VALUE); }
+        }
+    }
+    step "A new public constructor of `WebSocketClientHandshaker08` also takes the limit after `customHeaders`." {
+        file "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocketClientHandshaker08.java" {
+            text "Constructor specifying the destination web socket location and version to initiate" => "Constructor with default values"
+            add { public WebSocketClientHandshaker08(URI webSocketURL, WebSocketVersion version, String subprotocol, boolean allowExtensions, Map<String, String> customHeaders, long maxFramePayloadLength) { $..body } } { move { super(webSocketURL, version, subprotocol, customHeaders); this.allowExtensions = allowExtensions; } to $body { add { maxFramePayloadLength } } }
+            add { this(webSocketURL, version, subprotocol, allowExtensions, customHeaders, Long.MAX_VALUE); }        }
+    }
+    step "`WebSocketClientHandshaker13` gets the same constructor as the client class of version 08, with the limit after `customHeaders`." {
+        file "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocketClientHandshaker13.java" {
+            text "Constructor specifying the destination web socket location and version to initiate" => "Constructor with default values"
+            add { public WebSocketClientHandshaker13(URI webSocketURL, WebSocketVersion version, String subprotocol, boolean allowExtensions, Map<String, String> customHeaders, long maxFramePayloadLength) { $..body } } { move { super(webSocketURL, version, subprotocol, customHeaders); this.allowExtensions = allowExtensions; } to $body { add { maxFramePayloadLength } } }
+            add { this(webSocketURL, version, subprotocol, allowExtensions, customHeaders, Long.MAX_VALUE); }
+        }
+    }
+    step "In versions 08 and 13, `finishHandshake` creates the frame decoder with the limit. A server frame above the limit then closes the connection of the client." {
+        file "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocketClientHandshaker08.java", "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocketClientHandshaker13.java" {
+            rewrite { new $decoder(false, allowExtensions) } => { new $decoder(false, allowExtensions, this.getMaxFramePayloadLength()) }
+        }
+    }
+    step "`WebSocketClientHandshakerFactory` gets a `newHandshaker` overload with the limit. It passes the limit to the handshaker of version 13, 08, or 00. The old overload calls the new one with `Long.MAX_VALUE`. An unsupported version still throws `WebSocketHandshakeException`." {
+        file "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocketClientHandshakerFactory.java" {
+            add { public WebSocketClientHandshaker newHandshaker(URI webSocketURL, WebSocketVersion version, String subprotocol, boolean allowExtensions, Map<String, String> customHeaders, long maxFramePayloadLength) throws WebSocketHandshakeException { $..body } } {
+                move { if (version == WebSocketVersion.V13) { … } … throw new WebSocketHandshakeException(…); } to $body {
+                    rewrite { customHeaders } => { customHeaders, maxFramePayloadLength }
+                }
+            }
+            add { return newHandshaker(webSocketURL, version, subprotocol, allowExtensions, customHeaders, Long.MAX_VALUE); }
+        }
+    }
+}
+
+step "The server handshakers accept a maximum frame payload length and give it to the frame decoder that they install during the handshake. Each old constructor signature stays and passes `Long.MAX_VALUE`." {
+    step "The base class `WebSocketServerHandshaker` stores the limit from a new protected constructor. The new public method `getMaxFramePayloadLength()` returns it." {
+        file "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocketServerHandshaker.java" {
+            step "The new constructor takes the limit as its fourth parameter and stores it in a new field. The code that sets the other fields moves into it without a change." {
+                add { private final long maxFramePayloadLength; }
+                add { protected WebSocketServerHandshaker(WebSocketVersion version, String webSocketUrl, String subprotocols, long maxFramePayloadLength) { $..body this.maxFramePayloadLength = maxFramePayloadLength; } } { move { this.version = version; … if (subprotocols != null) { … } else { … } } to $body }
+            }
+            step "The constructor with three parameters stays for subclasses. It now calls the new one with `Long.MAX_VALUE`." {
+                text "Constructor specifying the destination web socket location\n     *\n" => "Constructor using default values\n     * \n"
+                add { this(version, webSocketUrl, subprotocols, Long.MAX_VALUE); }
+            }
+            step "Three method comments get only a space at the end of their empty line. Their words do not change." {
+                doc fn handshake
+                doc fn close
+                doc fn selectSubprotocol
+            }
+            step "The getter lets the subclasses read the private field." {
+                add fn getMaxFramePayloadLength
+            }
+        }
+    }
+    step "A new public constructor of `WebSocketServerHandshaker00` takes the limit after `subprotocols`. It passes the limit to the server base class." {
+        file "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocketServerHandshaker00.java" {
+            text "Constructor specifying the destination web socket location" => "Constructor with default values"
+            add { public WebSocketServerHandshaker00(String webSocketURL, String subprotocols, long maxFramePayloadLength) { $..body } } { move { super(WebSocketVersion.V00, webSocketURL, subprotocols); } to $body { add { maxFramePayloadLength } } }
+            add { this(webSocketURL, subprotocols, Long.MAX_VALUE); }
+        }
+    }
+    step "A new public constructor of `WebSocketServerHandshaker08` takes the limit after `allowExtensions`." {
+        file "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocketServerHandshaker08.java" {
+            text "Constructor specifying the destination web socket location" => "Constructor using defaults"
+            add { public WebSocketServerHandshaker08(String webSocketURL, String subprotocols, boolean allowExtensions, long maxFramePayloadLength) { $..body } } { move { super(WebSocketVersion.V08, webSocketURL, subprotocols); this.allowExtensions = allowExtensions; } to $body { add { maxFramePayloadLength } } }
+            add { this(webSocketURL, subprotocols, allowExtensions, Long.MAX_VALUE); }        }
+    }
+    step "On the server, version 13 follows version 08: a new public constructor of `WebSocketServerHandshaker13` takes the limit after `allowExtensions`." {
+        file "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocketServerHandshaker13.java" {
+            text "Constructor specifying the destination web socket location" => "Constructor using defaults"
+            add { public WebSocketServerHandshaker13(String webSocketURL, String subprotocols, boolean allowExtensions, long maxFramePayloadLength) { $..body } } { move { super(WebSocketVersion.V13, webSocketURL, subprotocols); this.allowExtensions = allowExtensions; } to $body { add { maxFramePayloadLength } } }
+            add { this(webSocketURL, subprotocols, allowExtensions, Long.MAX_VALUE); }
+        }
+    }
+    step "In the server classes of versions 08 and 13, `handshake` installs a frame decoder that enforces the limit on frames from the client." {
+        file "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocketServerHandshaker08.java", "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocketServerHandshaker13.java" {
+            rewrite { new $decoder(true, allowExtensions) } => { new $decoder(true, allowExtensions, this.getMaxFramePayloadLength()) }
+        }
+    }
+    step "`WebSocketServerHandshakerFactory` takes the limit in a new public constructor. The old constructor uses `Long.MAX_VALUE`." {
+        file "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocketServerHandshakerFactory.java" {
+            step "The factory stores the limit in a new field." {
+                add { private final long maxFramePayloadLength; }
+                add { public WebSocketServerHandshakerFactory(String webSocketURL, String subprotocols, boolean allowExtensions, long maxFramePayloadLength) { $..body this.maxFramePayloadLength = maxFramePayloadLength; } } { move { this.webSocketURL = webSocketURL; this.subprotocols = subprotocols; this.allowExtensions = allowExtensions; } to $body }
+                add { this(webSocketURL, subprotocols, allowExtensions, Long.MAX_VALUE); }
+            }
+            step "`newHandshaker` passes the limit to the handshaker of version 13, 08, or 00. It still returns `null` for an unknown version header." {
+                in fn newHandshaker {
+                    rewrite { new $handshaker($..args) } => { new $handshaker($..args, maxFramePayloadLength) }
+                }
+            }
+        }
+    }
+}
+
+step "The version 00 handshakers, client and server, now create `WebSocket00FrameDecoder` with their own limit. Before, they always used the decoder default of 16384 bytes. A caller that sets no limit now gets `Long.MAX_VALUE`, so the default protection of version 00 is gone. A text frame without its end byte `0xFF` can then fill the buffer without a `TooLongFrameException`." {
+    file "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocketClientHandshaker00.java", "codec-http/src/main/java/io/netty/handler/codec/http/websocketx/WebSocketServerHandshaker00.java" {
+        rewrite { new WebSocket00FrameDecoder() } => { new WebSocket00FrameDecoder(this.getMaxFramePayloadLength()) }
+    }
+}
+
+step "The three server handshaker tests call the new constructors with `Long.MAX_VALUE`. Their assertions do not change. No test sends a frame above a limit." {
+    file "codec-http/src/test/java/io/netty/handler/codec/http/websocketx/WebSocketServerHandshaker00Test.java", "codec-http/src/test/java/io/netty/handler/codec/http/websocketx/WebSocketServerHandshaker08Test.java", "codec-http/src/test/java/io/netty/handler/codec/http/websocketx/WebSocketServerHandshaker13Test.java" {
+        rewrite { new $handshaker("ws://example.com/chat", $..args) } => { new $handshaker("ws://example.com/chat", $..args, Long.MAX_VALUE) }
+    }
+}
+
+step "The example `WebSocketClient` sends 1000 text messages instead of 10. The comment above the loop still says 10 messages." {
+    file "example/src/main/java/io/netty/example/http/websocketx/client/WebSocketClient.java" {
+        replace { i < 10 } => { i < 1000 }
+    }
+}

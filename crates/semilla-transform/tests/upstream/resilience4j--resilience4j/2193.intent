@@ -1,0 +1,33 @@
+step "The last interval setter on `RetryConfig.Builder` now wins. Before, calls to both `intervalFunction` and `intervalBiFunction` made `build()` throw `IllegalStateException`. The check in `build()` stays, but the setters no longer leave both fields set." {
+    step "`intervalFunction(f)` now sets `intervalBiFunction` to null. `build()` then derives the bi-function from `f`. A null `f` also discards an earlier bi-function, so the default interval applies." {
+        file "resilience4j-retry/src/main/java/io/github/resilience4j/retry/RetryConfig.java" {
+            in fn intervalFunction {
+                add { this.intervalBiFunction = null; } after { this.intervalFunction = f; }
+            }
+        }
+    }
+    step "`intervalBiFunction(f)` now sets `intervalFunction` to null. The built config then returns null from `getIntervalFunction()` for a non-null `f`. A null `f` also discards an earlier function, so the default interval applies." {
+        file "resilience4j-retry/src/main/java/io/github/resilience4j/retry/RetryConfig.java" {
+            in fn intervalBiFunction in class Builder {
+                add { this.intervalFunction = null; } after { this.intervalBiFunction = f; }
+            }
+        }
+    }
+    step "The test that expected `IllegalStateException` for both setters is removed." {
+        remove fn intervalFunctionUsedWithIntervalBiFunctionShouldFail
+    }
+    step "The new test calls `intervalBiFunction` and then `intervalFunction`. It checks that `getIntervalFunction()` returns the given function. It checks that `getIntervalBiFunction()` is not the earlier bi-function." {
+        add fn intervalFunctionClearIntervalBiFunction unlike { ( attempt , either ) - }: "a new test with its own local lambda, not a move from the removed test"
+    }
+    step "The new test calls the setters in the reverse order. It checks that `getIntervalFunction()` is null and `getIntervalBiFunction()` returns the given bi-function." {
+        add fn intervalBiFunctionClearIntervalFunction unlike { ( attempt , either ) - }: "a new test with its own local lambda, not a move from the removed test"
+    }
+}
+
+step "`waitDuration` now calls the `intervalBiFunction` setter instead of assigning the field, so it also clears `intervalFunction`. Before, `build()` threw `IllegalStateException` after `intervalFunction(f)` and then `waitDuration(d)`. This also occurred with `from(config)` when `config` had an `intervalFunction`, as a default config does." {
+    file "resilience4j-retry/src/main/java/io/github/resilience4j/retry/RetryConfig.java" {
+        in fn waitDuration {
+            replace { this.intervalBiFunction = $f; } => { this.intervalBiFunction($f); }
+        }
+    }
+}

@@ -1,0 +1,5 @@
+step "A build with `MBEDTLS_SHA512_PROCESS_ALT` defined no longer compiles the SHA-512 round constant table `K`. Before, it compiled the table, although only the built-in `mbedtls_sha512_process()` reads it. The table is `static`, so a replacement process function in another file cannot use it. The table values do not change." {
+    file "library/sha512.c" {
+        move { static const uint64_t K[80] = …; } to before { void mbedtls_sha512_process( … ) { … } }
+    }
+}

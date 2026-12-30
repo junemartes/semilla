@@ -1,0 +1,46 @@
+step "A declaration now gets the nearest preceding Javadoc comment. Before, the first pending Javadoc comment blocked each later one until a declaration took it." {
+    file "pmd/src/main/java/net/sourceforge/pmd/lang/java/rule/comments/AbstractCommentRule.java" {
+        in fn assignCommentsToDeclarations {
+            step "The loop now tests the node type first. Each Javadoc comment replaces the pending one. Declarations without a pending comment use the declaration branch, which still records only non-type declarations as the last node." {
+                replace {
+                    if (lastComment == null) {
+                        if (value instanceof FormalComment) {
+                            $set:stmt
+                        } else {
+                            // else this is declaration without comment
+                            if (value instanceof AbstractJavaAccessNode) {
+                                if (!(value instanceof AbstractJavaAccessTypeNode)) {
+                                    lastNode = (AbstractJavaAccessNode) value;
+                                }
+                            }
+                        }
+                    } else if (value instanceof AbstractJavaAccessNode) { $..body }
+                } => {
+                    if (value instanceof AbstractJavaAccessNode) { $..body }
+                    else if (value instanceof FormalComment) {
+                        $set
+                    }
+                }
+            }
+            step "The declaration branch now runs also with no pending comment, so it checks for null before it assigns one." {
+                wrap { isCommentNotWithin(lastComment, lastNode) } => { lastComment != null && … }
+            }
+        }
+    }
+}
+
+step "Enum declarations can now receive Javadoc comments. Before, an enum's comment stayed pending and could go to a later declaration, such as a method inside the enum. That later declaration no longer receives the enum's comment." {
+    file "pmd/src/main/java/net/sourceforge/pmd/lang/java/rule/comments/AbstractCommentRule.java" {
+        add { import net.sourceforge.pmd.lang.java.ast.ASTEnumDeclaration; }
+        in fn orderedCommentsAndDeclarations {
+            add { List<ASTEnumDeclaration> enumDecl = cUnit.findDescendantsOfType(ASTEnumDeclaration.class); }
+            add { addDeclarations(itemsByLineNumber, enumDecl); }
+        }
+    }
+}
+
+step "Remove the placeholder Javadoc of orderedCommentsAndDeclarations, which held only empty or placeholder tags." {
+    file "pmd/src/main/java/net/sourceforge/pmd/lang/java/rule/comments/AbstractCommentRule.java" {
+        doc fn orderedCommentsAndDeclarations
+    }
+}

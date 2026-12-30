@@ -1,0 +1,403 @@
+step "Both random generators now use getrandom() on FreeBSD 12 and later, and on dietlibc. A new macro, HAVE_LINUX_COMPATIBLE_GETRANDOM, marks each platform that has it." {
+    step "In salsa20, dietlibc and FreeBSD with __FreeBSD_version of 1200000 or more include sys/random.h and set the macro. Other Linux builds set it when SYS_getrandom and __NR_getrandom exist, and define getrandom() as that syscall. FreeBSD did not use getrandom() before." {
+        file "src/libsodium/randombytes/salsa20/randombytes_salsa20_random.c" {
+            replace {
+                #ifdef __linux__
+                # ifdef __dietlibc__
+                #  define _LINUX_SOURCE
+                # else
+                #  include <sys/syscall.h>
+                # endif
+                # include <poll.h>
+                #endif
+            } => {
+                #ifdef __linux__
+                # ifdef __dietlibc__
+                #  define _LINUX_SOURCE
+                #  include <sys/random.h>
+                #  define HAVE_LINUX_COMPATIBLE_GETRANDOM
+                # else /* __dietlibc__ */
+                #  include <sys/syscall.h>
+                #  if defined(SYS_getrandom) && defined(__NR_getrandom)
+                #   define getrandom(B, S, F) syscall(SYS_getrandom, (B), (int) (S), (F))
+                #   define HAVE_LINUX_COMPATIBLE_GETRANDOM
+                #  endif
+                # endif /* __dietlibc__ */
+                #elif defined(__FreeBSD__)
+                # include <sys/param.h>
+                # if defined(__FreeBSD_version) && __FreeBSD_version >= 1200000
+                #  include <sys/random.h>
+                #  define HAVE_LINUX_COMPATIBLE_GETRANDOM
+                # endif
+                #endif
+                #if !defined(NO_BLOCKING_RANDOM_POLL) && defined(__linux__)
+                # define BLOCK_ON_DEV_RANDOM
+                #endif
+                #ifdef BLOCK_ON_DEV_RANDOM
+                # include <poll.h>
+                #endif
+            }
+        }
+    }
+    step "sysrandom gets the same platform detection. Its closing comment reads __dietlibc, without the final underscores." {
+        file "src/libsodium/randombytes/sysrandom/randombytes_sysrandom.c" {
+            replace {
+                #ifdef __linux__
+                # ifdef __dietlibc__
+                #  define _LINUX_SOURCE
+                # else
+                #  include <sys/syscall.h>
+                # endif
+                # include <poll.h>
+                #endif
+            } => {
+                #ifdef __linux__
+                # ifdef __dietlibc__
+                #  define _LINUX_SOURCE
+                #  include <sys/random.h>
+                #  define HAVE_LINUX_COMPATIBLE_GETRANDOM
+                # else /* __dietlibc__ */
+                #  include <sys/syscall.h>
+                #  if defined(SYS_getrandom) && defined(__NR_getrandom)
+                #   define getrandom(B, S, F) syscall(SYS_getrandom, (B), (int) (S), (F))
+                #   define HAVE_LINUX_COMPATIBLE_GETRANDOM
+                #  endif
+                # endif /* __dietlibc */
+                #elif defined(__FreeBSD__)
+                # include <sys/param.h>
+                # if defined(__FreeBSD_version) && __FreeBSD_version >= 1200000
+                #  include <sys/random.h>
+                #  define HAVE_LINUX_COMPATIBLE_GETRANDOM
+                # endif
+                #endif
+                #if !defined(NO_BLOCKING_RANDOM_POLL) && defined(__linux__)
+                # define BLOCK_ON_DEV_RANDOM
+                #endif
+                #ifdef BLOCK_ON_DEV_RANDOM
+                # include <poll.h>
+                #endif
+            }
+        }
+    }
+}
+step "The getrandom() code now depends on HAVE_LINUX_COMPATIBLE_GETRANDOM. Before, the call sites needed SYS_getrandom and __NR_getrandom. The dietlibc branch did not include sys/syscall.h, so dietlibc builds likely skipped these call sites before." {
+    step "The salsa20 helper functions compile under the new macro." {
+        file "src/libsodium/randombytes/salsa20/randombytes_salsa20_random.c" {
+            replace {
+# if defined(__dietlibc__) || (defined(SYS_getrandom) && defined(__NR_getrandom))
+static int
+_randombytes_linux_getrandom(void * const buf, const size_t size) { $..one return (readnb == (int) size) - 1; }
+
+static int
+randombytes_linux_getrandom(void * const buf_, size_t size) { $..two return 0; }
+# endif
+            } => {
+# ifdef HAVE_LINUX_COMPATIBLE_GETRANDOM
+static int
+_randombytes_linux_getrandom(void * const buf, const size_t size) { $..one return (readnb == (int) size) - 1; }
+
+static int
+randombytes_linux_getrandom(void * const buf_, size_t size) { $..two return 0; }
+# endif
+            } unlike { return ( readnb = = ( … ) ) }: "the salsa20 copy stays in its file; only its guard changes"
+        }
+    }
+    step "salsa20 init now probes getrandom() with 16 bytes on FreeBSD 12 and dietlibc. If the probe fails, it opens a random device as before." {
+        file "src/libsodium/randombytes/salsa20/randombytes_salsa20_random.c" {
+            in fn randombytes_salsa20_random_init {
+                replace {
+#  if defined(SYS_getrandom) && defined(__NR_getrandom)
+    { $..body global.getrandom_available = 0; }
+#  endif
+                } => {
+#  ifdef HAVE_LINUX_COMPATIBLE_GETRANDOM
+    { $..body global.getrandom_available = 0; }
+#  endif
+                }
+            }
+            comment "/* SYS_getrandom */" => "/* HAVE_LINUX_COMPATIBLE_GETRANDOM */"
+        }
+    }
+    step "salsa20 stir takes the new key from getrandom() when the probe succeeded." {
+        file "src/libsodium/randombytes/salsa20/randombytes_salsa20_random.c" {
+            in fn randombytes_salsa20_random_stir {
+                replace { defined(SYS_getrandom) && defined(__NR_getrandom) } => { defined(HAVE_LINUX_COMPATIBLE_GETRANDOM) }
+            }
+        }
+    }
+    step "salsa20 close returns 0 when getrandom() is available, also with no open descriptor. So on FreeBSD 12, a second close now returns 0 instead of -1." {
+        file "src/libsodium/randombytes/salsa20/randombytes_salsa20_random.c" {
+            in fn randombytes_salsa20_random_close {
+                replace {
+# if defined(SYS_getrandom) && defined(__NR_getrandom)
+    if (global.getrandom_available != 0) {
+        ret = 0;
+    }
+# endif
+                } => {
+# ifdef HAVE_LINUX_COMPATIBLE_GETRANDOM
+    if (global.getrandom_available != 0) {
+        ret = 0;
+    }
+# endif
+                }
+            }
+        }
+    }
+    step "The sysrandom helper functions compile under the new macro. A comment now names the macro at their #endif." {
+        file "src/libsodium/randombytes/sysrandom/randombytes_sysrandom.c" {
+            replace {
+# if defined(__dietlibc__) || (defined(SYS_getrandom) && defined(__NR_getrandom))
+static int
+_randombytes_linux_getrandom(void * const buf, const size_t size) { $..one return (readnb == (int) size) - 1; }
+
+static int
+randombytes_linux_getrandom(void * const buf_, size_t size) { $..two return 0; }
+# endif
+            } => {
+#  ifdef HAVE_LINUX_COMPATIBLE_GETRANDOM
+static int
+_randombytes_linux_getrandom(void * const buf, const size_t size) { $..one return (readnb == (int) size) - 1; }
+
+static int
+randombytes_linux_getrandom(void * const buf_, size_t size) { $..two return 0; }
+#  endif
+            } unlike { return ( readnb = = ( … ) ) }: "the sysrandom copy stays in its file; only its guard changes"
+            add comment "/* HAVE_LINUX_COMPATIBLE_GETRANDOM */" before { static void randombytes_sysrandom_init(void) { const int errno_save = errno; … } }
+        }
+    }
+    step "sysrandom init now probes getrandom() on FreeBSD 12 and dietlibc. If the probe fails, it opens a random device as before." {
+        file "src/libsodium/randombytes/sysrandom/randombytes_sysrandom.c" {
+            in fn randombytes_sysrandom_init {
+                replace {
+# if defined(SYS_getrandom) && defined(__NR_getrandom)
+    { $..body stream.getrandom_available = 0; }
+# endif
+                } => {
+#  ifdef HAVE_LINUX_COMPATIBLE_GETRANDOM
+    { $..body stream.getrandom_available = 0; }
+#  endif
+                }
+            }
+        }
+    }
+    step "sysrandom buf fills each request with getrandom() when the probe succeeded." {
+        file "src/libsodium/randombytes/sysrandom/randombytes_sysrandom.c" {
+            in fn randombytes_sysrandom_buf {
+                replace {
+# if defined(SYS_getrandom) && defined(__NR_getrandom)
+    if (stream.getrandom_available != 0) { $..body return; }
+# endif
+                } => {
+#  ifdef HAVE_LINUX_COMPATIBLE_GETRANDOM
+    if (stream.getrandom_available != 0) { $..body return; }
+#  endif
+                }
+            }
+        }
+    }
+    step "sysrandom close returns 0 when getrandom() is available, also with no open descriptor. So on FreeBSD 12, a second close now returns 0 instead of -1." {
+        file "src/libsodium/randombytes/sysrandom/randombytes_sysrandom.c" {
+            in fn randombytes_sysrandom_close {
+                replace {
+# if defined(SYS_getrandom) && defined(__NR_getrandom)
+    if (stream.getrandom_available != 0) {
+        ret = 0;
+    }
+# endif
+                } => {
+#  ifdef HAVE_LINUX_COMPATIBLE_GETRANDOM
+    if (stream.getrandom_available != 0) {
+        ret = 0;
+    }
+#  endif
+                }
+            }
+        }
+    }
+}
+step "The low-level helper in each file now calls getrandom() on every platform that compiles it. On Linux without dietlibc, the new macro expands this call to the same syscall as before." {
+    file "src/libsodium/randombytes/salsa20/randombytes_salsa20_random.c", "src/libsodium/randombytes/sysrandom/randombytes_sysrandom.c" {
+        rewrite {
+#  ifdef __dietlibc__
+        readnb = getrandom(buf, size, 0);
+#  else
+        readnb = syscall(SYS_getrandom, buf, (int) size, 0);
+#  endif
+        } => { readnb = getrandom(buf, size, 0); }
+    }
+}
+step "The /dev/random poll now depends on BLOCK_ON_DEV_RANDOM, which no longer checks USE_BLOCKING_RANDOM. So a Linux build with USE_BLOCKING_RANDOM now polls in the device fallback. A failed poll there gives EIO. NO_BLOCKING_RANDOM_POLL still disables the poll." {
+    step "Each device open function calls the poll under the new macro." {
+        file "src/libsodium/randombytes/salsa20/randombytes_salsa20_random.c", "src/libsodium/randombytes/sysrandom/randombytes_sysrandom.c" {
+            rewrite {
+# if defined(__linux__) && !defined(USE_BLOCKING_RANDOM) && !defined(NO_BLOCKING_RANDOM_POLL)
+    if (randombytes_block_on_dev_random() != 0) {
+        return -1;
+    }
+# endif
+            } => {
+#  ifdef BLOCK_ON_DEV_RANDOM
+    if (randombytes_block_on_dev_random() != 0) {
+        return -1;
+    }
+#  endif
+            }
+        }
+    }
+    step "salsa20 compiles the poll function under the same macro." {
+        file "src/libsodium/randombytes/salsa20/randombytes_salsa20_random.c" {
+            replace {
+# if defined(__linux__) && !defined(USE_BLOCKING_RANDOM) && !defined(NO_BLOCKING_RANDOM_POLL)
+static int
+randombytes_block_on_dev_random(void) { … }
+# endif
+            } => {
+# ifdef BLOCK_ON_DEV_RANDOM
+static int
+randombytes_block_on_dev_random(void) { … }
+# endif
+            } unlike { pret < 0 & & ( … ) }: "the salsa20 poll function stays in its file; only its guard changes"
+        }
+    }
+}
+step "sysrandom merges two adjacent #ifndef _WIN32 blocks into one. The poll function in it compiles under BLOCK_ON_DEV_RANDOM, and comments name the closed conditions. The merge alone does not change which code a build compiles." {
+    file "src/libsodium/randombytes/sysrandom/randombytes_sysrandom.c" {
+        replace {
+#ifndef _WIN32
+static ssize_t
+safe_read(const int fd, void * const buf_, size_t size) { … }
+#endif
+
+#ifndef _WIN32
+# if defined(__linux__) && !defined(USE_BLOCKING_RANDOM) && !defined(NO_BLOCKING_RANDOM_POLL)
+static int
+randombytes_block_on_dev_random(void) { … }
+# endif
+$..rest
+#else /* _WIN32 */
+static void
+randombytes_sysrandom_init(void) { }
+#endif
+        } => {
+# ifndef _WIN32
+static ssize_t
+safe_read(const int fd, void * const buf_, size_t size) { … }
+
+#  ifdef BLOCK_ON_DEV_RANDOM
+static int
+randombytes_block_on_dev_random(void) { … }
+#  endif /* BLOCK_ON_DEV_RANDOM */
+$..rest
+# else /* _WIN32 */
+static void
+randombytes_sysrandom_init(void) { }
+# endif
+        } unlike { pret < 0 & & ( … ) }: "the sysrandom poll function stays in its file; only its guard changes"
+        add comment "/* BLOCK_ON_DEV_RANDOM */" before { static int randombytes_sysrandom_random_dev_open(void) { … } }
+        add comment "/* _WIN32 */" before { static void randombytes_sysrandom_stir(void) { if (…) { … } } }
+    }
+}
+step "sysrandom indents its nested preprocessor directives one level deeper and adds _WIN32 comments. The compiled code stays the same." {
+    step "The device open function gets deeper indentation on its directives." {
+        file "src/libsodium/randombytes/sysrandom/randombytes_sysrandom.c" {
+            in fn randombytes_sysrandom_random_dev_open {
+                replace {
+# ifndef USE_BLOCKING_RANDOM
+        "/dev/urandom",
+# endif
+                } => {
+#  ifndef USE_BLOCKING_RANDOM
+        "/dev/urandom",
+#  endif
+                }
+                replace {
+            if (fstat(fd, &st) == 0 &&
+# ifdef __COMPCERT__
+                1
+# elif defined(S_ISNAM)
+                (S_ISNAM(st.st_mode) || S_ISCHR(st.st_mode))
+# else
+                S_ISCHR(st.st_mode)
+# endif
+               ) {
+# if defined(F_SETFD) && defined(FD_CLOEXEC)
+                (void) fcntl(fd, F_SETFD, fcntl(fd, F_GETFD) | FD_CLOEXEC);
+# endif
+                return fd;
+            }
+                } => {
+            if (fstat(fd, &st) == 0 &&
+#  ifdef __COMPCERT__
+                1
+#  elif defined(S_ISNAM)
+                (S_ISNAM(st.st_mode) || S_ISCHR(st.st_mode))
+#  else
+                S_ISCHR(st.st_mode)
+#  endif
+               ) {
+#  if defined(F_SETFD) && defined(FD_CLOEXEC)
+                (void) fcntl(fd, F_SETFD, fcntl(fd, F_GETFD) | FD_CLOEXEC);
+#  endif
+                return fd;
+            }
+                }
+            }
+        }
+    }
+    step "The close function indents its _WIN32 directives and comments them." {
+        file "src/libsodium/randombytes/sysrandom/randombytes_sysrandom.c" {
+            in fn randombytes_sysrandom_close {
+                replace {
+#ifndef _WIN32
+    $..a
+#else /* _WIN32 */
+    if (stream.initialized != 0) { $..b }
+#endif
+                } => {
+# ifndef _WIN32
+    $..a
+# else /* _WIN32 */
+    if (stream.initialized != 0) { $..b }
+# endif /* _WIN32 */
+                }
+            }
+        }
+    }
+    step "The buf function indents its size check and _WIN32 directives, and comments the latter." {
+        file "src/libsodium/randombytes/sysrandom/randombytes_sysrandom.c" {
+            in fn randombytes_sysrandom_buf {
+                replace {
+#if defined(ULONG_LONG_MAX) && defined(SIZE_MAX)
+# if SIZE_MAX > ULONG_LONG_MAX
+    /* coverity[result_independent_of_operands] */
+    assert(size <= ULONG_LONG_MAX);
+# endif
+#endif
+                } => {
+# if defined(ULONG_LONG_MAX) && defined(SIZE_MAX)
+#  if SIZE_MAX > ULONG_LONG_MAX
+    /* coverity[result_independent_of_operands] */
+    assert(size <= ULONG_LONG_MAX);
+#  endif
+# endif
+                }
+                replace {
+#ifndef _WIN32
+    $..a
+#else
+    COMPILER_ASSERT(randombytes_BYTES_MAX <= 0xffffffffUL);
+    $..b
+#endif
+                } => {
+# ifndef _WIN32
+    $..a
+# else /* _WIN32 */
+    COMPILER_ASSERT(randombytes_BYTES_MAX <= 0xffffffffUL);
+    $..b
+# endif /* _WIN32 */
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,49 @@
+step "In watch mode with more than one haste map, a file change between runs now starts the run 50 ms after the first report. Before, the first report started a run at once, so a second project's report of the same save started another run. The delay also applies when only one project has the changed file. A report that arrives after the delayed run has started still causes another run." {
+    file "packages/jest-core/src/watch.ts" {
+        step "`OTHER_PROJECTS_DELAY` is 50 ms. Each haste map reports its changes on its own 30 ms interval." {
+            add const OTHER_PROJECTS_DELAY
+        }
+        step "`pendingRun` holds the timer of a delayed run." {
+            add { let pendingRun: NodeJS.Timeout | undefined; }
+        }
+        step "A report during a run only marks the change and returns. With one haste map the run starts at once, as before. With more, the first report sets the timer and later reports do not restart it, also when their files differ." {
+            replace {
+                if (isRunning) {
+                    hasChangesDuringRun = true;
+                } else {
+                    rerunsForChangesDuringRun = 0;
+                }
+                startRun(globalConfig);
+            } => {
+                if (isRunning) {
+                    hasChangesDuringRun = true;
+                    return;
+                }
+
+                rerunsForChangesDuringRun = 0;
+                if (hasteMapInstances.length === 1) {
+                    startRun(globalConfig);
+                } else {
+                    pendingRun ??= setTimeout(
+                        () => startRun(globalConfig),
+                        OTHER_PROJECTS_DELAY,
+                    );
+                }
+            }
+        }
+        step "A run that starts for any reason, such as a key press, cancels the delayed run. The `p` key in the 50 ms window does not cancel it, so the timer can start a run while its prompt is active." {
+            in let startRun {
+                add { clearTimeout(pendingRun); pendingRun = undefined; }            }
+        }
+    }
+}
+
+step "A new test passes the same fake haste map and context twice, to act as two projects. After the first run ends, it sends one change to both listeners, 30 ms apart under fake timers. It expects exactly one new call of `runJest`." {
+    file "packages/jest-core/src/__tests__/watch.test.js" {
+        add { it('runs the tests once when several projects report the same change', …); }
+    }
+}
+
+step "A changeset announces a patch release of `@jest/core` for this watch mode fix." {
+    add file ".changeset/run-once-for-overlapping-projects.md"
+}

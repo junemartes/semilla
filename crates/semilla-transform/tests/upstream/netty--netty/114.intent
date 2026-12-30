@@ -1,0 +1,11 @@
+step "`replace` now stores the new context in `name2ctx` also when the new name equals the old name. This applies to a handler that is not at the head or the tail. Before, `name2ctx` kept the old context, so `get(name)` returned the replaced handler. A different new name still removes the old name first." {
+    file "src/main/java/org/jboss/netty/channel/DefaultChannelPipeline.java" {
+        in fn replace {
+            move { name2ctx.put(newName, newCtx); } to after { if (!sameName) { name2ctx.remove(…); … } }
+        }
+    }
+}
+
+step "The new test class `TestDefaultChannelPipeline` adds one handler instance under `handler1`, `handler2`, and `handler3`. It checks that each name returns that instance. It then replaces each one under the same name and checks that `get` returns the new handler. Only the `handler2` replacement, in the middle of the pipeline, reaches the fixed line." {
+    add file "src/test/java/org/jboss/netty/channel/TestDefaultChannelPipeline.java"
+}

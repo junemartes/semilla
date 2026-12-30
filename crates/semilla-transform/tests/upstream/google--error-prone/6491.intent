@@ -1,0 +1,41 @@
+step "SuppressWarningsDeprecated now reports `@SuppressWarnings` values that are compile-time constants equal to \"deprecated\". Before, only a string literal matched, so a constant such as `DEPRECATED` got no error. The check has ERROR severity, so code with such a value now gets a compile error." {
+    file "core/src/main/java/com/google/errorprone/bugpatterns/SuppressWarningsDeprecated.java" {
+        step "The class matcher now tests only that the annotation is `@SuppressWarnings`. It no longer tests the value. Its new name is `IS_SUPPRESS_WARNINGS`." {
+            rename matcher => IS_SUPPRESS_WARNINGS
+            replace { allOf(isType($a), hasArgumentWithValue("value", stringLiteral("deprecated"))) } => { isType($a) }
+            remove { import static com.google.errorprone.matchers.Matchers.allOf; }
+            remove { import static com.google.errorprone.matchers.Matchers.hasArgumentWithValue; }
+            remove { import static com.google.errorprone.matchers.Matchers.stringLiteral; }
+        }
+        step "`matchAnnotation` now tests the evaluated strings of `value`, which `getStrings` reads from the annotation mirror. It returns `NO_MATCH` when no string equals \"deprecated\"." {
+            replace { AnnotationMirror mirror = ASTHelpers.getAnnotationMirror(annotationTree); } => { ImmutableList<String> strings = getStrings(getAnnotationMirror(annotationTree), "value"); }
+            add { if (!strings.contains("deprecated")) { … } } before { List<String> values = …; }
+            add { import static com.google.errorprone.util.ASTHelpers.getAnnotationMirror; }
+            remove { import com.google.errorprone.util.ASTHelpers; }
+            remove { import javax.lang.model.element.AnnotationMirror; }
+        }
+        step "The suggested fix builds its values from the same strings as the match. It still changes \"deprecated\" to \"deprecation\" and writes each value as a constant expression. Thus other constants in the same annotation also become literal text." {
+            replace { getStrings(mirror, "value") } => { strings }
+            replace { List<String> } => { ImmutableList<String> }
+            replace { toList() } => { toImmutableList() }
+            add { import static com.google.common.collect.ImmutableList.toImmutableList; }
+            add { import com.google.common.collect.ImmutableList; }
+            remove { import static java.util.stream.Collectors.toList; }
+            remove { import java.util.List; }
+        }
+    }
+}
+step "New refactoring tests cover constant values, both those that must change and those that must not." {
+    file "core/src/test/java/com/google/errorprone/bugpatterns/SuppressWarningsDeprecatedTest.java" {
+        step "The test class gets a `BugCheckerRefactoringTestHelper` for this check, to compare the fixed source." {
+            add { import com.google.errorprone.BugCheckerRefactoringTestHelper; }
+            add { private final BugCheckerRefactoringTestHelper refactoringHelper = …; }
+        }
+        step "`constantValue` expects a fix for a constant, a constant in an array, a concatenation, and both explicit `value =` forms. The fix writes \"deprecation\" as a literal and drops the braces of a one-element array." {
+            add fn constantValue
+        }
+        step "`constantValueNegative` expects no change for constants and a concatenation whose values are \"deprecation\" or \"unchecked\"." {
+            add fn constantValueNegative
+        }
+    }
+}

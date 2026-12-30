@@ -1,0 +1,13 @@
+step "For a `socks5:` or `socks:` proxy, `ProxyAgent` now takes the passed `username` and `password` only from its options. Before, a missing option fell back to the still percent-encoded value from the URI. Now, unless `opts` is a `URL` object, `Socks5ProxyAgent` decodes that value from the URI. Then encoded characters such as `%40` authenticate correctly." {
+    file "lib/dispatcher/proxy-agent.js" {
+        replace { opts.username || username } => { opts.username }
+        replace { opts.password || password } => { opts.password }
+        add comment "// Socks5ProxyAgent decodes the credentials embedded in the URI;\n// the URL getters return them still percent-encoded." before { username: opts.username || username }
+    }
+}
+
+step "A new test gives `ProxyAgent` a `socks5:` URI whose username and password contain percent-encoded `@`, `:` and `/`. The test SOCKS5 server requires authentication with the decoded values. The test expects status 200 for a request through the proxy." {
+    file "test/socks5-proxy-agent.js" {
+        add { test('ProxyAgent - decodes percent-encoded SOCKS5 credentials in the URI', …) }
+    }
+}

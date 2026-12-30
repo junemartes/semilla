@@ -1,0 +1,610 @@
+step "The bundled fmt library goes from 11.1.4 to 11.2.0. `FMT_VERSION` is now 110200." {
+    file "include/spdlog/fmt/bundled/base.h" {
+        replace { #define FMT_VERSION 110104 } => { #define FMT_VERSION 110200 }
+    }
+    file "include/spdlog/fmt/bundled/fmt.license.rst" changed {
+        insert " and {fmt} contributors" after "Victor Zverovich"
+    }
+}
+
+step "`spdlog/fmt/fmt.h` includes `base.h` in place of `core.h`, for the bundled and for the external library. The bundled `core.h` only includes `format.h`, which `fmt.h` still includes itself. With `SPDLOG_FMT_EXTERNAL`, the build now fails when the external fmt has no `fmt/base.h`." {
+    file "include/spdlog/fmt/fmt.h" {
+        replace { #include <spdlog/fmt/bundled/core.h> } => { #include <spdlog/fmt/bundled/base.h> }
+        replace { #include <fmt/core.h> } => { #include <fmt/base.h> }
+    }
+    step "The comments of the precompiled header template no longer name `fmt/bundled/core.h` as a user of four standard headers. The list of includes stays the same. The file now ends with a line break." {
+        file "cmake/pch.h.in" changed {
+            delete "// fmt/bundled/core.h\n" before "// fmt/bundled/posix.h\n// logger-inl.h"
+            delete "// fmt/bundled/core.h\n" before "// fmt/bundled/format-inl.h\n#include <cstring>"
+            delete "// fmt/bundled/core.h\n" before "// sinks/android_sink.h"
+            delete "// fmt/bundled/core.h\n" before "// fmt/bundled/ranges.h"
+            insert "\n" at end
+        }
+    }
+}
+
+step "In a build without `__OPTIMIZE__`, `FMT_INLINE` now means `FMT_ALWAYS_INLINE`, also without `NDEBUG`. The exceptions are CUDA and module builds." {
+    file "include/spdlog/fmt/bundled/base.h" {
+        step "The pragma block moves above the inline macros, so that they can read its result. It now defines `FMT_GCC_OPTIMIZED` next to the `Og` pragma. The condition does not test for GCC, so Clang defines the macro too, although the `Og` pragma is empty there." {
+            remove {
+                FMT_PRAGMA_GCC(push_options)
+                #if !defined(__OPTIMIZE__) && !defined(__CUDACC__) && !defined(FMT_MODULE)
+                FMT_PRAGMA_GCC(optimize("Og"))
+                #endif
+            }
+            remove { FMT_PRAGMA_CLANG(diagnostic push) }
+        }
+        step "The definitions of `FMT_ALWAYS_INLINE` and `FMT_INLINE` move below the pragma block, which this part writes at its new place. `FMT_INLINE` now also tests `FMT_GCC_OPTIMIZED`." {
+            move {
+                #ifdef FMT_ALWAYS_INLINE
+                // Use the provided definition.
+                #elif FMT_GCC_VERSION || FMT_CLANG_VERSION
+                #  define FMT_ALWAYS_INLINE inline __attribute__((always_inline))
+                #else
+                #  define FMT_ALWAYS_INLINE inline
+                #endif
+                // A version of FMT_ALWAYS_INLINE to prevent code bloat in debug mode.
+                #ifdef NDEBUG
+                #  define FMT_INLINE FMT_ALWAYS_INLINE
+                #else
+                #  define FMT_INLINE inline
+                #endif
+            } to after {
+                #if FMT_MSC_VERSION
+                #  define FMT_MSC_WARNING(...) __pragma(warning(__VA_ARGS__))
+                #else
+                #  define FMT_MSC_WARNING(...)
+                #endif
+            } {
+                replace { #ifdef FMT_ALWAYS_INLINE } => {
+                    // Enable minimal optimizations for more compact code in debug mode.
+                    FMT_PRAGMA_GCC(push_options)
+                    #if !defined(__OPTIMIZE__) && !defined(__CUDACC__) && !defined(FMT_MODULE)
+                    FMT_PRAGMA_GCC(optimize("Og"))
+                    #  define FMT_GCC_OPTIMIZED
+                    #endif
+                    FMT_PRAGMA_CLANG(diagnostic push)
+
+                    #ifdef FMT_ALWAYS_INLINE
+                } unlike { #if ! defined ( __OPTIMIZE__ ) }: "the pragma block moves here with one new macro; the first part of this step removes it from its old place"
+                replace { #ifdef NDEBUG } => { #if defined(NDEBUG) || defined(FMT_GCC_OPTIMIZED) }
+            }
+        }
+    }
+}
+
+step "The core header rejects duplicate argument names and corrects some compile-time checks." {
+    file "include/spdlog/fmt/bundled/base.h" {
+        step "Two named arguments with the same name, passed directly to one call, now report the error \"duplicate named arg\". Before, fmt accepted them without an error. The check compares each new name with all earlier names, for run-time and for static named arguments." {
+            add fn check_for_duplicate
+            replace { named_args[named_arg_index++] = {arg.name, arg_index++}; } => {
+                check_for_duplicate<Char>(named_args, named_arg_index, arg.name);
+                named_args[named_arg_index++] = {arg.name, arg_index++};
+            }
+            replace { named_args[named_arg_index++] = {T::name, arg_index++}; } => {
+                check_for_duplicate<Char>(named_args, named_arg_index, T::name);
+                named_args[named_arg_index++] = {T::name, arg_index++};
+            }
+        }
+        step "The compile-time check of a format string skips the specification of an argument with an unknown type. It now counts braces, so a nested field such as `{:{}}` does not end the skip early. Before, the skip stopped at the first `}`." {
+            in fn on_format_specs {
+                replace { while (begin != end && *begin != '}') ++begin; } => {
+                    // If id is out of range, it means we do not know the type and cannot parse
+                    // the format at compile time. Instead, skip over content until we finish
+                    // the format spec, accounting for any nested replacements.
+                    for (int bracket_count = 0;
+                         begin != end && (bracket_count > 0 || *begin != '}'); ++begin) {
+                        if (*begin == '{')
+                            ++bracket_count;
+                        else if (*begin == '}')
+                            --bracket_count;
+                    }
+                }
+            }
+        }
+        step "The check against views as lvalues uses the new trait `is_view`. The trait is false for an incomplete type, where the direct `std::is_base_of` needs a complete class." {
+            replace { struct view {}; } => {
+                struct view {};
+
+                template <typename T, typename Enable = std::true_type>
+                struct is_view : std::false_type {};
+                template <typename T>
+                struct is_view<T, bool_constant<sizeof(T) != 0>> : std::is_base_of<view, T> {};
+            }
+            replace { std::is_base_of<view, remove_reference_t<T>>::value } => { is_view<remove_cvref_t<T>>::value }
+        }
+        step "The constructor of `basic_string_view` from a C string skips `__builtin_strlen` when `detail::is_constant_evaluated()` is true. It then uses the loop that counts the characters. Before C++20, that function returns false." {
+            replace { if (std::is_same<Char, char>::value) { size_ = __builtin_strlen(detail::narrow(s)); return; } } => {
+                if (std::is_same<Char, char>::value && !detail::is_constant_evaluated()) {
+                    size_ = __builtin_strlen(detail::narrow(s));  // strlen is not costexpr.
+                    return;
+                }
+            }
+        }
+        step "With `FMT_BUILTIN_TYPES` set to 0, `long` now always maps to `long long`. The default value 1 keeps the choice by size." {
+            replace { sizeof(long) == sizeof(int) } => { sizeof(long) == sizeof(int) && FMT_BUILTIN_TYPES }
+        }
+        step "MSVC now uses the struct form of `void_t`, as GCC before 5 does. The comment names a problem of MSVC v141 with `void_t` in a SFINAE context." {
+            replace { #if FMT_GCC_VERSION && FMT_GCC_VERSION < 500 } => { #if (FMT_GCC_VERSION && FMT_GCC_VERSION < 500) || FMT_MSC_VERSION }
+            text "gcc 4.9 to make" => "gcc 4.9 & MSVC v141 to make"
+        }
+        step "Comments change without an effect on the code. They now say `string view` for `string reference`, and they mark `is_xchar` as deprecated in place of `is_char`." {
+            text "a string reference object" => "a string view object"
+            text "a string reference from" => "a string view from"
+            comment "Lexicographically compare this string" => ""
+            replace {
+                /// Specifies if `T` is an extended character type. Can be specialized by users.
+                template <typename T> struct is_xchar : std::false_type {};
+            } => {
+                // DEPRECATED! Will be merged with is_char and moved to detail.
+                template <typename T> struct is_xchar : std::false_type {};
+            }
+            comment "DEPRECATED! Will be replaced with an alias" => "// Specifies if `T` is a character (code unit) type."
+        }
+    }
+}
+
+step "The formatters for `std::tm` and for time points change their locale rule, their default format, and their time zone output." {
+    file "include/spdlog/fmt/bundled/chrono.h" {
+        step "The formatter for `std::tm` accepts `L` before the time format and uses the locale of the call only with `L`. Before, it always used the locale of the call and did not accept `L`. An empty specification for a `std::tm` now gives `%F %T`; before, the output was empty." {
+            step "The body of `parse` moves to the protected `do_parse`, which gets the flag `has_timezone` and reads the `L`." {
+                in struct formatter {
+                    move { auto it = ctx.begin(), end = ctx.end(); … end = detail::parse_chrono_format(it, end, detail::tm_format_checker()); … return end; } => { return do_parse(ctx, detail::has_tm_gmtoff<std::tm>::value); } to fn do_parse {
+                        add { if (*it == 'L') { … } }
+                        replace { detail::tm_format_checker() } => { detail::tm_format_checker(has_timezone) }
+                    }
+                }
+            }
+            step "The default format is the initial value of `fmt_`, which is now private. The derived formatters read and set the locale flag through `localized` and `set_localized`." {
+                in struct formatter {
+                    replace { protected: basic_string_view<Char> fmt_; } => { basic_string_view<Char> fmt_ = detail::string_literal<Char, '%', 'F', ' ', '%', 'T'>(); protected: auto localized() const -> bool { return specs_.localized(); } FMT_CONSTEXPR void set_localized() { specs_.set_localized(); } } unlike { detail : : string_literal < Char }: "one initial value in the base formatter replaces the two equal assignments in the constructors of the derived formatters"
+                }
+            }
+            step "`do_format` passes the locale of the call to the writer only when the specification has `L`. It names the output type `basic_appender<Char>` directly." {
+                replace { auto loc_ref = ctx.locale(); } => { auto loc_ref = specs.localized() ? ctx.locale() : detail::locale_ref(); }
+                replace { detail::tm_writer<decltype(out), Char, Duration> } => { detail::tm_writer<basic_appender<Char>, Char, Duration> }
+            }
+        }
+        step "The `weekday` and `month` formatters continue after `L`, so a specification such as `{:L%A}` is now valid. Before, `parse` returned directly after the `L`. Their own `localized_` member goes, and the flag of the `std::tm` formatter takes its place." {
+            in struct formatter {
+                rewrite { bool localized_ = false; bool use_tm_formatter_ = false; } => { bool use_tm_formatter_ = false; }
+                rewrite { localized_ = true; return it; } => { this->set_localized(); }
+                rewrite { loc(localized_, ctx.locale()) } => { loc(this->localized(), ctx.locale()) }
+            }
+        }
+        step "`%z` and `%Z` now fail with \"no timezone\" when the value has no time zone data. This is the case for `local_time`, and for `std::tm` on a platform where `std::tm` has no `tm_gmtoff`." {
+            replace { struct tm_format_checker : null_chrono_spec_handler<tm_format_checker> { $..body } } => {
+                class tm_format_checker : public null_chrono_spec_handler<tm_format_checker> {
+                 private:
+                  bool has_timezone_ = false;
+
+                 public:
+                  constexpr explicit tm_format_checker(bool has_timezone)
+                      : has_timezone_(has_timezone) {}
+
+                  $..body
+                }
+            }
+            replace { FMT_CONSTEXPR void on_utc_offset(numeric_system) {} FMT_CONSTEXPR void on_tz_name() {} } => {
+                FMT_CONSTEXPR void on_utc_offset(numeric_system) {
+                    if (!has_timezone_) FMT_THROW(format_error("no timezone"));
+                }
+                FMT_CONSTEXPR void on_tz_name() {
+                    if (!has_timezone_) FMT_THROW(format_error("no timezone"));
+                }
+            }
+        }
+        step "The writer no longer computes a time zone where `std::tm` has no zone members. It writes a zero offset for `%z` and `UTC` for `%Z`. Without `tm_gmtoff`, only UTC time points reach this output, because the `std::tm` formatter rejects both specifiers." {
+            step "The traits and the two functions of the writer get shorter names." {
+                rename has_member_data_tm_gmtoff => has_tm_gmtoff
+                rename has_member_data_tm_zone => has_tm_zone
+                rename format_utc_offset_impl => format_utc_offset
+                rename format_tz_name_impl => format_tz_name
+            }
+            step "Without `tm_gmtoff`, the offset is always 0. Before, the code asked the Windows runtime, the locale, or `mktime` for the offset." {
+                replace {
+                    (const T& tm, numeric_system ns) {
+                    #if defined(_WIN32) && defined(_UCRT)
+                        tzset_once();
+                        long offset = 0;
+                        _get_timezone(&offset);
+                        if (tm.tm_isdst) {
+                          long dstbias = 0;
+                          _get_dstbias(&dstbias);
+                          offset += dstbias;
+                        }
+                        write_utc_offset(-offset, ns);
+                    #else
+                        if (ns == numeric_system::standard) return format_localized('z');
+
+                        // Extract timezone offset from timezone conversion functions.
+                        std::tm gtm = tm;
+                        std::time_t gt = std::mktime(&gtm);
+                        std::tm ltm = gmtime(gt);
+                        std::time_t lt = std::mktime(&ltm);
+                        long long offset = gt - lt;
+                        write_utc_offset(offset, ns);
+                    #endif
+                    }
+                } => { (const T&, numeric_system ns) { write_utc_offset(0, ns); } }
+            }
+            step "With `tm_zone`, the writer always writes that name, also for a locale that is not the classic one. Without `tm_zone`, it writes `UTC`; before, it asked the locale." {
+                replace { if (is_classic_) out_ = write_tm_str<Char>(out_, tm.tm_zone, loc_); else format_localized('Z'); } => { out_ = write_tm_str<Char>(out_, tm.tm_zone, loc_); }
+                replace { (const T&) { format_localized('Z'); } } => { (const T&) { out_ = std::copy_n(utc(), 3, out_); } }
+                add { inline char* utc() { … } } before { template <typename T, typename Int, FMT_ENABLE_IF(std::is_integral<T>::value)> inline auto to_nonnegative_int(T value, Int upper) -> Int { … } }
+            }
+        }
+        step "A `sys_time` value always accepts `%z` and `%Z`. For whole seconds, the formatter sets the zone name to `UTC` where `std::tm` has a `tm_zone` member. It now inherits privately from the `std::tm` formatter." {
+            step "`parse` replaces the constructor that set the default format." {
+                replace { struct formatter<sys_time<Duration>, Char> : formatter<std::tm, Char> { FMT_CONSTEXPR formatter() { this->fmt_ = detail::string_literal<Char, '%', 'F', ' ', '%', 'T'>(); } $..rest } } => {
+                    struct formatter<sys_time<Duration>, Char> : private formatter<std::tm, Char> {
+                      FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
+                        return this->do_parse(ctx, true);
+                      }
+                      $..rest
+                    }
+                }
+                add comment "// DEPRECATED! Reversed order of template parameters." before { template <typename Char, typename Duration> struct formatter<sys_time<Duration>, Char> … }
+            }
+            step "`format` sets the zone name for whole seconds, and again when a negative fraction needs a new `gmtime` call. In the other cases with fractions, it keeps the zone name from `gmtime`." {
+                add { template <typename T, FMT_ENABLE_IF(has_tm_zone<T>::value)> bool set_tm_zone(T& time, char* tz) { … } template <typename T, FMT_ENABLE_IF(!has_tm_zone<T>::value)> bool set_tm_zone(T&, char*) { … } } after { template <typename T> struct has_member_data_tm_zone<T, void_t<decltype(T::tm_zone)>> : std::true_type {}; }
+                add { detail::set_tm_zone(tm, detail::utc()); } before { return formatter<std::tm, Char>::format(tm, ctx); }
+                replace { if (tm.tm_sec != 0) --tm.tm_sec; else tm = gmtime(val - second); subsecs += detail::duration_cast<Duration>(std::chrono::seconds(1)); } => {
+                    if (tm.tm_sec != 0) {
+                        --tm.tm_sec;
+                    } else {
+                        tm = gmtime(val - second);
+                        detail::set_tm_zone(tm, detail::utc());
+                    }
+                    subsecs += second;
+                }
+            }
+        }
+        step "A `local_time` value is now formatted as it is, through `gmtime`. Before, `localtime` converted it with the current time zone and back. The formatter no longer needs `current_zone`, and it rejects `%z` and `%Z`." {
+            replace { struct formatter<local_time<Duration>, Char> : formatter<std::tm, Char> { FMT_CONSTEXPR formatter() { this->fmt_ = detail::string_literal<Char, '%', 'F', ' ', '%', 'T'>(); } $..rest } } => {
+                struct formatter<local_time<Duration>, Char> : private formatter<std::tm, Char> {
+                  FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
+                    return this->do_parse(ctx, false);
+                  }
+                  $..rest
+                }
+            }
+            in struct formatter {
+                add { auto time_since_epoch = val.time_since_epoch(); … std::tm t = gmtime(seconds_since_epoch.count()); }
+                rewrite { localtime(val) } => { t }
+                replace {
+                    auto epoch = val.time_since_epoch();
+                    auto subsecs = detail::duration_cast<Duration>(epoch - detail::duration_cast<std::chrono::seconds>(epoch));
+                } => { auto subsecs = detail::duration_cast<Duration>(time_since_epoch - seconds_since_epoch); }
+            }
+        }
+        step "The two public `fmt::localtime` functions are now deprecated. The overload for `local_time` no longer has the condition `has_current_zone`. Without `std::chrono::current_zone`, a call now compiles and returns the Unix epoch as local time." {
+            step "The declarations get `FMT_DEPRECATED`." {
+                replace { inline auto localtime(std::time_t time) -> std::tm { $..b return lt.tm_; } } => { FMT_DEPRECATED inline auto localtime(std::time_t time) -> std::tm { $..b return lt.tm_; } }
+                replace { template <typename Duration, FMT_ENABLE_IF(detail::has_current_zone<Duration>())> inline auto localtime(std::chrono::local_time<Duration> time) -> std::tm { $u:stmt using namespace fmt_detail; return localtime($..a); } } => { template <typename Duration> FMT_DEPRECATED auto localtime(std::chrono::local_time<Duration> time) -> std::tm { $u using namespace detail::tz; return localtime($..a); } }
+                remove fn has_current_zone
+            }
+            step "The fallback declarations for `current_zone` and `_tzset` move from the namespace `fmt_detail` to `fmt::detail::tz`. `tzset_once` moves next to them. The header itself no longer calls it." {
+                move { namespace fmt_detail { … } } to before { template <typename T> FMT_CONSTEXPR auto has_current_zone() -> bool { … } } {
+                    replace {
+                        namespace fmt_detail {
+                        $..b
+                        }
+                    } => {
+                        namespace tz {
+                        $..b
+                        }
+                    }
+                    add comment "// DEPRECATED!" before { struct time_zone { … } }
+                    replace { template <typename Duration, typename T> auto to_sys(T) -> std::chrono::time_point<std::chrono::system_clock, Duration> { return {}; } } => {
+                        template <typename Duration, typename LocalTime>
+                        auto to_sys(LocalTime) -> sys_time<Duration> {
+                          return {};
+                        }
+                    }
+                    replace { inline auto current_zone(T...) } => { auto current_zone(T...) }
+                    replace { inline void _tzset(T...) } => { void _tzset(T...) }
+                }
+                text "namespace fmt_detail" => "namespace tz"
+                move { inline void tzset_once() { … } } to after { template <typename T> FMT_CONSTEXPR auto has_current_zone() -> bool { … } } {
+                    add comment "// DEPRECATED!" before { inline void tzset_once() { … } }
+                    replace { using namespace fmt_detail; } => { using namespace tz; }
+                }
+            }
+        }
+    }
+}
+
+step "The formatter for durations no longer depends on the type of the format context. The output stays the same." {
+    file "include/spdlog/fmt/bundled/chrono.h" {
+        step "`chrono_formatter` becomes `duration_formatter`. It gets the character type and a `locale_ref` in place of the context, and it always writes to a `basic_appender`." {
+            step "The type gets its new name and new template parameters." {
+                rename chrono_formatter => duration_formatter
+                text "chrono_formatter" => "duration_formatter"
+                replace { <typename FormatContext, typename OutputIt, typename Rep, typename Period> } => { <typename Char, typename Rep, typename Period> }
+            }
+            step "The members hold the locale and not the context. The constructor reads the locale from its new last parameter." {
+                replace { FormatContext& context; OutputIt out; } => { using iterator = basic_appender<Char>; iterator out; }
+                move { int precision; bool localized = false; } to after { rep val; } {
+                    replace { int precision; bool localized = false; } => { int precision; locale_ref locale; bool localized = false; }
+                }
+                replace { (FormatContext& ctx, OutputIt o, std::chrono::duration<Rep, Period> d) } => { (iterator o, std::chrono::duration<Rep, Period> d, locale_ref loc) }
+                replace { context(ctx), out(o), val(static_cast<rep>(d.count())), negative(false) } => { out(o), val(static_cast<rep>(d.count())), locale(loc), negative(false) }
+                replace { loc(localized, context.locale()) } => { loc(localized, locale) }
+            }
+            step "`Char` replaces the alias `char_type`." {
+                remove { using char_type = typename FormatContext::char_type; }
+                replace { tm_writer<OutputIt, char_type> } => { tm_writer<iterator, Char> }
+                in struct chrono_formatter {
+                    rewrite { const char_type* $p } => { const Char* $p }
+                    rewrite { <char_type> } => { <Char> }
+                    replace { <char_type, Period> } => { <Char, Period> }
+                }
+            }
+        }
+        step "The formatter for `std::chrono::duration` creates the new type with the locale of the call. The `L` flag is now in `specs_`, and the member `localized_` goes." {
+            in struct formatter {
+                replace { bool localized_ = false; basic_string_view<Char> fmt_; } => { basic_string_view<Char> fmt_; }
+                replace { localized_ = true; ++it; } => { specs_.set_localized(); ++it; }
+                replace { f.localized = localized_; } => { f.localized = specs_.localized(); }
+                replace { using chrono_formatter = detail::chrono_formatter<FormatContext, decltype(out), Rep, Period>; auto f = chrono_formatter(ctx, out, d); } => { auto f = detail::duration_formatter<Char, Rep, Period>(out, d, ctx.locale()); }
+            }
+        }
+        step "Two helpers for infinity go into their only caller `handle_nan_inf`. It still writes `inf` or `-inf`." {
+            inline fn write_pinf into { write_pinf(); }
+            inline fn write_ninf into { write_ninf(); }
+        }
+        step "`write_sign` returns early for a value that is not negative. It writes the same sign as before." {
+            replace { if (negative) { *out++ = '-'; negative = false; } } => { if (!negative) return; *out++ = '-'; negative = false; }
+        }
+    }
+}
+
+step "The code style of the chrono header changes, and its behavior stays the same." {
+    file "include/spdlog/fmt/bundled/chrono.h" {
+        step "The alias `is_similar_arithmetic_type` replaces the struct `is_same_arithmetic_type`. The condition is the same." {
+            replace { template <typename Rep1, typename Rep2> struct is_same_arithmetic_type : public std::integral_constant<bool, (std::is_integral<Rep1>::value && std::is_integral<Rep2>::value) || (std::is_floating_point<Rep1>::value && std::is_floating_point<Rep2>::value)> {}; } => {
+                template <typename T, typename U>
+                using is_similar_arithmetic_type =
+                    bool_constant<(std::is_integral<T>::value && std::is_integral<U>::value) ||
+                                  (std::is_floating_point<T>::value &&
+                                   std::is_floating_point<U>::value)>;
+            }
+            replace {
+                <
+                    typename To, typename FromRep, typename FromPeriod,
+                    FMT_ENABLE_IF(!is_same_arithmetic_type<FromRep, typename To::rep>::value)>
+            } => {
+                <typename To, typename FromRep, typename FromPeriod,
+                 FMT_ENABLE_IF(
+                     !is_similar_arithmetic_type<FromRep, typename To::rep>::value)>
+            }
+        }
+        step "Some local variables of `tm_writer` and those of `get_milliseconds` are no longer `const`. The member `is_classic_` is no longer `const` either." {
+            step "This part is the writer." {
+                replace { const bool is_classic_; } => { bool is_classic_; }
+                in fn tm_hour12 { rewrite { const auto $n = $v; } => { auto $n = $v; } }
+                in fn iso_year_weeks { rewrite { const auto $n = $v; } => { auto $n = $v; } }
+                in fn tm_iso_week_year { rewrite { const auto $n = $v; } => { auto $n = $v; } }
+                in fn tm_iso_week_of_year { rewrite { const auto $n = $v; } => { auto $n = $v; } }
+            }
+            step "This part is `get_milliseconds`, which also gets a new name for its local type." {
+                in fn get_milliseconds {
+                    rewrite { const auto $n = $v; } => { auto $n = $v; }
+                    rename CommonSecondsType => common_seconds_type
+                    comment "this may overflow" => "// This may overflow and/or the result may not fit in the target type."
+                    comment "this conversion should" => "// This conversion should be nonproblematic."
+                }
+            }
+        }
+        step "Some `if` statements with one statement lose their braces. An exception type loses its `fmt::` prefix, and an `#endif` gets a comment." {
+            replace { if (width > num_digits) { out_ = detail::write_padding(out_, pad, width - num_digits); } } => { if (width > num_digits) out_ = detail::write_padding(out_, pad, width - num_digits); }
+            replace { if (digit1 != 0) { write1(digit1); } else { out_ = detail::write_padding(out_, pad); } } => { if (digit1 != 0) write1(digit1); else out_ = detail::write_padding(out_, pad); }
+            replace { if (isfinite(val)) { return false; } } => { if (isfinite(val)) return false; }
+            replace { if (val > 0) { $a:stmt } else { $b:stmt } } => { if (val > 0) $a else $b }
+            replace { if (buf.size() < 2 || buf[1] == '.') { $a:stmt } } => { if (buf.size() < 2 || buf[1] == '.') $a }
+            add comment "// __cpp_lib_chrono >= 201907" before { template <typename Char> struct formatter<weekday, Char> : private formatter<std::tm, Char> { … } }
+            replace { fmt::format_error("chrono value is out of range") } => { format_error("chrono value is out of range") }
+        }
+    }
+}
+
+step "`text_style` packs both colors and the emphasis into one 64-bit integer. Styles can now be compared with `==` and `!=`." {
+    file "include/spdlog/fmt/bundled/color.h" {
+        step "`color_type` holds one `uint32_t`: the color value in the low 24 bits and the kind of color above them. The members `is_rgb` and `value` go, and the functions `is_terminal_color` and `value` replace them." {
+            step "The constructors set the kind bits: 1 for an RGB color, and 3 for a terminal color. The new public constructor from `uint32_t` takes packed bits, not a plain RGB value." {
+                replace { FMT_CONSTEXPR color_type() noexcept : is_rgb(), value{} {} } => { constexpr color_type() noexcept = default; }
+                replace { FMT_CONSTEXPR color_type(color rgb_color) noexcept : is_rgb(true), value{} { value.rgb_color = static_cast<uint32_t>(rgb_color); } } => { constexpr color_type(color rgb_color) noexcept : value_(static_cast<uint32_t>(rgb_color) | (1 << 24)) {} }
+                replace { FMT_CONSTEXPR color_type(rgb rgb_color) noexcept : is_rgb(true), value{} { value.rgb_color = (static_cast<uint32_t>(rgb_color.r) << 16) | (static_cast<uint32_t>(rgb_color.g) << 8) | rgb_color.b; } } => { constexpr color_type(rgb rgb_color) noexcept : color_type(static_cast<color>((static_cast<uint32_t>(rgb_color.r) << 16) | (static_cast<uint32_t>(rgb_color.g) << 8) | rgb_color.b)) {} }
+                replace { FMT_CONSTEXPR color_type(terminal_color term_color) noexcept : is_rgb(), value{} { value.term_color = static_cast<uint8_t>(term_color); } } => { constexpr color_type(terminal_color term_color) noexcept : value_(static_cast<uint32_t>(term_color) | (3 << 24)) {} }
+                add { constexpr color_type(uint32_t value) noexcept : value_(value) {} } before { bool is_rgb; }
+            }
+            step "The data is now one integer, and two functions read it." {
+                replace { bool is_rgb; union color_union { uint8_t term_color; uint32_t rgb_color; } value; } => { uint32_t value_ = 0; }
+                add { constexpr auto is_terminal_color() const noexcept -> bool { … } constexpr auto value() const noexcept -> uint32_t { … } } after { FMT_CONSTEXPR color_type(terminal_color term_color) noexcept … }
+                comment "color is a struct of either" => "// A bit-packed variant of an RGB color, a terminal color, or unset color.\n// see text_style for the bit-packing scheme."
+            }
+            step "The code that writes the escape sequence uses the two functions." {
+                replace { !text_color.is_rgb } => { text_color.is_terminal_color() }
+                replace { text_color.value.term_color } => { text_color.value() }
+                replace { text_color.value.rgb_color } => { text_color.value() }
+            }
+        }
+        step "`text_style` holds the foreground from bit 0, the background from bit 27, and the emphasis from bit 54. A long comment in the class explains this layout." {
+            step "The constructors and the data use the packed form. `fg` and `bg` return the packed bits through the private constructor." {
+                add comment "// The information is packed as follows:\n// ┌──┐\n// │ 0│─┐\n// │..│ ├── foreground color value\n// │23│─┘\n// ├──┤\n// │24│─┬── discriminator for the above value. 00 if unset, 01 if it's\n// │25│─┘   an RGB color, or 11 if it's a terminal color (10 is unused)\n// ├──┤\n// │26│──── overflow bit, always zero (see below)\n// ├──┤\n// │27│─┐\n// │..│ │\n// │50│ │\n// ├──┤ │\n// │51│ ├── background color (same format as the foreground color)\n// │52│ │\n// ├──┤ │\n// │53│─┘\n// ├──┤\n// │54│─┐\n// │..│ ├── emphases\n// │61│─┘\n// ├──┤\n// │62│─┬── unused\n// │63│─┘\n// └──┘\n// The overflow bits are there to make operator|= efficient.\n// When ORing, we must throw if, for either the foreground or background,\n// one style specifies a terminal color and the other specifies any color\n// (terminal or RGB); in other words, if one discriminator is 11 and the\n// other is 11 or 01.\n//\n// We do that check by adding the styles. Consider what adding does to each\n// possible pair of discriminators:\n//    00 + 00 = 000\n//    01 + 00 = 001\n//    11 + 00 = 011\n//    01 + 01 = 010\n//    11 + 01 = 100 (!!)\n//    11 + 11 = 110 (!!)\n// In the last two cases, the ones we want to catch, the third bit——the\n// overflow bit——is set. Bingo.\n//\n// We must take into account the possible carry bit from the bits\n// before the discriminator. The only potentially problematic case is\n// 11 + 00 = 011 (a carry bit would make it 100, not good!), but a carry\n// bit is impossible in that case, because 00 (unset color) means the\n// 24 bits that precede the discriminator are all zero.\n//\n// This test can be applied to both colors simultaneously." before { public: FMT_CONSTEXPR text_style(emphasis em = emphasis()) … }
+                replace { : set_foreground_color(), set_background_color(), ems(em) {} } => { : style_(static_cast<uint64_t>(em) << 54) {} }
+                replace { FMT_CONSTEXPR text_style(bool is_foreground, detail::color_type text_color) noexcept : set_foreground_color(), set_background_color(), ems() { if (is_foreground) { foreground_color = text_color; set_foreground_color = true; } else { background_color = text_color; set_background_color = true; } } } => { FMT_CONSTEXPR text_style(uint64_t style) noexcept : style_(style) {} }
+                replace { detail::color_type foreground_color; detail::color_type background_color; bool set_foreground_color; bool set_background_color; emphasis ems; } => { uint64_t style_ = 0; }
+                replace { text_style(true, foreground) } => { foreground.value_ }
+                replace { text_style(false, background) } => { static_cast<uint64_t>(background.value_) << 27 }
+            }
+            step "`operator|=` adds the two styles and tests bits 26 and 53 to find a forbidden pair. It still reports \"can't OR a terminal color\" when both styles set a foreground, or both a background, and one of the two is a terminal color. Two RGB colors are still combined bit by bit." {
+                replace {
+                    if (!set_foreground_color) {
+                      set_foreground_color = rhs.set_foreground_color;
+                      foreground_color = rhs.foreground_color;
+                    } else if (rhs.set_foreground_color) {
+                      if (!foreground_color.is_rgb || !rhs.foreground_color.is_rgb)
+                        report_error("can't OR a terminal color");
+                      foreground_color.value.rgb_color |= rhs.foreground_color.value.rgb_color;
+                    }
+
+                    if (!set_background_color) {
+                      set_background_color = rhs.set_background_color;
+                      background_color = rhs.background_color;
+                    } else if (rhs.set_background_color) {
+                      if (!background_color.is_rgb || !rhs.background_color.is_rgb)
+                        report_error("can't OR a terminal color");
+                      background_color.value.rgb_color |= rhs.background_color.value.rgb_color;
+                    }
+
+                    ems = static_cast<emphasis>(static_cast<uint8_t>(ems) |
+                                                static_cast<uint8_t>(rhs.ems));
+                } => {
+                    if (((style_ + rhs.style_) & ((1ULL << 26) | (1ULL << 53))) != 0)
+                      report_error("can't OR a terminal color");
+                    style_ |= rhs.style_;
+                }
+            }
+            step "The query functions test and shift the packed bits." {
+                replace { return set_foreground_color; } => { return (style_ & (1 << 24)) != 0; }
+                replace { return set_background_color; } => { return (style_ & (1ULL << 51)) != 0; }
+                replace { return static_cast<uint8_t>(ems) != 0; } => { return (style_ >> 54) != 0; }
+                replace { return foreground_color; } => { return style_ & 0x3FFFFFF; }
+                replace { return background_color; } => { return (style_ >> 27) & 0x3FFFFFF; }
+                replace { return ems; } => { return static_cast<emphasis>(style_ >> 54); }
+            }
+            step "Two new operators compare all bits of two styles." {
+                add { FMT_CONSTEXPR auto operator==(text_style rhs) const noexcept -> bool { … } FMT_CONSTEXPR auto operator!=(text_style rhs) const noexcept -> bool { … } } before { FMT_CONSTEXPR auto has_foreground() const noexcept -> bool { … } }
+            }
+        }
+        step "`vformat_to` writes the reset sequence when the style is not equal to an empty style. The local flag `has_style` goes." {
+            in fn vformat_to {
+                remove { bool has_style = false; }
+                rewrite { has_style = true; } => { }
+                replace { if (has_style) reset_color<Char>(buf); } => { if (ts != text_style()) reset_color<Char>(buf); }
+            }
+        }
+        step "The constructors of `rgb` are now always `constexpr`, also where `FMT_CONSTEXPR` is empty." {
+            rewrite { FMT_CONSTEXPR rgb($..a) : $..i {} } => { constexpr rgb($..a) : $..i {} }
+        }
+    }
+    step "The functions that take a style now take it by value and not by `const` reference. This includes the wide-character versions." {
+        file "include/spdlog/fmt/bundled/color.h", "include/spdlog/fmt/bundled/xchar.h" {
+            rewrite { const text_style& $t } => { text_style $t }
+        }
+    }
+}
+
+step "The formatter for `std::error_code` accepts the new flags `?` and `s`, in this order after the width." {
+    file "include/spdlog/fmt/bundled/std.h" {
+        in struct formatter {
+            step "`parse` sets `debug_` for `?` and the string presentation for `s`. It no longer returns when the specification ends after the alignment. In that case it reads `*it` at the end position, before it tests `it != end`." {
+                add { bool debug_ = false; } after { detail::arg_ref<char> width_ref_; }
+                replace { it = detail::parse_align(it, end, specs_); if (it == end) return it; char c = *it; if ((c >= '0' && c <= '9') || c == '{') $a:stmt } => {
+                    it = detail::parse_align(it, end, specs_);
+
+                    char c = *it;
+                    if (it != end && ((c >= '0' && c <= '9') || c == '{')) $a
+
+                    if (it != end && *it == '?') {
+                      debug_ = true;
+                      ++it;
+                    }
+                    if (it != end && *it == 's') {
+                      specs_.set_type(presentation_type::string);
+                      ++it;
+                    }
+                }
+            }
+            step "With `s`, the output is `ec.message()`. Without it, the output is still the category name, a colon, and the value." {
+                replace { memory_buffer buf; } => { auto buf = memory_buffer(); }
+                wrap { buf.append(string_view(ec.category().name())); buf.push_back(':'); detail::write<char>(appender(buf), ec.value()); } => { if (specs_.type() == presentation_type::string) { buf.append(ec.message()); } else { … } }
+            }
+            step "With `?`, the formatter writes the text as an escaped string in quotes. The width and the alignment apply to the quoted text." {
+                replace { return detail::write<char>(ctx.out(), $s, specs); } => {
+                    auto quoted = memory_buffer();
+                    auto str = $s;
+                    if (debug_) {
+                      detail::write_escaped_string<char>(std::back_inserter(quoted), str);
+                      str = string_view(quoted.data(), quoted.size());
+                    }
+                    return detail::write<char>(ctx.out(), str, specs);
+                }
+            }
+        }
+    }
+}
+
+step "The formatter specializations in `std.h` lose the marker `FMT_EXPORT`. The marker is empty unless the build defines it." {
+    file "include/spdlog/fmt/bundled/std.h" {
+        rewrite { FMT_EXPORT } => { }
+    }
+}
+
+step "The write buffer of a glibc `FILE` is now prepared again when it has no free space. Before, `init_buffer` returned for each file with a write pointer, also when the pointer was at the end." {
+    file "include/spdlog/fmt/bundled/format-inl.h" {
+        replace { if (this->file_->_IO_write_ptr) return; } => { if (this->file_->_IO_write_ptr < this->file_->_IO_write_end) return; }
+        remove { assume(this->file_->_IO_write_ptr >= this->file_->_IO_write_end); } keep comment
+    }
+}
+
+step "The library now treats its `float128` type as a floating-point type in more templates." {
+    file "include/spdlog/fmt/bundled/format.h" {
+        step "`detail::is_floating_point` is now a struct with a specialization for `float128`, and no longer an alias. `is_fast_float` and `isfinite` use it in place of `std::is_floating_point`." {
+            replace { template <typename T> using is_floating_point = bool_constant<std::is_floating_point<T>::value || is_float128<T>::value>; } => {
+                template <typename T> struct is_floating_point : std::is_floating_point<T> {};
+                template <> struct is_floating_point<float128> : std::true_type {};
+            }
+            replace { bool = std::is_floating_point<T>::value } => { bool = is_floating_point<T>::value }
+            replace {
+                <typename T, FMT_ENABLE_IF(std::is_floating_point<T>::value&&
+                                           has_isfinite<T>::value)>
+            } => {
+                <typename T,
+                 FMT_ENABLE_IF(is_floating_point<T>::value&& has_isfinite<T>::value)>
+            }
+        }
+        step "On Clang, `FMT_USE_FLOAT128` is now set automatically only from version 3.9." {
+            replace { #elif FMT_CLANG_VERSION && FMT_HAS_INCLUDE(<quadmath.h>) } => { #elif FMT_CLANG_VERSION >= 309 && FMT_HAS_INCLUDE(<quadmath.h>) }
+        }
+    }
+}
+
+step "`println` for a `std::ostream` passes its internal format string through `FMT_STRING`. The output stays the same." {
+    file "include/spdlog/fmt/bundled/ostream.h" {
+        replace { "{}\n" } => { FMT_STRING("{}\n") }
+    }
+}
+
+step "Small edits in the library change no behavior. The diff also changes line breaks in `tests/test_registry.cpp`; the test checks the same things, and no statement below covers it." {
+    step "`xchar.h` no longer specializes `is_char` for `wchar_t`, `char16_t`, and `char32_t`. The general `is_char` in `base.h` already gives true for them through `is_xchar`." {
+        file "include/spdlog/fmt/bundled/xchar.h" {
+            remove { template <> struct is_char<wchar_t> : std::true_type {}; } unlike struct is_char: "the general template in base.h stays and covers this type through is_xchar"
+            remove { template <> struct is_char<char16_t> : std::true_type {}; } unlike struct is_char: "the general template in base.h stays and covers this type through is_xchar"
+            remove { template <> struct is_char<char32_t> : std::true_type {}; } unlike struct is_char: "the general template in base.h stays and covers this type through is_xchar"
+        }
+    }
+    step "The formatter for container adaptors gets other parameter names." {
+        file "include/spdlog/fmt/bundled/ranges.h" {
+            replace { (const T& t, FormatContext& ctx) } => { (const T& value, FormatContext& ctx) }
+            in fn get { rename t => v }
+            replace { getter::get(t) } => { getter::get(value) }
+        }
+    }
+    step "The struct type of `div_small_pow10_infos` gets a name." {
+        file "include/spdlog/fmt/bundled/format-inl.h" {
+            replace { constexpr struct { uint32_t divisor; int shift_amount; } } => { constexpr struct div_small_pow10_infos_struct { uint32_t divisor; int shift_amount; } }
+        }
+    }
+    step "Two declarations change the order of their words, and one comment is new." {
+        file "include/spdlog/fmt/bundled/format-inl.h" {
+            replace { (cache_entry_type const& cache, int beta) } => { (const cache_entry_type& cache, int beta) }
+        }
+        file "include/spdlog/fmt/bundled/format.h" {
+            replace { FMT_NOINLINE FMT_CONSTEXPR auto fill } => { FMT_CONSTEXPR FMT_NOINLINE auto fill }
+            add comment "// GCC 4.9 doesn't support qualified names in specializations." before { namespace std { … } }
+        }
+    }
+}

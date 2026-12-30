@@ -1,0 +1,51 @@
+step "The seven shortcut methods now pass `net/http` method constants to `Handle` instead of string literals. Each constant equals the old string, so route registration does not change. Go added these constants in 1.6, but `.travis.yml` still lists 1.5.x, where the package no longer compiles." {
+    file "router.go" {
+        step "`GET`, `HEAD` and `OPTIONS` register the same methods as before. Their comments now name the constants." {
+            replace { r.Handle("GET", path, handle) } => { r.Handle(http.MethodGet, path, handle) }
+            replace { r.Handle("HEAD", path, handle) } => { r.Handle(http.MethodHead, path, handle) }
+            replace { r.Handle("OPTIONS", path, handle) } => { r.Handle(http.MethodOptions, path, handle) }
+            text "Handle(\"GET\"," => "Handle(http.MethodGet,"
+            text "Handle(\"HEAD\"," => "Handle(http.MethodHead,"
+            text "Handle(\"OPTIONS\"," => "Handle(http.MethodOptions,"
+        }
+        step "`POST`, `PUT`, `PATCH` and `DELETE` register the same methods as before. Their comments now name the constants." {
+            replace { r.Handle("POST", path, handle) } => { r.Handle(http.MethodPost, path, handle) }
+            replace { r.Handle("PUT", path, handle) } => { r.Handle(http.MethodPut, path, handle) }
+            replace { r.Handle("PATCH", path, handle) } => { r.Handle(http.MethodPatch, path, handle) }
+            replace { r.Handle("DELETE", path, handle) } => { r.Handle(http.MethodDelete, path, handle) }
+            text "Handle(\"POST\"," => "Handle(http.MethodPost,"
+            text "Handle(\"PUT\"," => "Handle(http.MethodPut,"
+            text "Handle(\"PATCH\"," => "Handle(http.MethodPatch,"
+            text "Handle(\"DELETE\"," => "Handle(http.MethodDelete,"
+        }
+    }
+}
+
+step "`allowed` and `ServeHTTP` now compare request methods with the constants. The compared values are equal, so `Allow` headers, redirects and `OPTIONS` handling do not change." {
+    file "router.go" {
+        step "`allowed` still leaves `OPTIONS` out of the methods it collects from the trees, for `*` and for a specific path." {
+            rewrite { method == "OPTIONS" } => { method == http.MethodOptions }
+        }
+        step "`ServeHTTP` still skips the trailing-slash and fixed-path redirects for `CONNECT`. It still uses 301 for `GET` and 307 for other methods. It still answers an unhandled `OPTIONS` request itself when `HandleOPTIONS` is set and `allowed` finds a method." {
+            replace { req.Method != "CONNECT" } => { req.Method != http.MethodConnect }
+            replace { req.Method != "GET" } => { req.Method != http.MethodGet }
+            replace { req.Method == "OPTIONS" } => { req.Method == http.MethodOptions }
+        }
+    }
+}
+
+step "The tests now pass the method constants to `Handle`, `Handler`, `HandlerFunc`, `Lookup` and `http.NewRequest`. Paths and expected results stay the same." {
+    file "router_test.go" {
+        step "Each `\"GET\"`, `\"HEAD\"` and `\"OPTIONS\"` literal in the tests becomes `http.MethodGet`, `http.MethodHead` or `http.MethodOptions`." {
+            rewrite { "GET" } => { http.MethodGet }
+            rewrite { "HEAD" } => { http.MethodHead }
+            rewrite { "OPTIONS" } => { http.MethodOptions }
+        }
+        step "Each `\"POST\"`, `\"PUT\"`, `\"PATCH\"` and `\"DELETE\"` literal becomes the matching `http.Method…` constant." {
+            rewrite { "POST" } => { http.MethodPost }
+            rewrite { "PUT" } => { http.MethodPut }
+            rewrite { "PATCH" } => { http.MethodPatch }
+            rewrite { "DELETE" } => { http.MethodDelete }
+        }
+    }
+}

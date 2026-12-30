@@ -1,0 +1,9 @@
+step "For a major bump of a package below version 1.0.0, the confirmation question now shows the package name in blue. Before, the name had no color there, although the warning above the question already showed it in blue." {
+    file "packages/cli/src/commands/add/createChangeset.ts" {
+        in fn confirmMajorRelease {
+            in stmt { return cli.askConfirm } {
+                wrap { name } => { c.blue(…) }
+            }
+        }
+    }
+}

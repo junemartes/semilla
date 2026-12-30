@@ -1,0 +1,80 @@
+step "A `Close` that called `RemoveUserValue` during `Reset` shrank the entries under the loop, which could panic with index out of range. During `Reset`, `Remove` now clears the entry in its slot. The removed value is not closed if `Reset` has not reached it." {
+    step "The new private key type marks a removed entry. A `nil` key is valid, so a zeroed entry could shadow a value stored under `nil`." {
+        file "userdata.go" { add struct removedUserDataKey }
+    }
+    step "The new `resetting` flag tells `Remove` that `Reset` is walking the entries by index." {
+        file "userdata.go" { in struct userData { add { resetting bool } } }
+    }
+    step "`Reset` sets the flag while it holds the lock. The deferred function clears the flag before it unlocks, also when a `Close` panics." {
+        file "userdata.go" {
+            in fn userData.Reset {
+                replace { defer $keep1.Unlock() } => {
+                    d.resetting = true
+                    defer func() {
+                        d.resetting = false
+                        $keep1.Unlock()
+                    }()
+                }
+            }
+        }
+    }
+    step "When the flag is set, `Remove` replaces the matching entry with the marker and a `nil` value. It moves no other entry and keeps the length." {
+        file "userdata.go" {
+            in fn userData.Remove {
+                add { if d.resetting { … } } before { n-- }
+            }
+        }
+    }
+    step "`VisitUserValuesAll` skips marked entries, so a `Close` that calls it does not see removed values." {
+        file "http.go" {
+            in fn VisitUserValuesAll {
+                wrap { visitor(kv.key, kv.value) } => {
+                    if _, removed := kv.key.(removedUserDataKey); !removed {
+                        …
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`Reset` now reads each entry from the current slice and visits at most the entries that existed when it started. A closer that removes itself and adds itself back is not closed again. An appended value is dropped without `Close`." {
+    step "The loop also stops at the current length. A `Set` on an existing key that `Reset` has not reached replaces the value in place, so `Reset` closes the new value." {
+        file "userdata.go" {
+            in fn userData.Reset {
+                replace {
+                    for i, kv := range d.entries {
+                        if vc, ok := kv.value.(io.Closer); ok {
+                            // Close may call back into the request.
+                            func() { $..f }()
+                        }
+                        $keep1 = userDataKV{}
+                    }
+                } => {
+                    // Close may append entries and reallocate the slice. Read the current
+                    // slice but only visit the original entries so a closer cannot keep
+                    // adding itself back indefinitely.
+                    for i, n := 0, len(d.entries); i < n && i < len(d.entries); i++ {
+                        if vc, ok := $keep1.value.(io.Closer); ok {
+                            func() { $..f }()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "Entries are now cleared only after the loop, not one by one. A later `Close` can still read values that `Reset` already closed. If a `Close` panics, those values stay, and a later `Reset` closes them again." {
+        file "userdata.go" {
+            in fn userData.Reset {
+                add { clear(d.entries) } before { d.entries = d.entries[:0] }
+            }
+        }
+    }
+}
+
+step "New tests: `TestUserDataResetCloserRemovesValues` expects closes of `a`, `b`, `d`, `e`, no entries left, and a working `Remove` afterwards. `TestUserDataResetCloserAddsItselfBack` expects one `Close` call from a closer that adds itself back once. `TestUserDataResetCloserRemovesBeforeNilKey` expects `UserValue(nil)` to return 42 after a removal inside `Close`. It also expects `VisitUserValuesAll` to report only the keys `a` and `nil`." {
+    file "userdata_test.go" {
+        // The new closer types are removingCloser and userValueCloseFunc.
+        add { type removingCloser … func TestUserDataResetCloserRemovesBeforeNilKey }
+    }
+}

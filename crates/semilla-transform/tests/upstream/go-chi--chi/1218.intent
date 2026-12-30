@@ -1,0 +1,29 @@
+step "`ContentCharset` now reads `charset` from a `Content-Type` that `mime.ParseMediaType` accepts. Before, a quoted value such as `charset=\"UTF-8\"` got a 415 response. Text such as `charset=` inside another parameter no longer counts in such a header." {
+    file "middleware/content_charset.go" {
+        step "Import `mime` for the parser." {
+            add { "mime" } before { "net/http" }
+        }
+        step "When the parse succeeds, the lower-case `charset` parameter alone decides the result. A header with no `charset` parameter passes only when the allowed list has an empty string. So `xcharset=utf-8` no longer matches `UTF-8`, but `charset = utf-8` with spaces now does. The extended form `charset*=UTF-8''utf-8` now matches `UTF-8` too." {
+            in fn contentEncoding {
+                add { _, params, err := mime.ParseMediaType(ce) }
+                add { if err == nil { … } }
+            }
+        }
+        step "When the parse returns an error, the old string split still runs. That path keeps the quotes of a value, so a quoted charset in an invalid header does not match a plain name." {
+            in fn contentEncoding {
+                add comment "// Keep the previous lenient handling when the header is not a valid media type." before { _, ce = split(strings.ToLower(ce), ";") }
+            }
+        }
+        step "The function comment now says that quoted charset values are accepted." {
+            text "are always allowed." => "are always allowed.\n// Quoted charset values, such as charset=\"UTF-8\", are accepted."
+        }
+    }
+}
+
+step "A new table test sends POST requests with a body through a router that uses `ContentCharset`. Accepted requests must reach the handler with status 202, and rejected requests must get 415 without reaching it. The handler also checks that the body and the `Content-Type` header arrive unchanged." {
+    file "middleware/content_charset_test.go" {
+        step "The rows cover quoted and mixed-case values, `charset=` inside other parameters, `xcharset`, and missing or unsupported charsets. One row expects 415 for an escaped backslash in the charset. One row expects a header with an unterminated quote to pass through the old split." {
+            add fn TestContentCharsetMediaParameters
+        }
+    }
+}

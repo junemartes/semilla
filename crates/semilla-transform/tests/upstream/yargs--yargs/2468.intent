@@ -1,0 +1,26 @@
+step "A `visit` callback of `commandDir()` can now add properties to the command object of an ES module. Before, this failed because an ES module namespace is not extensible. The loader now passes a copy of each loaded module to `visit`, also for CommonJS modules." {
+    file "lib/command.ts" {
+        in fn addDirectory in class CommandInstance {
+            step "The copy is a new object with a `null` prototype. It takes only the own enumerable properties of the module, as plain data properties. So inherited members are lost, and a property that `visit` sets no longer appears on the loaded module. A module that exports an array of definitions now becomes one command, not one command for each definition." {
+                add { const extendableModule = Object.create(null, Object.getOwnPropertyDescriptors({...module})); } after { const module = req(joined); }
+                replace { visit(module, $j, $f) } => { visit(extendableModule, $j, $f) }
+            }
+            step "The loader writes the default name, from the file name, to the copy, so this also works for an ES module without `command`. It registers the copy, so changes by `visit` take effect. Before, a module that exports a function was ignored. Its copy is not a function, so the loader now registers it as a command." {
+                rewrite { module.command } => { extendableModule.command }
+                replace { this.addHandler(module); } => { this.addHandler(extendableModule); }
+            }
+        }
+    }
+}
+
+step "The \"visit\" function test now checks the command object with `expect()` instead of `.should`. The object now has a `null` prototype, so it does not inherit the `should` property. The expected values stay the same." {
+    file "test/command.mjs" {
+        rewrite { commandObject.should.have } => { expect(commandObject).to.have }
+    }
+}
+
+step "A new test loads the ES module commands in `fixtures/esm-command` with a `visit` that adds `middlewares` when it is missing. It runs `remote --help` and expects an exit, no errors, and the help text with `add` and `prune`." {
+    file "test/command.mjs" {
+        add { it('allows ESM modules commands to be extensible using visit option', …); }
+    }
+}

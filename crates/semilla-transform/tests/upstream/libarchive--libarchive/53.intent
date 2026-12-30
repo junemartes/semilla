@@ -1,0 +1,7 @@
+step "`tree_dup` now passes `0` to `fcntl(F_DUPFD_CLOEXEC)` as the required minimum descriptor number. Before, the call omitted this argument, so `fcntl` read an unspecified value. A bad value could make the call fail, which switched all later `tree_dup` calls to `dup`. With `0`, a successful call returns the lowest free descriptor." {
+    file "libarchive/archive_read_disk_posix.c" {
+        in fn tree_dup {
+            replace { fcntl(fd, F_DUPFD_CLOEXEC) } => { fcntl(fd, F_DUPFD_CLOEXEC, 0) }
+        }
+    }
+}

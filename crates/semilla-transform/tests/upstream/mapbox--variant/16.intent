@@ -1,0 +1,5 @@
+step "`recursive_wrapper.hpp` calls `std::move` but included no header before. It now includes `<utility>`, which declares `std::move`. So the header no longer needs an earlier include to supply that declaration." {
+    file "recursive_wrapper.hpp" {
+        add { #include <utility> }
+    }
+}

@@ -1,0 +1,93 @@
+step "`format_descriptor<T>::format()` now returns an owned `std::string` instead of `const char*`. A caller that stores the result in a `const char*` no longer compiles." {
+    step "The integer, floating-point, `bool`, and complex descriptors return a `std::string` copy of the same `value` characters as before." {
+        file "include/pybind11/common.h" {
+            rewrite { static constexpr const char* format() } => { static std::string format() }
+        }
+    }
+    step "A POD struct returns the `std::string` that `npy_format_descriptor<T>::format()` gives." {
+        file "include/pybind11/numpy.h" {
+            replace { static const char *format() { return $call; } } => { static std::string format() { return $call; } }
+        }
+    }
+}
+
+step "`char[N]` and `std::array<char, N>` now build the format text `Ns` with `std::to_string`. Before, `format()` returned `text()` of a local `descr` object. With the C++14 `descr`, that pointer dangled after the return and could give garbage." {
+    file "include/pybind11/numpy.h" {
+        rewrite { static const char *format() { PYBIND11_DESCR s = detail::_<N>() + detail::_("s"); return s.text(); } } => { static std::string format() { return std::to_string(N) + "s"; } }
+        replace {
+#include <sstream>
+#include <initializer_list>
+        } => {
+#include <sstream>
+#include <string>
+#include <initializer_list>
+        }
+    }
+}
+
+step "The NumPy descriptors of the two char array types now use `std::string`." {
+    file "include/pybind11/numpy.h" {
+        step "In `DECL_CHAR_FMT`, `dtype()` builds the text `SN` as a `std::string` and converts it to `pybind11::dtype`. The dtype text stays the same. The macro no longer declares `format()`, which returned `text()` of a local `descr` object." {
+            replace macro DECL_CHAR_FMT
+        }
+    }
+}
+
+step "`field_descriptor` now owns a copy of each field format. Before, it kept a `const char*`, which dangled for char array fields with the C++14 `descr`." {
+    file "include/pybind11/numpy.h" {
+        in struct field_descriptor {
+            replace { const char *format; } => { std::string format; }
+        }
+    }
+}
+
+step "The POD struct descriptor keeps its dtype pointer and format text in static data members, not in function-local statics. `format()` returns a copy of the text. Both `format()` and `dtype()` still fail when the dtype is not registered." {
+    file "include/pybind11/numpy.h" {
+        step "The two accessor functions `dtype_()` and `format_()` become the members `dtype_ptr` and `format_str`." {
+            replace {
+static inline PyObject*& dtype_() { static PyObject *ptr = nullptr; return ptr; }
+static inline std::string& format_() { static std::string s; return s; }
+            } => {
+static std::string format_str;
+static PyObject* dtype_ptr;
+            }
+        }
+        step "Out-of-class template definitions give the two members their storage. `dtype_ptr` starts as `nullptr`." {
+            replace {
+struct npy_format_descriptor<T, typename std::enable_if<is_pod_struct<T>::value>::type> {
+    $..body
+}
+            } => {
+struct npy_format_descriptor<T, typename std::enable_if<is_pod_struct<T>::value>::type> {
+    $..body
+};
+
+template <typename T>
+std::string npy_format_descriptor<T, typename std::enable_if<is_pod_struct<T>::value>::type>::format_str;
+template <typename T>
+PyObject* npy_format_descriptor<T, typename std::enable_if<is_pod_struct<T>::value>::type>::dtype_ptr = nullptr
+            }
+        }
+        step "`dtype()`, `format()`, and `register_dtype()` now read and write the members directly." {
+            rewrite { dtype_() } => { dtype_ptr }
+            replace { format_() = oss.str(); } => { format_str = oss.str(); }
+            replace {
+static const char* format() {
+    $..check
+    return format_().c_str();
+}
+            } => {
+static std::string format() {
+    $..check
+    return format_str;
+}
+            }
+        }
+    }
+}
+
+step "The check at the end of `register_dtype()` now builds its test array with one element instead of zero. It uses the four-argument `buffer_info` constructor, so the stride stays `sizeof(T)`." {
+    file "include/pybind11/numpy.h" {
+        replace { buffer_info($ptr, $size, $format, $ndim, { 0 }, { sizeof(T) }) } => { buffer_info($ptr, $size, $format, $ndim) }
+    }
+}

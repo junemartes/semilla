@@ -1,0 +1,22 @@
+step "A compound token such as `+ab` now expands each letter with the token's own first character. Before, the parser always used `-`, so `+ab` did not find `+a` and `+b`. If `-a` and `-b` existed, `+ab` silently set them. The change applies to both `parse_args` and `parse_known_args`." {
+    file "include/argparse/argparse.hpp" {
+        rewrite { std::string{'-', $c} } => { std::string{compound_arg[0], $c} }
+    }
+}
+
+step "New tests in `test_prefix_chars.cpp` cover compound tokens with custom prefixes. Each test runs with both `parse_args` and `parse_known_args`." {
+    file "test/test_prefix_chars.cpp" {
+        step "With `-`, `+` or `/` as the only prefix, `ab` after it sets flag `a`. Option `b` then takes the next token, `value`." {
+            add { TEST_CASE("Compound arguments preserve their prefix" * …) { … } }
+        }
+        step "With prefixes `-+` and both option pairs registered, `+ab` sets `+a` and `+b`. It leaves `-a` and `-b` unused." {
+            add { TEST_CASE("Compound arguments do not use another prefix's options" * …) { … } }
+        }
+        step "With prefixes `-+` and only `-a` and `-b` registered, `+ab` is unknown and sets neither flag. `parse_args` throws `std::runtime_error`, and `parse_known_args` returns `+ab`." {
+            add { TEST_CASE("Unknown custom compound arguments remain unknown" * …) { … } }
+        }
+        step "With prefix `+`, a registered option `+ab` wins over the compound reading. It does not set `+a` or `+b`." {
+            add { TEST_CASE("Exact custom option names take precedence over compounds" * …) { … } }
+        }
+    }
+}

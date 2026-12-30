@@ -1,0 +1,257 @@
+step "`Console.input` can hide the typed text and can read from a file object. The new keyword arguments are `password=False` and `stream=None`. With the defaults, it still reads one line with the builtin `input()`." {
+    file "rich/console.py" {
+        step "`password=True` reads with `getpass`, and `stream` alone reads with `stream.readline()`. With both, `getpass` gets `stream` as the place for its prompt, so the answer does not come from `stream`. Unlike `input()`, `readline()` keeps the line end. At the end of the file, it returns an empty string and does not raise `EOFError`." {
+            add { from getpass import getpass }
+            in use typing { add { TextIO } }
+            in fn input in class Console {
+                add { password: bool = False }
+                add { stream: TextIO = None }
+                wrap { input() } => { (getpass("", stream=stream) if password else (stream.readline() if stream else …)) }
+                doc fn input
+            }
+        }
+        step "An empty prompt no longer causes a call of `Console.print`." {
+            in fn input in class Console {
+                wrap { self.print(prompt, markup=markup, emoji=emoji, end="") } => {
+                    if prompt:
+                        …
+                }
+            }
+        }
+    }
+}
+
+step "The console detects a dumb terminal and sends it less terminal control. A dumb terminal is a terminal whose `TERM` is `dumb` or `unknown`, in upper or lower case. Before, `TERM` had no effect in this code." {
+    file "rich/console.py" {
+        step "The new property `Console.is_dumb_terminal` reports this state. It is false when the output is not a terminal." {
+            add fn is_dumb_terminal in class Console
+        }
+        step "The console reads `TERM`, `NO_COLOR`, and `COLORTERM` from `self._environ`. This is `os.environ`, unless a test passes the new private argument `_environ`." {
+            in fn __init__ in class Console {
+                add { _environ: Dict[str, str] = None }
+                add { self._environ = os.environ if _environ is None else _environ }
+            }
+            in fn _detect_color_system { rewrite { os.environ } => { self._environ } }
+        }
+        step "Automatic color detection returns no color system for a dumb terminal. An explicit `color_system` argument still applies, and Jupyter still gets truecolor." {
+            in fn _detect_color_system {
+                wrap { not self.is_terminal or "NO_COLOR" in os.environ } => { … or self.is_dumb_terminal }
+            }
+        }
+        step "`Console.size` is 80 by 25 on a dumb terminal, unless the caller gave both a width and a height. If the caller gave only one of them, the code ignores that value here. Other terminals still use the given value." {
+            in fn size in class Console {
+                add { if self.is_terminal and self.is_dumb_terminal: … }
+            }
+        }
+        step "`Console.control` drops the control codes on a dumb terminal. `clear` and `show_cursor` use this method, so they also write nothing there." {
+            in fn control in class Console {
+                wrap {
+                    self._buffer.append(Segment.control(str(control_codes)))
+                    self._check_buffer()
+                } => {
+                    if not self.is_dumb_terminal:
+                        …
+                }
+            }
+        }
+    }
+    step "`Progress.refresh` draws nothing on a dumb terminal. `process_renderables` still tests only `is_terminal`, so a `print` during the display can still send cursor codes." {
+        file "rich/progress.py" {
+            in fn refresh in class Progress {
+                wrap { self.console.is_terminal } => { … and not self.console.is_dumb_terminal }
+            }
+        }
+    }
+    step "The new test forces a terminal and passes `TERM=dumb` through `_environ`. It expects no color system and a size of 80 by 25. With the real environment, it expects a forced terminal to have a color system. This part fails if that environment sets `NO_COLOR` or a dumb `TERM`." {
+        file "tests/test_console.py" { add fn test_dumb_terminal }
+    }
+}
+
+step "A progress bar without color no longer draws its background with the same character as its completed part. Before, both parts used the same line character when the console had no color system, so the progress was hard to read." {
+    file "rich/bar.py" {
+        step "`Bar` does not output the remaining part when `console.color_system` is `None`. The bar output is then shorter than the bar width." {
+            in fn __rich_console__ in class Bar {
+                replace {
+                    if remaining_bars:
+                        if not half_bar_count and bar_count:
+                            $..a
+                        $..b
+                } => {
+                    if remaining_bars and console.color_system is not None:
+                        if not half_bar_count and bar_count:
+                            $..a
+                        $..b
+                }
+            }
+        }
+        step "The pulse animation uses spaces for its background half when there is no color system. With a color system, it keeps the bar character." {
+            in fn _get_pulse_segments {
+                replace { Segment(bar, back_style) } => { Segment(bar if color_system else " ", back_style) }
+            }
+        }
+    }
+}
+
+step "`RenderHook` is now an abstract base class, and `process_renderables` is an abstract method. A subclass that does not define this method now raises `TypeError` when code creates an instance. Before, it inherited a method that returned the renderables unchanged." {
+    file "rich/console.py" {
+        step "`RenderHook` gets the base class `ABC`." {
+            add { from abc import ABC, abstractmethod }
+            in class RenderHook { add { (ABC) } }
+        }
+        step "`process_renderables` gets `@abstractmethod` and loses its default body, so only its docstring stays." {
+            in class RenderHook {
+                add { @abstractmethod }
+                remove { return renderables }
+            }
+        }
+    }
+}
+
+step "`Table.grid` now expands to the available width by default. The new argument `expand` has the default `True`, but its documentation says `False`. Before, a grid had the width of its content." {
+    file "rich/table.py" {
+        step "`grid` passes `expand` to the table constructor." {
+            in fn grid in class Table {
+                add { expand: bool = True }
+                add { expand=expand }
+                doc fn grid
+            }
+        }
+    }
+    step "`Progress.make_tasks_table` does not pass `expand`, so the progress display now fills the console width. The expected outputs change only in their spaces." {
+        file "tests/test_progress.py" {
+            step "`test_render` now expects each row to fill 80 columns." {
+                in fn test_render {
+                    text "foo  " => "foo    "
+                    text "bar  " => "bar    "
+                    text "foo2 " => "foo2   "
+                    step "The percentage and the remaining time also get more space around them." {
+                        text " \\x1b[35m" => "                 \\x1b[35m"
+                        text " \\x1b[36m" => "   \\x1b[36m"
+                        text "-:--:--" => "-:--:--  "
+                        text "0:00:00" => "0:00:00  "
+                    }
+                }
+            }
+            step "`test_track` now expects each row to fill 60 columns." {
+                in fn test_track {
+                    text "test " => "test  "
+                    text " \\x1b[35m" => "  \\x1b[35m"
+                }
+            }
+        }
+    }
+}
+
+step "`Progress.update` can change the description of a task. The new keyword argument `description` has the default `None`, which keeps the old description. Before, this name went into `**fields` and did not change `task.description`." {
+    file "rich/progress.py" {
+        in fn update in class Progress {
+            add { description: str = None }
+            add { if description is not None: … }
+            doc fn update
+        }
+    }
+}
+
+step "The new constructor `Text.styled` applies a style to the full string as a span, not as the base style. Its documentation gives the reason: padding from justification does not get the style." {
+    file "rich/text.py" { add fn styled in class Text }
+    file "tests/test_text.py" {
+        step "The test expects an empty base style and one span from 0 to 3 with the style `bold red`." {
+            add fn test_styled
+        }
+    }
+}
+
+step "The new module `rich.prompt` asks the user for a value and repeats the question until the answer is valid. The concrete prompt classes are `Prompt`, `IntPrompt`, `FloatPrompt`, and `Confirm`." {
+    step "Without a console argument, the classes use the `get_console()` of a second module, `rich.__init__`. This console is not the one of `rich.get_console()`. The command `python -m rich.prompt` runs an interactive demo. The demo prints the typed password in clear text." {
+        add file "rich/prompt.py"
+    }
+    step "`process_response` raises `InvalidResponse` to reject an answer. The console prints the message of this error. `PromptError` is its base class." {
+        file "rich/prompt.py" {
+            add class PromptError
+            add class InvalidResponse
+        }
+    }
+    step "`PromptBase` contains the prompt loop, and `ask` creates a prompt and runs it. The loop removes outer spaces and converts the answer with `response_type`. It rejects a `ValueError` from the conversion. If there are choices, the answer text must equal one of them, including its case." {
+        step "If the caller gave a `default`, an empty answer returns it without validation. A blank line from a `stream` contains a line end, so it does not select the default. At the end of a `stream`, a prompt without a default loops forever if it rejects empty text." {
+            file "rich/prompt.py" { add class PromptBase }
+        }
+    }
+    step "`Prompt` returns a string, `IntPrompt` an integer, and `FloatPrompt` a float. `FloatPrompt` has the wrong type argument `PromptBase[int]`. The `IntPrompt` example passes `prompt_suffix` to `ask`, which does not accept it." {
+        file "rich/prompt.py" {
+            add class Prompt
+            add class IntPrompt
+            add class FloatPrompt
+        }
+    }
+    step "`Confirm` returns `True` for `y` and `False` for `n`, in upper or lower case. It rejects each other answer, also `yes` and `no`." {
+        file "rich/prompt.py" { add class Confirm }
+    }
+    step "Five new default styles set the look of the prompt, the choices, the default value, and the two error messages." {
+        file "rich/default_styles.py" {
+            add { "prompt": Style() … "prompt.invalid.choice": Style(color="red") }
+        }
+    }
+    step "The new tests read the answers from a `StringIO` and compare the full console output." {
+        add file "tests/test_prompt.py"
+        step "`Prompt` rejects `egg`, which is not a choice, and then accepts `foo`. With empty input, it returns the default `Will`." {
+            file "tests/test_prompt.py" {
+                add fn test_prompt_str
+                add fn test_prompt_str_default
+            }
+        }
+        step "`IntPrompt` rejects `foo` and then returns 100." {
+            file "tests/test_prompt.py" { add fn test_prompt_int }
+        }
+        step "`Confirm` rejects `foo` and `NO`. It then returns `False` for `n` and `True` for `y`." {
+            file "tests/test_prompt.py" {
+                add fn test_prompt_confirm_no
+                add fn test_prompt_confirm_yes
+            }
+        }
+    }
+    step "The coverage report ignores code marked with `@overload`. `PromptBase` uses such declarations for `ask` and `__call__`." {
+        file ".coveragerc" changed { insert "    @overload\n" at end }
+    }
+    step "The documentation gets a guide page and a reference page for prompts, with a link to each. The title of the reference page is `rich.progress`, but the page documents `rich.prompt`." {
+        step "The guide shows defaults, choices, the number prompts, and `Confirm`." {
+            add file "docs/source/prompt.rst"
+            file "docs/source/index.rst" changed { insert "   prompt.rst\n" before "   columns.rst\n" }
+        }
+        step "The reference page lists the members of `rich.prompt`." {
+            add file "docs/source/reference/prompt.rst"
+            file "docs/source/reference.rst" changed { insert "   reference/prompt.rst\n" before "   reference/rule.rst\n" }
+        }
+    }
+}
+
+step "The panel guide now describes `Panel.fit` and the `title` argument. It also tells the reader to set `fit=True` on the constructor, but `Panel` has no such argument. The real argument is `expand=False`." {
+    file "docs/source/panel.rst" changed {
+        insert "\n\nPanels will extend to the full width of the terminal. You can make panel *fit* the content why setting ``fit=True`` on the constructor, or by creating the Panel with :meth:`~rich.panel.Panel.fit`. For example::\n\n    from rich import print\n    from rich.panel import Panel\n    print(Panel.fit(\"Hello, [red]World!\"))\n\nThe Panel constructor accepts a ``title`` argument which will draw a title within the panel::\n\n    from rich import print\n    from rich.panel import Panel\n    print(Panel(\"Hello, [red]World!\", title=\"Welcome\"))\n\nSee :class:`~rich.panel.Panel` for details how to customize Panels." at end
+    }
+}
+
+step "Six docstrings get corrections of their text. The code does not change." {
+    step "The two `track` docstrings now say that they track progress by iterating over a sequence. The method `Progress.track` had the placeholder `[summary]`." {
+        file "rich/progress.py" {
+            text "Track progress of processing a sequence." => "Track progress by iterating over a sequence."
+            text "[summary]" => "Track progress by iterating over a sequence."
+        }
+    }
+    step "The docstrings of `Task.fields` and `Task.get_time` now start with the type. The docstring of `Task.percentage` gets a spelling correction." {
+        file "rich/progress.py" {
+            text "Arbitrary fields passed in via Progress.update." => "dict: Arbitrary fields passed in via Progress.update."
+            text "Get the current time, in seconds." => "float: Get the current time, in seconds."
+            text "percantage" => "percentage"
+        }
+    }
+    step "The docstring of `Console.is_terminal` gets a spelling correction." {
+        file "rich/console.py" { text "writting" => "writing" }
+    }
+}
+
+step "The package version changes from 3.3.2 to 3.4.0. The changelog announces the additions and the bar correction. It does not name the new default width of `Table.grid` or the abstract `RenderHook`." {
+    file "pyproject.toml" changed key "tool.poetry.version"
+    file "CHANGELOG.md" changed {
+        insert "## [3.4.0] - 2020-07-22\n\n### Added\n\n- Added stream parameter to Console.input\n- Added password parameter to Console.input\n- Added description parameter to Progress.update\n- Added rich.prompt\n- Added detecting 'dumb' terminals\n- Added Text.styled alternative constructor\n\n### Fixes\n\n- Fixed progress bars so that they are readable when color is disabled\n\n" before "## [3.3.2] - 2020-07-14\n"
+    }
+}

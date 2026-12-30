@@ -1,0 +1,27 @@
+step "The legacy `Reader` now rejects a trailing comma after a member with an empty name, as in `{\"\":1,}`. Before, it took the empty name of the last member as a sign of an empty object. Where it expects a member name, it now accepts `}` only when the object has no members." {
+    file "src/lib_json/json_reader.cpp" {
+        in fn Reader::readObject {
+            replace { name.empty() } => { currentValue().empty() }
+        }
+    }
+}
+
+step "`OurReader`, behind `CharReaderBuilder`, now rejects `{\"\":1,}` when `allowTrailingCommas` is false. It tests for members in the object, not for an empty last name. When `allowTrailingCommas` is true, which is the default, it still accepts the trailing comma." {
+    file "src/lib_json/json_reader.cpp" {
+        in fn OurReader::readObject {
+            replace { name.empty() } => { currentValue().empty() }
+        }
+    }
+}
+
+step "A new `Reader` test expects failure for a trailing comma after an empty name, also in a nested object and before a comment. It also expects failure for `{\"a\":1,}`. It expects success for `{}` and for objects with an empty name and no trailing comma." {
+    file "src/test_lib_json/main.cpp" {
+        add { JSONTEST_FIXTURE_LOCAL(ReaderTest, rejectTrailingCommaAfterEmptyKey) { … } } before { JSONTEST_FIXTURE_LOCAL(ReaderTest, parseString) { … } }
+    }
+}
+
+step "A new `CharReader` test parses the same documents with `allowTrailingCommas` false and true. The five trailing-comma documents must parse only when the setting is true, with an empty error string only then. The four documents without a trailing comma must parse with no errors in both settings." {
+    file "src/test_lib_json/main.cpp" {
+        add { JSONTEST_FIXTURE_LOCAL(CharReaderTest, trailingCommaAfterEmptyKey) { … } } before { JSONTEST_FIXTURE_LOCAL(CharReaderTest, parseCommentsAfterValueScansLinearly) { … } } unlike fn JSONTEST_FIXTURE_LOCAL: "a new test of empty member names in both settings; parseTrailingCommaWithComment stays"
+    }
+}

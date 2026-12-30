@@ -1,0 +1,388 @@
+step "Each layout cell can now store one floating position and size, so the cell itself remembers them while the pane is tiled. `UINT_MAX` and `INT_MAX` mean that no value is stored." {
+    step "`struct layout_cell` gets a saved copy of its size and of its offsets. The old `saved_float_*` fields of `struct window_pane` stay in the header, but no code uses them now." {
+        file "tmux.h" {
+            in struct layout_cell {
+                step "`saved_sx` and `saved_sy` hold the size." {
+                    replace { u_int sx; } => { u_int sx, saved_sx; }
+                    replace { u_int sy; } => { u_int sy, saved_sy; }
+                }
+                step "`saved_xoff` and `saved_yoff` hold the position." {
+                    replace { int xoff; } => { int xoff, saved_xoff; }
+                    replace { int yoff; } => { int yoff, saved_yoff; }
+                }
+            }
+        }
+    }
+    step "The flag that marked the old pane fields as valid goes away. The unset markers in the cell replace it." {
+        file "tmux.h" { remove macro PANE_SAVED_FLOAT }
+    }
+    step "A new cell starts with no saved geometry." {
+        file "layout.c" {
+            in fn layout_create_cell {
+                add { lc->saved_sx = UINT_MAX; … lc->saved_yoff = INT_MAX; }
+            }
+        }
+    }
+    step "`layout_save_size` copies the current size and offsets of a cell into the saved fields. Only `tile-pane` calls it." {
+        file "layout.c" { add fn layout_save_size }
+        file "tmux.h" { replace { void layout_set_size(struct layout_cell *, u_int, u_int, int, int); } => {
+            void layout_set_size(struct layout_cell *, u_int, u_int, int, int);
+            void layout_save_size(struct layout_cell *);
+        } }
+    }
+}
+
+step "Only a pane cell that is neither floating nor hidden now counts as tiled. Before, a container cell without these flags also counted as tiled, even when all its panes were floating." {
+    step "`layout_cell_is_tiled` now returns 0 for each container. The new `layout_cell_has_tiled_child` returns 1 for a container with a tiled pane at any depth. `layout_hide_cell` does not use the new test: it now also hides a parent whose only visible children are containers." {
+        file "layout.c" {
+            in fn layout_cell_is_tiled {
+                replace { return ((~lc->flags & LAYOUT_CELL_HIDDEN) && (~lc->flags & LAYOUT_CELL_FLOATING)); } => {
+                    int is_leaf, is_floating, is_hidden;
+                    is_leaf = lc->type == LAYOUT_WINDOWPANE;
+                    is_floating = lc->flags & LAYOUT_CELL_FLOATING;
+                    is_hidden = lc->flags & LAYOUT_CELL_HIDDEN;
+                    return is_leaf && !(is_floating || is_hidden);
+                }
+            }
+            text "isolates that logic." => "isolates that logic. Nodes are not considered tiled."
+            add fn layout_cell_has_tiled_child
+            add { static int layout_cell_has_tiled_child(struct layout_cell *); }
+        }
+    }
+    step "The loops that set offsets and sizes now skip a child only when it is not tiled and has no tiled pane below it. A container whose panes all float gets no space." {
+        file "layout.c" {
+            rewrite { !layout_cell_is_tiled(lcchild) } => { !layout_cell_is_tiled(lcchild) && !layout_cell_has_tiled_child(lcchild) }
+        }
+    }
+    step "The search for the first tiled child of a parent also accepts a container with a tiled pane. `layout_cell_is_top` uses this result to place the pane status line." {
+        file "layout.c" {
+            in fn layout_cell_is_first_tiled {
+                replace { layout_cell_is_tiled(lcchild) } => { layout_cell_is_tiled(lcchild) || layout_cell_has_tiled_child(lcchild) }
+            }
+            in fn layout_cell_is_top { replace { struct layout_cell *next, *edge; } => { struct layout_cell *next; } }
+        }
+    }
+    step "`layout_resize_adjust` now returns early for a container of the same direction with no tiled pane. Its loop skips each such child, so without this return it would never end." {
+        file "layout.c" {
+            in fn layout_resize_adjust {
+                add { if (!layout_cell_has_tiled_child(lc)) return; } before { while (change != 0) { … } }
+            }
+        }
+    }
+    step "`layout_resize` now returns early for each root that is not a tiled pane. A root container is never tiled, so a layout with several panes no longer follows a window resize. Before, only a floating or hidden single pane caused this return." {
+        file "layout.c" {
+            in fn layout_resize {
+                replace { lc->type == LAYOUT_WINDOWPANE && !layout_cell_is_tiled(lc) } => { !layout_cell_is_tiled(lc) }
+            }
+        }
+    }
+    step "The file comment now defines node, leaf, neighbour, and split size. It states that a cell keeps its place in the tree while it floats or is hidden." {
+        file "layout.c" {
+            text "or a container for a window pane." => "or a container for a window pane. 'Node' will be used to refer to\na cell which contains a list of cells, and 'leaf' to refer to a cell that\ncontains a window pane. A leaf is considered to be tiled if it is to be drawn\nas a part of the tiled layout. A 'neighbour' is a sibling that is also tiled.\nA cell's 'split' size refers to the side that is shortened when splitting it,\ndetermined by the parent's type."
+            text "cell a pointer to its parent cell." => "cell a pointer to its parent cell. Every cell has a position in the root\nlayout tree. This position is retained through cell state changes such as\nfloating or hiding."
+        }
+    }
+}
+
+step "A cell that leaves the tiled layout now gives its space to the next tiled sibling. The previous one gets it only when there is no next one. Before, the previous sibling came first. This also changes which pane grows after `kill-pane` and `hide-pane`." {
+    step "The search now starts forward, and starts backward only for the last child. When the first direction finds nothing, it tries the other one, as before." {
+        file "layout.c" {
+            in fn layout_cell_get_neighbour {
+                replace { int direction = 0; } => { int direction = 1; }
+                replace { TAILQ_FIRST(&lcparent->cells) } => { TAILQ_LAST(&lcparent->cells, layout_cells) }
+                replace { direction = 1; } => { direction = !direction; }
+            }
+            comment "Finds the nearest visible neighbour." => "/*\n * Find and return the nearest neighbour. Prefers cells \"after\" the specified\n * cell. This behavior defines how cell dimensions are redistributed when a cell\n * is hidden/shown and floated/tiled.\n */"
+        }
+    }
+    step "A container with a tiled pane below it is also a valid neighbour. The local variable gets a clearer name." {
+        file "layout.c" {
+            in fn layout_cell_get_neighbour_direction {
+                rename local lcother => lcneighbour
+                replace { layout_cell_is_tiled(lcother) } => { layout_cell_is_tiled(lcneighbour) || layout_cell_has_tiled_child(lcneighbour) }
+            }
+            comment "Helper function for layout_cell_get_neighbour." => "/* Find and return the nearest neighbour to a cell in a specific direction. */"
+        }
+    }
+}
+
+step "`layout_split_pane` hands its space check and its size calculation to two new public functions, so that `layout_insert_tile` can use them. The space check keeps its rules. The size calculation has a new defect in its upper limit." {
+    step "`layout_split_check_space` returns 0 when the cell is too small for two panes and their border, and 1 otherwise. `layout_split_pane` still returns NULL in the first case." {
+        file "layout.c" {
+            step "The function takes the size test and its scrollbar inputs from `layout_split_pane`. Its failure result is 0 and not NULL." { add {
+                int layout_split_check_space(struct window_pane *wp, struct layout_cell *lc, enum layout_type type)
+                {
+                    $style
+                    u_int minimum, sx = lc->sx, sy = lc->sy;
+                    int scrollbars, status;
+                    status = options_get_number(wp->window->options, "pane-border-status");
+                    $bars
+                    $check
+                    return (1);
+                }
+            } {
+                in fn layout_split_pane {
+                    move { struct style *sb_style = &wp->scrollbar_style; } to $style
+                    move { scrollbars = options_get_number(wp->window->options, "pane-scrollbars"); } to $bars
+                    move { switch (type) { … } } to $check {
+                        comment "Check there is enough space for the two new panes." => ""
+                        rewrite { return (NULL); } => { return (0); }
+                    }
+                }
+            }
+            }
+            in fn layout_split_pane {
+                add { if (!layout_split_check_space(wp, lc, type)) return (NULL); } after { yoff = lc->yoff; }
+            }
+        }
+        file "tmux.h" { replace { void layout_assign_pane(struct layout_cell *, struct window_pane *,
+                int); } => {
+            void layout_assign_pane(struct layout_cell *, struct window_pane *,
+                int);
+            int layout_split_check_space(struct window_pane *,
+                struct layout_cell *, enum layout_type);
+        } }
+    }
+    step "`layout_split_sizes` returns the two new sizes and the old size through pointers. Its upper limit compares the second size with the cell width, also for a top-bottom split. Thus `split-window -l 50` on a pane of 80 columns and 24 lines passes the limit. The first size then wraps below zero." {
+        file "layout.c" {
+            in fn layout_split_pane {
+                move { if (type == LAYOUT_LEFTRIGHT) saved_size = sx; … size1 = saved_size - 1 - size2; } => {
+                    /*
+                     * Calculate new cell sizes. size is the target size or -1 for middle
+                     * split, size1 is the size of the top/left and size2 the bottom/right.
+                     */
+                    layout_split_sizes(lc, size, before, type, &size1, &size2, &saved_size);
+                } to fn layout_split_sizes {
+                    comment "Calculate new cell sizes." => ""
+                    step "The locals get short names. The flag test becomes the parameter `before`." {
+                        rename local saved_size => ss
+                        rename local size1 => s1
+                        rename local size2 => s2
+                        replace { flags & SPAWN_BEFORE } => { before }
+                    }
+                    step "This is the defect: the limit reads the width `sx` and not the split size." {
+                        replace { size2 > saved_size - 2 } => { s2 > sx - 2 }
+                    }
+                    add { u_int s1, s2, ss; … u_int sx = lc->sx, sy = lc->sy; } before { if (type == LAYOUT_LEFTRIGHT) saved_size = sx; else saved_size = sy; }
+                    add { *size1 = s1; … *saved_size = ss; } after { size1 = saved_size - 1 - size2; }
+                }
+            }
+        }
+        file "tmux.h" { replace { struct layout_cell *layout_split_pane(struct window_pane *, enum layout_type,
+                int, int); } => {
+            void layout_split_sizes(struct layout_cell *, int, int,
+                enum layout_type, u_int *, u_int *, u_int *);
+            struct layout_cell *layout_split_pane(struct window_pane *, enum layout_type,
+                int, int);
+        } }
+    }
+    step "`layout_split_pane` keeps only the locals that it still needs. The border and scrollbar options are now read in the space check." {
+        file "layout.c" {
+            in fn layout_split_pane {
+                replace { u_int sx, sy, xoff, yoff, size1, size2, minimum; } => { u_int sx, sy, xoff, yoff, size1, size2; }
+                replace { int full_size = (flags & SPAWN_FULLSIZE), status; int scrollbars; } => { int full_size = (flags & SPAWN_FULLSIZE); int before = (flags & SPAWN_BEFORE); }
+                remove { status = window_get_pane_status(wp->window); }
+            }
+        }
+    }
+}
+
+step "The floating geometry options `-x`, `-y`, `-X`, and `-Y` get one shared parser for `float-pane` and `new-pane`. The new caller code for `new-pane` has a defect that stops each floating `new-pane` from getting its cell." {
+    step "`layout_cell_floating_args_parse` takes start values from the caller, and an option overrides its own value only. Unset values become half the window width, a quarter of the window height, and the next cascade position. It returns no status: the caller must test `*cause`." {
+        file "layout.c" {
+            in fn layout_get_floating_cell {
+                move { if (args_has(args, 'x')) { … } … if (oy == INT_MAX) { … } } => {
+                    layout_cell_floating_args_parse(item, args, w, &sx, &sy, &ox, &oy, cause);
+                    if (cause != NULL) { return (NULL); }
+                } to fn layout_cell_floating_args_parse {
+                    step "The start values come from the pointers of the caller, and the results go back through them. An error returns before the results are written." {
+                        add { int sx, sy, ox, oy; … oy = *oyp == INT_MAX ? INT_MAX : *oyp; } before { if (args_has(args, 'x')) { … } }
+                        add { *sxp = sx; … *oyp = oy; } after { if (oy == INT_MAX) { … } }
+                    }
+                    step "An option error now goes to the caller as the plain reason. The old prefixes `position` for a bad size and `size` for a bad position are gone." {
+                        rewrite { &error } => { cause }
+                        rewrite { if (error != NULL) { xasprintf(cause, "position %s", error); free(error); return (NULL); } } => { if (*cause != NULL) return; }
+                        rewrite { if (error != NULL) { xasprintf(cause, "size %s", error); free(error); return (NULL); } } => { if (*cause != NULL) return; }
+                    }
+                    step "The lower limit of `-X` and `-Y` is now minus the window width or height. Before, it was the negated unsigned pane size, which is a huge positive number. Both options therefore failed for each nonzero pane size." {
+                        replace { -sx } => { -(int)w->sx }
+                        replace { -sy } => { -(int)w->sy }
+                    }
+                }
+            }
+        }
+        file "tmux.h" { replace { void layout_spread_out(struct window_pane *); } => {
+            void layout_spread_out(struct window_pane *);
+            void layout_cell_floating_args_parse(struct cmdq_item *, struct args *,
+                struct window *, u_int *, u_int *, int *, int *, char **);
+        } }
+    }
+    step "`layout_get_floating_cell` passes uninitialized sizes and offsets to the parser, so the defaults do not apply reliably. It then tests the pointer `cause` instead of `*cause`, so it always returns NULL. Without an option error, `new-pane` continues with no cell. `spawn_pane` then calls `layout_init`, which replaces the layout root of the window." {
+        file "layout.c" {
+            in fn layout_get_floating_cell {
+                replace { u_int sx = w->sx / 2, sy = w->sy / 4; int ox = INT_MAX, oy = INT_MAX; char *error; } => { u_int sx, sy; int ox, oy; }
+            }
+        }
+    }
+}
+
+step "Two new functions take a cell out of the tiled sizes and put it back, while the cell keeps its place in the layout tree. `float-pane` and `tile-pane` use them." {
+    step "`layout_remove_tile` gives the full size of the cell plus its border to the nearest neighbour, although its comment says half. With no neighbour it removes the parent container in the same way. It then sets the cell size to 0. For a floating cell it changes nothing and returns 0." {
+        file "layout.c" { add fn layout_remove_tile }
+    }
+    step "`layout_insert_tile` takes about half the size of the nearest neighbour, or tiles the parent first when there is none. It returns 0 when the neighbour is too small, but it ignores this result for the parent. For a container neighbour it reads the pane of the first child. If that child is also a container, this pane is NULL and the space check crashes." {
+        file "layout.c" { add fn layout_insert_tile }
+    }
+    step "`layout_resize_set_size` changes a cell and its tiled children to an absolute size in one direction. `layout_insert_tile` uses it for the cell and the neighbour." {
+        file "layout.c" { add fn layout_resize_set_size }
+        file "tmux.h" { replace { struct layout_cell *layout_cell_get_neighbour(struct layout_cell *); } => {
+            void layout_resize_set_size(struct window *, struct layout_cell *,
+                enum layout_type, u_int);
+            struct layout_cell *layout_cell_get_neighbour(struct layout_cell *);
+        } }
+    }
+    step "When the last tiled cell of a parent is destroyed, `layout_destroy_cell` now calls `layout_remove_tile` on the parent. Before, `layout_hide_cell` also set the hidden flag on the parent." {
+        file "layout.c" {
+            in fn layout_destroy_cell { replace { layout_hide_cell(w, lcparent); } => { layout_remove_tile(w, lcparent); } }
+            comment "Destroy a cell and redistribute the space" => "/*\n * Destroy a cell and redistribute the space if the cell was tiled. Assumes\n * to be called on a leaf cell.\n */"
+        }
+    }
+    step "The prototype of `layout_cell_is_tiled` moves next to the new ones. A comment in `layout_floating_pane` gets new words only." {
+        file "tmux.h" {
+            replace {
+                $is_tiled:item
+                void layout_fix_panes(struct window *, struct window_pane *);
+                $..between
+                struct layout_cell *layout_get_tiled_cell(struct cmdq_item *, struct args *,
+                    struct window *, struct window_pane *, int, char **);
+            } => {
+                void layout_fix_panes(struct window *, struct window_pane *);
+                $..between
+                struct layout_cell *layout_get_tiled_cell(struct cmdq_item *, struct args *,
+                    struct window *, struct window_pane *, int, char **);
+                $is_tiled
+                int layout_remove_tile(struct window *, struct layout_cell *);
+                int layout_insert_tile(struct window *, struct layout_cell *);
+            }
+        }
+        file "layout.c" { text "that doesn't have a container. Must\ncreate and insert a new root." => "that isn't node. Must create and\ninsert a new root." }
+    }
+}
+
+step "`float-pane` now keeps the cell of the pane in the layout tree and marks it as floating. Before, it destroyed the tiled cell and made a separate one, so the tiled place was lost." {
+    step "The command gets the alias `floatp`. `-x` and `-y` now set the width and height instead of the position, which moves to `-X` and `-Y`. The options `-w` and `-h` are gone. The usage text wrongly calls `-x` the height and `-y` the width, and it omits the new `-d`." {
+        file "cmd-tile-float-pane.c" {
+            in var cmd_float_pane_entry {
+                replace { .alias = NULL } => { .alias = "floatp" }
+                replace { "t:x:y:w:h:" } => { "dt:x:X:y:Y:" }
+                replace { "[-h height] [-w width] [-x x] [-y y] " } => { "[-x height] [-y width] [-X x-position] [-Y y-position] " }
+            }
+        }
+    }
+    step "The own geometry parser of the command goes away, and the shared parser replaces it. The default height changes from half to a quarter of the window. The cascade now shares its counters with `new-pane` and starts at column 4, line 2 instead of 5, 5. A size can now be a percentage or 0, but it must be smaller than the window." {
+        file "cmd-tile-float-pane.c" { remove fn cmd_float_pane_parse_geometry }
+    }
+    step "The geometry starts from the values that `tile-pane` saved in the cell, and each option replaces one of them. Before, one geometry option was enough to ignore all saved values. The command now reads the cell before its checks. In a zoomed window, each pane except the zoomed one has no cell, so `float-pane` on such a pane crashes instead of reporting the zoom error." {
+        file "cmd-tile-float-pane.c" {
+            in fn cmd_float_pane_exec {
+                replace { static int last_x = 0, last_y = 0; int x, y; u_int sx, sy; struct layout_cell *lc; } => {
+                    struct layout_cell *lc = wp->layout_cell;
+                    u_int sx = lc->saved_sx, sy = lc->saved_sy;
+                    int ox = lc->saved_xoff, oy = lc->saved_yoff;
+                    char *cause = NULL;
+                }
+                remove { if ((wp->flags & PANE_SAVED_FLOAT) && …) { … } else { … } }
+            }
+        }
+    }
+    step "The command gives the tiled space away before it reads the options. If an option is bad, it reports `failed to float pane` and stops. The pane then stays tiled with size 0, and its neighbour keeps the space." {
+        file "cmd-tile-float-pane.c" {
+            in fn cmd_float_pane_exec {
+                remove { layout_close_pane(wp); … layout_make_leaf(lc, wp); }
+                add { layout_remove_tile(w, lc); … layout_set_size(lc, sx, sy, ox, oy); } before { lc->flags |= LAYOUT_CELL_FLOATING; }
+            }
+        }
+    }
+    step "The floated pane now becomes the active pane, unless `-d` is given. Before, the command did not change the active pane. The offsets are always updated, because the layout root always stays." {
+        file "cmd-tile-float-pane.c" {
+            in fn cmd_float_pane_exec {
+                add { if (!args_has(args, 'd')) window_set_active_pane(w, wp, 1); } after { TAILQ_INSERT_HEAD(&w->z_index, wp, zentry); }
+                replace { if (w->layout_root != NULL) layout_fix_offsets(w); } => { layout_fix_offsets(w); }
+            }
+        }
+    }
+}
+
+step "`tile-pane` now returns the pane to its own place in the layout tree, with about half the space of the nearest tiled neighbour. Before, it split the active or another tiled pane and then shared the space equally among the panes at that level." {
+    step "The command gets the alias `tilep` and the option `-d`, which its usage text does not show." {
+        file "cmd-tile-float-pane.c" {
+            in var cmd_tile_pane_entry {
+                replace { .alias = NULL } => { .alias = "tilep" }
+                replace { "t:" } => { "dt:" }
+            }
+        }
+    }
+    step "The old code to save the geometry, free the cell, choose a pane, and split it goes away." {
+        file "cmd-tile-float-pane.c" {
+            in fn cmd_tile_pane_exec {
+                replace { __attribute((unused)) struct args *args = cmd_get_args(self); } => { __unused struct args *args = cmd_get_args(self); }
+                replace { struct window_pane *target_wp, *wpiter; struct layout_cell *float_lc, *lc; int was_hidden; } => { struct layout_cell *lc = wp->layout_cell; }
+                remove { was_hidden = (wp->flags & PANE_HIDDEN) != 0; … if (was_hidden) wp->saved_layout_cell = wp->layout_cell; }
+            }
+        }
+    }
+    step "The command saves the floating geometry, clears the floating flag, and calls `layout_insert_tile`. When the neighbour is too small, it reports `can't tile a pane that is already tiled`, which is the wrong reason. The flag is then already clear, so the pane counts as tiled but keeps its floating size and position." {
+        file "cmd-tile-float-pane.c" {
+            in fn cmd_tile_pane_exec {
+                add { layout_save_size(lc); } before { lc->flags &= ~LAYOUT_CELL_FLOATING; }
+                add { if (layout_insert_tile(w, lc) == 0) { … } } after { lc->flags &= ~LAYOUT_CELL_FLOATING; }
+            }
+        }
+    }
+    step "The tiled pane becomes the active pane unless `-d` is given. Before, it became active unless it was hidden. The offsets are now updated without a test for a missing layout root." {
+        file "cmd-tile-float-pane.c" {
+            in fn cmd_tile_pane_exec {
+                replace { !(wp->flags & PANE_HIDDEN) } => { !args_has(args, 'd') }
+                replace { if (w->layout_root != NULL) layout_fix_offsets(w); } => { layout_fix_offsets(w); }
+            }
+        }
+    }
+}
+
+step "Both commands now read the hidden state from the layout cell and not from the pane flag `PANE_HIDDEN`. `hide-pane` sets the cell flag, but no code clears it. After `hide-pane` and `show-pane`, a command that accepts the tiled or floating state still refuses the pane as hidden." {
+    step "The new `window_pane_is_hidden` tests the cell flag. Unlike `window_pane_is_floating`, it does not test for a pane with no layout cell." {
+        file "window.c" { add fn window_pane_is_hidden }
+        file "tmux.h" { replace { int window_pane_is_floating(struct window_pane *); } => {
+            int window_pane_is_floating(struct window_pane *);
+            int window_pane_is_hidden(struct window_pane *);
+        } }
+    }
+    step "`float-pane` uses the new test for its existing error. `tile-pane` now refuses a hidden floating pane with `can't tile a hidden pane`; before, it tiled the pane and kept it hidden." {
+        file "cmd-tile-float-pane.c" {
+            in fn cmd_float_pane_exec { replace { wp->flags & PANE_HIDDEN } => { window_pane_is_hidden(wp) } }
+            in fn cmd_tile_pane_exec { add { if (window_pane_is_hidden(wp)) { … } } after { if (!window_pane_is_floating(wp)) { … } } }
+        }
+    }
+}
+
+step "The manual describes the new options, aliases, and placement of `float-pane` and `tile-pane`." {
+    step "The `float-pane` synopsis lists the new options and the alias. It shows `-y` for the y-position by mistake; the command reads `-Y`." {
+        file "tmux.1" changed {
+            replace ".Op Fl h Ar height\n.Op Fl w Ar width\n.Op Fl x Ar x\n.Op Fl y Ar y\n" => ".Op Fl d\n.Op Fl x Ar width\n.Op Fl y Ar height\n.Op Fl X Ar x\\-position\n.Op Fl y Ar y\\-position\n"
+            insert ".D1 Pq alias: Ic floatp\n" before "Lift\n"
+        }
+    }
+    step "The `float-pane` text gives the new default size and says that each value without an option comes from the saved geometry. It also says that `-d` keeps the active pane." {
+        file "tmux.1" changed {
+            replace "make it a floating pane.\nThe\n.Fl w\nand\n.Fl h\n" => "make it floating.\nThe\n.Fl x\nand\n.Fl y\n"
+            replace "respectively; the default is half the window width and height.\nThe\n.Fl x\nand\n.Fl y\noptions set the position of the upper-left corner of the pane;\nif omitted, new" => "respectively.\nThe default is half the window width and a quarter the window height.\nThe\n.Fl X\nand\n.Fl Y\noptions set the position of the upper-left corner of the pane.\nIf omitted, new"
+            replace "If\n.Fl x ,\n.Fl y ,\n.Fl w ,\nand\n.Fl h\nare all omitted and the pane was previously returned to the tiled layout\nwith\n.Ic tile\\-pane ,\nits last floating position and size are restored.\n" => ".Pp\nIf the pane had previously been floating, the position and sizes are restored\nfrom the saved values not specified by the\n.Fl x ,\n.Fl y ,\n.Fl X ,\nand\n.Fl Y\noptions.\n.Pp\nIf\n.Fl d\nis given, the active pane is not changed.\n"
+        }
+    }
+    step "The `tile-pane` entry adds `-d` and the alias. It says that the pane keeps its place in the layout, takes half the space of the nearest tiled pane, and must not be hidden." {
+        file "tmux.1" changed {
+            insert ".Op Fl d\n" after ".It Xo Ic tile\\-pane\n"
+            replace "Insert a floating\n.Ar target\\-pane\nback into the tiled layout.\nThe pane is placed by splitting the active tiled pane (or the most recently\nactive tiled pane, or any visible tiled pane if none is active).\nThe current floating position and size are saved so they can be restored by\na subsequent\n.Ic float\\-pane\ncommand with no geometry options.\nThe pane must be floating and the window must not be zoomed.\n" => ".D1 Pq alias: Ic tilep\nReturn a floating\n.Ar target\\-pane\nback to the tiled layout.\nThe location in the layout is preserved.\nHalf the space from the nearest tiled pane in the layout is given to\n.Ar target\\-pane .\nThe floating position and sizes are saved so they can be restored by future\ncalls to\n.Ic float\\-pane .\nIf\n.Fl d\nis given, the active pane is not changed.\nThe pane must be floating, not hidden, and the window must not be zoomed.\n"
+        }
+    }
+}

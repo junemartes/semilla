@@ -1,0 +1,98 @@
+step "Generated C readers get linear `scan` functions, which work on vectors that are not sorted. Until now they had only the binary search `find`, which needs a sorted vector. A scan returns the lowest matching index in its range, or `not_found`." {
+    file "src/compiler/codegen_c_reader.c" {
+        step "`gen_scan` prints the shared scan macros. `scan` starts at 0, `scan_at` starts at `pos`, and `scan_range` stops before `end` or at the vector length. An empty range, a start past the end, or a null vector gives `not_found`. The source comment in `gen_scan` still describes `V` as `assuming sorted`, but the scan does not need this." {
+            add fn gen_scan
+        }
+        step "`gen_helpers` prints these macros into the common reader. No compiler option controls them, unlike the sort code. The checked-in headers in `include/flatcc/reflection` are not generated again, so they have no scan functions." {
+            in fn gen_helpers { add { gen_scan(out); } after { gen_find(out); } }
+        }
+    }
+}
+
+step "Each scalar vector type gets `N_vec_scan`, `N_vec_scan_at`, and `N_vec_scan_range`, which compare the elements with the key. The generated enum types get them too, because they use the same `define_scalar_vector` macro. A float or double scan treats NaN as equal to every value, because `scalar_cmp` returns 0." {
+    file "src/compiler/codegen_c_reader.c" {
+        in fn gen_helpers {
+            in stmt { fprintf(out->fp, "#define __%sdefine_scalar_vector(N, T)\\\n" …); } {
+                add { "__%sdefine_scalar_scan(N, T)\\\n" } after { "__%sdefine_scalar_find(N, T)\\\n" }
+                add { nsc } after { "#define __%sdefine_scalar_vector(N, T)\\\n" … "__%sdefine_scalar_find(N, T)\\\n" }
+            }
+        }
+    }
+}
+
+step "String vectors get `string_vec_scan`, `string_vec_scan_at`, and `string_vec_scan_range` for a zero-terminated key. The variants `scan_n`, `scan_n_at`, and `scan_n_range` take the key length `n`, so the key needs no terminator. They match only a string of exactly `n` bytes." {
+    file "src/compiler/codegen_c_reader.c" {
+        in fn gen_helpers {
+            add { fprintf(out->fp, "static inline size_t %sstring_vec_scan(%sstring_vec_t vec, const char *s)\n" …); }
+        }
+    }
+}
+
+step "Each scalar or enum field with the `key` attribute gets `T_vec_scan_by_F`, `T_vec_scan_at_by_F`, and `T_vec_scan_range_by_F`. The first key also has the short name `T_vec_find`, but this change adds no short name `T_vec_scan` for scalar and enum keys." {
+    file "src/compiler/codegen_c_reader.c" {
+        step "`gen_struct` prints the scan macro for scalar key fields and for enum key fields of a struct." {
+            in fn gen_struct {
+                add { fprintf(out->fp, "__%sdefine_scan_by_scalar_field(%s, %.*s, %s%s)\n" …); }
+                add { fprintf(out->fp, "__%sdefine_scan_by_scalar_field(%s, %.*s, %s_enum_t)\n" …); }
+            }
+        }
+        step "`gen_table` prints the same macro for scalar key fields and for enum key fields of a table." {
+            in fn gen_table {
+                add { fprintf(out->fp, "__%sdefine_scan_by_scalar_field(%s, %.*s, %s%s)\n" …); }
+                add { fprintf(out->fp, "__%sdefine_scan_by_scalar_field(%s, %.*s, %s_enum_t)\n" …); }
+            }
+        }
+    }
+}
+
+step "Each string field with the `key` attribute in a table gets six scan functions. They search a vector of these tables by that field." {
+    file "src/compiler/codegen_c_reader.c" {
+        in fn gen_table {
+            step "`T_vec_scan_by_F` and `T_vec_scan_n_by_F` search the full vector. The `n` form takes the key length as an `int`, as `find_n_by` does." {
+                add { fprintf(out->fp, "static inline size_t %s_vec_scan_by_%.*s(%s_vec_t vec, const char *s)\n" …); }
+                add { fprintf(out->fp, "static inline size_t %s_vec_scan_n_by_%.*s(%s_vec_t vec, const char *s, int n)\n" …); }
+            }
+            step "`T_vec_scan_at_by_F` and `T_vec_scan_n_at_by_F` start at index `pos`. A caller finds the next match when it passes the last index plus 1." {
+                add { fprintf(out->fp, "static inline size_t %s_vec_scan_at_by_%.*s(%s_vec_t vec, size_t pos, const char *s)\n" …); }
+                add { fprintf(out->fp, "static inline size_t %s_vec_scan_n_at_by_%.*s(%s_vec_t vec, size_t pos, const char *s, int n)\n" …); }
+            }
+            step "`T_vec_scan_range_by_F` and `T_vec_scan_n_range_by_F` search from `begin` up to but not including `end`. An `end` past the vector length is cut to the length." {
+                add { fprintf(out->fp, "static inline size_t %s_vec_scan_range_by_%.*s(%s_vec_t vec, size_t begin, size_t end, const char *s)\n" …); }
+                add { fprintf(out->fp, "static inline size_t %s_vec_scan_n_range_by_%.*s(%s_vec_t vec, size_t begin, size_t end, const char *s, int n)\n" …); }
+            }
+            step "When the string field is the first key of the table, six macros give its scan functions short names without the field name. An example is `T_vec_scan` for `T_vec_scan_by_F`. The `find` functions already have such names." {
+                add { fprintf(out->fp, "#define %s_vec_scan %s_vec_scan_by_%.*s\n" …); }
+            }
+        }
+    }
+}
+
+step "Correct the comments of the existing `find` code. The generated `find` code stays the same." {
+    file "src/compiler/codegen_c_reader.c" {
+        in fn gen_find {
+            step "The macro parameter list now names `L`, the length accessor." {
+                text "E: Element accessor (elem = E(vector, index)).\n" => "E: Element accessor (elem = E(vector, index)).\nL: Length accessor (length = L(vector)).\n"
+            }
+            step "The comment printed into the common reader now says `index or not_found`. The word `or` was missing." {
+                text "matching index not_found" => "matching index or not_found"
+            }
+        }
+    }
+}
+
+step "The monster test now checks scans on an unsorted table vector and on an unsorted `uint8` vector. The message says that `scan_range_by` and scalar fields are tested. No test calls a range scan, a scan by a scalar or enum key field, or a scan on a string vector." {
+    file "test/monster_test/monster_test.c" {
+        step "`test_scan_by` searches five monsters by name, with `Gulliver` at 2 and 4. It expects the first match, the next match from `pos` 3, and `not_found` for a missing name or a start past the only match. It makes the same checks on the inventory bytes. One check passes the key `Joker3` with length 5 and expects `Joker`." {
+            add fn test_scan_by
+        }
+        step "`main` runs the test after `test_sort_find`. A failure prints `TEST FAILED` and returns -1." {
+            in fn main {
+                add {
+                    #if 1
+                    if (test_scan_by(B)) { … }
+                    #endif
+                }
+            }
+        }
+    }
+}

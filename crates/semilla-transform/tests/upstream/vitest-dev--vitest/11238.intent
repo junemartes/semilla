@@ -1,0 +1,46 @@
+step "A test-scoped fixture whose setup throws is no longer marked as resolved for that test context. Before, a retry skipped its setup and did not set its value. Now the next request in the same context runs setup again, and the original error is still thrown. A new unit test with `retry: 1` expects two setup attempts and the value `ready`." {
+    file "packages/vitest/src/runtime/runner/fixture.ts" {
+        in fn withFixtures {
+            replace {
+                const resolvedValue = await resolveTestFixtureValue($..args)
+                context[fixture.name] = resolvedValue
+            } => {
+                try {
+                    context[fixture.name] = await resolveTestFixtureValue($..args)
+                } catch (error) {
+                    cachedFixtures.delete(fixture)
+                    throw error
+                }
+            }
+        }
+    }
+    add file "test/unit/test/fixture-retry.test.ts"
+}
+
+step "A file-scoped or worker-scoped fixture whose setup rejects no longer stays in the promise cache. Before, later requests got the same rejected promise and setup did not run again. Now a request after the rejection runs setup again." {
+    step "The cache entry is now removed in `.finally`, so removal happens on success and on rejection. Callers that already wait on the pending promise still get its rejection. On success, the value is still stored in the scope context." {
+        file "packages/vitest/src/runtime/runner/fixture.ts" {
+            in fn resolveScopeFixtureValue {
+                replace {
+                    resolveFixtureFunction($..args).then((value) => {
+                        $..store
+                        scopedFixturePromiseCache.delete(fixture)
+                        return value
+                    })
+                } => {
+                    resolveFixtureFunction($..args)
+                        .then((value) => {
+                            $..store
+                            return value
+                        })
+                        .finally(() => {
+                            scopedFixturePromiseCache.delete(fixture)
+                        })
+                }
+            }
+        }
+    }
+    step "A new end-to-end file has two tests. With a file fixture that fails once, the test passes on retry after two setup runs. With a worker fixture, the first test file fails with `setup failed once`. The second file in the same worker runs setup again and passes." {
+        add file "test/e2e/test/fixture-failed-setup.test.ts"
+    }
+}

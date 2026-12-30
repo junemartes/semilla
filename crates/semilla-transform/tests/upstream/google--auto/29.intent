@@ -1,0 +1,231 @@
+step "The annotation element `named` of `@AutoFactory` becomes `className`. It takes only the simple class name of the generated factory. The empty default means the old default name: the annotated type name plus `Factory`. A source that sets `named` does not compile any more." {
+    step "The type of the element stays `String`. The default changes from the pattern `%s.%sFactory` to an empty string. The old text about the pattern goes, and an empty doc comment stays on `className`." {
+        file "factory/src/main/java/com/google/auto/factory/AutoFactory.java" {
+            rename fn named => className
+            in fn named { replace { "%s.%sFactory" } => { "" } }
+            doc fn named
+        }
+    }
+    step "The declaration keeps the class name as an `Optional`, which is absent for the default. `getClassName` replaces `namePattern`." {
+        file "factory/src/main/java/com/google/auto/factory/AutoFactoryDeclaration.java" {
+            replace { private final String namePattern; } => { private final Optional<String> className; }
+            replace { this.namePattern = namePattern; } => { this.className = className; }
+            add { import com.google.common.base.Optional; }
+            step "The accessor gets the new name and returns the `Optional` field." {
+                rename fn namePattern => getClassName
+                in fn namePattern {
+                    replace { String } => { Optional<String> }
+                    replace { return namePattern; } => { return className; }
+                }
+            }
+        }
+    }
+    step "`getFactoryName` joins the package, a dot, and the class name instead of a call to `String.format`. A custom name can no longer select a different package. For a class in the unnamed package, the result now has no dot, where the old default gave `.NameFactory`. `FactoryWriter.getPackage` does not handle a name with no dot: it calls `subSequence(0, -1)`, which throws." {
+        file "factory/src/main/java/com/google/auto/factory/AutoFactoryDeclaration.java" {
+            in fn getFactoryName {
+                replace { return String.format(namePattern, packageName, targetType); } => {
+                    StringBuilder builder = new StringBuilder(packageName);
+                    if (packageName.length() > 0) {
+                        builder.append('.');
+                    }
+                    if (className.isPresent()) {
+                        builder.append(className.get());
+                    } else {
+                        builder.append(targetType).append("Factory");
+                    }
+                    return builder.toString();
+                }
+            }
+        }
+    }
+    step "The test source for a custom name now sets `className = \"CustomNamedFactory\"`. The expected factory file does not change." {
+        file "factory/src/test/resources/tests/SimpleClassCustomName.java" {
+            replace { named = "%s.CustomNamedFactory" } => { className = "CustomNamedFactory" }
+        }
+    }
+}
+
+step "An injectable class `AutoFactoryDeclaration.Factory` now creates the declarations and checks `className`. A non-empty name that `isValidIdentifier` rejects gives a compile error at the annotation value. The factory still returns a declaration with the bad name, so the processing of the element continues." {
+    step "The new class holds the `Elements` and the `Messager`. Its `isValidIdentifier` rejects an empty name, a reserved word from the list `KEYWORDS`, and a character that Java does not permit in an identifier. The list has no `true`, `false`, or `null`, so these names pass the check." {
+        file "factory/src/main/java/com/google/auto/factory/AutoFactoryDeclaration.java" {
+            add class Factory
+            step "The class needs three more types." {
+                add { import javax.annotation.processing.Messager; }
+                add { import javax.inject.Inject; }
+                add { import com.google.common.base.Strings; }
+            }
+        }
+    }
+    step "`fromAnnotationMirror` becomes `Factory.createIfValid`, which takes the annotated element and finds the annotation itself. The code that reads `extending` and `implementing` stays the same." {
+        file "factory/src/main/java/com/google/auto/factory/AutoFactoryDeclaration.java" {
+            move fn fromAnnotationMirror to class Factory {
+                step "The method returns an `Optional`, but it is never absent, in spite of the method name. The lookup of the annotation mirror moves here from `AutoFactoryProcessor`." {
+                    replace { static AutoFactoryDeclaration fromAnnotationMirror(Elements elements, AnnotationMirror mirror) { $..b } } => { Optional<AutoFactoryDeclaration> createIfValid(Element element) { $..b } }
+                    replace { checkNotNull(mirror) } => { checkNotNull(element) }
+                    add { AnnotationMirror mirror = $lookup; } after { checkNotNull(mirror); } {
+                        file "factory/src/main/java/com/google/auto/factory/AutoFactoryProcessor.java" {
+                            in fn process { move { Mirrors.getAnnotationMirror(element, AutoFactory.class).get() } to $lookup }
+                        }
+                    }
+                    replace { return new AutoFactoryDeclaration(mirror, named, extendingQualifiedName, implementingQualifiedNames); } => {
+                        return Optional.of(new AutoFactoryDeclaration(element,
+                            className.isEmpty() ? Optional.<String>absent() : Optional.of(className),
+                            extendingQualifiedName, implementingQualifiedNames));
+                    }
+                }
+                step "The method reads `className` instead of `named`. An empty value gives a compiler note about the default. An invalid name gives an error at the annotation value." {
+                  replace {
+                    AnnotationValue namedValue = checkNotNull(values.get("named"));
+                    // value is a string, so we can just call toString
+                    String named = namedValue.getValue().toString();
+                } => {
+                    // className value is a string, so we can just call toString
+                    AnnotationValue classNameValue = values.get("className");
+                    String className = classNameValue.getValue().toString();
+                    if (className.isEmpty()) {
+                        messager.printMessage(NOTE, "Found an empty className value.  Using the default.", element,
+                            mirror, classNameValue);
+                    } else if (!isValidIdentifier(className)) {
+                        messager.printMessage(ERROR,
+                            String.format("\"%s\" is not a valid Java identifier", className),
+                            element, mirror, classNameValue);
+                    }
+                  }
+                }
+            }
+            add { import static javax.tools.Diagnostic.Kind.ERROR; }
+            add { import static javax.tools.Diagnostic.Kind.NOTE; }
+        }
+    }
+    step "The declaration keeps the annotated element instead of the annotation mirror. `target()` replaces `mirror()`. The constructor becomes private, so only code in `AutoFactoryDeclaration` can call it." {
+        file "factory/src/main/java/com/google/auto/factory/AutoFactoryDeclaration.java" {
+            step "The constructor takes the element and the optional class name in place of the mirror and the pattern." {
+                replace { private final AnnotationMirror mirror; } => { private final Element target; }
+                replace { AutoFactoryDeclaration(AnnotationMirror mirror, String namePattern, $..p) { $..b } } => { private AutoFactoryDeclaration(Element target, Optional<String> className, $..p) { $..b } }
+                replace { this.mirror = mirror; } => { this.target = target; }
+            }
+            move { AnnotationMirror mirror() { … } } to after { String getFactoryName(…) { … } } {
+                replace { AnnotationMirror mirror() { return mirror; } } => { Element target() { return target; } }
+            }
+            add { import javax.lang.model.element.Element; }
+        }
+    }
+    step "`AutoFactoryProcessor` gets the factory by injection. It reads the `implementing` interfaces only when the declaration is present, which is always true now." {
+        file "factory/src/main/java/com/google/auto/factory/AutoFactoryProcessor.java" {
+            add { import com.google.common.base.Optional; }
+            add { @Inject AutoFactoryDeclaration.Factory declarationFactory; }
+            step "Only the loop over the interfaces is under the new condition. The call to `generateDescriptor` after it always runs." {
+                in fn process {
+                    replace { AutoFactoryDeclaration declaration = AutoFactoryDeclaration.fromAnnotationMirror(elements, $lookup); } => { Optional<AutoFactoryDeclaration> declaration = declarationFactory.createIfValid(element); }
+                    wrap { for (String implementing : declaration.implementingQualifiedNames()) { … } } => { if (declaration.isPresent()) { … } }
+                    replace { declaration.implementingQualifiedNames() } => { declaration.get().implementingQualifiedNames() }
+                }
+            }
+        }
+    }
+    step "`FactoryDescriptorGenerator` gets the same factory as a new constructor parameter. It calls `createIfValid` again for each element, so the processor sends each note or error about `className` two times." {
+        file "factory/src/main/java/com/google/auto/factory/FactoryDescriptorGenerator.java" {
+            step "The constructor stores the injected factory in a new field." {
+                add { private final AutoFactoryDeclaration.Factory declarationFactory; }
+                in fn FactoryDescriptorGenerator {
+                    add { AutoFactoryDeclaration.Factory declarationFactory }
+                    add { this.declarationFactory = declarationFactory; }
+                }
+            }
+            replace { AutoFactoryDeclaration.fromAnnotationMirror(elements, mirror) } => { declarationFactory.createIfValid(element).get() }
+        }
+    }
+    step "`AutoFactoryDeclarationTest` checks `isValidIdentifier`. It accepts `String`. It rejects a leading digit, the keywords `enum` and `goto`, and a name with `!`." {
+        add file "factory/src/test/java/com/google/auto/factory/AutoFactoryDeclarationTest.java"
+    }
+    step "The processor test compiles a class with `className = \"SillyFactory!\"`. It expects a failure with the message that the name is not a valid Java identifier." {
+        add file "factory/src/test/resources/tests/InvalidCustomName.java"
+        file "factory/src/test/java/com/google/auto/factory/AutoFactoryProcessorTest.java" { add fn invalidCustomName }
+    }
+}
+
+step "An `@AutoFactory` element that the generator does not handle now throws an `AssertionError`. Before, the generator returned no factory methods for it. An enum or an annotation type can reach this code, because the annotation target `TYPE` permits both." {
+    file "factory/src/main/java/com/google/auto/factory/FactoryDescriptorGenerator.java" {
+        in fn generateDescriptor {
+            in fn defaultAction { replace { return ImmutableSet.of(); } => { throw new AssertionError("@AutoFactory applied to an impossible element"); } }
+        }
+    }
+}
+
+step "The errors about a wrong `@Provided` are more exact." {
+    step "For a constructor with no `@AutoFactory` on it or on its class, the message now says `constructors` instead of `classes`." {
+        file "factory/src/main/java/com/google/auto/factory/ProvidedChecker.java" {
+            replace { "@%s may only be applied to classes requesting an auto-factory" } => { "@%s may only be applied to constructors requesting an auto-factory" }
+        }
+    }
+    step "Each `@Provided` error now also passes the annotation mirror to the messager. The compiler can then report the position of the annotation, not only of the parameter." {
+        file "factory/src/main/java/com/google/auto/factory/ProvidedChecker.java" {
+            in fn raiseError { add { Mirrors.getAnnotationMirror(providedParameter, Provided.class).get() } }
+        }
+    }
+    step "Two new processor tests expect a failed compilation with an exact line and column. One puts `@Provided` on a constructor parameter without `@AutoFactory`. The other puts it on a method parameter and has a new source file." {
+        file "factory/src/test/java/com/google/auto/factory/AutoFactoryProcessorTest.java" {
+            add fn providedButNoAutoFactory
+            add fn providedOnMethodParameter
+        }
+        add file "factory/src/test/resources/tests/ProvidedOnMethodParameter.java"
+    }
+}
+
+step "`Elements2.getConstructors` uses `ElementFilter.constructorsIn` instead of its own visitor. The result is the same: the constructors that the type declares, in the same order." {
+    file "factory/src/main/java/com/google/auto/factory/Elements2.java" {
+        step "One call replaces the set builder and the loop with the visitor. The checks for null and for a class stay." {
+            in fn getConstructors {
+                remove { ImmutableSet.Builder<ExecutableElement> constructors = ImmutableSet.builder(); }
+                remove { for (Element element : type.getEnclosedElements()) { … } }
+                replace { constructors.build() } => { ImmutableSet.copyOf(ElementFilter.constructorsIn(type.getEnclosedElements())) }
+            }
+        }
+        step "The import of `ElementFilter` replaces the import of the visitor. The imports of `Element` and `Optional` served only the old loop." {
+            replace { import javax.lang.model.util.ElementKindVisitor6; } => { import javax.lang.model.util.ElementFilter; }
+            remove { import javax.lang.model.element.Element; }
+            remove { import com.google.common.base.Optional; }
+        }
+    }
+}
+
+step "Code that nothing calls goes away. The behavior of the processor does not change." {
+    step "`Elements2` loses `getAnnotatedParamters`, which collected the parameters with a given annotation." {
+        file "factory/src/main/java/com/google/auto/factory/Elements2.java" {
+            remove fn getAnnotatedParamters
+            remove { import java.lang.annotation.Annotation; }
+            remove { import javax.lang.model.element.VariableElement; }
+        }
+    }
+    step "`FactoryDescriptorGenerator` loses `generateDescriptorForFactoryMethodDeclaration`. Its annotation already marked it as not used yet." {
+        file "factory/src/main/java/com/google/auto/factory/FactoryDescriptorGenerator.java" {
+            remove fn generateDescriptorForFactoryMethodDeclaration
+            remove { import com.google.common.base.Optional; }
+            step "Three collection imports served only the removed method." {
+                remove { import com.google.common.collect.ImmutableList; }
+                remove { import com.google.common.collect.Iterables; }
+                remove { import com.google.common.collect.Sets; }
+            }
+        }
+    }
+    step "`Mirrors` loses `appendDeclarationString` and its helper `appendValueMap`, which had an empty body." {
+        file "factory/src/main/java/com/google/auto/factory/Mirrors.java" {
+            remove fn appendDeclarationString
+            remove fn appendValueMap
+            remove { import com.google.common.collect.Iterables; }
+        }
+    }
+}
+
+step "Two comments change, with no effect on the behavior." {
+    step "A new TODO in `Parameter` records a gap: when a parameter has more than one qualifier, the code uses the first and reports no error." {
+        file "factory/src/main/java/com/google/auto/factory/Parameter.java" {
+            add comment "// TODO(gak): check for only one qualifier rather than using the first" before { return new Parameter(FluentIterable.from(qualifiers.build()).first(), …); }
+        }
+    }
+    step "The commented-out argument `declaration.mirror()` goes from the error call for generic types. The method `mirror()` no longer exists." {
+        file "factory/src/main/java/com/google/auto/factory/FactoryDescriptorGenerator.java" {
+            comment "declaration.mirror()" => ""
+        }
+    }
+}

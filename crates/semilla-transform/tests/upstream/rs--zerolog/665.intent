@@ -1,0 +1,28 @@
+step "The default console level formatter no longer panics on a short `level` value. Before, a string with no short name, or a non-nil non-string value, panicked when its uppercased text was shorter than 3 bytes." {
+    file "console.go" {
+        step "The new `stripLevel` cuts a level text to at most 3 bytes before it uppercases it, unlike the old code. A text of 1 or 2 bytes stays whole. An empty text gives `???`. The cut counts bytes, so it can split a multibyte character." {
+            add const unknownLevel
+            add fn stripLevel
+        }
+        step "A string whose parsed level has no entry in `FormattedLevels` now goes through `stripLevel`. A level with an entry still returns its colored short name." {
+            in fn consoleDefaultFormatLevel {
+                remove { var l string }
+                replace { l = colorize($..a) } => { return colorize($..a) }
+                replace { if ok { $..t } else { l = strings.ToUpper(ll)[0:3] } } => { if ok { $..t } return stripLevel(ll) }
+            }
+        }
+        step "A nil value still gives `???`, now through `unknownLevel`. Any other non-string value is formatted with `%s` and then goes through `stripLevel`." {
+            in fn consoleDefaultFormatLevel {
+                replace { if $..h { $..b } else { if i == nil { l = "???" } else { l = strings.ToUpper($s)[0:3] } } return l } => { if $..h { $..b } if i == nil { return unknownLevel } return stripLevel($s) }
+            }
+        }
+    }
+}
+
+step "New subtests of `TestConsoleWriter` log a second `level` field and compare the whole uncolored line. String cases cover empty, short, long, and numeric text, so `01` must give the short name of level 1. Number cases expect the digits cut to 3 bytes with no level name, so `-321` gives `-32`." {
+    file "console_test.go" {
+        in fn TestConsoleWriter {
+            add { t.Run("With an extra 'level' field", …) }
+        }
+    }
+}

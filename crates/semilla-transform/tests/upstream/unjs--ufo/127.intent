@@ -1,0 +1,9 @@
+step "Correct the spelling \"consitant\" to \"consistent\" in the doc comments of `decodePath` and `decodeQueryValue`. The code does not change." {
+    file "src/encoding.ts" {
+        text "consitant" => "consistent"
+    }
+}
+
+step "Add tests that compare exact outputs of `decode` and six `encode*` functions for tables of inputs. They check which characters each encoder keeps, such as `|` in `encode` and `{}^` in `encodeHash`. Numbers, booleans and arrays go through `toString()` before `encodeQueryValue`, so its non-string branch does not run here. The file has no tests for `decodePath`, `decodeQueryValue` or `encodeHost`." {
+    add file "test/encoding.test.ts"
+}

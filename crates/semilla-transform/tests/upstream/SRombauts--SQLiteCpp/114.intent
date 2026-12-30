@@ -1,0 +1,53 @@
+step "Add `Statement::getColumns<T, N>()`, which builds a `T` from the first `N` columns of the current row. A caller no longer needs to read each column into a variable first." {
+    step "Declare the public template and its private helper in `Statement`. They exist only when `__cplusplus` is at least 201402L, or with MSVC 1900 or later. The doc comment gives `[0, getColumnCount())` as the valid count, but the code accepts 1 to `getColumnCount()`. `Statement.h` does not include `<utility>`, which declares `std::integer_sequence`." {
+        file "include/SQLiteCpp/Statement.h" {
+            in class Statement {
+                add { #if __cplusplus >= 201402L || (defined(_MSC_VER) && _MSC_VER >= 1900) } after { Column getColumn(const char* apName); }
+                add { template<typename T, int N> T getColumns(); } after { Column getColumn(const char* apName); }
+                add { private: } after { Column getColumn(const char* apName); }
+                add { template<typename T, const int... Is> T getColumns(const std::integer_sequence<int, Is...>); } after { Column getColumn(const char* apName); }
+                add { public: } after { Column getColumn(const char* apName); }
+                add { #endif } after { Column getColumn(const char* apName); }
+            }
+        }
+    }
+    step "Define both templates in `Column.h`, so a caller must include that header. The public one throws `SQLite::Exception` when no row is available. It also throws when `N` is more than the column count. The helper passes `N` temporary `Column` objects to the constructor of `T`." {
+        file "include/SQLiteCpp/Column.h" {
+            replace { namespace SQLite { $..body std::ostream& operator<<(std::ostream& aStream, const Column& aColumn); } } => {
+                namespace SQLite
+                {
+                $..body
+                std::ostream& operator<<(std::ostream& aStream, const Column& aColumn);
+                #if __cplusplus >= 201402L || (defined(_MSC_VER) && _MSC_VER >= 1900)
+                    // Create an instance of T from the first N columns, see declaration in Statement.h for full details
+                    template<typename T, int N>
+                    T Statement::getColumns()
+                    {
+                        checkRow();
+                        checkIndex(N - 1);
+                        return getColumns<T>(std::make_integer_sequence<int, N>{});
+                    }
+
+                    // Helper function called by getColums<typename T, int N>
+                    template<typename T, const int... Is>
+                    T Statement::getColumns(const std::integer_sequence<int, Is...>)
+                    {
+                        return T(Column(mStmtPtr, Is)...);
+                    }
+                #endif
+                }
+            }
+        }
+    }
+}
+
+step "Add the test `Statement.getColumns` under the same version condition. It builds a struct from all 4 columns of one row and checks each value. It then builds the struct from the first 2 columns and expects the defaults -1 and 0.0. It does not test the exceptions." {
+    file "tests/Statement_test.cpp" {
+        // The local struct `GetRowTestStruct` has a 4-argument and a 2-argument constructor.
+        add {
+            #if __cplusplus >= 201402L || (defined(_MSC_VER) && _MSC_VER >= 1900)
+            TEST(Statement, getColumns) { … }
+            #endif
+        } after { TEST(Statement, getName) { … } } unlike fn TEST: "a new test case for getColumns; the other TEST cases stay"
+    }
+}

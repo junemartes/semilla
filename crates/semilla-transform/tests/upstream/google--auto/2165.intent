@@ -1,0 +1,93 @@
+step "The `MoreElements.as*` methods now throw `IllegalArgumentException` for an element that the Java 8 visitor treats as unknown. Before, a record component caused `UnknownElementException`. The same path covers other element kinds added after Java 8, such as modules." {
+    step "`CastingElementVisitor` now sends `visitUnknown` to `defaultAction`, which throws the \"does not represent a\" error. The override is `final`." {
+        file "common/src/main/java/com/google/auto/common/MoreElements.java" {
+            in class CastingElementVisitor { add fn visitUnknown }
+        }
+    }
+    step "The record component test now expects `IllegalArgumentException` from `asVariable` and drops the unused `UnknownElementException` import." {
+        file "common/src/test/java/com/google/auto/common/MoreElementsTest.java" {
+            replace { UnknownElementException.class } => { IllegalArgumentException.class }
+            remove { import javax.lang.model.element.UnknownElementException; }
+        }
+    }
+}
+
+step "The `MoreTypes` casting methods and `asElement` now throw `IllegalArgumentException` for a type that reaches `visitUnknown`. Before, the inherited Java 8 visitor threw `UnknownTypeException`." {
+    file "common/src/main/java/com/google/auto/common/MoreTypes.java" {
+        step "`AsElementVisitor` now handles an unknown type with its \"cannot be converted to an Element\" error. This also applies to `asTypeElement` and `asTypeElements`, which use `asElement`." {
+            in class AsElementVisitor { add fn visitUnknown }
+        }
+        step "`CastingTypeVisitor` now handles an unknown type with its \"does not represent a\" error. The override is `final`." {
+            in class CastingTypeVisitor { add fn visitUnknown }
+        }
+    }
+}
+
+step "The Javadoc of `MoreElements` no longer says to always use these methods instead of `instanceof` checks and casts. It still says that they are functionally equivalent." {
+    step "The `isType` Javadoc now states only that the method is equivalent to an `instanceof` check." {
+        file "common/src/main/java/com/google/auto/common/MoreElements.java" {
+            doc fn isType
+        }
+    }
+    step "The Javadoc of `asPackage`, `asType`, `asTypeParameter`, and `asExecutable` now states only the equivalence to an `instanceof` check and a cast." {
+        file "common/src/main/java/com/google/auto/common/MoreElements.java" {
+            doc fn asPackage
+            doc fn asType
+            doc fn asTypeParameter
+            doc fn asExecutable
+        }
+    }
+}
+
+step "The `asVariable` Javadoc also drops that advice. It now names one exception to the equivalence: the method rejects a `RecordComponentElement`, even where javac makes it implement `VariableElement`." {
+    file "common/src/main/java/com/google/auto/common/MoreElements.java" {
+        doc fn asVariable
+    }
+}
+
+step "`asTypeElement` and `asTypeElements` get Javadoc for their existing behavior. A type that cannot be converted to a `TypeElement` causes `IllegalArgumentException`." {
+    step "The new Javadoc replaces a TODO that proposed to remove these two methods." {
+        file "common/src/main/java/com/google/auto/common/MoreTypes.java" {
+            comment "TODO(gak)" => ""
+            doc fn asTypeElement
+            doc fn asTypeElements
+        }
+    }
+    step "A new test checks that both methods return the `String` element for the `String` type. It also checks that `asTypeElement` rejects the type variable of `Set`." {
+        file "common/src/test/java/com/google/auto/common/MoreTypesTest.java" {
+            add fn asTypeElement after { @Test public void asElement() { … } }
+        }
+    }
+}
+
+step "The `asDeclared` Javadoc now lists class, interface, annotation, record, and enum, and no longer lists union or compound types. It states that the method rejects `ErrorType`, although `ErrorType` extends `DeclaredType`." {
+    step "The code of `asDeclared` itself does not change." {
+        file "common/src/main/java/com/google/auto/common/MoreTypes.java" {
+            doc fn asDeclared
+        }
+    }
+    step "A new test checks that `asError` returns a fake error type and that `asDeclared` rejects it." {
+        file "common/src/test/java/com/google/auto/common/MoreTypesTest.java" {
+            add fn asDeclared_errorType after { @Test public void asElement() { … } }
+        }
+    }
+    step "A new test takes the intersection bound of `FunkyBounds`, which javac also makes a `DeclaredType`. It checks that `asIntersection` returns it and that `asDeclared` rejects it." {
+        file "common/src/test/java/com/google/auto/common/MoreTypesTest.java" {
+            add fn asDeclared_intersectionType after { @Test public void asElement() { … } }
+            add { import javax.lang.model.type.IntersectionType; }
+            add { import javax.lang.model.type.TypeVariable; }
+        }
+    }
+}
+
+step "The `asError` Javadoc now says that the method returns an `ErrorType`. Before, it wrongly named `ExecutableType`." {
+    file "common/src/main/java/com/google/auto/common/MoreTypes.java" {
+        doc fn asError
+    }
+}
+
+step "A stray semicolon after `AsElementVisitor` goes away, with no change in behavior." {
+    file "common/src/main/java/com/google/auto/common/MoreTypes.java" {
+        remove { ; }
+    }
+}
