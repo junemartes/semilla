@@ -145,8 +145,9 @@ jobs:
           SEMILLA_LANGUAGE_SERVER_TESTS: required
         run: cargo test --workspace --no-fail-fast --locked -- --skip each_case_gives_its_expected_text_and_keeps_the_properties
 
-      # [R160-9] The program builds with no crate of the compiled level, and its tests of the
-      # other parts pass (design 160).
+      # [R160-9] The binary of the program builds with no crate of the compiled level, and the
+      # tests of its other parts pass (design 160). The tests that need the compiled level are
+      # not a part of this run.
       - name: Test the program with no compiled level
         env:
           SEMILLA_LANGUAGE_SERVER_TESTS: required

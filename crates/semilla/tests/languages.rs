@@ -1,6 +1,6 @@
 //! The commands of `semilla` on a repository of JavaScript, TypeScript, and Python: a tree with no
 //! `Cargo.toml` has no compiled level, and each output says so. A repository with Rust code too
-//! keeps the compiled level for that code.
+//! keeps the compiled level for that code, when the program has one (the feature `compiled`).
 
 mod common;
 
@@ -276,7 +276,13 @@ fn a_program_with_no_compiled_level_gives_the_rust_code_no_judgment() {
         "step \"Raise the fee.\" {\n    in fn fee { replace { 1 } => { 2 } }\n    file \"web/fee.js\" { replace { n + 1 } => { n + 2 } }\n}\n",
     );
     let step = repo.run(&["step", "raise the fee"], 0);
-    holds(&step, &["build check: passes"]);
+    holds(
+        &step,
+        &[
+            "build check: passes",
+            "not compiled: 1 file (JavaScript): only its syntax trees are compared",
+        ],
+    );
     let status = repo.run(&["status", "--wait", "--verbose"], 0);
     holds(&status, &["this result has no compiled level"]);
     assert!(!status.contains("with a compiled difference"), "{status}");

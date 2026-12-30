@@ -60,7 +60,7 @@ The compiled level is the part of a check that needs the compiled code of a tree
 cargo build -p semilla --locked --no-default-features # no compiled level
 ```
 
-This program builds no tree with the driver. A step still gets the check of its tree intent file, its line diff, its build check, and its type checks, and the review UI still has its navigation. The Rust code of a step gets no judgment, and the result says so. The four crates of the compiled level (`semilla-mir`, `semilla-normal`, `semilla-verify`, `semilla-compiled`) are not a part of this program. `scripts/style-check.sh` makes sure that no other crate depends on one of them.
+This program builds no tree with the driver. A step still gets the check of its tree intent file, its line diff, its build check, and its type checks, and the review UI still has its navigation. The Rust code of a step gets no judgment, and the result says so. The program gives no line for code that a target hides, it does not check the names of the features in a list of build configurations, and `semilla expand` is an error. The four crates of the compiled level (`semilla-mir`, `semilla-normal`, `semilla-verify`, `semilla-compiled`) are not a part of the binary. `scripts/level-boundary.py`, a check of the style script, makes sure that no other crate depends on one of them; only the tests `cases` and `trait_table` of the program do.
 
 ## The workflow
 
@@ -285,7 +285,7 @@ Semilla adds the cover rule (each changed line is in a statement), proofs from t
 | `semilla-graph` | The data of the graph page: the facts of the language servers, the control flow of each function, and the map of the change |
 | `semilla-verify` | The verifier (the trusted core) |
 | `semilla-compiled` | The compiled level of a check in the program: the oracle of the records of the driver, the record store, the live records of a running build, and the step results that the store keeps. It implements the trait of `semilla-level` |
-| `semilla-level` | The boundary of the compiled level: the trait that the program asks, and the plain data of its questions and answers |
+| `semilla-level` | The boundary of the compiled level: the trait that the program asks, the plain data of its questions and answers, and `NoLevel`, the implementation of a program with no compiled level |
 | `semilla-ui` | The graph page and the report in the browser, their server, and their offline files |
 | `semilla` | The command line and the MCP server |
 

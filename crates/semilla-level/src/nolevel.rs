@@ -13,10 +13,14 @@ use semilla_syntax::Workspace;
 
 use crate::{Ask, At, Checked, ExpandView, Level, MacroSides, Used, Workspaces};
 
+/// The answer to a question about expanded code: only a build gives the expansion records.
+const NO_EXPANSION: &str = "this program has no compiled level, so it has no expansion records: `semilla expand` needs a build of the two trees";
+
 /// [R160-9] A program with no compiled level: no build, no record, and no judgment of a
 /// statement. The check of a change set gives the parts of a result that need no compiled code:
-/// the line diff of each step and the organization checks. A command that only the compiled
-/// level can answer says so.
+/// the line diff of each step and the organization checks. The questions about the store, the
+/// records, the code that a target hides, and the list of build configurations have an empty
+/// answer. A question about expanded code has an error.
 #[derive(Default)]
 pub struct NoLevel;
 
@@ -102,11 +106,11 @@ impl Level for NoLevel {
         _view: ExpandView<'_>,
         _trees: F,
     ) -> Result<String> {
-        bail!("this program has no compiled level, so it has no expansion records: `semilla expand` needs a build of the two trees")
+        bail!(NO_EXPANSION)
     }
 
     fn expand_macros<F: FnOnce() -> Result<MacroSides>>(&self, _at: At<'_>, _code: BuildCode, _step: &Step, _sides: F) -> Result<String> {
-        bail!("this program has no compiled level, so it has no expansion records: `semilla expand` needs a build of the two trees")
+        bail!(NO_EXPANSION)
     }
 
     fn body_hashes(_at: At<'_>, _code: BuildCode, _tree: &str) -> Result<BTreeMap<String, String>> {

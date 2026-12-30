@@ -63,11 +63,15 @@ instruction per sentence.
    `allow(clippy::too_many_arguments)` in production code (R9, R13, R6, R11), and on the name
    of a language (`Lang::Python`) outside `crates/semilla-syntax/src/lang`: other code asks
    `Lang` for the fact that it needs (R6)
+4. `scripts/level-boundary.py`, which fails when a crate of `crates/` outside the group of the
+   compiled level (`semilla-mir`, `semilla-normal`, `semilla-verify`, `semilla-compiled`) depends
+   on a crate of the group (design 160). The optional dependency of the program on
+   `semilla-compiled` and the dependencies of the tests are not findings
 
 The judgment rules (R1, R3, R4, R5, R6, R7, R9, R10, R14, R15, R16) are reviewed by
 reading.
 
-`scripts/style-check.sh --list` prints each open finding of the three checks, one for each
+`scripts/style-check.sh --list` prints each open finding of the four checks, one for each
 line, with the file and with no line number. `scripts/style-check.sh --new BASE HEAD`
 compares two such lists: it prints each finding that the list HEAD has more times than the
 list BASE, and it fails if there is one. A finding that only moves in its file is not new.
