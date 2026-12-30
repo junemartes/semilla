@@ -447,11 +447,6 @@ impl App {
         self.repo.cache_dir().join("review.json")
     }
 
-    /// The key of the tools that a result depends on: the Semilla binary, the MIR driver, the
-    /// solver, the toolchain, and the build settings outside the tree. A stored result is valid
-    /// only for the same key.
-    /// The list of the build configurations for a step that this command makes for its own
-    /// check (an expansion, an intent check): the list of the options (design 85).
     /// The repository and the mode of this command, for a question to the compiled level.
     pub(crate) fn at(&self) -> At<'_> {
         At {
@@ -460,10 +455,15 @@ impl App {
         }
     }
 
+    /// The list of the build configurations for a step that this command makes for its own
+    /// check (an expansion, an intent check): the list of the options (design 85).
     pub(crate) fn request_list(&self) -> Vec<String> {
         semilla_repo::configs::override_list().unwrap_or_else(|| self.new_list.clone())
     }
 
+    /// The key of the tools that a result depends on: the Semilla binary, the MIR driver, the
+    /// toolchain, and the build settings outside the tree. A stored result is valid only for the
+    /// same key.
     pub(crate) fn tools_key(&self) -> String {
         let file = |path: Option<std::path::PathBuf>| match path {
             Some(path) => {
