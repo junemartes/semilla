@@ -32,7 +32,10 @@ if ! awk '$1 == "pr" && $2 == "EQUAL" { passed = 1 } END { exit !passed }' "$scr
     echo "The PR needs an EQUAL replay." >&2
     exit 1
 fi
-"$bin" notes "$scratch/trees/tree-v2/$old" "$scratch/trees/tree-v2/$new" "$scratch/change.intent"
+if ! "$bin" notes --deny "part text" "$scratch/trees/tree-v2/$old" "$scratch/trees/tree-v2/$new" "$scratch/change.intent"; then
+    echo "Each part of a long step needs a substep with its own text: see the notes \`part text\`." >&2
+    exit 1
+fi
 if (( $# == 4 )); then
     "$bin" review "$scratch/trees/tree-v2/$old" "$scratch/trees/tree-v2/$new" "$scratch/change.intent" > "$scratch/review"
     cp -- "$scratch/review" "$4"

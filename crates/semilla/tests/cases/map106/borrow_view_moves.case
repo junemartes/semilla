@@ -132,7 +132,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 review view:
 quality notes: 2 (a note does not change the result)
-note: step text: step at intent line 1: 8 of the 8 statements of the step are in no substep: put `step "…" { … }` around each part, and say exactly what the part does
+note: part text: step at intent line 1: 8 of the 8 statements of the step are in no substep: put `step "…" { … }` around each part, and say exactly what the part does
 review: 1 files; 11 statements (move 4, remove 3, replace 3, rewrite 1); lines: new 1, removed 11, changed -4 +0, moved 25, copied 0
 flags: none
 

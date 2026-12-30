@@ -186,7 +186,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 review view:
 quality notes: 2 (a note does not change the result)
-note: step text: step at intent line 1: 5 of the 5 statements of the step are in no substep: put `step "…" { … }` around each part, and say exactly what the part does
+note: part text: step at intent line 1: 5 of the 5 statements of the step are in no substep: put `step "…" { … }` around each part, and say exactly what the part does
 review: 1 files; 5 statements (add 2, rename 1, replace 2); lines: new 8, removed 0, changed -2 +5, moved 0, copied 0
 flags:
   [4] `unsafe` tokens grow from 0 to 1: src/lib.rs impl Bits > fn first_block

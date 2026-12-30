@@ -52,13 +52,19 @@ step "Let the facts of a language use the last build of the author. A build know
 }
 
 step "Let the name of a library folder in the facts be any text. Each folder of a language has a fixed name, but the name of a folder of a build depends on the project." {
-    file "crates/semilla-tools/src/setup.rs" { in struct Root { replace { &'static str } => { String } } }
-    file "crates/semilla-tools/src/go.rs" { replace { "/go" } => { "/go".to_string() } }
-    file "crates/semilla-graph/src/facts/java.rs" { replace { shown: LIBRARY } => { shown: LIBRARY.to_string() } }
-    file "crates/semilla-graph/src/facts/typescript.rs" { replace { shown: "/typescript/lib" } => { shown: "/typescript/lib".to_string() } }
-    file "crates/semilla-graph/src/facts/python.rs" { replace { shown: "/typeshed" } => { shown: "/typeshed".to_string() } }
-    file "crates/semilla-graph/src/facts/sources.rs" { replace { strip_prefix(root.shown) } => { strip_prefix(&root.shown) } }
-    file "crates/semilla-graph/src/facts/clang/headers.rs" { in fn roots { replace { |folder, shown| Root { folder, shown, grows: false } } => { |folder, shown: &str| Root { folder, shown: shown.to_string(), grows: false } } } }
+    step "The field `shown` of `Root` becomes a `String`. It was a `&'static str`." {
+        file "crates/semilla-tools/src/setup.rs" { in struct Root { replace { &'static str } => { String } } }
+    }
+    step "Each place that makes a `Root` from a fixed name makes a `String` from it: Go, Java, TypeScript, Python, and the headers of C and C++." {
+        file "crates/semilla-tools/src/go.rs" { replace { "/go" } => { "/go".to_string() } }
+        file "crates/semilla-graph/src/facts/java.rs" { replace { shown: LIBRARY } => { shown: LIBRARY.to_string() } }
+        file "crates/semilla-graph/src/facts/typescript.rs" { replace { shown: "/typescript/lib" } => { shown: "/typescript/lib".to_string() } }
+        file "crates/semilla-graph/src/facts/python.rs" { replace { shown: "/typeshed" } => { shown: "/typeshed".to_string() } }
+        file "crates/semilla-graph/src/facts/clang/headers.rs" { in fn roots { replace { |folder, shown| Root { folder, shown, grows: false } } => { |folder, shown: &str| Root { folder, shown: shown.to_string(), grows: false } } } }
+    }
+    step "`Libraries::file`, which finds the file of a shown path on the computer, borrows the name." {
+        file "crates/semilla-graph/src/facts/sources.rs" { replace { strip_prefix(root.shown) } => { strip_prefix(&root.shown) } }
+    }
 }
 
 step "Read the `compile_commands.json` of the author for C and C++. With it, `clangd` knows the macros, the folders of the headers, and the headers that the build wrote. Without it, the commands are the same as before." {

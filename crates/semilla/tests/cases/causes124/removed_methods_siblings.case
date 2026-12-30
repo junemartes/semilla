@@ -110,7 +110,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 review view:
 quality notes: 1 (a note does not change the result); warnings of the similarity: 3 open, 0 confirmed
-note: step text: step at intent line 1: 5 of the 5 statements of the step are in no substep: put `step "…" { … }` around each part, and say exactly what the part does
+note: part text: step at intent line 1: 5 of the 5 statements of the step are in no substep: put `step "…" { … }` around each part, and say exactly what the part does
 review: 1 files; 6 statements (add 1, move 1, remove 3, rewrite 1); lines: new 2, removed 9, changed -0 +3, moved 6, copied 0
 flags: none
 warnings: 3 open, 0 confirmed

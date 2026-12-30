@@ -2385,8 +2385,7 @@ of a written side.
    the count of the files when they are more than one).
 7. **Step text**: (a) a step whose text equals the text of an earlier step after one word goes
    or changes (the words with no punctuation); (b) a step with more than 40 statements and a text
-   of one sentence; (c) a step with more than 3 statements, when a statement of it is in no substep
-   (`step "…" { … }` in the step). An inner statement does not count. A further part was measured and is not built: a step text that names a file,
+   of one sentence. A further part was measured and is not built: a step text that names a file,
    or a name in backticks of an item, that no statement of the step touches. On the 18 files it
    gave 5 notes and none was right: a step text names an item that the step uses or implements
    (`impl CtSelect for …`, a call of `generic_levenshtein`), and the item is no node that the step
@@ -2394,6 +2393,15 @@ of a written side.
 8. **Not built**: a comment of the intent file that speaks about the tool ("the tool finds no
    place for …"). Its meaning is in its words, not in the trees: no rule on the two trees and the
    mapping decides it.
+9. **Part text**: (a) a step with more than 3 statements, when a statement of it is in no substep
+   (`step "…" { … }` in the step). An inner statement does not count. A substep can hold each count
+   of statements: its text says what they do together. (b) A step whose only content is one substep, when the only content of that substep is one more
+   substep: three texts are about the same statements. Two are accepted, the effect and how the code
+   does it.
+
+`notes --deny RULE OLD_DIR NEW_DIR FILE` also prints the notes, and it fails when one of them has
+the rule. RULE is the name in the note, such as `"part text"`. The review of a pull request of this
+repository denies this rule.
 
 The thresholds come from the measure on 18 real files that six readers judged, the dogfood
 set, and 60 closed files. The limits: rule 5 counts a name as named when any statement writes

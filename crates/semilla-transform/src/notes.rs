@@ -11,7 +11,9 @@
 //! 6. three or more statements of one step with one shape;
 //! 7. a step text that repeats or is short for its size;
 //! 8. a `rename a => b` where the old tree has an item `b` and the new tree still has an item
-//!    `a`: a use of `a` becomes a use of a different item.
+//!    `a`: a use of `a` becomes a use of a different item;
+//! 9. a step with more than three statements and a part in no substep, or three texts, one in the
+//!    other, around the same statements.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -35,6 +37,8 @@ pub enum NoteRule {
     OneShape,
     /// A step text repeats or is short for its size.
     StepText,
+    /// A part of a long step has no text of its own, or one part has three texts.
+    PartText,
     /// A data edit has a possible shared form, a named key or a large body.
     DataEdit,
     /// A `rename` to the name of an item of the old tree, while the old name stays defined.
@@ -267,6 +271,7 @@ impl<'a> Notes<'a> {
             self.hidden_names(),
             self.one_shape(),
             self.step_texts(),
+            self.part_texts(),
             self.data_notes(trees),
             self.transfer_notes(trees),
             self.scope_notes(trees),
@@ -362,7 +367,30 @@ impl Note {
     }
 }
 
+impl std::str::FromStr for NoteRule {
+    type Err = String;
+
+    /// The rule with this name in the text of a note.
+    fn from_str(name: &str) -> Result<NoteRule, String> {
+        let known = || NoteRule::ALL.map(NoteRule::name).join("`, `");
+        let rule = NoteRule::ALL.into_iter().find(|rule| rule.name() == name);
+        rule.ok_or_else(|| format!("`{name}` is no rule of the quality notes: write one of `{}`", known()))
+    }
+}
+
 impl NoteRule {
+    const ALL: [NoteRule; 9] = [
+        NoteRule::NoEffect,
+        NoteRule::MovedComment,
+        NoteRule::Pasted,
+        NoteRule::HiddenName,
+        NoteRule::OneShape,
+        NoteRule::StepText,
+        NoteRule::PartText,
+        NoteRule::DataEdit,
+        NoteRule::NoRename,
+    ];
+
     /// The name of the rule in the text of a note.
     fn name(self) -> &'static str {
         match self {
@@ -373,6 +401,7 @@ impl NoteRule {
             NoteRule::OneShape => "one shape",
             NoteRule::DataEdit => "data edit",
             NoteRule::StepText => "step text",
+            NoteRule::PartText => "part text",
             NoteRule::NoRename => "no rename",
         }
     }

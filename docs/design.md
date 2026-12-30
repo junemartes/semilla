@@ -18268,7 +18268,8 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
    - The report shows the texts at each statement, not only at the first one of the substep.
    - A quality note names a step with more than three statements when one of them is in no substep. The text
      of a shorter step can name each part itself. A note does not change the result, so an older intent file
-     stays accepted.
+     stays accepted. `notes --deny "part text"` fails on such a step, and the review of a pull request of this
+     repository uses it. A substep has no limit, because its own text describes its statements.
 10. [R155-31] **A closure says that it runs for each item.** The label "each" is on a call such as `map`,
    `filter`, and `forEach`. The language server says which type has the method, and
    `Syntax::runs_for_each_item` says if this method runs its function for each item. In JavaScript,

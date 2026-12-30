@@ -226,6 +226,9 @@ masked.
   reads a macro record leaves a nested callback and appears in `Side::of`. The move names both.
 - Give each part of a step its own text. A step with more than three statements has a substep
   (`step "…" { … }` in the step) for each part, and the text says exactly what the part does.
+  The script refuses an intent with a part in no substep, and three texts, one in the other, around
+  the same statements. A substep can hold many statements: check that its text describes all of
+  them.
 - Read a changed branch as an input and an outcome. Verify the step sentence against the
   condition, return value, and test expectation. Replay checks structural statements. The
   author checks that the sentence explains what happens to that input.
