@@ -1,0 +1,243 @@
+step "The review script of a pull request now refuses an intent with a part that has no text of its own. Until now this was a note that changed no result, and three of the last eight intents of this repository had such a part. A substep has no limit of statements, because its own text describes them." {
+    step "After the strict replay, the script prints each note as before. It then fails when a note has the rule `part text`." {
+        file "scripts/dogfood-review.sh" changed {
+            replace "\"$bin\" notes \"$scratch/trees/tree-v2/$old\" \"$scratch/trees/tree-v2/$new\" \"$scratch/change.intent\"\n" => "if ! \"$bin\" notes --deny \"part text\" \"$scratch/trees/tree-v2/$old\" \"$scratch/trees/tree-v2/$new\" \"$scratch/change.intent\"; then\n    echo \"Each part of a long step needs a substep with its own text: see the notes \\`part text\\`.\" >&2\n    exit 1\nfi\n"
+        }
+    }
+}
+
+step "The note about a part in no substep leaves rule 7, `step text`, and becomes rule 9, `part text`. So a caller can deny it and keep the softer notes about step texts. The rule gets a second case: three texts, one in the other, around the same statements." {
+    file "crates/semilla-transform/src/notes.rs" {
+        step "`NoteRule` gets the variant `PartText` with the name `part text`, and the notes of a file include the new rule." {
+            in enum NoteRule { add variant PartText }
+            in fn name { add { NoteRule::PartText => "part text" } }
+            in fn all { add { self.part_texts() } after { self.step_texts() } }
+            doc file "crates/semilla-transform/src/notes.rs"
+        }
+    }
+    file "crates/semilla-transform/src/notetexts.rs" {
+        step "`parts_with_no_text` becomes `part_texts`, the list of the notes of rule 9. Its count of the statements with no substep stays the same. The notes now have the rule `PartText`, and the notes of the second case follow them." {
+            rename fn parts_with_no_text => part_texts
+            in fn parts_with_no_text {
+                add { pub(crate) }
+                replace { impl Iterator<Item = Note> } => { Vec<Note> }
+                replace { Notes::step_note($..a) } => { Notes::step_note(NoteRule::PartText, $..a) }
+                replace { missing.map($f) } => { let notes = missing.map($f); notes.chain(self.lone_chains()).collect() }
+            }
+            doc fn parts_with_no_text
+        }
+        step "The search for the step of each statement that is in no other statement moves to `own_steps`, because the second case needs it too." {
+            add fn own_steps
+            in fn parts_with_no_text {
+                move { let own = self.stmts.values().filter(|stated| stated.outer.is_none()); let own = own.filter_map(|stated| self.outer_steps.get(stated.step).map(|_| stated.step)); } to fn own_steps {
+                    replace { let own = own.filter_map($f); } => { own.filter_map($f) }
+                }
+                replace { own.fold($..a) } => { self.own_steps().fold($..a) }
+            }
+        }
+        step "The second case: a step whose only content is one substep, when the only content of that substep is one more substep. A step can give the effect and its one substep how the code does it, so two texts get no note. The note is at the outer step of the three." {
+            add fn lone_chains
+            add fn counted
+        }
+        step "`step_texts` no longer gives the note, and each other note of this file names its rule, `StepText`, because `step_note` now takes the rule." {
+            in fn step_texts { replace { repeated.chain(long).chain(self.parts_with_no_text()).collect() } => { repeated.chain(long).collect() } }
+            doc fn step_texts
+            in fn step_note {
+                add { rule: NoteRule }
+                replace { rule: NoteRule::StepText } => { rule }
+            }
+            rewrite { Notes::step_note(line($a), text) } => { Notes::step_note(NoteRule::StepText, line($a), text) }
+            rewrite { Self::step_note(line, $t) } => { Self::step_note(NoteRule::StepText, line, $t) }
+            doc file "crates/semilla-transform/src/notetexts.rs"
+        }
+    }
+}
+
+step "`spike-transform notes --deny RULE OLD_DIR NEW_DIR FILE` prints the notes and fails when one of them has the rule. RULE is the name that a note shows, such as `part text`. An unknown name gives an error that lists the nine names." {
+    step "A `NoteRule` can be read from its name. The list `ALL` has each rule, so the names in the error cannot go out of date when the list is complete." {
+        file "crates/semilla-transform/src/notes.rs" {
+            add impl { std::str::FromStr for NoteRule }
+            in impl { NoteRule } { add const ALL }
+        }
+    }
+    step "The command line reads the option into the new field `deny`. `notes` returns false when a note has the denied rule, and the exit code of the program follows it. With no option, each accepted file passes as before." {
+        file "crates/semilla-transform/src/main.rs" {
+            in struct Command { add field deny }
+            in fn new { add { deny: None } }
+            in fn parse {
+                add { [name, flag, rule, old, new, intent] if name == "notes" && flag == "--deny" => Ok(Command { deny: Some(rule.parse()?), ..Command::new(name, (old, new), Some(intent)) }) } after { [name, flag, old, new, intent] if name == "check" && flag == "--deny-warnings" => { … } }
+                text "notes|holes|similar OLD_DIR NEW_DIR FILE | " => "notes|holes|similar OLD_DIR NEW_DIR FILE | spike-transform notes [--deny RULE] OLD_DIR NEW_DIR FILE | "
+            }
+            in fn run { replace { Command::notes($a) } => { self.notes($a) } }
+            in fn notes {
+                add { &self }
+                replace { true } => { verdict.notes().iter().all(|note| Some(note.rule) != self.deny) }
+            }
+            doc fn notes
+            in use semilla_transform { add { NoteRule } }
+        }
+    }
+}
+
+step "The tests prove the two cases of the rule and the name of a rule." {
+    file "crates/semilla-transform/src/tests_part39.rs" {
+        step "The test of a long step with no substep now expects the rule `PartText`." {
+            in fn a_long_step_with_a_part_in_no_substep_gets_a_note { replace { NoteRule::StepText } => { NoteRule::PartText } }
+        }
+        step "A step of nine statements gets the note. The same statements in two substeps of eight and of one get none, so a long substep is accepted." {
+            add fn a_long_substep_gets_no_note_about_its_parts
+        }
+        step "Three texts around one statement get the note at line 1. Two texts around it get none." {
+            add fn three_texts_around_the_same_statements_get_a_note
+        }
+        step "`part text` gives `PartText`, and the error for `part` names `part text`." {
+            add fn a_rule_has_the_name_that_its_notes_show
+        }
+    }
+}
+
+step "The expected texts of 23 cases show the note under its new name, `part text`. Each of these cases has a step with more than three statements and no substep. No other line of an expected text changes." {
+    step "Each file changes in one line: the note of rule 9 (a)." {
+        file "crates/semilla/tests/cases/causes124/removed_methods_siblings.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/causes124/statement_causes_trait_impl.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/causes124/use_line_alloc_signature.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/causes124/use_line_same_target.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/comments/rename_with_changed_docs.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/comments/table_changed.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/compiled/driver_safe.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/compiled/panic_macros.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/cover/fn_moved_body_new.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/cover/fn_moved_loop_kept.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/cover/inline_to_file.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/judge145/field_swap_control.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/judge145/module_readd.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/judge148/trait_call_of_a_foreign_type.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/judge149/closure_moved_with_new_closure_control.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/macro119/proc_derive_field_changed_crate.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/macro119/test_body_moves.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/map106/borrow_view_moves.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/names70/block_alias_like_simd_crate.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/r77/variant_builds_count.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/sound111/import_call_target.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/sound111/import_call_target_inner.case" changed {
+            replace "note: step" => "note: part"
+        }
+        file "crates/semilla/tests/cases/tree142/two_files_five.case" changed {
+            replace "note: step" => "note: part"
+        }
+    }
+}
+
+step "The documents say the rule, its option, and what the review script refuses." {
+    step "The README of the library moves the part about substeps from rule 7 to the new rule 9, adds the three texts around the same statements, and describes `notes --deny RULE`." {
+        file "crates/semilla-transform/README.md" changed {
+            replace "   of one sentence; (c) a step with more than 3 statements, when a statement of it is in no substep\n   (`step \"…\" { … }` in the step). An inner statement does not count. A further part was measured and is not built: a step text that names a file,\n" => "   of one sentence. A further part was measured and is not built: a step text that names a file,\n"
+            insert "9. **Part text**: (a) a step with more than 3 statements, when a statement of it is in no substep\n   (`step \"…\" { … }` in the step). An inner statement does not count. A substep can hold each count\n   of statements: its text says what they do together. (b) A step whose only content is one substep, when the only content of that substep is one more\n   substep: three texts are about the same statements. Two are accepted, the effect and how the code\n   does it.\n\n`notes --deny RULE OLD_DIR NEW_DIR FILE` also prints the notes, and it fails when one of them has\nthe rule. RULE is the name in the note, such as `\"part text\"`. The review of a pull request of this\nrepository denies this rule.\n" after "   mapping decides it.\n"
+        }
+    }
+    step "The writer guide says that a substep can hold many statements, and that a step with one part can have one substep for how the code does it." {
+        file "crates/semilla-transform/GUIDE.md" changed {
+            replace "When a step has more than three statements, put a substep (`step \"…\" { … }` in the step) around each part, and say exactly what this part does. " => "When a step has more than three statements, put a substep (`step \"…\" { … }` in the step) around each part, and say exactly what this part does. A substep can hold many statements when its text describes all of them. A step with one part can have one substep: the step gives the effect, and the substep says how the code does it. A third text around the same statements gets a note. "
+        }
+    }
+    step "The steps for a pull request say what the script refuses, and that the author checks the text of a long substep." {
+        file "crates/semilla-transform/tests/dogfood/README.md" changed {
+            insert "  The script refuses an intent with a part in no substep, and three texts, one in the other, around\n  the same statements. A substep can hold many statements: check that its text describes all of\n  them.\n" after "  (`step \"…\" { … }` in the step) for each part, and the text says exactly what the part does.\n"
+        }
+    }
+    step "The design says that the review of a pull request denies the rule, and that a substep has no limit." {
+        file "docs/design.md" changed {
+            replace "     stays accepted.\n" => "     stays accepted. `notes --deny \"part text\"` fails on such a step, and the review of a pull request of this\n     repository uses it. A substep has no limit, because its own text describes its statements.\n"
+        }
+    }
+}
+
+step "Seven intents of the two sets had a step with a part in no substep. Each part now has a substep with its own text. No statement changes, so each replay gives the same result as before." {
+    step "Pull request 385: each of the four documents of the Python packages has its own text." {
+        file "crates/semilla-transform/tests/dogfood/385.intent" changed {
+            replace "    file \"docs/design.md\" changed {\n        replace \"   environment of Python is empty. So the facts do not depend on the packages of the computer.\\n\" => \"   environment of Python has only the packages of R155-33. So the facts do not depend on the packages of the\\n   computer.\\n\"\n        insert \"13. [R155-33] **Python.** `uv` gets the packages before `ty` starts, with the sandbox and the conditions of\\n    R155-18.\\n    - **What gets an installation.** Each `pyproject.toml`, each `requirements*.txt`, and each lock file\\n      whose folder has a changed file. One tree has one environment. Two trees with the same list share it.\\n    - **No code of the change set runs.** A file of a project can name a file on a different server, a folder,\\n      or a setting of `uv`, and the build of a package runs code. So Semilla writes the list itself, with\\n      only names, versions, and conditions, and `uv` gets only wheels. The installation of a wheel runs none\\n      of its code. A text with a line break names no package: `uv` reads the next line as a setting, and\\n      `-e .` builds the project.\\n    - **The versions.** They come from `uv.lock`, `poetry.lock`, or `pdm.lock`. A lock file can have two\\n      versions of a package, each with a condition. The version of Python is the first one that the project\\n      accepts, because a package of an older lock file has no wheel for a new Python.\\n    - **One package that is not ready.** Then no set fits, and `uv` gets nothing. So each package gets a run\\n      of its own: with the version of the lock file, and then with any version. The exit code separates a\\n      package with no wheel from a failed connection. The first one stays so, and Semilla keeps the facts.\\n    - **Private names.** A package with a source of its own (a folder, a repository, a different registry)\\n      gets no question: the public registry can have a different package with its name.\\n    - **The files.** The packages share one folder. The list in each package (`RECORD`) says which folders and\\n      modules are its own: `google-cloud-storage@3.18.2/google/cloud/storage/client.py`.\\n    - **What is missing.** The packages of a `setup.py`, which is code. The types of a package that has them in\\n      a second package (`types-requests`), when the project does not name it. `ty` then reads the types from\\n      the code.\\n    - **The cost.** 8 seconds for httpx, 6 for flask, 5 for rich, and 2 for requests.\\n\" after \"      code that uses a missing library.\\n\"\n" => "    step \"The design has the new rule R155-33: what gets an installation, why no code of the change set runs, where the versions come from, what is missing, and the cost. The rule of the empty environment now names these packages.\" {\n        file \"docs/design.md\" changed {\n            replace \"   environment of Python is empty. So the facts do not depend on the packages of the computer.\\n\" => \"   environment of Python has only the packages of R155-33. So the facts do not depend on the packages of the\\n   computer.\\n\"\n            insert \"13. [R155-33] **Python.** `uv` gets the packages before `ty` starts, with the sandbox and the conditions of\\n    R155-18.\\n    - **What gets an installation.** Each `pyproject.toml`, each `requirements*.txt`, and each lock file\\n      whose folder has a changed file. One tree has one environment. Two trees with the same list share it.\\n    - **No code of the change set runs.** A file of a project can name a file on a different server, a folder,\\n      or a setting of `uv`, and the build of a package runs code. So Semilla writes the list itself, with\\n      only names, versions, and conditions, and `uv` gets only wheels. The installation of a wheel runs none\\n      of its code. A text with a line break names no package: `uv` reads the next line as a setting, and\\n      `-e .` builds the project.\\n    - **The versions.** They come from `uv.lock`, `poetry.lock`, or `pdm.lock`. A lock file can have two\\n      versions of a package, each with a condition. The version of Python is the first one that the project\\n      accepts, because a package of an older lock file has no wheel for a new Python.\\n    - **One package that is not ready.** Then no set fits, and `uv` gets nothing. So each package gets a run\\n      of its own: with the version of the lock file, and then with any version. The exit code separates a\\n      package with no wheel from a failed connection. The first one stays so, and Semilla keeps the facts.\\n    - **Private names.** A package with a source of its own (a folder, a repository, a different registry)\\n      gets no question: the public registry can have a different package with its name.\\n    - **The files.** The packages share one folder. The list in each package (`RECORD`) says which folders and\\n      modules are its own: `google-cloud-storage@3.18.2/google/cloud/storage/client.py`.\\n    - **What is missing.** The packages of a `setup.py`, which is code. The types of a package that has them in\\n      a second package (`types-requests`), when the project does not name it. `ty` then reads the types from\\n      the code.\\n    - **The cost.** 8 seconds for httpx, 6 for flask, 5 for rich, and 2 for requests.\\n\" after \"      code that uses a missing library.\\n\"\n        }\n"
+            replace "    file \"docs/agent-guide.md\" changed {\n        replace \"`package.json` or `go.mod`, and the library of the language. They do not read your `node_modules`\\nor your folder of Go modules.\\n\" => \"`package.json` or `go.mod`, and the library of the language. They do not read your `node_modules`,\\nyour virtual environment, or your folder of Go modules.\\n\"\n        replace \"Semilla gets no packages for Python, for Java, and for C and C++. A type from a package that is missing shows as\\n\" => \"For Python, Semilla gets the packages with `uv` (`SEMILLA_UV` names a different one), under the same\\nconditions. The names come from each `pyproject.toml` and each `requirements*.txt`, and the versions from\\n`uv.lock`, `poetry.lock`, or `pdm.lock`. `uv` needs a Python on the computer in `/usr/bin` or `/bin`. Semilla\\ngets only a package that is ready (a wheel): the build of a different one runs its code. The menu names\\neach package that is not ready. A package that only a `setup.py` names, and a package that is not in the\\npublic registry, are missing.\\n\\nSemilla gets no packages for Java, and for C and C++. A type from a package that is missing shows as\\n\"\n" => "    step \"The agent guide tells an author that Semilla gets the packages of Python with `uv` and does not read a virtual environment. It names the files that give the names and the versions, and the packages that stay missing.\" {\n        file \"docs/agent-guide.md\" changed {\n            replace \"`package.json` or `go.mod`, and the library of the language. They do not read your `node_modules`\\nor your folder of Go modules.\\n\" => \"`package.json` or `go.mod`, and the library of the language. They do not read your `node_modules`,\\nyour virtual environment, or your folder of Go modules.\\n\"\n            replace \"Semilla gets no packages for Python, for Java, and for C and C++. A type from a package that is missing shows as\\n\" => \"For Python, Semilla gets the packages with `uv` (`SEMILLA_UV` names a different one), under the same\\nconditions. The names come from each `pyproject.toml` and each `requirements*.txt`, and the versions from\\n`uv.lock`, `poetry.lock`, or `pdm.lock`. `uv` needs a Python on the computer in `/usr/bin` or `/bin`. Semilla\\ngets only a package that is ready (a wheel): the build of a different one runs its code. The menu names\\neach package that is not ready. A package that only a `setup.py` names, and a package that is not in the\\npublic registry, are missing.\\n\\nSemilla gets no packages for Java, and for C and C++. A type from a package that is missing shows as\\n\"\n        }\n"
+            replace "    file \"README.md\" changed {\n        replace \"| The graph page: the packages of the project | yes | JavaScript, TypeScript, and Go |\\n\" => \"| The graph page: the packages of the project | yes | JavaScript, TypeScript, Python, and Go |\\n\"\n        replace \"get packages (npm and `go`), and the programs of the type check. The setting `SEMILLA_LANGUAGE_SERVER_TESTS=required` does the same for them. The\\n\" => \"get packages (npm, `uv`, and `go`), and the programs of the type check. The setting `SEMILLA_LANGUAGE_SERVER_TESTS=required` does the same for them. The\\n\"\n" => "    step \"The README names Python for the packages on the graph page, and `uv` among the programs that get packages.\" {\n        file \"README.md\" changed {\n            replace \"| The graph page: the packages of the project | yes | JavaScript, TypeScript, and Go |\\n\" => \"| The graph page: the packages of the project | yes | JavaScript, TypeScript, Python, and Go |\\n\"\n            replace \"get packages (npm and `go`), and the programs of the type check. The setting `SEMILLA_LANGUAGE_SERVER_TESTS=required` does the same for them. The\\n\" => \"get packages (npm, `uv`, and `go`), and the programs of the type check. The setting `SEMILLA_LANGUAGE_SERVER_TESTS=required` does the same for them. The\\n\"\n        }\n"
+            replace "    file \"docs/name-lists.md\" changed {\n        insert \"| `crates/semilla-graph/src/facts/uv/requirements.rs` | `const LOCKS` | tool | the lock files of Python with one form: a list `package` with names and versions. With a different lock file, the packages have no fixed versions (R155-33) |\\n\" after \"| `crates/semilla-graph/src/facts/npm/manifest.rs` | `const SETTINGS` | tool | the settings of pnpm that name packages, versions, and folders. This is an allow list: a setting that is not here, such as `pnpmfile`, can run a program (R155-18) |\\n\"\n" => "    step \"The list of names records `LOCKS`: the lock files of Python with one form.\" {\n        file \"docs/name-lists.md\" changed {\n            insert \"| `crates/semilla-graph/src/facts/uv/requirements.rs` | `const LOCKS` | tool | the lock files of Python with one form: a list `package` with names and versions. With a different lock file, the packages have no fixed versions (R155-33) |\\n\" after \"| `crates/semilla-graph/src/facts/npm/manifest.rs` | `const SETTINGS` | tool | the settings of pnpm that name packages, versions, and folders. This is an allow list: a setting that is not here, such as `pnpmfile`, can run a program (R155-18) |\\n\"\n        }\n"
+        }
+    }
+    step "Pull request 386: the field of `Root`, the places that make a `Root`, and the one reader have their own texts." {
+        file "crates/semilla-transform/tests/dogfood/386.intent" changed {
+            replace "    file \"crates/semilla-tools/src/setup.rs\" { in struct Root { replace { &'static str } => { String } } }\n    file \"crates/semilla-tools/src/go.rs\" { replace { \"/go\" } => { \"/go\".to_string() } }\n    file \"crates/semilla-graph/src/facts/java.rs\" { replace { shown: LIBRARY } => { shown: LIBRARY.to_string() } }\n    file \"crates/semilla-graph/src/facts/typescript.rs\" { replace { shown: \"/typescript/lib\" } => { shown: \"/typescript/lib\".to_string() } }\n    file \"crates/semilla-graph/src/facts/python.rs\" { replace { shown: \"/typeshed\" } => { shown: \"/typeshed\".to_string() } }\n    file \"crates/semilla-graph/src/facts/sources.rs\" { replace { strip_prefix(root.shown) } => { strip_prefix(&root.shown) } }\n    file \"crates/semilla-graph/src/facts/clang/headers.rs\" { in fn roots { replace { |folder, shown| Root { folder, shown, grows: false } } => { |folder, shown: &str| Root { folder, shown: shown.to_string(), grows: false } } } }\n" => "    step \"The field `shown` of `Root` becomes a `String`. It was a `&'static str`.\" {\n        file \"crates/semilla-tools/src/setup.rs\" { in struct Root { replace { &'static str } => { String } } }\n    }\n    step \"Each place that makes a `Root` from a fixed name makes a `String` from it: Go, Java, TypeScript, Python, and the headers of C and C++.\" {\n        file \"crates/semilla-tools/src/go.rs\" { replace { \"/go\" } => { \"/go\".to_string() } }\n        file \"crates/semilla-graph/src/facts/java.rs\" { replace { shown: LIBRARY } => { shown: LIBRARY.to_string() } }\n        file \"crates/semilla-graph/src/facts/typescript.rs\" { replace { shown: \"/typescript/lib\" } => { shown: \"/typescript/lib\".to_string() } }\n        file \"crates/semilla-graph/src/facts/python.rs\" { replace { shown: \"/typeshed\" } => { shown: \"/typeshed\".to_string() } }\n        file \"crates/semilla-graph/src/facts/clang/headers.rs\" { in fn roots { replace { |folder, shown| Root { folder, shown, grows: false } } => { |folder, shown: &str| Root { folder, shown: shown.to_string(), grows: false } } } }\n    }\n    step \"`Libraries::file`, which finds the file of a shown path on the computer, borrows the name.\" {\n        file \"crates/semilla-graph/src/facts/sources.rs\" { replace { strip_prefix(root.shown) } => { strip_prefix(&root.shown) } }\n    }\n"
+        }
+    }
+    step "Pull request 388: the doc of the module of the flags has its own text." {
+        file "crates/semilla-transform/tests/dogfood/388.intent" changed {
+            replace "    doc file \"crates/semilla-transform/src/viewflags.rs\"\n" => "    step \"The doc of the module describes the two flags for each language: a check that is off, and a condition of the build. It names the method of the language that decides each one.\" {\n        doc file \"crates/semilla-transform/src/viewflags.rs\"\n    }\n"
+        }
+    }
+    step "HikariCP 458: the removed future of the bag test has its own text." {
+        file "crates/semilla-transform/tests/upstream/brettwooldridge--HikariCP/458.intent" changed {
+            replace "        in fn addBagItem {\n            replace {\n                return new Future<Boolean>() {\n                    @Override\n                    public boolean isDone() { return true; }\n                    @Override\n                    public boolean isCancelled() { return false; }\n                    @Override\n                    public Boolean get(long timeout, TimeUnit unit) throws InterruptedException, ExecutionException, TimeoutException { return null; }\n                    @Override\n                    public Boolean get() throws InterruptedException, ExecutionException { return true; }\n                    @Override\n                    public boolean cancel(boolean mayInterruptIfRunning) { return false; }\n                };\n            } => { return null; }\n" => "        step \"The removed future was always done and never canceled. Its `get()` returned `true`, and its `get` with a timeout returned `null`.\" {\n            in fn addBagItem {\n                replace {\n                    return new Future<Boolean>() {\n                        @Override\n                        public boolean isDone() { return true; }\n                        @Override\n                        public boolean isCancelled() { return false; }\n                        @Override\n                        public Boolean get(long timeout, TimeUnit unit) throws InterruptedException, ExecutionException, TimeoutException { return null; }\n                        @Override\n                        public Boolean get() throws InterruptedException, ExecutionException { return true; }\n                        @Override\n                        public boolean cancel(boolean mayInterruptIfRunning) { return false; }\n                    };\n                } => { return null; }\n            }\n"
+        }
+    }
+    step "jsoup 905: the charset pattern and the attribute name pattern have their own texts." {
+        file "crates/semilla-transform/tests/upstream/jhy--jsoup/905.intent" changed {
+            replace "    file \"src/main/java/org/jsoup/helper/DataUtil.java\" {\n        replace { \"(?i)\\\\bcharset=\\\\s*(?:\\\"|')?([^\\\\s,;\\\"']*)\" } => { \"(?i)\\\\bcharset=\\\\s*(?:[\\\"'])?([^\\\\s,;\\\"']*)\" }\n" => "    step \"The charset pattern names the two optional quote characters in one class.\" {\n        file \"src/main/java/org/jsoup/helper/DataUtil.java\" {\n            replace { \"(?i)\\\\bcharset=\\\\s*(?:\\\"|')?([^\\\\s,;\\\"']*)\" } => { \"(?i)\\\\bcharset=\\\\s*(?:[\\\"'])?([^\\\\s,;\\\"']*)\" }\n        }\n"
+            replace "    file \"src/main/java/org/jsoup/helper/W3CDom.java\" {\n        replace { \"[a-zA-Z_:]{1}[-a-zA-Z0-9_:.]*\" } => { \"[a-zA-Z_:][-a-zA-Z0-9_:.]*\" }\n" => "    step \"The attribute name pattern loses {1}, which has no effect after a class.\" {\n        file \"src/main/java/org/jsoup/helper/W3CDom.java\" {\n            replace { \"[a-zA-Z_:]{1}[-a-zA-Z0-9_:.]*\" } => { \"[a-zA-Z_:][-a-zA-Z0-9_:.]*\" }\n        }\n"
+        }
+    }
+    step "typeshed 17372: the declaration of `to_bytes` and the allowlist entry have their own texts." {
+        file "crates/semilla-transform/tests/upstream/python--typeshed/17372.intent" changed {
+            replace "    file \"stubs/pyserial/serial/serialutil.pyi\" {\n        add fn to_bytes\n        in use collections.abc { add { Iterable } after { Generator } }\n        in use typing { add { SupportsIndex } after { Final } }\n" => "    step \"The stub declares `to_bytes`, and it imports `Iterable` and `SupportsIndex` for the signature.\" {\n        file \"stubs/pyserial/serial/serialutil.pyi\" {\n            add fn to_bytes\n            in use collections.abc { add { Iterable } after { Generator } }\n            in use typing { add { SupportsIndex } after { Final } }\n        }\n"
+            replace "    file \"stubs/pyserial/@tests/stubtest_allowlist.txt\" changed {\n        delete \"serial.serialutil.to_bytes\\n\"\n" => "    step \"The allowlist loses its entry for `to_bytes`, so stubtest no longer ignores errors for this name.\" {\n        file \"stubs/pyserial/@tests/stubtest_allowlist.txt\" changed {\n            delete \"serial.serialutil.to_bytes\\n\"\n        }\n"
+        }
+    }
+    step "Retrofit 62: the new class `GsonConverter` and the change in `createParamList` have their own texts." {
+        file "crates/semilla-transform/tests/upstream/square--retrofit/62.intent" changed {
+            replace "    add file \"http/src/main/java/retrofit/http/GsonConverter.java\"\n" => "    step \"The class holds a `Gson` instance. `to` reads each body as UTF-8, whatever encoding the entity names. `from` wraps an object in a `JsonTypedBytes`.\" {\n        add file \"http/src/main/java/retrofit/http/GsonConverter.java\"\n    }\n"
+            replace "        in fn createParamList {\n            replace { new JsonTypedBytes(arg) } => { converter.from(arg) }\n            comment \"Just an object\" => \"// Just an object: serialize it with supplied converter\"\n" => "        step \"`createParamList` asks the converter for the body of an argument that is not a `TypedBytes`. So the converter now decides the bytes and the MIME type.\" {\n            in fn createParamList {\n                replace { new JsonTypedBytes(arg) } => { converter.from(arg) }\n                comment \"Just an object\" => \"// Just an object: serialize it with supplied converter\"\n            }\n"
+        }
+    }
+}
+
+step "Add the reviewed intent of pull request 395 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/395.intent"
+}
