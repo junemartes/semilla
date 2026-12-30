@@ -470,6 +470,25 @@ fn a_file_whose_mode_changes_needs_a_statement() {
 }
 
 #[test]
+fn a_new_file_in_parts_takes_its_mode() {
+    let text = "import a\n\nb = 1\n\n\ndef f():\n    pass\n";
+    let disk = Disk::new(
+        "parts",
+        (
+            &[Entry::Plain("x.txt", "x\n")],
+            &[Entry::Plain("x.txt", "x\n"), Entry::Executable("b.py", text)],
+        ),
+    );
+    for intent in [
+        "add file \"b.py\" file \"b.py\" { add fn f }",
+        "add file \"b.py\" { add { import a } add { b = 1 } add fn f }",
+    ] {
+        let (text, accepted) = disk.check(intent);
+        assert!(accepted, "{intent}: {text}");
+    }
+}
+
+#[test]
 fn a_link_whose_target_changes_needs_a_statement() {
     let old = [Entry::Plain("a.txt", "x\n"), Entry::Plain("b.txt", "x\n"), Entry::Link("l", "a.txt")];
     let new = [Entry::Plain("a.txt", "x\n"), Entry::Plain("b.txt", "x\n"), Entry::Link("l", "b.txt")];

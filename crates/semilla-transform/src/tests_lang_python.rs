@@ -202,6 +202,18 @@ const CASES: &[Case] = &[
         intent: "rename fn f => g",
     },
     Case {
+        name: "rename fn next to a module of the same name",
+        old: "=== a.py\nfrom b._f import _f\nfrom ._f import g\nfrom _f import h\n\n_f(g, h)\n=== b/_f.py\ndef _f(x):\n    return x\n",
+        new: "=== a.py\nfrom b._f import f\nfrom ._f import g\nfrom _f import h\n\nf(g, h)\n=== b/_f.py\ndef f(x):\n    return x\n",
+        intent: "rename fn _f => f",
+    },
+    Case {
+        name: "rename mod in the path of an import",
+        old: "=== a.py\nfrom b.f import g\nfrom .f import i\nfrom b import f\n\ni.f(g)\n=== b/f.py\ndef g(x):\n    return x\n",
+        new: "=== a.py\nfrom b.h import g\nfrom .h import i\nfrom b import h\n\ni.f(g)\n=== b/h.py\ndef g(x):\n    return x\n",
+        intent: "rename mod f => h file \"b/f.py\" => \"b/h.py\"",
+    },
+    Case {
         name: "rename local",
         old: "=== a.py\ndef f(x):\n    v = 1\n    return v\n",
         new: "=== a.py\ndef f(x):\n    w = 1\n    return w\n",
