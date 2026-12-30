@@ -533,7 +533,13 @@ fn the_settings_key_follows_the_outer_cargo_configuration() {
         "a parent cargo configuration is a build setting"
     );
     // Each configuration file of the key is on the read list of the sandbox, and no other one.
-    assert_eq!(cargo::outer_configs(&build).iter().filter(|file| file.starts_with(dir.path())).count(), 1);
+    assert_eq!(
+        semilla_host::toolchain::outer_configs(&build)
+            .iter()
+            .filter(|file| file.starts_with(dir.path()))
+            .count(),
+        1
+    );
 }
 
 #[test]

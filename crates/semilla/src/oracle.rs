@@ -1076,7 +1076,7 @@ impl NormalOracle {
         }
         // The sandbox state of the build stays with the records: a later result that uses them
         // shows the same warning.
-        if let Some(missing) = semilla_normal::sandbox::missing() {
+        if let Some(missing) = semilla_host::sandbox::missing() {
             store.set_mark(&cache, NO_SANDBOX_FILE, &missing.line())?;
         }
         if marked {

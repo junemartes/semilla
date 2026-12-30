@@ -5,7 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use semilla_normal::sandbox::Network;
+use semilla_host::sandbox::Network;
 
 use crate::setup::{Root, Setup};
 use crate::wanted::Wanted;

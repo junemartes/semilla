@@ -4,35 +4,13 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
+use semilla_host::toolchain::{beside_this_program, build_environment, cargo_home, outer_configs, read_list, rustup_home, toolchain, toolchain_root};
 
 mod check_build;
 mod doctests;
 pub mod units;
 
 pub use doctests::doctests_file;
-
-/// The toolchain file of the semilla workspace. The driver links to this exact nightly, so the
-/// checked workspace must use the same toolchain (the metadata of its crates must match).
-const TOOLCHAIN_FILE: &str = include_str!("../../../rust-toolchain.toml");
-
-/// Returns the toolchain name of the driver: `SEMILLA_TOOLCHAIN` if it is set, else the channel in
-/// the semilla `rust-toolchain.toml`.
-///
-/// # Panics
-/// Panics if the `rust-toolchain.toml` of Semilla has no channel. The build includes that file, so a test finds this defect.
-#[must_use]
-pub fn toolchain() -> String {
-    if let Ok(name) = std::env::var("SEMILLA_TOOLCHAIN") {
-        return name;
-    }
-    TOOLCHAIN_FILE
-        .lines()
-        .find_map(|line| {
-            let value = line.trim().strip_prefix("channel")?.trim().strip_prefix('=')?.trim();
-            Some(value.trim_matches('"').to_string())
-        })
-        .expect("rust-toolchain.toml has a channel")
-}
 
 /// Finds the driver binary: `SEMILLA_MIR_DRIVER`, else next to the current executable (or one
 /// folder up, for test binaries in `target/debug/deps`), else `target/debug` of the semilla
@@ -50,80 +28,6 @@ pub fn find_driver() -> Result<PathBuf> {
         bail!("SEMILLA_MIR_DRIVER is {}, but that file does not exist", path.display());
     }
     beside_this_program(NAME).context("cannot find semilla-mir-driver. Run `cargo build -p semilla-mir`, or set SEMILLA_MIR_DRIVER")
-}
-
-/// The program `name` of Semilla: next to the current executable (or one folder up, for test
-/// binaries in `target/debug/deps`), else in `target/debug` of the semilla workspace.
-pub(crate) fn beside_this_program(name: &str) -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok();
-    let dir = exe.as_deref().and_then(Path::parent);
-    let near = dir.into_iter().chain(dir.and_then(Path::parent)).map(Path::to_path_buf);
-    near.chain([semilla_workspace().join("target/debug")])
-        .map(|folder| folder.join(name))
-        .find(|path| path.is_file())
-}
-
-/// The cargo home folder of the builds: `CARGO_HOME` if it is an absolute path, else
-/// `$HOME/.cargo`. The path is part of [`settings_key`]: a different cargo home has different
-/// records.
-#[must_use]
-pub fn cargo_home() -> Option<PathBuf> {
-    let absolute = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
-    let home = absolute("CARGO_HOME").or_else(|| absolute("HOME").map(|home| home.join(".cargo")))?;
-    Some(std::fs::canonicalize(&home).unwrap_or(home))
-}
-
-/// The folder of the toolchain of the driver (the sysroot). Semilla starts `bin/cargo` and
-/// `bin/rustc` of this folder by their full paths, so no program of `PATH` and no rustup proxy
-/// decides the compiler (batch 5v, part A).
-///
-/// The folder is `toolchains/<name>` of the rustup home (`RUSTUP_HOME` if it is an absolute
-/// path, else `$HOME/.rustup`), or the one folder there whose name starts with `<name>-`. The
-/// path, and the size and the time of `bin/rustc`, are part of [`settings_key`].
-///
-/// # Errors
-/// Returns an error when the rustup home or the toolchain folder is not found.
-pub fn toolchain_root() -> Result<PathBuf> {
-    static ROOT: std::sync::OnceLock<Result<PathBuf, String>> = std::sync::OnceLock::new();
-    ROOT.get_or_init(|| {
-        let name = toolchain();
-        let Some(home) = rustup_home() else {
-            return Err("cannot find the rustup home: set RUSTUP_HOME or HOME to an absolute path".to_string());
-        };
-        let folder = home.join("toolchains");
-        let is_toolchain = |path: &Path| path.join("bin/cargo").is_file() && path.join("bin/rustc").is_file();
-        let mut found: Vec<PathBuf> = vec![folder.join(&name)].into_iter().filter(|path| is_toolchain(path)).collect();
-        if found.is_empty() {
-            let start = format!("{name}-");
-            found = std::fs::read_dir(&folder)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .map(|entry| entry.path())
-                .filter(|path| path.file_name().is_some_and(|file| file.to_string_lossy().starts_with(&start)) && is_toolchain(path))
-                .collect();
-            found.sort();
-        }
-        match found.as_slice() {
-            [one] => Ok(std::fs::canonicalize(one).unwrap_or_else(|_| one.clone())),
-            [] => Err(format!(
-                "cannot find the toolchain `{name}` in {}. Run `rustup toolchain install {name}`, or set RUSTUP_HOME",
-                folder.display()
-            )),
-            _ => Err(format!(
-                "{} has more than one toolchain `{name}`: set SEMILLA_TOOLCHAIN to the full name",
-                folder.display()
-            )),
-        }
-    })
-    .clone()
-    .map_err(|text| anyhow::anyhow!(text))
-}
-
-/// The rustup home: `RUSTUP_HOME` if it is an absolute path, else `$HOME/.rustup`.
-fn rustup_home() -> Option<PathBuf> {
-    let absolute = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
-    absolute("RUSTUP_HOME").or_else(|| absolute("HOME").map(|home| home.join(".rustup")))
 }
 
 /// What the toolchain file of a tree names (`rust-toolchain.toml` or `rust-toolchain`).
@@ -280,24 +184,6 @@ pub fn check_settings_key(build_base: &Path, toolchain: &CheckToolchain) -> Stri
     format!("{:012x}", hasher.finish() & 0xffff_ffff_ffff)
 }
 
-/// Each cargo configuration file outside the tree that a build in `build_base` reads: the files
-/// `.cargo/config.toml` and `.cargo/config` of `build_base` and of each parent folder, and the
-/// two files of the cargo home. Only the files that exist are in the list. The sandbox lets a
-/// build read exactly these files, and [`settings_key`] has the content of each of them.
-#[must_use]
-pub fn outer_configs(build_base: &Path) -> Vec<PathBuf> {
-    let mut configs: Vec<PathBuf> = build_base
-        .ancestors()
-        .flat_map(|dir| [dir.join(".cargo/config.toml"), dir.join(".cargo/config")])
-        .collect();
-    if let Some(home) = cargo_home() {
-        configs.extend([home.join("config.toml"), home.join("config")]);
-    }
-    configs.retain(|file| file.is_file());
-    configs.dedup();
-    configs
-}
-
 /// [R88.6-1] The count of the cargo commands that this process started (a timing line reads
 /// it).
 pub static CARGO_RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -336,46 +222,8 @@ pub fn settings_key(build_base: &Path, driver: Option<&Path>) -> String {
         Err(_) => "no toolchain".hash(&mut hasher),
     }
     cargo_home().hash(&mut hasher);
-    crate::sandbox::missing().map(|missing| missing.key()).hash(&mut hasher);
+    semilla_host::sandbox::missing().map(|missing| missing.key()).hash(&mut hasher);
     format!("{:012x}", hasher.finish() & 0xffff_ffff_ffff)
-}
-
-/// The root folder of the semilla workspace (where this crate was compiled).
-#[must_use]
-pub fn semilla_workspace() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-/// The new environment of a command of a build (batch 5v, part A). The command starts from an
-/// empty environment. No variable of the Semilla command goes to the build. The values:
-///
-/// - `PATH`: the `bin` folder of the toolchain, then `/usr/local/bin:/usr/bin:/bin`.
-/// - `CARGO_HOME`: [`cargo_home`]. The path is part of [`settings_key`].
-/// - `LD_LIBRARY_PATH`: the `lib` folder of the toolchain (the driver needs it).
-/// - `HOME` and `TMPDIR`: `scratch`, a folder that the build can write.
-pub fn build_environment(command: &mut Command, root: &Path, scratch: Option<&Path>) {
-    command.env_clear();
-    command.env("PATH", crate::sandbox::build_path(&root.join("bin")));
-    command.env("LD_LIBRARY_PATH", root.join("lib"));
-    if let Some(home) = cargo_home() {
-        command.env("CARGO_HOME", home);
-    }
-    if let Some(scratch) = scratch {
-        command.env("HOME", scratch).env("TMPDIR", scratch);
-    }
-}
-
-/// The paths that each build command can read (batch 5v, part C): the build folder, the
-/// toolchain folder, the registry and the git folders of the cargo home, and each cargo
-/// configuration file outside the tree. The sandbox adds the system folders.
-#[must_use]
-pub fn read_list(workspace: &Path, root: &Path) -> Vec<PathBuf> {
-    let mut list = vec![workspace.to_path_buf(), root.to_path_buf()];
-    if let Some(home) = cargo_home() {
-        list.extend([home.join("registry"), home.join("git")]);
-    }
-    list.extend(outer_configs(workspace));
-    list
 }
 
 /// The target triple of the check build: the host of the toolchain. The check build gives no
@@ -1077,7 +925,7 @@ pub(crate) fn one_file_each(names: Vec<String>) -> (Vec<String>, Vec<String>) {
 /// # Errors
 /// Returns an error when the sandbox cannot start, when cargo fails, or when its output is not JSON.
 pub fn cargo_metadata(workspace: &Path) -> Result<serde_json::Value> {
-    metadata_command(workspace, Graph::NoDeps, &[], &crate::sandbox::Sandbox::default())
+    metadata_command(workspace, Graph::NoDeps, &[], &semilla_host::sandbox::Sandbox::default())
 }
 
 /// The packages of a workspace with the dependency graph for the feature selection
@@ -1104,7 +952,7 @@ pub fn cargo_metadata(workspace: &Path) -> Result<serde_json::Value> {
 pub fn cargo_metadata_full(workspace: &Path, scratch: &Path, features: &Features) -> Result<serde_json::Value> {
     let args = features.cargo_args();
     if workspace.join("Cargo.lock").is_file() {
-        return metadata_command(workspace, Graph::Locked, &args, &crate::sandbox::Sandbox::default());
+        return metadata_command(workspace, Graph::Locked, &args, &semilla_host::sandbox::Sandbox::default());
     }
     let _ = std::fs::remove_dir_all(scratch);
     link_tree(workspace, scratch).with_context(|| format!("cannot copy {} to {}", workspace.display(), scratch.display()))?;
@@ -1114,9 +962,9 @@ pub fn cargo_metadata_full(workspace: &Path, scratch: &Path, features: &Features
         scratch,
         Graph::Full,
         &args,
-        &crate::sandbox::Sandbox {
+        &semilla_host::sandbox::Sandbox {
             files: vec![lock],
-            ..crate::sandbox::Sandbox::default()
+            ..semilla_host::sandbox::Sandbox::default()
         },
     );
     let _ = std::fs::remove_dir_all(scratch);
@@ -1227,7 +1075,7 @@ enum Graph {
     Locked,
 }
 
-fn metadata_command(workspace: &Path, graph: Graph, args: &[String], sandbox: &crate::sandbox::Sandbox) -> Result<serde_json::Value> {
+fn metadata_command(workspace: &Path, graph: Graph, args: &[String], sandbox: &semilla_host::sandbox::Sandbox) -> Result<serde_json::Value> {
     metadata_command_with(&toolchain_root()?, workspace, graph, args, sandbox)
 }
 
@@ -1237,15 +1085,15 @@ fn metadata_command_with(
     workspace: &Path,
     graph: Graph,
     args: &[String],
-    sandbox: &crate::sandbox::Sandbox,
+    sandbox: &semilla_host::sandbox::Sandbox,
 ) -> Result<serde_json::Value> {
     CARGO_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let workspace_real = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
-    let sandbox = crate::sandbox::Sandbox {
+    let sandbox = semilla_host::sandbox::Sandbox {
         folders: sandbox.folders.clone(),
         files: sandbox.files.clone(),
         read: read_list(&workspace_real, root),
-        ..crate::sandbox::Sandbox::default()
+        ..semilla_host::sandbox::Sandbox::default()
     };
     let mut command = sandbox
         .command(root.join("bin/cargo"))
@@ -1259,7 +1107,7 @@ fn metadata_command_with(
     command.args(["--offline", "--format-version", "1"]).args(args).current_dir(workspace);
     // A new environment (batch 5v, part A): no variable of the Semilla command goes to cargo.
     build_environment(&mut command, root, None);
-    let output = crate::sandbox::run_and_stop(&mut command).context("cannot run cargo")?;
+    let output = semilla_host::sandbox::run_and_stop(&mut command).context("cannot run cargo")?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         // Only this command gives `--locked`, so only the lock file rule of cargo names the flag.
@@ -1610,10 +1458,10 @@ pub fn build_check(workspace: &Path, target_dir: &Path, toolchain: &CheckToolcha
     CARGO_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     // The sandbox of a check build (design 27): the build writes only its target folder.
     let workspace_real = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
-    let mut sandbox = crate::sandbox::Sandbox {
+    let mut sandbox = semilla_host::sandbox::Sandbox {
         folders: vec![target_dir.clone()],
         read: read_list(&workspace_real, &root),
-        ..crate::sandbox::Sandbox::default()
+        ..semilla_host::sandbox::Sandbox::default()
     };
     // A tree with no lock file: cargo must write one, as in a check build of phase 2.
     let lock = workspace.join("Cargo.lock");
@@ -1634,7 +1482,7 @@ pub fn build_check(workspace: &Path, target_dir: &Path, toolchain: &CheckToolcha
     ]);
     command.arg("--target-dir").arg(&target_dir).current_dir(workspace);
     build_environment(&mut command, &root, Some(&temporary));
-    let output = crate::sandbox::run_and_stop(&mut command).with_context(|| format!("cannot run {}", root.join("bin/cargo").display()))?;
+    let output = semilla_host::sandbox::run_and_stop(&mut command).with_context(|| format!("cannot run {}", root.join("bin/cargo").display()))?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     if output.status.success() {
         return Ok(BuildRun::default());
@@ -1693,7 +1541,7 @@ pub fn build_check(workspace: &Path, target_dir: &Path, toolchain: &CheckToolcha
     }
     // The facts for the state of each unit (design 53.4): the units that cargo built, and the
     // target list of the tree. `cargo metadata --no-deps` starts no compiler and runs no code.
-    let (names, targets) = metadata_command_with(&root, workspace, Graph::NoDeps, &[], &crate::sandbox::Sandbox::default())
+    let (names, targets) = metadata_command_with(&root, workspace, Graph::NoDeps, &[], &semilla_host::sandbox::Sandbox::default())
         .map_or_default(|metadata| target_units(&metadata));
     let built = built_units(&stdout, &names);
     Ok(BuildRun {
@@ -1935,8 +1783,8 @@ fn run_check_once<L: UnitListener>(run: CheckRun<'_>, forms: bool, listener: Opt
     // The build runs to its end. Then Semilla stops each process that the build left.
     let started = std::time::SystemTime::now();
     let output = match listener {
-        Some(listener) => crate::sandbox::run_and_stop_lines(&mut command, &|line: &str| listener.line(line)),
-        None => crate::sandbox::run_and_stop(&mut command),
+        Some(listener) => semilla_host::sandbox::run_and_stop_lines(&mut command, &|line: &str| listener.line(line)),
+        None => semilla_host::sandbox::run_and_stop(&mut command),
     }
     .context("cannot run cargo")?;
     if let Some(file) = &timing_file {

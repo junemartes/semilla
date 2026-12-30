@@ -1021,6 +1021,7 @@ dependencies = [
  "libmdbx",
  "semilla-core",
  "semilla-graph",
+ "semilla-host",
  "semilla-normal",
  "semilla-syntax",
  "semilla-tools",
@@ -1050,7 +1051,7 @@ dependencies = [
  "anyhow",
  "regex",
  "semilla-core",
- "semilla-normal",
+ "semilla-host",
  "semilla-syntax",
  "semilla-tools",
  "semilla-transform",
@@ -1060,6 +1061,15 @@ dependencies = [
  "sha2",
  "tempfile",
  "toml_edit",
+]
+
+[[package]]
+name = "semilla-host"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "libc",
+ "tempfile",
 ]
 
 [[package]]
@@ -1076,8 +1086,8 @@ name = "semilla-normal"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "libc",
  "ra_ap_syntax",
+ "semilla-host",
  "serde",
  "serde_json",
  "sha2",
@@ -1120,7 +1130,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "regex",
- "semilla-normal",
+ "semilla-host",
  "serde",
  "serde_json",
  "tempfile",

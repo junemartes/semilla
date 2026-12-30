@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow};
-use semilla_normal::sandbox::{Network, OpenCommand, OwnGroup, Sandbox};
+use semilla_host::sandbox::{Network, OpenCommand, OwnGroup, Sandbox};
 
 use crate::wanted::Wanted;
 

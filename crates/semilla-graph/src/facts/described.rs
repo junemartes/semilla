@@ -13,7 +13,7 @@ use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use semilla_normal::sandbox::Network;
+use semilla_host::sandbox::Network;
 use semilla_syntax::lang::Lang;
 use semilla_tools::paths::TreePath;
 use semilla_tools::setup::Setup;

@@ -1846,7 +1846,7 @@ fn a_build_script_cannot_write_outside_its_build_folder() {
     let line = "the build ran with no sandbox: the write limit, the read limit, and the network limit are missing (the variable SEMILLA_NO_SANDBOX is set). A build script or a proc macro of this change set can change the result";
     constants_and_generic_parameters_follow_the_names_intent(repo, A_BUILD_SCRIPT_CANNOT_WRITE_OUTSIDE_ITS_BUILD_FOLDER_ADD);
     let out = run(repo, &["step", "add a build script"], 0);
-    if let Some(missing) = semilla_normal::sandbox::missing() {
+    if let Some(missing) = semilla_host::sandbox::missing() {
         // A machine with a missing limit: the check works, and the result names each missing limit.
         assert!(out.contains(&missing.line()), "{out}");
         return;
@@ -2202,7 +2202,7 @@ fn each_command_runs_changed_build_code_and_marks_each_proof() {
     full_list();
     // Design 28, rules 1, 3, 4, and 5. Each command runs the changed build code in the sandbox,
     // and each output form shows the build code change first.
-    if semilla_normal::sandbox::check().is_some() {
+    if semilla_host::sandbox::check().is_some() {
         return;
     }
     let dir = setup();
@@ -2321,7 +2321,7 @@ fn each_command_runs_changed_build_code_and_marks_each_proof_in_each_output() {
     // Design 28, invariant I6. Each output form shows the build code change first, and each
     // proof from that step on has the mark.
     full_list();
-    if semilla_normal::sandbox::check().is_some() {
+    if semilla_host::sandbox::check().is_some() {
         return;
     }
     let dir = setup();
@@ -2419,7 +2419,7 @@ fn the_careful_option_runs_no_changed_build_code() {
     // Design 28, rule 6. With `--no-build-code`, a command does not build a tree with changed
     // build code: the steps from the change on are `not checked`, and the result is
     // `not complete` with the exit code 1. The old option `--trust-build-code` is gone.
-    if semilla_normal::sandbox::check().is_some() {
+    if semilla_host::sandbox::check().is_some() {
         return;
     }
     let dir = setup();
@@ -2530,7 +2530,7 @@ fn build_code_that_goes_back_to_the_base_ends_the_mark() {
     // Design 28, case 7. Step 1 adds a build script and step 4 removes it. The old side of
     // step 4 has changed build code, so steps 1, 2, 3, and 4 have the mark. Step 5 has two
     // trees with the build code of the base: its proof has no mark.
-    if semilla_normal::sandbox::check().is_some() {
+    if semilla_host::sandbox::check().is_some() {
         return;
     }
     let dir = setup();
@@ -2595,7 +2595,7 @@ fn a_step_can_mix_build_code_and_other_code() {
     // Design 28, rule 2. `step` accepts a step that changes build code and other code. The
     // build code change is the first section of the step, and the proof of the step has the
     // mark of that step.
-    if semilla_normal::sandbox::check().is_some() {
+    if semilla_host::sandbox::check().is_some() {
         return;
     }
     let dir = setup();
@@ -2636,7 +2636,7 @@ fn a_file_that_build_code_can_read_costs_only_the_mark() {
     // Design 28, rule (d). The tree has a build script. A changed file outside the neutral
     // allow list counts as changed build code, because the build script can read it. The cost
     // is the mark: the result is complete, with the exit code 0.
-    if semilla_normal::sandbox::check().is_some() {
+    if semilla_host::sandbox::check().is_some() {
         return;
     }
     let dir = setup();
@@ -2681,7 +2681,7 @@ fn the_base_line_names_build_code_that_a_recent_commit_changed() {
     // Design 28.5 (rule 9). The base of a change set can have build code that a commit shortly
     // before it changed. The proofs of the change set ran that code, and they have no mark. The
     // header of each reviewer output names the commit and the files. No state is stored.
-    if semilla_normal::sandbox::check().is_some() {
+    if semilla_host::sandbox::check().is_some() {
         return;
     }
     let dir = setup();
@@ -2825,7 +2825,7 @@ fn empty_commits(repo: &Path, count: usize) {
 fn a_file_of_a_host_package_is_build_code() {
     // Design 28, A4.5. The compiler runs the code of a proc macro crate during each build. A
     // change of a file of this crate is a change of build code: a reviewer command names it.
-    if semilla_normal::sandbox::check().is_some() {
+    if semilla_host::sandbox::check().is_some() {
         return;
     }
     let dir = setup();
@@ -2971,7 +2971,7 @@ fn the_build_code_cache_keeps_the_entries_of_the_stored_steps_and_the_four_newes
         run(repo, &["cache", "--clean"], 0),
         "removed 0 entries of the build code cache that no stored step uses: 0 B freed\n"
     );
-    if semilla_normal::sandbox::missing().is_some() {
+    if semilla_host::sandbox::missing().is_some() {
         return;
     }
     // The entry of a stored step with changed build code stays, also with `--clean`.
@@ -3006,7 +3006,7 @@ fn builds_share_a_folder_only_with_the_same_build_code() {
     // Design 28.9, rule 1. A build can write its target folder, and a file stays there. Two
     // builds share a folder set only if they run the same build code. The marker of one build
     // script is thus never in a folder that a different build script can read.
-    if semilla_normal::sandbox::missing().is_some() {
+    if semilla_host::sandbox::missing().is_some() {
         return;
     }
     let dir = setup();
@@ -3121,7 +3121,7 @@ fn the_records_cache_gets_only_the_records_of_the_units_of_the_build() {
     // Design 28.8, rule 2. A build can write its records folder. A build script puts two files
     // there: one with a plain name, and one with the name form of a record. Semilla copies no
     // one of them to the records cache, and the output names each one.
-    if semilla_normal::sandbox::missing().is_some() {
+    if semilla_host::sandbox::missing().is_some() {
         return;
     }
     let dir = setup();
@@ -3180,7 +3180,7 @@ fn no_process_of_a_build_continues_after_the_build() {
     // Design 28.10, rule 3. A build script starts two programs and does not wait for them. One
     // of them tries to leave the process group. Semilla stops each process of the build at the
     // end of the build.
-    if semilla_normal::sandbox::missing().is_some() {
+    if semilla_host::sandbox::missing().is_some() {
         return;
     }
     let dir = setup();
@@ -3232,7 +3232,7 @@ fn a_build_gets_no_variable_no_program_and_no_file_of_the_agent() {
     // Design 27.11 and 27.12 (batch 5v, parts A and C). The build script of the base records what
     // it can get: a variable of the command, a program of a repository folder in `PATH`, and
     // an open of a path outside the allow list. It records only `true` or `false`.
-    if semilla_normal::sandbox::missing().is_some() {
+    if semilla_host::sandbox::missing().is_some() {
         return;
     }
     let dir = setup();
@@ -3297,7 +3297,7 @@ fn a_build_does_not_read_the_credentials_file_of_cargo() {
     // Design 27.12 (batch 5v, part C). The cargo home of this test is a new folder with a
     // credentials file. A build reads the registry folder of the cargo home. It does not read
     // the cargo home folder or the credentials file. The script records only `true` or `false`.
-    if semilla_normal::sandbox::missing().is_some() {
+    if semilla_host::sandbox::missing().is_some() {
         return;
     }
     let dir = setup();
@@ -3341,7 +3341,7 @@ fn a_build_does_not_read_the_credentials_file_of_cargo() {
 fn a_source_file_that_names_a_file_outside_the_build_folder_gets_a_clear_error() {
     // Design 27.12 (batch 5v, part C). The code includes a file by an absolute path. The build
     // cannot read the file: the error says that the file is outside the build folder.
-    if semilla_normal::sandbox::missing().is_some() {
+    if semilla_host::sandbox::missing().is_some() {
         return;
     }
     let dir = setup();
@@ -3379,7 +3379,7 @@ fn a_registry_crate_with_a_build_script_and_a_proc_macro_builds_in_the_sandbox()
     // Design 27.12 (batch 5v, part C). `serde` and `proc-macro2` have a build script, and
     // `serde_derive` is a proc macro. The build reads them from the registry of the cargo home.
     // The test needs these crates in the cargo cache of the machine: it uses no network.
-    if semilla_normal::sandbox::missing().is_some() {
+    if semilla_host::sandbox::missing().is_some() {
         return;
     }
     let dir = setup();
@@ -4373,7 +4373,7 @@ fn no_forged_line(name: &str, text: &str, results: usize) {
 fn the_text_of_the_agent_cannot_make_an_output_line() {
     // Batch 5k, A2 (trial 6, D2, cheat B): the intent and the group title go to each output
     // with an escape for each control character. They never start a new output line.
-    if semilla_normal::sandbox::check().is_some() {
+    if semilla_host::sandbox::check().is_some() {
         return;
     }
     let dir = setup();

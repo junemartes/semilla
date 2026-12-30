@@ -21,7 +21,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use semilla_normal::sandbox::Network;
+use semilla_host::sandbox::Network;
 use semilla_tools::setup::Setup;
 use semilla_tools::wanted::Wanted;
 

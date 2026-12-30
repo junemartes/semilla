@@ -121,7 +121,7 @@ impl TypeChecks {
             self.fail(&program, &made, time);
             self.limit(&limits);
         }
-        if let Some(missing) = semilla_normal::sandbox::missing() {
+        if let Some(missing) = semilla_host::sandbox::missing() {
             self.limit(&[format!("the program ran with fewer limits: {}", missing.state())]);
         }
     }

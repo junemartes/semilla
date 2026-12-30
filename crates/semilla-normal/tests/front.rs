@@ -81,7 +81,7 @@ impl Probe {
         }
         let status = Command::new("cargo")
             .args(["build", "-p", "semilla-mir"])
-            .current_dir(semilla_normal::cargo::semilla_workspace())
+            .current_dir(semilla_host::toolchain::semilla_workspace())
             .status()
             .expect("cargo runs");
         assert!(status.success(), "cannot build the driver");

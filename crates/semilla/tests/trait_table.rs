@@ -54,7 +54,7 @@ fn make_probe(dir: &Path) -> std::path::PathBuf {
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(root.join("Cargo.toml"), MANIFEST).unwrap();
     std::fs::write(root.join("src/lib.rs"), SOURCE).unwrap();
-    let toolchain = semilla_normal::cargo::toolchain();
+    let toolchain = semilla_host::toolchain::toolchain();
     std::fs::write(root.join("rust-toolchain.toml"), format!("[toolchain]\nchannel = \"{toolchain}\"\n")).unwrap();
     // The lock file of Semilla has a version of `serde` that is in the cargo cache. Cargo
     // removes the packages that the probe does not use.

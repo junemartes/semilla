@@ -10,7 +10,7 @@ use std::sync::LazyLock;
 
 use anyhow::{Context, Result, bail};
 use regex::Regex;
-use semilla_normal::sandbox::OwnGroup;
+use semilla_host::sandbox::OwnGroup;
 use serde::Deserialize;
 
 use super::{Checker, Findings, Kind, Problem, Tree};

@@ -357,7 +357,7 @@ impl App {
         let mut notes: Vec<String> = Vec::new();
         // R68.12-1: the changed code that the target of the check does not build.
         notes.extend(self.target_hidden_lines(before, after));
-        if let Some(missing) = semilla_normal::sandbox::missing().filter(|_| !stored) {
+        if let Some(missing) = semilla_host::sandbox::missing().filter(|_| !stored) {
             notes.push(format!("  ! build check: {}", missing.line()));
         }
         let time = if stored {

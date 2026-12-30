@@ -16,6 +16,7 @@ clap = { version = "4", features = ["derive"] }
 libmdbx = { version = "=0.9.0", default-features = false }
 semilla-core = { path = "../semilla-core" }
 semilla-graph = { path = "../semilla-graph" }
+semilla-host = { path = "../semilla-host" }
 semilla-normal = { path = "../semilla-normal" }
 semilla-syntax = { path = "../semilla-syntax" }
 semilla-tools = { path = "../semilla-tools" }

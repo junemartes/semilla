@@ -6,7 +6,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use semilla_normal::sandbox::OpenCommand;
+use semilla_host::sandbox::OpenCommand;
 
 /// The time limit for the version text.
 const VERSION_LIMIT: Duration = Duration::from_secs(30);
