@@ -18387,3 +18387,28 @@ Date: 2026-12-30. The decision of the user:
 3. [R159-3] **The driver still writes the forms `q` and `qx`.** The compare of the records of more than one target reads `q` as a text (two records with one text and one form are one record). No program runs a solver on a form.
 
 Sections 61, 78, and 84 describe the solver as history. The equal-MIR check, the judgment of each statement, and the build check do not change.
+
+## 160. The compiled level behind one boundary
+
+Date: 2026-12-30. The decision of the user:
+
+> 2026-12-30: "Ok can we isolate better the compiled level from the rest of the codebase so that it becomes very easy to either extend or remove in the future? The main code should delegate most of the compile logic to a separate crate".
+
+**The state before.** The compiled level is the records of the driver, their compare, the oracle of the program, and the code that makes the judgment of each statement. Only Rust has it. Three things keep it mixed with the code that each language uses:
+
+- The crate `semilla-normal` holds the compare of the records and also the sandbox and the cargo environment. So the review graph and the type checks depend on the crate of the records.
+- The crate `semilla-verify` computes the changed lines of each step for each language, and holds the organization checks and the net map.
+- The oracle uses the modules of the program for git, the store, and the configurations. The view of a step and the review graph take the type of a line range from the module of the judgment.
+
+**The target.** One group of crates owns the compiled level. The program asks it through one trait and gets plain data back: for each statement a head line and detail lines, for each step more lines and errors, and the notices of the run. A second implementation of the trait does nothing. So to remove the compiled level is to delete the crates of the group and to use that implementation, and to add a producer of a different language is to write one more implementation. No crate outside the group depends on a crate of the group, and a check of the style script holds that.
+
+**The order.** Each pull request of this work changes no behavior: it moves code and changes paths, and the case set gives the same texts.
+
+1. The neutral code leaves the crates of the compiled level: the places of a step, the organization checks, the line diff, the sandbox and the cargo environment, the store.
+2. The trait arrives in the program, and each call of the compiled level goes through it.
+3. The code of the compiled level moves into its crate.
+4. The implementation that does nothing arrives, with a test that builds the program on it and the check of the style script.
+
+The rules of this section get their numbers in the pull request that makes each of them true.
+
+1. [R160-1] **The places of a step are no part of the judgment.** The line range of a file of a tree (`Lines`) and the places of a pair of a tree intent mapping (`PairPlaces`) are in `semilla_core::places`. The crates `semilla-transform` and `semilla-graph` name no item of `semilla_core::treejudge`.
