@@ -125,7 +125,7 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `<k::A as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:10): same structure: 1 changed call target; no edit in the body; MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
             1 outside the changed lines:
               ~ call `core::option::Option::<&k::B>::map::<(usize, u16), <k::A as core::iter::traits::iterator::Iterator>::next::{closure#0}>` → `core::option::Option::<&k::B>::map::<(usize, u32), <k::A as core::iter::traits::iterator::Iterator>::next::{closure#0}>` (src/lib.rs:-13, src/lib.rs:13)
         differs: `<k::A as core::iter::traits::iterator::Iterator>::next::{closure#0}` (src/lib.rs:13): different: the MIR text changes; the control flow graph keeps each point
@@ -133,7 +133,7 @@ step 0  "the change"
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `<k::C as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:23): same structure: 1 changed check; MIR changes
               ~ check `overflow: self.left -= 1` → `overflow: self.left -= 2` (src/lib.rs:-27, src/lib.rs:27)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         public API: `<k::C as core::iter::traits::iterator::Iterator>::next` changes, and a different crate can use it (in `<k::C as core::iter::traits::iterator::Iterator>::next`)
   map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

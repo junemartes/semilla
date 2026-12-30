@@ -257,28 +257,28 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::talk` (src/lib.rs:42): same structure: 1 changed check; MIR changes
               ~ check `overflow: s.loud() + 1` → `overflow: s.loud() + 2` (src/lib.rs:-43, src/lib.rs:43)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::bits` (src/lib.rs:46): same structure: 1 changed check; MIR changes
               ~ check `overflow: x.count_ones() + 1` → `overflow: x.count_ones() + 2` (src/lib.rs:-47, src/lib.rs:47)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::copy_one` (src/lib.rs:50): same structure: 1 changed check; MIR changes
               ~ check `overflow: b[0] + 1 as u8` → `overflow: b[0] + 2 as u8` (src/lib.rs:-52, src/lib.rs:52)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
     [4] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::first` (src/lib.rs:55): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
     [5] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::wrap` (src/lib.rs:59): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
     [6] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `shop::later` (src/lib.rs:69): same graph; MIR changes (the same MIR text; a changed callee: `shop::later::{closure#0}`)
-            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::later::{closure#0}`; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::later::{closure#0}`
         differs: `shop::later::{closure#0}` (src/lib.rs:69): different: the MIR text changes; the control flow graph keeps each point
     [7] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::run_later` (src/lib.rs:73): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
   map check: 8 compiled difference(s): 8 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

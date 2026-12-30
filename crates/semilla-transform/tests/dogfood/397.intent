@@ -1,0 +1,1801 @@
+step "The solver is gone. No command started it: since the typed claims left the product, only test files called the equivalence check of the crate `semilla-smt`. The judgment of each statement, the equal-MIR check, and the build check do not change." {
+    step "The crate `semilla-smt` goes: the equivalence check of two bodies on symbolic inputs (`mir.rs` and its parts), the budget in solver steps, and the code that finds and runs Z3." {
+        remove file "crates/semilla-smt/Cargo.toml"
+        remove file "crates/semilla-smt/src/budget.rs"
+        remove file "crates/semilla-smt/src/lib.rs"
+        remove file "crates/semilla-smt/src/mir.rs"
+        remove file "crates/semilla-smt/src/mir/call.rs"
+        remove file "crates/semilla-smt/src/mir/calls.rs"
+        remove file "crates/semilla-smt/src/mir/decide.rs"
+        remove file "crates/semilla-smt/src/mir/inputs.rs"
+        remove file "crates/semilla-smt/src/mir/lookup.rs"
+        remove file "crates/semilla-smt/src/mir/loops.rs"
+        remove file "crates/semilla-smt/src/mir/model.rs"
+        remove file "crates/semilla-smt/src/mir/seq.rs" unlike fn arg: "A different function with this name is in `spikes/ra-front/src/main.rs`. It was there before and stays."
+        remove file "crates/semilla-smt/src/mir/terminator.rs"
+        remove file "crates/semilla-smt/src/mir/text.rs"
+        remove file "crates/semilla-smt/src/solver.rs" unlike fn path: "A test of a different crate has a small function with this name. It was there before and stays." unlike fn version: "The version of a type check program in `semilla-tools` is a different function. It was there before and stays."
+        remove file "crates/semilla-smt/tests/checks.rs"
+    }
+    step "The six test files that called the check go, with their helper that read the forms of the driver records. Each of them built small crates, took the forms `q` of the driver, and asked the solver about pairs of bodies. So no test reads the content of a form now." {
+        remove file "crates/semilla/tests/budget.rs" unlike fn write: "Other test files have their own copy of this small helper. Those copies were there before and stay." unlike fn ensure_driver: "Other test files have their own copy of this helper. Those copies were there before and stay."
+        remove file "crates/semilla/tests/closures.rs" unlike fn write: "Other test files have their own copy of this small helper. Those copies were there before and stay." unlike fn ensure_driver: "Other test files have their own copy of this helper. Those copies were there before and stay."
+        remove file "crates/semilla/tests/codegen.rs" unlike fn write: "Other test files have their own copy of this small helper. Those copies were there before and stay." unlike fn ensure_driver: "Other test files have their own copy of this helper. Those copies were there before and stay."
+        remove file "crates/semilla/tests/consts.rs" unlike fn write: "Other test files have their own copy of this small helper. Those copies were there before and stay." unlike fn ensure_driver: "Other test files have their own copy of this helper. Those copies were there before and stay."
+        remove file "crates/semilla/tests/effects.rs" unlike fn write: "Other test files have their own copy of this small helper. Those copies were there before and stay." unlike fn ensure_driver: "Other test files have their own copy of this helper. Those copies were there before and stay."
+        remove file "crates/semilla/tests/equiv.rs" unlike fn write: "Other test files have their own copy of this small helper. Those copies were there before and stay." unlike fn ensure_driver: "Other test files have their own copy of this helper. Those copies were there before and stay."
+        remove file "crates/semilla/tests/forms/mod.rs"
+    }
+    step "The program `semilla` no longer depends on the crate." {
+        file "crates/semilla/Cargo.toml" changed {
+            delete "semilla-smt = { path = \"../semilla-smt\" }\n"
+        }
+        file "Cargo.lock" changed {
+            delete " \"semilla-smt\",\n"
+            delete "]\n\n[[package]]\nname = \"semilla-smt\"\nversion = \"0.1.0\"\ndependencies = [\n \"anyhow\",\n \"semilla-core\",\n \"serde\",\n"
+        }
+    }
+}
+
+step "Semilla no longer looks for a solver. The key of the tools of a stored result has only the Semilla binary, the MIR driver, and the settings. So each result that was stored before this change is computed again one time." {
+    step "`solver_path` goes, and with it `tool_dirs`, the list of the folders for a tool, which had no other user." {
+        file "crates/semilla/src/oracle.rs" { remove fn solver_path }
+        file "crates/semilla/src/store.rs" { remove fn tool_dirs }
+    }
+    step "The key of the tools and the warning for a tool in the repository folder do not name the solver." {
+        file "crates/semilla/src/app.rs" {
+            in fn tools_key {
+                remove { let solver = crate::oracle::solver_path(&self.repo); }
+                replace { format!("{}|{}|{}|{settings}", $a, $b, file(solver)) } => { format!("{}|{}|{settings}", $a, $b) }
+            }
+            in fn tool_warnings { remove { ("the solver", crate::oracle::solver_path(&self.repo)) } }
+        }
+    }
+    step "The cause of a check that the safety time limit stops comes from `semilla-verify`, which has the same text." {
+        file "crates/semilla/src/oracle.rs" {
+            in fn equivalence { replace { semilla_smt::budget::SAFETY_CAUSE } => { semilla_verify::equiv::SAFETY_CAUSE } }
+        }
+    }
+}
+
+step "The detail line of a body in `status --verbose` gives only the result of the equal-MIR check: `equivalence (in dev): MIR changes`. Before, it ended with `no callee inlined; 0 solver queries; 0 ms`. These three parts had one value in each run, and they read like a result of a solver." {
+    step "An answer of the oracle is the verdict and no more: the inlined callees, the count of the queries, the time, and the body-local result go." {
+        file "crates/semilla-verify/src/equiv.rs" {
+            in struct Answer {
+                remove field inlined
+                remove field queries
+                remove field millis
+                remove field local
+            }
+        }
+    }
+    step "The oracle makes an answer from the verdict alone, in its two places." {
+        file "crates/semilla/src/oracle.rs" {
+            in fn equal_mir { replace { Answer { verdict, inlined: Vec::new(), queries: 0, millis: 0, local: None } } => { Answer { verdict } } }
+            in fn equivalence {
+                replace { let answer = |verdict: Verdict| { Some(Answer { verdict, inlined: Vec::new(), queries: 0, millis: 0, local: None }) }; } => { let answer = |verdict: Verdict| Some(Answer { verdict }); }
+            }
+        }
+    }
+    step "`answer_details` prints the configuration and the result. It still skips a body with no answer." {
+        file "crates/semilla-verify/src/equiv/run.rs" {
+            in fn answer_details {
+                replace { let Some(answer) = answer else { continue }; } => { if answer.is_none() { continue; } }
+                remove { let inlined = …; }
+                remove { let local = …; }
+                replace { details.push(format!("equivalence (in {config}): {text}{local}; {inlined}; {} solver quer{}; {} ms", answer.queries, if answer.queries == 1 { "y" } else { "ies" }, answer.millis)); } => { details.push(format!("equivalence (in {config}): {text}")); }
+            }
+            doc fn answer_details
+        }
+    }
+    step "The docs of the modules and of the items do not name the removed crate. The mark of a place in a cause gets the name `place_mark`." {
+        file "crates/semilla-verify/src/equiv.rs" {
+            rename fn semilla_smt_mark => place_mark
+            doc fn semilla_smt_mark
+            doc const SAFETY_CAUSE
+            doc file "crates/semilla-verify/src/equiv.rs"
+        }
+        file "crates/semilla-mir/src/ir.rs" { doc file "crates/semilla-mir/src/ir.rs" }
+        file "crates/semilla-normal/src/lib.rs" { in struct BodyRecord { doc field q } }
+    }
+}
+
+step "The tests of the program follow." {
+    step "The helpers of five test files no longer give `SEMILLA_Z3` to the program." {
+        file "crates/semilla/tests/one_mode.rs" { in fn semilla { remove { let z3 = …; } remove { if z3.exists() { … } } remove { let root = workspace_root(); } } }
+        file "crates/semilla/tests/pipeline99.rs" { in fn environment { remove { let z3 = …; } remove { if z3.exists() { … } } } }
+        file "crates/semilla/tests/store88.rs" { in fn semilla { remove { let z3 = …; } remove { if z3.exists() { … } } } }
+        file "crates/semilla/tests/configurations.rs" { in fn command { remove { let z3 = …; } remove { if z3.exists() { … } } } }
+        file "crates/semilla/tests/pipeline96.rs" { in fn semilla { remove { let z3 = …; } remove { if z3.exists() { … } } } }
+    }
+    file "crates/semilla/tests/e2e.rs" {
+        step "The same in the helper of the end-to-end tests, and their doc does not name Z3." {
+            in fn semilla_env { remove { let z3 = …; } remove { if z3.exists() { … } } }
+            doc file "crates/semilla/tests/e2e.rs"
+        }
+        step "The test of the files of the repository that are no git object does not plant a false solver: Semilla looks for none." {
+            in fn no_reviewer_result_depends_on_a_file_of_the_repository_that_is_not_a_git_object {
+                remove { marker_script(repo, ".semilla/tools/z3", &marker, "echo 'Z3 version 4.15.4 - 64 bit'; echo unsat"); }
+            }
+        }
+        step "Look twice: the test that a stored result of other tools is not valid ran only on a machine with Z3. It now gives a copy of the MIR driver at a different path, so it runs on each machine and proves the same rule with the driver." {
+            in fn a_stored_result_of_other_tools_is_not_valid {
+                replace { let z3 = workspace_root().join(".semilla/tools/z3"); if !z3.exists() { return; } } => { let driver = workspace_root().join("target/debug/semilla-mir-driver"); }
+                replace { let other = dir.path().join("other-z3"); std::fs::copy(&z3, &other).unwrap(); } => { let other = dir.path().join("other-driver"); std::fs::copy(&driver, &other).unwrap(); }
+                replace { .env("SEMILLA_MIR_DRIVER", workspace_root().join("target/debug/semilla-mir-driver")) } => { .env("SEMILLA_MIR_DRIVER", &other) }
+                remove { .env("SEMILLA_Z3", &other) }
+                comment "Brief 5h, A2" => "// Brief 5h, A2: the agent can run Semilla with a false driver (a variable). A stored result\n// holds the key of its tools. Other tools compute the result again."
+            }
+        }
+        step "The test of the detail line expects the short line." {
+            in fn the_compiled_check_gives_the_control_flow_of_each_body_with_an_edit_or_a_changed_graph {
+                replace { assert!(verbose.contains("      equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; "), "{verbose}"); } => { assert!(verbose.contains("      equivalence (in dev): MIR changes\n"), "{verbose}"); }
+                comment "R61.6-3: the method" => "// R61.6-3: the result of the equal-MIR check of each body."
+            }
+        }
+    }
+    step "The test of a path in the repository uses the name of a driver, not of Z3." {
+        file "crates/semilla/src/store.rs" {
+            in fn a_path_in_the_repository_is_inside_also_when_it_does_not_exist { replace { ".semilla/tools/z3" } => { ".semilla/tools/driver" } }
+        }
+    }
+}
+
+step "The expected texts of 511 cases have the short detail line. No other line of an expected text changes, and the whole case set passes with the new program." {
+    step "Each `equivalence` line loses its end `; no callee inlined; 0 solver queries; 0 ms`. The old text of an edit starts some lines above when the same line is in the file two times." {
+        file "crates/semilla/tests/cases/adverse/bench_and_lib_edit.case" changed {
+            replace "        differs: `list::main` (benches/list.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `list::main` (benches/list.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "              ~ check `bounds: v[0]` → `bounds: v[1]` (src/list.rs:-8, src/list.rs:8)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ check `bounds: v[0]` → `bounds: v[1]` (src/list.rs:-8, src/list.rs:8)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/binary_file.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/cfg_twin_swap_files.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/crlf_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/crlf_to_lf.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/example_dir_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/lib_bin_shared_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/m_and_lib_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/m_child_mod_follows.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/m_child_mod_new_file.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/m_literal.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/manifest_targets_edit.case" changed {
+            replace "              ~ panic `assert_eq!(depot::list::first(&[1]), 1)` → `assert_eq!(depot::list::first(&[2]), 2)` (checks/list_checks.rs:-3, checks/list_checks.rs:3)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ panic `assert_eq!(depot::list::first(&[1]), 1)` → `assert_eq!(depot::list::first(&[2]), 2)` (checks/list_checks.rs:-3, checks/list_checks.rs:3)\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `tool::main` (cmd/tool.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `tool::main` (cmd/tool.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/many_equal_lines.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/move_include_bytes.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/nested_inline_to_file_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/no_final_newline_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/o_generic_param_order.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/o_impl_order_twin_cfg.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/o_impl_order_with_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/o_match_arm_order.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/o_stmt_order.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/o_tuple_field_order.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/shared_test_mod_edit.case" changed {
+            replace "        differs: `a::common::setup` (tests/common/mod.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `a::common::setup` (tests/common/mod.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `b::common::setup` (tests/common/mod.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `b::common::setup` (tests/common/mod.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/space_in_name.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/adverse/unicode_name.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/agent1/ren_plus_edit.case" changed {
+            replace "        differs: `depot::cap` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `depot::cap` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "              ~ branch `assert_eq!(limit(), 10)` → `assert_eq!(cap(), 20)` (src/lib.rs:-19, src/lib.rs:19) (with [3])\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ branch `assert_eq!(limit(), 10)` → `assert_eq!(cap(), 20)` (src/lib.rs:-19, src/lib.rs:19) (with [3])\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/agent1/rw_extra.case" changed {
+            replace "              − arrow entry (src/lib.rs:-6) → check `overflow: c.total + 1` (src/lib.rs:-6)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-6) → check `overflow: c.total + 1` (src/lib.rs:-6)\n            equivalence (in dev): MIR changes\n"
+            replace "              − arrow entry (src/lib.rs:-7) → check `overflow: c.total * 2` (src/lib.rs:-7) (with [2])\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-7) → check `overflow: c.total * 2` (src/lib.rs:-7) (with [2])\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/agent1/rw_inner_and_outer.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/agent2/diff_block.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/agent2/ren_both_one_other.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/agent2/ren_diff_body.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/agent2/ren_not_all_uses.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/agent3/x_field.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/agent3/x_move_false.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/causes120/const_fn_callee.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/causes120/const_value_kind.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/causes120/literal_moved_method.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/causes120/methods_signature_three.case" changed {
+            replace "        differs: `depot::Tool::a` (src/lib.rs:7): same graph; no edit in the body; MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `depot::Tool::a` (src/lib.rs:7): same graph; no edit in the body; MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `depot::Tool::b` (src/lib.rs:11): same graph; no edit in the body; MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `depot::Tool::b` (src/lib.rs:11): same graph; no edit in the body; MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `depot::Tool::c` (src/lib.rs:15): same graph; no edit in the body; MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `depot::Tool::c` (src/lib.rs:15): same graph; no edit in the body; MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/causes120/one_method_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/causes120/tag_pair_one_of_two.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/causes124/field_drop_glue_tests.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/causes124/field_new_drop_glue.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/causes124/instance_lines_other_file.case" changed {
+            replace "        differs: `k::base` (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `k::base` (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `k::main` (src/main.rs:7): same structure: 1 changed call target; MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `k::main` (src/main.rs:7): same structure: 1 changed call target; MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/causes124/statement_causes_trait_impl.case" changed {
+            replace "              − arrow entry (src/lib.rs:-18) → call `alloc::vec::Vec::<u32>::len` (src/lib.rs:-19) (with [6])\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-18) → call `alloc::vec::Vec::<u32>::len` (src/lib.rs:-19) (with [6])\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `<shop::Cart as shop::Basket>::first` (src/lib.rs:30): graph changes: +1 branch, +1 call, −2 calls, +4 arrows, −3 arrows; MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `<shop::Cart as shop::Basket>::first` (src/lib.rs:30): graph changes: +1 branch, +1 call, −2 calls, +4 arrows, −3 arrows; MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "              − arrow call `core::option::Option::<u32>::unwrap_or` (src/lib.rs:-27) → return (src/lib.rs:-28) (return) (with [8])\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow call `core::option::Option::<u32>::unwrap_or` (src/lib.rs:-27) → return (src/lib.rs:-28) (return) (with [8])\n            equivalence (in dev): MIR changes\n"
+            replace "              − arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, <shop::Cart as shop::Basket>::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-15) → return (src/lib.rs:-16) (return) (with [4], [5])\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, <shop::Cart as shop::Basket>::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-15) → return (src/lib.rs:-16) (return) (with [4], [5])\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/causes124/table_const_readers.case" changed {
+            replace "        differs: `k::TABLE` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `k::TABLE` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `k::NAMES` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `k::NAMES` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/causes124/use_line_alloc_signature.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/chain128/cycle.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/chain128/digest_cycle.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/chain128/generic_reader_other_crate.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/chain128/generic_trait_instance.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/chain128/other_crate_const.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/chain128/other_crate_const_b_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/chain128/primitive_impl_test.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/chain128/three_bodies.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/chain128/two_origins.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/block_comment_lines.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/comment_above_loop.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/comment_above_statement.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/comment_added_and_removed.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/comment_between_nodes.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/comment_in_attributes.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/comment_line_end.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/comment_moved_into_body.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/crlf_file.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/declaration.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/docs_changed.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/docs_code_block.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/docs_no_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/equal_comments.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/fold_two_items.case" changed {
+            replace "        differs: `shop::cost` (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::cost` (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `shop::price` (src/lib.rs:2): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::price` (src/lib.rs:2): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/leading_comment.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/local_item.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/macro_input.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/method.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/module_inner_docs.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/no_docs.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/removed_statement.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/rename_with_changed_docs.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/statement_moved_comment_stays.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/table_changed.case" changed {
+            replace "              + arrow entry (src/lib.rs:5) → call `alloc::collections::btree::set::BTreeSet::<u32>::new` (src/lib.rs:5)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              + arrow entry (src/lib.rs:5) → call `alloc::collections::btree::set::BTreeSet::<u32>::new` (src/lib.rs:5)\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `shop::d` (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::d` (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "              ~ construct `{}` (src/lib.rs:-10, src/lib.rs:11): callees −`core::fmt::Arguments::<'_>::new::<4, 1>` +`core::fmt::Arguments::<'_>::new::<7, 2>`\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ construct `{}` (src/lib.rs:-10, src/lib.rs:11): callees −`core::fmt::Arguments::<'_>::new::<4, 1>` +`core::fmt::Arguments::<'_>::new::<7, 2>`\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/three_facts_one_item.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/trait_method.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/comments/two_items_one_changes.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/assert_added.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/async_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `depot::fetch::{closure#0}`; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `depot::fetch::{closure#0}`\n"
+        }
+        file "crates/semilla/tests/cases/compiled/call_target.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/callee_no_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/changed_condition.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/closure_before.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/closure_call.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/closure_changed.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/closure_swap.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/closures_kept.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/const_assoc_value.case" changed {
+            replace "        differs: `shop::S::A` (src/lib.rs:6): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::S::A` (src/lib.rs:6): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `shop::S::B` (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::S::B` (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/const_branch.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/const_generic_reader.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/driver_dev_layout.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/driver_safe.case" changed {
+            replace "              ~ check `overflow: s.loud() + 1` → `overflow: s.loud() + 2` (src/lib.rs:-43, src/lib.rs:43)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ check `overflow: s.loud() + 1` → `overflow: s.loud() + 2` (src/lib.rs:-43, src/lib.rs:43)\n            equivalence (in dev): MIR changes\n"
+            replace "              ~ check `overflow: x.count_ones() + 1` → `overflow: x.count_ones() + 2` (src/lib.rs:-47, src/lib.rs:47)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ check `overflow: x.count_ones() + 1` → `overflow: x.count_ones() + 2` (src/lib.rs:-47, src/lib.rs:47)\n            equivalence (in dev): MIR changes\n"
+            replace "              ~ check `overflow: b[0] + 1 as u8` → `overflow: b[0] + 2 as u8` (src/lib.rs:-52, src/lib.rs:52)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ check `overflow: b[0] + 1 as u8` → `overflow: b[0] + 2 as u8` (src/lib.rs:-52, src/lib.rs:52)\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `shop::first` (src/lib.rs:55): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::first` (src/lib.rs:55): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `shop::wrap` (src/lib.rs:59): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::wrap` (src/lib.rs:59): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::later::{closure#0}`; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::later::{closure#0}`\n"
+            replace "        differs: `shop::run_later` (src/lib.rs:73): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::run_later` (src/lib.rs:73): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/dyn_call.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/dyn_candidate.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/early_exit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/equiv_call_order.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/equiv_cancel.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/equiv_const_changed.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/equiv_demorgan_bug.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/equiv_extract_fn_bug.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/equiv_extract_var_bug.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/equiv_float.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/equiv_quote.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/equiv_wrapping.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n            equivalence (in release): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n            equivalence (in release): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/expand_context_module_path.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/expand_context_proc_changed.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/expand_context_proc_span.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/expand_input_changed.case" changed {
+            replace "              ~ check `overflow: (v + 1) * 3` → `overflow: (v + 2) * 3` (src/lib.rs:-4, src/lib.rs:4)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ check `overflow: (v + 1) * 3` → `overflow: (v + 2) * 3` (src/lib.rs:-4, src/lib.rs:4)\n            equivalence (in dev): MIR changes\n"
+            replace "              − arrow entry (src/lib.rs:-5) → check `overflow: v + 1` (src/lib.rs:-5)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-5) → check `overflow: v + 1` (src/lib.rs:-5)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/expand_moved_call.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/expand_one_owner_line.case" changed {
+            replace "        differs: `<shop::Meters as core::convert::From<u64>>::from` (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `<shop::Meters as core::convert::From<u64>>::from` (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `shop::Meters` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::Meters` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/expand_pair_impl_unchanged_file.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/expand_pair_nested_test.case" changed {
+            replace "              − arrow entry (src/lib.rs:-3) → check `overflow: v + 1` (src/lib.rs:-3)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-3) → check `overflow: v + 1` (src/lib.rs:-3)\n            equivalence (in dev): MIR changes\n"
+            replace "              − arrow entry (src/lib.rs:-4) → return (src/lib.rs:-4)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-4) → return (src/lib.rs:-4)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/expand_pair_other_package.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/expand_std_record.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/expect_format.case" changed {
+            replace "              ~ call `core::option::Option::<u32>::unwrap_or` → `core::option::Option::<u32>::expect` (src/lib.rs:-1, src/lib.rs:1)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ call `core::option::Option::<u32>::unwrap_or` → `core::option::Option::<u32>::expect` (src/lib.rs:-1, src/lib.rs:1)\n            equivalence (in dev): MIR changes\n"
+            replace "              − arrow entry (src/lib.rs:-2) → call `alloc::string::String::new` (src/lib.rs:-2)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-2) → call `alloc::string::String::new` (src/lib.rs:-2)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/feature_breaks_before.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n            equivalence (in release): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n            equivalence (in release): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/for_head.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/generic_call.case" changed {
+            replace "        differs: `<shop::Food as shop::Tax>::rate` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `<shop::Food as shop::Tax>::rate` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `shop::rated` (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::rated` (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/instance_same.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/loop_break.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/match_arm.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/match_arms_pair.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/overflow_check.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/panic_macros.case" changed {
+            replace "              + arrow entry (src/lib.rs:1) → branch `x > 9` (src/lib.rs:1)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              + arrow entry (src/lib.rs:1) → branch `x > 9` (src/lib.rs:1)\n            equivalence (in dev): MIR changes\n"
+            replace "              + arrow entry (src/lib.rs:2) → branch `assert_eq!(x, y)` (src/lib.rs:2)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              + arrow entry (src/lib.rs:2) → branch `assert_eq!(x, y)` (src/lib.rs:2)\n            equivalence (in dev): MIR changes\n"
+            replace "              + arrow entry (src/lib.rs:3) → branch `x > 9` (src/lib.rs:3)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              + arrow entry (src/lib.rs:3) → branch `x > 9` (src/lib.rs:3)\n            equivalence (in dev): MIR changes\n"
+            replace "              + arrow entry (src/lib.rs:4) → branch `x > 9` (src/lib.rs:4)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              + arrow entry (src/lib.rs:4) → branch `x > 9` (src/lib.rs:4)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/reach_fold.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/reach_inlined_local.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/reach_limit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/same_graph.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/trait_receiver.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/try_added.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/turbofish_arg.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/two_targets_one_name.case" changed {
+            replace "            equivalence (in dev, all features): MIR changes; no callee inlined; 0 solver queries; 0 ms\n            equivalence (in release, all features): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev, all features): MIR changes\n            equivalence (in release, all features): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/two_targets_other_change.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n            equivalence (in release): MIR changes; no callee inlined; 0 solver queries; 0 ms\n            equivalence (in dev, all features): MIR changes; no callee inlined; 0 solver queries; 0 ms\n            equivalence (in release, all features): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n            equivalence (in release): MIR changes\n            equivalence (in dev, all features): MIR changes\n            equivalence (in release, all features): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/compiled/two_targets_test_change.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n            equivalence (in release): MIR changes; no callee inlined; 0 solver queries; 0 ms\n            equivalence (in dev, all features): MIR changes; no callee inlined; 0 solver queries; 0 ms\n            equivalence (in release, all features): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n            equivalence (in release): MIR changes\n            equivalence (in dev, all features): MIR changes\n            equivalence (in release, all features): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/add_match_arm.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/add_statement.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/assert_args.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/file_to_mod_rs_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/fn_moved_body_new.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/fn_moved_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/fn_moved_loop_kept.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/fn_moved_two_edits.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/if_unwrap.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/if_wrap.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/impl_const_order_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/impl_moved_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/impl_moved_many.case" changed {
+            replace "              − arrow entry (src/lib.rs:-6) → return (src/lib.rs:-8)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-6) → return (src/lib.rs:-8)\n            equivalence (in dev): MIR changes\n"
+            replace "              − arrow branch `by == 0` (src/lib.rs:-11) → check `overflow: self.n += by` (src/lib.rs:-14) (false)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow branch `by == 0` (src/lib.rs:-11) → check `overflow: self.n += by` (src/lib.rs:-14) (false)\n            equivalence (in dev): MIR changes\n"
+            replace "              ~ branch `*x > best` → `*x >= best` (src/lib.rs:-31, src/lib.rs:12)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ branch `*x > best` → `*x >= best` (src/lib.rs:-31, src/lib.rs:12)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/rem_match_arm.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/rem_statement.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/target_name_code.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/target_name_item.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/target_twin_code_both.case" changed {
+            replace "              ~ check `bounds: v[0]` → `bounds: v[1]` (src/list.rs:-8, src/list.rs:8)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ check `bounds: v[0]` → `bounds: v[1]` (src/list.rs:-8, src/list.rs:8)\n            equivalence (in dev): MIR changes\n"
+            replace "              ~ check `bounds: v[0]` → `bounds: v[2]` (tests/list.rs:-4, tests/list.rs:4)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ check `bounds: v[0]` → `bounds: v[2]` (tests/list.rs:-4, tests/list.rs:4)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/target_twin_code_lib.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/target_twin_code_tgt.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/twin_impl_added.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/twin_impl_added_before.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/twin_same_tail.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/twin_same_tail_one.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/cover/unsafe_unwrap.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/equal_tokens/block_new_place.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/equal_tokens/call_to_one_line.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/equal_tokens/changed_token_new_layout.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/equal_tokens/comma_line.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/equal_tokens/match_arm_lines.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/equal_tokens/modified_full_text.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/equal_tokens/own_tokens_only.case" changed {
+            replace "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `depot::run::{closure#0}`; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `depot::run::{closure#0}`\n"
+        }
+        file "crates/semilla/tests/cases/equal_tokens/where_clause_lines.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/follow112/body_changes_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/front112/cfg_inner_use_test.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/front112/test_fn_changed_calls.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/glue128/callee_and_glue.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/glue128/drop_body_changed.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/glue128/outside_test_drop.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/graph125/drop_label.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/graph125/drop_label_kept_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/graph125/glue_field.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/graph125/glue_plain_field_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/graph125/loop_gone.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/graph125/loop_kept_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/graph125/match_arms_pair.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/graph125/panic_moves.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/graph125/slice_loop_new_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/graph125/zip_loop_new.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/handmade114/cfg_not_test_module.case" changed {
+            replace "        differs: `shop::api::limit` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::api::limit` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `shop::open::limit` (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::open::limit` (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/handmade114/contest_feature_module.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/handmade114/example_bench_targets.case" changed {
+            replace "              ~ check `overflow: x + 1` → `overflow: x + 2` (src/lib.rs:-7, src/lib.rs:7)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ check `overflow: x + 1` → `overflow: x + 2` (src/lib.rs:-7, src/lib.rs:7)\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `load::main` (benches/load.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `load::main` (benches/load.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `demo::main` (examples/demo.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `demo::main` (examples/demo.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/handmade114/private_module_method.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/handmade114/public_root_and_test_module.case" changed {
+            replace "        differs: `shop::fee` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::fee` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "              ~ panic `assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)` (src/lib.rs:-9, src/lib.rs:9); callees −`core::panicking::assert_failed::<u32, u32>` +`core::panicking::assert_failed::<u64, u64>`\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ panic `assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)` (src/lib.rs:-9, src/lib.rs:9); callees −`core::panicking::assert_failed::<u32, u32>` +`core::panicking::assert_failed::<u64, u64>`\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/handmade114/reexport_use_and_glob.case" changed {
+            replace "        differs: `shop::named::fee` (src/lib.rs:2): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::named::fee` (src/lib.rs:2): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `shop::globbed::tax` (src/lib.rs:8): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::globbed::tax` (src/lib.rs:8): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/handmade115/implicit_feature_off.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/handmade115/table_feature_off.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/handmade115/unified_feature_state.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n            equivalence (in release): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n            equivalence (in release): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/ident122/assoc_const_bodies.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/ident122/assoc_const_other_body.case" changed {
+            replace "        differs: `k::sizes::bytes` (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `k::sizes::bytes` (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `k::block::Block::words` (src/lib.rs:15): same graph; reads a changed constant: `k::block::Block::BITS` (64 → 128); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `k::block::Block::words` (src/lib.rs:15): same graph; reads a changed constant: `k::block::Block::BITS` (64 → 128); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/ident122/assoc_type_bodies.case" changed {
+            replace "        differs: `<k::Count as k::Source>::next` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `<k::Count as k::Source>::next` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `k::Count` (src/lib.rs:6): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `k::Count` (src/lib.rs:6): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/ident122/assoc_type_other_impl_body.case" changed {
+            replace "        differs: `<k::A as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:10): same structure: 1 changed call target; no edit in the body; MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `<k::A as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:10): same structure: 1 changed call target; no edit in the body; MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "              ~ check `overflow: self.left -= 1` → `overflow: self.left -= 2` (src/lib.rs:-27, src/lib.rs:27)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ check `overflow: self.left -= 1` → `overflow: self.left -= 2` (src/lib.rs:-27, src/lib.rs:27)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/ident122/move_methods_body_changed.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/ident135/added_variant.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/ident135/const_one_name_other_body_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/ident135/method_moves_crate_visible.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/ident135/other_bounds.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge145/const_rename_new_value_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge145/edit_in_module_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge145/field_swap_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge145/field_type_change_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge145/remove_and_add_type_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge145/rename_and_edit_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge145/static_rename_new_value_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge145/type_replaced_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge145/variant_added_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge148/closure_body_edit_control.case" changed {
+            replace "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::pick::{closure#0}`; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::pick::{closure#0}`\n"
+        }
+        file "crates/semilla/tests/cases/judge148/dyn_call_changed_impl_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge148/generic_call_real_impl_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge148/one_function_replaced_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge148/trait_call_of_a_foreign_type.case" changed {
+            replace "              ~ check `overflow: x as u64 + 1` → `overflow: x as u64 + 2` (src/lib.rs:-7, src/lib.rs:7)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ check `overflow: x as u64 + 1` → `overflow: x as u64 + 2` (src/lib.rs:-7, src/lib.rs:7)\n            equivalence (in dev): MIR changes\n"
+            replace "              ~ try `self.left.checked_sub(1)?` → `self.left.checked_sub(2)?` (src/lib.rs:-18, src/lib.rs:18)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ try `self.left.checked_sub(1)?` → `self.left.checked_sub(2)?` (src/lib.rs:-18, src/lib.rs:18)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge149/closure_in_closure_new_parameter.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge149/closure_in_macro_input_edit_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge149/closure_index_as_identity2.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge149/closure_index_as_identity_loops.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge149/closure_index_as_identity_with_nodes.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge149/closure_moved_into_kept_function.case" changed {
+            replace "              + arrow entry (src/lib.rs:5) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:7)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              + arrow entry (src/lib.rs:5) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:7)\n            equivalence (in dev): MIR changes\n"
+            replace "              − arrow entry (src/lib.rs:-1) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:-3)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-1) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:-3)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge149/closure_moved_into_new_function.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge149/closure_moved_with_new_closure_control.case" changed {
+            replace "              + arrow entry (src/lib.rs:5) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:6)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              + arrow entry (src/lib.rs:5) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:6)\n            equivalence (in dev): MIR changes\n"
+            replace "              − arrow entry (src/lib.rs:-1) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:-2)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-1) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:-2)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge149/closure_out_of_removed_function.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge149/closure_same_function_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge149/closure_to_other_function.case" changed {
+            replace "              + arrow entry (src/lib.rs:5) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:6)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              + arrow entry (src/lib.rs:5) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:6)\n            equivalence (in dev): MIR changes\n"
+            replace "              − arrow entry (src/lib.rs:-1) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:-2)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-1) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:-2)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge149/closure_unwrapped.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge149/hand_edit_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge149/made_closure_two_calls_one_changed_control.case" changed {
+            replace "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::both::{closure#1}`; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::both::{closure#1}`\n"
+        }
+        file "crates/semilla/tests/cases/judge149/method_removed_and_added_with_one_identity.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge151/line_and_literal_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge154/graph_macro_call_site.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge154/graph_macro_two_arguments.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge154/graph_one_statement_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge154/graph_outer_call_two_statements.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge154/graph_outside_changed_lines.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge154/graph_removed_and_added_call_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge154/graph_two_bodies_control.case" changed {
+            replace "              ~ call `k::first` → `k::second` (src/lib.rs:-10, src/lib.rs:10)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ call `k::first` → `k::second` (src/lib.rs:-10, src/lib.rs:10)\n            equivalence (in dev): MIR changes\n"
+            replace "              ~ call `k::first` → `k::second` (src/lib.rs:-14, src/lib.rs:14)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ call `k::first` → `k::second` (src/lib.rs:-14, src/lib.rs:14)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge154/graph_two_configurations.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n            equivalence (in release): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n            equivalence (in release): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/judge154/graph_two_statements_one_body.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/kinds123/alias_type_changes_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/kinds123/attribute_body_edit_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/kinds123/inner_use_trait_call.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/kinds123/lint_level_and_inline_one_line_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/kinds123/lint_level_tool_attribute.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/kinds123/track_caller_body_edit_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/kinds123/use_list_reordered_inner_body_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/layout/amp_join.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/layout/comment_code.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/layout/crlf_plus_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/layout/stmt_order.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/layout/string_space.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro118/argument_and_definition.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro118/assert_eq_argument.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro118/call_added_removed.case" changed {
+            replace "        differs: `probe::one` (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `probe::one` (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `probe::two` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `probe::two` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro118/proc_derive_changed_crate.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/added_call_in_kept_item.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/attribute_comment_item.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/call_added_unchanged_macro.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/call_count_differs.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/call_key_rename.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/call_only_moves.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/derive_field_literal_stated.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/derive_field_removed_literal.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/derive_variant_match_arm.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/field_removed_struct_moves.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/field_removed_struct_stays.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/inner_made_node_message_only.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/inner_made_node_sources.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/line_whole_output.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/param_added_call_site.case" changed {
+            replace "        differs: `probe::scale` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `probe::scale` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `probe::run` (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `probe::run` (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/proc_derive_field_changed_crate.case" changed {
+            replace "              ~ construct `{name}` (pm/src/lib.rs:-15, pm/src/lib.rs:15): callees −`core::fmt::Arguments::<'_>::new::<44, 2>` +`core::fmt::Arguments::<'_>::new::<48, 2>`\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ construct `{name}` (pm/src/lib.rs:-15, pm/src/lib.rs:15): callees −`core::fmt::Arguments::<'_>::new::<44, 2>` +`core::fmt::Arguments::<'_>::new::<48, 2>`\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `probe::main` (probe/src/main.rs:7): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `probe::main` (probe/src/main.rs:7): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/range_attribute_only.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/rename_in_assert.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/test_body_moves.case" changed {
+            replace "        differs: `probe::tests::helper` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `probe::tests::helper` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "              ~ branch `assert_eq!(helper() * 2, 4)` → `assert_eq!(helper() * 3, 6)` (src/lib.rs:-16, src/lib.rs:19)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ branch `assert_eq!(helper() * 2, 4)` → `assert_eq!(helper() * 3, 6)` (src/lib.rs:-16, src/lib.rs:19)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/test_body_no_move.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/test_body_repeat.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro119/variant_tuple_field_added.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro147/call_made_by_expansion.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro147/new_and_removed_call.case" changed {
+            replace "              − arrow entry (src/lib.rs:-1) → branch `x < 9` (src/lib.rs:-2)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-1) → branch `x < 9` (src/lib.rs:-2)\n            equivalence (in dev): MIR changes\n"
+            replace "              + arrow entry (src/lib.rs:5) → branch `x > 1` (src/lib.rs:6)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              + arrow entry (src/lib.rs:5) → branch `x > 1` (src/lib.rs:6)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro147/own_call_in_function_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro147/proc_crate_bang_changes.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro147/proc_crate_derive_changes.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro_module/cfg_if_two_branches.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro_module/example.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro_module/in_child_module_file.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro_module/inline_block.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro_module/no_fact_no_spotlight.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro_module/own_plain_mod.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro_module/path_attribute.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro_module/plain_line_and_macro_line.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro_module/plain_line_and_other_file.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro_module/two_lines_one_file.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro_module/two_lines_two_files.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/macro_module/visibility_and_attributes.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map100/call_into_closure.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map100/call_new_in_closure.case" changed {
+            replace "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `depot::run::{closure#0}`; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `depot::run::{closure#0}`\n"
+        }
+        file "crates/semilla/tests/cases/map100/calls_new_order.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map100/changed_await.case" changed {
+            replace "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::sum::{closure#0}`; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::sum::{closure#0}`\n"
+        }
+        file "crates/semilla/tests/cases/map100/const_block_order.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map100/extract_with_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map100/nested_await.case" changed {
+            replace "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::sum::{closure#0}`; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::sum::{closure#0}`\n"
+        }
+        file "crates/semilla/tests/cases/map100/new_callee_same_place.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map100/new_drop.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map100/no_drop_glue.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map100/removed_and_added_calls.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map100/removed_drop.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map100/swap_across_anchor.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map104/pair_generic_owner.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map104/pair_with_body_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map105/became_false.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map105/became_other_entries.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map105/moved_code_between_bodies.case" changed {
+            replace "              − arrow entry (src/lib.rs:-6) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-8)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-6) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-8)\n            equivalence (in dev): MIR changes\n"
+            replace "              + arrow entry (src/lib.rs:11) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:13)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              + arrow entry (src/lib.rs:11) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:13)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map105/moved_code_between_bodies_changed.case" changed {
+            replace "              − arrow entry (src/lib.rs:-6) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-8) (with [2])\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-6) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-8) (with [2])\n            equivalence (in dev): MIR changes\n"
+            replace "              + arrow entry (src/lib.rs:11) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:13) (with [2])\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              + arrow entry (src/lib.rs:11) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:13) (with [2])\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map105/moved_code_extract.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map105/moved_code_merge.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map105/moved_code_split.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map105/moved_code_split_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map105/reshaped_tuple_struct.case" changed {
+            replace "        differs: `shop::offset` (src/lib.rs:7): same graph; no edit in the body; MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::offset` (src/lib.rs:7): same graph; no edit in the body; MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `shop::start` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::start` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map106/borrow_view_moves.case" changed {
+            replace "              − arrow entry (src/lib.rs:-16) → call `shop::Core::view` (src/lib.rs:-17)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-16) → call `shop::Core::view` (src/lib.rs:-17)\n            equivalence (in dev): MIR changes\n"
+            replace "              − arrow entry (src/lib.rs:-28) → call `shop::Core::view` (src/lib.rs:-29)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-28) → call `shop::Core::view` (src/lib.rs:-29)\n            equivalence (in dev): MIR changes\n"
+            replace "              − arrow entry (src/lib.rs:-20) → call `shop::Core::view` (src/lib.rs:-21)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-20) → call `shop::Core::view` (src/lib.rs:-21)\n            equivalence (in dev): MIR changes\n"
+            replace "              − arrow entry (src/lib.rs:-24) → call `shop::Core::view` (src/lib.rs:-25)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-24) → call `shop::Core::view` (src/lib.rs:-25)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map106/stated_pair_wins.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map106p4/causes_hidden_and_indirect.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map106p4/map_check_no_mismatch.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map106p4/map_check_wrong_partner.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map106p4/own_elements_no_label.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map106p4/pass_a_entry_from_compiled_code.case" changed {
+            replace "              − arrow entry (src/lib.rs:-6) → call `alloc::vec::Vec::<u32>::len` (src/lib.rs:-7)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-6) → call `alloc::vec::Vec::<u32>::len` (src/lib.rs:-7)\n            equivalence (in dev): MIR changes\n"
+            replace "              − arrow entry (src/lib.rs:-10) → call `alloc::vec::Vec::<u32>::len` (src/lib.rs:-11)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow entry (src/lib.rs:-10) → call `alloc::vec::Vec::<u32>::len` (src/lib.rs:-11)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map106p4/pass_a_same_entries.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map106p4/shared_element_two_entries.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map106p4/stated_rename_pair_of_pass_a.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map106p4/two_kinds_one_entry.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map107/compiled_test_module.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map90/edit_add_statement.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map90/edit_condition.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map90/edit_literal.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map90/edit_literal_negative.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map90/edit_match_arm.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map90/edit_remove_statement.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map90/edit_signature.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map92/changed_tuple_variant.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map92/compiled_code_no_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map92/one_change_two_nodes.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map92/two_changes_two_entries.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map94/extract_closure.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map94/extract_fn.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map94/extract_method.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map94/extract_operand_change.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map94/extract_variable_effect.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map94/generic_callee.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map94/inline_fn_goes.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map94/inline_fn_stays.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map94/inline_variable_effect.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map94/reorder_arms_disjoint.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map94/reorder_arms_overlap.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map94/reorder_dependent.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map94/reorder_independent.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/closure_by_move.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/closure_by_ref.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/closure_by_value_written.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/closure_inline.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/closure_leaves.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/const_parameter.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/const_parameter_other_value.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/early_return.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/early_return_drop.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/generic_helper.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/generic_two_impls.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/pure_calls_atomic.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/pure_calls_cell.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/pure_calls_panic.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/pure_calls_reorder.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/region_extract_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/region_extract_reorder.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/region_reorder.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/region_reorder_passes_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/region_variable.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/region_variable_owns_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/region_variable_value_changes.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/result_in_place.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/trait_impl_method.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/trait_object_call.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/written_parameter.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map95/written_parameter_read_after.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map97/type_change_keeps_entry.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map98/bounds_check.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map98/changed_condition.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map98/closure.case" changed {
+            replace "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `depot::total::{closure#0}`; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `depot::total::{closure#0}`\n"
+        }
+        file "crates/semilla/tests/cases/map98/closure_shift.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map98/const_block.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map98/coroutine.case" changed {
+            replace "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `depot::level::{closure#0}`; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `depot::level::{closure#0}`\n"
+        }
+        file "crates/semilla/tests/cases/map98/extract_branch.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map98/extract_branch_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map98/implicit_drop.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map98/literal.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map98/loop_change.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map98/match_new_arm.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map98/new_branch.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map98/no_table.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map98/overflow_check.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map98/panic_path.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map98/removed_branch.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map98/swapped_calls.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/map98/two_edits.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/names128/module_and_constant_test.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/names128/module_and_function_callee.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/names128/module_and_function_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/names128/module_and_function_own_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/names128/module_and_function_symbol.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/names128/module_and_function_test.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/names128/module_and_static_test.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/names70/alias_like_cfg_struct.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/names70/block_alias_like_simd_crate.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/names70/cfg_name_kept.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/names70/local_name_like_cfg_module.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/names70/pub_use_through_use_name.case" changed {
+            replace "        differs: `shop::a::Block::new` (src/lib.rs:8): same graph; no edit in the body; MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::a::Block::new` (src/lib.rs:8): same graph; no edit in the body; MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `shop::a::Block::sum` (src/lib.rs:11): same graph; no edit in the body; MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::a::Block::sum` (src/lib.rs:11): same graph; no edit in the body; MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/names70/used_cfg_item_resolved.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/place128/line_in_function.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/place128/line_under_named_module.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/place150/clean_step_reads_place.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/place150/real_change_next_to_read.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/r68/u4_pub_use_other_type.case" changed {
+            replace "        differs: `shop::a::Block::new` (src/lib.rs:7): same graph; no edit in the body; MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::a::Block::new` (src/lib.rs:7): same graph; no edit in the body; MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `shop::make` (src/lib.rs:19): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::make` (src/lib.rs:19): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/r68/u4_pub_use_same_type.case" changed {
+            replace "        differs: `shop::a::Block::new` (src/lib.rs:7): same graph; no edit in the body; MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::a::Block::new` (src/lib.rs:7): same graph; no edit in the body; MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `shop::make` (src/lib.rs:19): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::make` (src/lib.rs:19): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/r68/u6_static_table_reader.case" changed {
+            replace "        differs: `shop::TABLE` (src/lib.rs:2): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::TABLE` (src/lib.rs:2): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `shop::COUNT` (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::COUNT` (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/r68/u7_check_moves_out_of_closure.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/r71/g4_call_moves_into_closure.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/r71/g4_unit_result.case" changed {
+            replace "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::F::{closure#0}`; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::F::{closure#0}`\n"
+        }
+        file "crates/semilla/tests/cases/r71/g7_long_docs_no_edit.case" changed {
+            replace "              ~ check `overflow: n * 2` → `overflow: n * 3` (src/lib.rs:-32, src/lib.rs:32)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ check `overflow: n * 2` → `overflow: n * 3` (src/lib.rs:-32, src/lib.rs:32)\n            equivalence (in dev): MIR changes\n"
+            replace "              ~ check `overflow: n + 1` → `overflow: n + 2` (src/lib.rs:-37, src/lib.rs:37)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              ~ check `overflow: n + 1` → `overflow: n + 2` (src/lib.rs:-37, src/lib.rs:37)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/r71/g7_test_moves_with_body_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/r72/g2_call_replaced_by_other_macro.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/r72/g2_calls_middle_removed.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/r73/atomic_static_reader.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/r73/indirect_edit_cause.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/r73/indirect_other_input.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/r76/a1_async_value_change.case" changed {
+            replace "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::total::{closure#0}`; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::total::{closure#0}`\n"
+        }
+        file "crates/semilla/tests/cases/r76/a2_await_added.case" changed {
+            replace "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::total::{closure#0}`; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::total::{closure#0}`\n"
+        }
+        file "crates/semilla/tests/cases/r76/a3_await_removed.case" changed {
+            replace "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::total::{closure#0}`; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::total::{closure#0}`\n"
+        }
+        file "crates/semilla/tests/cases/r76/a4_async_block_in_fn.case" changed {
+            replace "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::make::{closure#0}`; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::make::{closure#0}`\n"
+        }
+        file "crates/semilla/tests/cases/r76/a5_nested_await.case" changed {
+            replace "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::total::{closure#0}`; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::total::{closure#0}`\n"
+        }
+        file "crates/semilla/tests/cases/r76/a6_async_closure.case" changed {
+            replace "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::apply::{closure#0}`; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::apply::{closure#0}`\n"
+        }
+        file "crates/semilla/tests/cases/r77/features_all_checked.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n            equivalence (in release): MIR changes; no callee inlined; 0 solver queries; 0 ms\n            equivalence (in dev, all features): MIR changes; no callee inlined; 0 solver queries; 0 ms\n            equivalence (in release, all features): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n            equivalence (in release): MIR changes\n            equivalence (in dev, all features): MIR changes\n            equivalence (in release, all features): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/r77/features_not_checked.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n            equivalence (in release): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n            equivalence (in release): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/r77/variant_builds_count.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n            equivalence (in release): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n            equivalence (in release): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/reach128/box_dyn_trait.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/reach128/clone_to_vec.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/reach128/display_format.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/reach128/dyn_display_to_library.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/reach128/dyn_fn_to_library.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/reach128/eq_of_vec.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/reach128/fn_pointer_generic.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/reach128/fold_closure.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/reach128/fold_closure_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/reach128/generic_body_to_library.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/reach128/hash_set.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/reach128/iterator_sum.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/reach128/local_closure_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/reach128/map_fn_item.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/reach128/option_map_fn_item.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/reach128/ord_sort.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/reach128/sort_by_closure.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/reach128/thread_spawn.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/sound111/alias_to_type.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/sound111/closure_code_changes.case" changed {
+            replace "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `depot::has_one::{closure#0}`; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `depot::has_one::{closure#0}`\n"
+        }
+        file "crates/semilla/tests/cases/sound111/import_call_target_inner.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/sound111/inner_item_added.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/sound111/inner_item_added_cfg.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/sound111/moved_guard_changes.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/sound111/moved_into_branch.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/sound111/moved_same_block.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/sound111/moved_two_functions.case" changed {
+            replace "              − arrow call `alloc::vec::Vec::<u32>::push` (src/lib.rs:-2) → call `alloc::vec::Vec::<u32>::push` (src/lib.rs:-3) (return)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow call `alloc::vec::Vec::<u32>::push` (src/lib.rs:-2) → call `alloc::vec::Vec::<u32>::push` (src/lib.rs:-3) (return)\n            equivalence (in dev): MIR changes\n"
+            replace "              − arrow call `alloc::vec::Vec::<u32>::push` (src/lib.rs:-7) → call `alloc::vec::Vec::<u32>::push` (src/lib.rs:-8) (return)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow call `alloc::vec::Vec::<u32>::push` (src/lib.rs:-7) → call `alloc::vec::Vec::<u32>::push` (src/lib.rs:-8) (return)\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/sound111/std_to_core_and_real_change.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/store91/next_callee.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/store91/next_macro.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/store91/next_renamed_name.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/store91/next_type.case" changed {
+            replace "              − arrow call `core::convert::num::<impl core::convert::From<u32> for u64>::from` (src/lib.rs:-4) → return (src/lib.rs:-5) (return)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow call `core::convert::num::<impl core::convert::From<u32> for u64>::from` (src/lib.rs:-4) → return (src/lib.rs:-5) (return)\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `shop::price::Price` (src/price.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::price::Price` (src/price.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree138/added_call.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree138/rewrite_indirect.case" changed {
+            replace "        differs: `shop::depth` (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::depth` (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `shop::size` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::size` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `shop::width` (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::width` (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree139/cause_other_file.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree139/closure_in_method.case" changed {
+            replace "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::Cart::total::{closure#0}`; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::Cart::total::{closure#0}`\n"
+        }
+        file "crates/semilla/tests/cases/tree139/generic_impl.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree139/impl_other_module.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree139/rename_and_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree139/two_trait_impls.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree140/equal_bodies_removed.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree140/swap_and_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree140/three_bodies_one_differs.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree141/copy_source_changes.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree142/api_body_only.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree142/api_signature.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree142/no_spotlight.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree142/rename_edit_caller.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree142/static_changed.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree142/swap_two_and_edit.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree142/two_files_five.case" changed {
+            replace "        differs: `shop::tax::cut` (src/tax.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::tax::cut` (src/tax.rs:1): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+            replace "              − arrow check `overflow: a - tax::cut(a)` (src/lib.rs:-4) → return (src/lib.rs:-5) (ok)\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "              − arrow check `overflow: a - tax::cut(a)` (src/lib.rs:-4) → return (src/lib.rs:-5) (ok)\n            equivalence (in dev): MIR changes\n"
+            replace "        differs: `shop::rate` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "        differs: `shop::rate` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes\n            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree142/variant_changed.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree143/copy_generic_test_caller.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree143/copy_source_callee.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree143/copy_source_edit_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree143/harness_test_edit_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree143/local_rename_callee.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree143/macro_definition_cause.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree143/macro_input_control.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/tree143/one_line_fn_grows.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/twin121/changed_below_twin.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/twin121/moved_code_below_twin.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/types128/field_forms.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+        file "crates/semilla/tests/cases/types128/range_type_tests.case" changed {
+            replace "            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms\n" => "            equivalence (in dev): MIR changes\n"
+        }
+    }
+}
+
+step "The build files and the documents do not name the solver." {
+    step "The script that downloads Z3, its recipe, and its step in the two jobs of the CI go." {
+        remove file "scripts/fetch-z3.sh"
+        file "justfile" changed {
+            replace "# The workspace builds with the pinned nightly in rust-toolchain.toml. The SMT\n# tests need Z3: `just z3` installs the pinned release.\n" => "# The workspace builds with the pinned nightly in rust-toolchain.toml.\n"
+            delete "# Install the pinned Z3 release in .semilla/tools/ (x86_64 Linux).\nz3:\n    scripts/fetch-z3.sh\n"
+        }
+        file ".github/workflows/tests.yml" changed {
+            delete "    # Ubuntu 24.04 has glibc 2.39, which the pinned Z3 release needs.\n"
+            replace "      # rust-toolchain.toml gives the pinned nightly and its components.\n      - name: Install the pinned tool chain\n        run: rustup toolchain install\n\n      - name: Restore the cargo cache\n        uses: actions/cache@v4\n        with:\n          path: |\n            ~/.cargo/registry/index\n            ~/.cargo/registry/cache\n            ~/.cargo/git/db\n            target\n          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}\n\n      - name: Install Z3\n        run: scripts/fetch-z3.sh\n" => "      # rust-toolchain.toml gives the pinned nightly and its components.\n      - name: Install the pinned tool chain\n        run: rustup toolchain install\n\n      - name: Restore the cargo cache\n        uses: actions/cache@v4\n        with:\n          path: |\n            ~/.cargo/registry/index\n            ~/.cargo/registry/cache\n            ~/.cargo/git/db\n            target\n          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}\n"
+            replace "        run: sudo apt-get update && sudo apt-get install --yes libclang-dev\n\n      - name: Install the pinned tool chain\n        run: rustup toolchain install\n\n      - name: Restore the cargo cache\n        uses: actions/cache@v4\n        with:\n          path: |\n            ~/.cargo/registry/index\n            ~/.cargo/registry/cache\n            ~/.cargo/git/db\n            target\n          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}\n\n      - name: Install Z3\n        run: scripts/fetch-z3.sh\n\n" => "        run: sudo apt-get update && sudo apt-get install --yes libclang-dev\n\n      - name: Install the pinned tool chain\n        run: rustup toolchain install\n\n      - name: Restore the cargo cache\n        uses: actions/cache@v4\n        with:\n          path: |\n            ~/.cargo/registry/index\n            ~/.cargo/registry/cache\n            ~/.cargo/git/db\n            target\n          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}\n\n"
+        }
+    }
+    step "The README and the rules for an agent do not tell a reader to install Z3, and the table of the languages names no SMT query." {
+        file "README.md" changed {
+            replace "| The compiled code: the judgment of each statement, proofs, SMT queries | yes | no |\n" => "| The compiled code: the judgment of each statement | yes | no |\n"
+            delete "scripts/fetch-z3.sh         # optional: installs Z3 in .semilla/tools/ of this workspace for the SMT checks\n"
+            delete "\nSemilla finds the solver in this order: `SEMILLA_Z3`, a `z3` next to the Semilla binary or in the `tools` folder of the user cache, a `z3` on `PATH`, and the `.semilla/tools/z3` of this workspace. It does not use a `z3` in the repository that it checks.\n"
+            replace "- **The tools are outside the repository folder.** These are `git`, `cargo`, the pinned toolchain, the MIR driver, and the solver. If a tool is in the repository folder, the result has a warning line.\n" => "- **The tools are outside the repository folder.** These are `git`, `cargo`, the pinned toolchain, and the MIR driver. If a tool is in the repository folder, the result has a warning line.\n"
+            delete "| `semilla-smt` | The equivalence of two versions of a body on the MIR, with Z3 |\n"
+            delete "just z3\n"
+        }
+        file "CLAUDE.md" changed {
+            replace "2. Run `just test`. The SMT tests need Z3: run `just z3` once.\n" => "2. Run `just test`.\n"
+        }
+    }
+    step "Section 159 of the design records the decision and what stays: the driver still writes the forms `q` and `qx`, because the compare of the records reads `q` as a text." {
+        file "docs/design.md" changed {
+            replace "  interfaces describe historical designs, not commands to run. The SMT library remains.\n" => "  interfaces describe historical designs, not commands to run. The SMT library is removed\n  too (159).\n"
+            insert "\n## 159. The solver is removed\n\nDate: 2026-12-30. The decision of the user:\n\n> 2026-12-30: \"Could we remove the proofs? I think for now the rust UI doesn't use proofs at all\".\n\n**The state before.** Since design 84, a step started the solver only for a claim of an intent file. Then the typed claims left the product, so no command started the solver. Only six test files called the equivalence check of `semilla-smt`. The detail line of each body still gave `no callee inlined; 0 solver queries; 0 ms`, which read like a result of a solver.\n\n1. [R159-1] **The crate `semilla-smt` is gone.** With it go the six test files that called it, their helper `tests/forms`, the script `scripts/fetch-z3.sh`, the recipe `just z3`, and the Z3 step of the CI. No part of Semilla looks for a solver, so the key of the tools and the warning for a tool in the repository folder name only the Semilla binary and the MIR driver.\n2. [R159-2] **The detail line of a body gives only the result of the equal-MIR check.** It is `equivalence (in CONFIGURATION): RESULT`. An answer of the oracle is the verdict and no more.\n3. [R159-3] **The driver still writes the forms `q` and `qx`.** The compare of the records of more than one target reads `q` as a text (two records with one text and one form are one record). No program runs a solver on a form.\n\nSections 61, 78, and 84 describe the solver as history. The equal-MIR check, the judgment of each statement, and the build check do not change.\n" at end
+        }
+    }
+    step "The register of the hand-made logic and the README of the parked cases say that the solver is gone." {
+        file "docs/hand-made.md" changed {
+            insert "\nThe crate `semilla-smt` is removed (design 159). The row T6 and each place in `semilla-smt` of\na different row describe code that is gone.\n" after "“claims only” row does not describe an optional CLI mode.\n"
+        }
+        file "crates/semilla/tests/parked/README.md" changed {
+            replace "about values that the solver proves. Each case waits for the claim tool of the reviewer after the\nstep.\n" => "about values that the solver proved. Each case waits for the claim tool of the reviewer after the\nstep. The solver is removed (design 159), so such a tool needs a new check.\n"
+        }
+    }
+}
+
+step "Register the reviewed intent of pull request 396, which merged as `41a4213b1290716bfe02dcbcfb13a811f6d1ae84`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "396\t.\t359bcbcbca0b36d252980a54063eddc9d9f8e22c\t41a4213b1290716bfe02dcbcfb13a811f6d1ae84\t396.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 397 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/397.intent"
+}

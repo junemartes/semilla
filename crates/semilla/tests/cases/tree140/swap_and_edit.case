@@ -101,7 +101,7 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::second` (src/lib.rs:1): same structure: 1 changed check; MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
             1 more under [3]
         public API: `shop::first` changes, and a different crate can use it (in `shop::second`)
         public API: `shop::second` changes, and a different crate can use it (in `shop::second`)

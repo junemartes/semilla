@@ -79,7 +79,7 @@ step 0  "the change"
               − arrow call `core::slice::<impl [usize]>::fill` (src/lib.rs:-2) → drop `src: alloc::vec::Vec<usize>` (src/lib.rs:-3) (return)
               + arrow entry (src/lib.rs:1) → call `core::slice::<impl [usize]>::iter_mut` (src/lib.rs:2)
               − arrow entry (src/lib.rs:-1) → call `alloc::vec::Vec::<usize>::len` (src/lib.rs:-2)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
             2 outside the changed lines:
               − drop `src: alloc::vec::Vec<usize>` (src/lib.rs:-3)
               − arrow drop `src: alloc::vec::Vec<usize>` (src/lib.rs:-3) → return (src/lib.rs:-3)

@@ -128,18 +128,18 @@ step 0  "the change"
               + drop `alloc::collections::btree::set::BTreeSet<u32>` (src/lib.rs:5)
               + arrow drop `alloc::collections::btree::set::BTreeSet<u32>` (src/lib.rs:5) → call `alloc::collections::btree::map::BTreeMap::<u32, u32>::new` (src/lib.rs:5)
               + arrow entry (src/lib.rs:5) → call `alloc::collections::btree::set::BTreeSet::<u32>::new` (src/lib.rs:5)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
             1 outside the changed lines:
               − arrow entry (src/lib.rs:-4) → call `alloc::collections::btree::map::BTreeMap::<u32, u32>::new` (src/lib.rs:-4)
     [4] no body: no pair of the statement is in a body or holds one
         public API: `shop::b` changes, and a different crate can use it (in `shop::b`)
     [5] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::d` (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
     [6] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::e` (src/lib.rs:11): same structure: 1 changed `construct` point; MIR changes
               ~ construct `{}` (src/lib.rs:-10, src/lib.rs:11): callees −`core::fmt::Arguments::<'_>::new::<4, 1>` +`core::fmt::Arguments::<'_>::new::<7, 2>`
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         macro call `println!` at src/lib.rs:11 (added): expansion added, after [6] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:11 --step 0`
         macro call `println!` at src/lib.rs:10 (removed): expansion removed, after [6] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:-10 --step 0`
   map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)

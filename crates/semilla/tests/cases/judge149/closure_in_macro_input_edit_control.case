@@ -84,7 +84,7 @@ step 0  "the change"
         differs: `shop::total` (src/lib.rs:1): same structure: 1 changed condition, 1 changed panic call; MIR changes
               ~ branch `xs.iter().all(|x| *x < 100)` → `xs.iter().all(|x| *x < 200)` (src/lib.rs:-3, src/lib.rs:3)
               ~ panic `assert!(xs.iter().all(|x| *x < 100))` → `assert!(xs.iter().all(|x| *x < 200))` (src/lib.rs:-3, src/lib.rs:3)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         differs: `shop::total::{closure#1}` (src/lib.rs:3): different: the MIR text changes; the control flow graph keeps each point
         macro call `assert!` at src/lib.rs:3: expansion changed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:3 --step 0`
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)

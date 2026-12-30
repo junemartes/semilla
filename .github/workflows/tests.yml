@@ -26,7 +26,6 @@ env:
 jobs:
   # Each test of the workspace, without the case set (the jobs `cases` run it).
   test:
-    # Ubuntu 24.04 has glibc 2.39, which the pinned Z3 release needs.
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -53,9 +52,6 @@ jobs:
             ~/.cargo/git/db
             target
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
-
-      - name: Install Z3
-        run: scripts/fetch-z3.sh
 
       # The end-to-end tests make commits and git notes in temporary repositories. Git refuses
       # the two when it has no author identity. Git also gets no background maintenance: its
@@ -176,9 +172,6 @@ jobs:
             ~/.cargo/git/db
             target
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
-
-      - name: Install Z3
-        run: scripts/fetch-z3.sh
 
       - name: Set a git identity
         run: |

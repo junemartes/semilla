@@ -81,10 +81,6 @@ fn semilla(repo: &Path, args: &[&str]) -> (Option<i32>, String, String) {
         .env_remove("SEMILLA_COMPILED")
         .env_remove("SEMILLA_NO_CHECK")
         .env_remove("SEMILLA_TEST_RULE_OFF");
-    let z3 = root.join(".semilla/tools/z3");
-    if z3.exists() {
-        command.env("SEMILLA_Z3", z3);
-    }
     let output = command.output().unwrap();
     (
         output.status.code(),

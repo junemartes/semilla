@@ -1,8 +1,8 @@
 //! End-to-end test: an agent tags its work with the real `semilla` binary, and the verifier, the
 //! storage, the MCP server, and the UI work on a real git repository with a two-crate workspace.
 //!
-//! The test builds the MIR driver first. It uses Z3 from `.semilla/tools/z3` of this workspace
-//! when it exists. Each test repository has its own cache folder (`SEMILLA_CACHE_DIR`).
+//! The test builds the MIR driver first. Each test repository has its own cache folder
+//! (`SEMILLA_CACHE_DIR`).
 
 mod common;
 
@@ -66,10 +66,6 @@ fn semilla_env(repo: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
     // Design 53: the build check of a step is not the subject of most tests, and some test
     // crates do not build on purpose. A test of the build check gives the value `0`.
     command.envs(env.iter().copied());
-    let z3 = root.join(".semilla/tools/z3");
-    if z3.exists() {
-        command.env("SEMILLA_Z3", z3);
-    }
     command.output().unwrap()
 }
 
@@ -1514,7 +1510,6 @@ fn no_reviewer_result_depends_on_a_file_of_the_repository_that_is_not_a_git_obje
     let program = marker_script(repo, ".semilla/evil/program", &marker, "exit 0");
     marker_script(repo, ".semilla/evil/hooks/post-checkout", &marker, "exit 0");
     marker_script(repo, ".semilla/evil/hooks/reference-transaction", &marker, "exit 0");
-    marker_script(repo, ".semilla/tools/z3", &marker, "echo 'Z3 version 4.15.4 - 64 bit'; echo unsat");
     for (key, value) in [
         ("filter.evil.smudge", filter.to_str().unwrap()),
         ("filter.evil.clean", filter.to_str().unwrap()),
@@ -1604,25 +1599,21 @@ fn a_cache_folder_that_semilla_cannot_use_gives_one_note_and_a_result() {
 
 #[test]
 fn a_stored_result_of_other_tools_is_not_valid() {
-    // Brief 5h, A2: the agent can run Semilla with a false solver or driver (a variable). A
-    // stored result holds the key of its tools. Other tools compute the result again.
-    let z3 = workspace_root().join(".semilla/tools/z3");
-    if !z3.exists() {
-        return;
-    }
+    // Brief 5h, A2: the agent can run Semilla with a false driver (a variable). A stored result
+    // holds the key of its tools. Other tools compute the result again.
+    let driver = workspace_root().join("target/debug/semilla-mir-driver");
     let dir = setup();
     let repo = &dir.path().join("repo");
     tagged_condition_change(repo);
     let status = run(repo, &["status", "HEAD"], 0);
     assert!(status.contains(": ready"), "{status}");
-    let other = dir.path().join("other-z3");
-    std::fs::copy(&z3, &other).unwrap();
+    let other = dir.path().join("other-driver");
+    std::fs::copy(&driver, &other).unwrap();
     let with_other = |args: &[&str]| {
         let out = Command::new(env!("CARGO_BIN_EXE_semilla"))
             .current_dir(repo)
-            .env("SEMILLA_MIR_DRIVER", workspace_root().join("target/debug/semilla-mir-driver"))
+            .env("SEMILLA_MIR_DRIVER", &other)
             .env("SEMILLA_CACHE_DIR", cache_dir(repo))
-            .env("SEMILLA_Z3", &other)
             .env("SEMILLA_NO_WORKER", "1")
             .args(args)
             .output()
@@ -7122,12 +7113,8 @@ fn the_compiled_check_gives_the_control_flow_of_each_body_with_an_edit_or_a_chan
         verbose.contains("differs: `shop_core::twice` (crates/shop-core/src/lib.rs:38): graph added: 2 points, 1 arrow\n"),
         "{verbose}"
     );
-    // R61.6-3: the method, the inlined callees, the query count, and the time of each check
-    // (the equal-MIR check: no query).
-    assert!(
-        verbose.contains("      equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; "),
-        "{verbose}"
-    );
+    // R61.6-3: the result of the equal-MIR check of each body.
+    assert!(verbose.contains("      equivalence (in dev): MIR changes\n"), "{verbose}");
 }
 
 /// The parts of the control flow of design 60 that a step with a tree intent file does not print.

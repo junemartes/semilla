@@ -1,10 +1,10 @@
 //! The equivalence of two versions of each body (design 61, parts C, D, and E): the queries to
 //! the oracle and the lines of the output.
 //!
-//! The oracle checks each body with an edit or a changed graph, in each checked configuration
-//! (`semilla-smt`, `mir.rs`). This module asks for the checks, joins the results of the
-//! configurations, and writes the lines: the end of the line of each body in the step section,
-//! the `equivalence:` line of each fact, and the details of `status --verbose`.
+//! The oracle checks each body with an edit or a changed graph, in each checked configuration.
+//! This module asks for the checks, joins the results of the configurations, and writes the
+//! lines: the end of the line of each body in the step section, the `equivalence:` line of each
+//! fact, and the details of `status --verbose`.
 //!
 //! A body with more than one edit: each fact gets its own result when Semilla can isolate its
 //! edit (part D). The variant of a fact is the old file with only the edits of the fact (an edit
@@ -80,23 +80,14 @@ pub(crate) fn result_words() -> Vec<&'static str> {
 /// The cause of a check that the budget of the step stopped (R61.14-6).
 pub const BUDGET_CAUSE: &str = "the budget of the step";
 
-/// [R77.2-3] The cause of a check that the safety time limit stopped (the text of
-/// `semilla_smt::budget::SAFETY_CAUSE`): a separate cause, never the cause of the budget.
+/// [R77.2-3] The cause of a check that the safety time limit stopped: a separate cause, never the
+/// cause of the budget.
 pub const SAFETY_CAUSE: &str = "the safety time limit";
 
 /// The answer of the oracle to one query.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Answer {
     pub verdict: Verdict,
-    /// The callees that the check inlined.
-    pub inlined: Vec<String>,
-    /// The count of the solver queries.
-    pub queries: usize,
-    pub millis: u128,
-    /// The body-local result when the program result differs from it (design 61.10, defect
-    /// 1): `same body code; changed callee: shop::tier`. Only for `status --verbose`, and for
-    /// the line of a body with no other result.
-    pub local: Option<String>,
 }
 
 /// One body that the walk of the reverse call graph reached (design 61.10, part A).
@@ -460,7 +451,7 @@ const CAUSE_TEXT: usize = 48;
 /// `a closure value: |x| *x > 9 (src/lib.rs:2)`; a place of the old tree has the line `-N`. The
 /// second text is the cause with no place (the fold key). A cause with no mark stays.
 pub fn cause_text(cause: &str, before: &Workspace, after: &Workspace) -> (String, String) {
-    let Some((part, mark)) = cause.split_once(&format!(" {}", semilla_smt_mark())) else {
+    let Some((part, mark)) = cause.split_once(&format!(" {}", place_mark())) else {
         return (cause.to_string(), cause.to_string());
     };
     let fields: Vec<&str> = mark.splitn(4, '|').collect();
@@ -491,8 +482,8 @@ pub fn cause_text(cause: &str, before: &Workspace, after: &Workspace) -> (String
     (shown, part.to_string())
 }
 
-/// The mark of a place in a cause of the check (`semilla-smt`, `mir.rs`).
-fn semilla_smt_mark() -> &'static str {
+/// The mark of a place in a cause of the check.
+fn place_mark() -> &'static str {
     "@@"
 }
 

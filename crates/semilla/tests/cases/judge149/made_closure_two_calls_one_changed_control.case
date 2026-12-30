@@ -83,7 +83,7 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::both` (src/lib.rs:7): same structure: 1 changed check; MIR changes (the same MIR text; a changed callee: `shop::both::{closure#1}`)
               ~ check `overflow: pairs!(xs, 1) + pairs!(ys, 1)` → `overflow: pairs!(xs, 1) + pairs!(ys, 2)` (src/lib.rs:-8, src/lib.rs:8)
-            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::both::{closure#1}`; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::both::{closure#1}`
         macro call `pairs!` at src/lib.rs:8 (added): expansion added, after [1] the input of the call changes; makes 0 item(s); made bodies with a compiled difference: `shop::both::{closure#1}`; texts: `semilla expand src/lib.rs:8 --step 0`
         macro call `pairs!` at src/lib.rs:8 (removed): expansion removed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:-8 --step 0`
   map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)

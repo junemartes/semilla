@@ -85,7 +85,7 @@ step 0  "the change"
         macro call `#[derive]` at src/lib.rs:1: expansion changed, after [1] the input of the call changes; makes 1 item(s); only the context of the call changes: a value that the macro makes at the call (`Debug`); made bodies with a compiled difference: `<probe::Shape as core::fmt::Debug>::fmt`; texts: `semilla expand src/lib.rs:1 --step 0`
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::size` (src/lib.rs:7): graph changes: +1 branch, +3 arrows, −1 arrow; MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
             5 outside the changed lines:
               + branch `shape` (src/lib.rs:8)
               + arrow branch `shape` (src/lib.rs:8) → return (src/lib.rs:12) (probe::Shape::Dot)

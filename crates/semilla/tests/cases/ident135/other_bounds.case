@@ -119,7 +119,7 @@ step 0  "the change"
               + arrow call `<T as core::convert::Into<u64>>::into` (src/tune.rs:6) → return (src/tune.rs:7) (return)
               + arrow entry (src/tune.rs:4) → call `<T as core::convert::Into<u64>>::into` (src/tune.rs:6)
               − arrow entry (src/lib.rs:-6) → return (src/lib.rs:-8)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         public API: `depot::Gauge<T>` changes, and a different crate can use it (in `depot::tune::<impl depot::Gauge<T>>::level`)
         public API: `depot::tune::<impl depot::Gauge<T>>` changes, and a different crate can use it (in `depot::tune::<impl depot::Gauge<T>>::level`)
         public API: `depot::Gauge::<T>::level` changes, and a different crate can use it (in `depot::tune::<impl depot::Gauge<T>>::level`)

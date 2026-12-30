@@ -183,14 +183,14 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `pm::count` (pm/src/lib.rs:4): same structure: 1 changed `construct` point; MIR changes
               ~ construct `{name}` (pm/src/lib.rs:-15, pm/src/lib.rs:15): callees −`core::fmt::Arguments::<'_>::new::<44, 2>` +`core::fmt::Arguments::<'_>::new::<48, 2>`
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         macro call `format!` at pm/src/lib.rs:15: expansion changed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand pm/src/lib.rs:15 --step 0`
         macro call `#[derive]` at probe/src/main.rs:1: expansion changed, after [1] the code of the proc macro crate `pm` changes; [2] the input of the call changes; makes 1 item(s); changed definitions: `pm::Count`: proc macro crate `pm`: the step changes `pm/src/lib.rs`; made bodies with a compiled difference: `probe::Point::count`; texts: `semilla expand probe/src/main.rs:1 --step 0`
     [2] no body: no pair of the statement is in a body or holds one
         macro call `#[derive]` at probe/src/main.rs:1: expansion changed, after [1] the code of the proc macro crate `pm` changes; [2] the input of the call changes; makes 1 item(s); changed definitions: `pm::Count`: proc macro crate `pm`: the step changes `pm/src/lib.rs`; made bodies with a compiled difference: `probe::Point::count`; texts: `semilla expand probe/src/main.rs:1 --step 0`
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::main` (probe/src/main.rs:7): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
             6 more under [4]
     [4] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::main` (probe/src/main.rs:7): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes

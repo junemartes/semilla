@@ -164,7 +164,7 @@ step 0  "the change"
               ~ branch `(r + 1) * (r + 1) * (r + 1) <= self.v` → `(r + 1) * (r + 1) * (r + 1) < self.v + 1` (src/big.rs:-22, src/big/roots.rs:14)
               + arrow check `overflow: (r + 1) * (r + 1) * (r + 1)` (src/big/roots.rs:14) → check `overflow: self.v + 1` (src/big/roots.rs:14) (ok)
               − arrow check `overflow: (r + 1) * (r + 1) * (r + 1)` (src/big.rs:-22) → branch `(r + 1) * (r + 1) * (r + 1) <= self.v` (src/big.rs:-22) (ok)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         public API: `k::big::Big` changes, and a different crate can use it (in `k::big::roots::<impl k::big::Big>::cbrt`, `k::big::roots::<impl k::big::Big>::nth_root`, `k::big::roots::<impl k::big::Big>::sqrt`)
         public API: `k::big::roots::<impl k::big::Big>` changes, and a different crate can use it (in `k::big::roots::<impl k::big::Big>::cbrt`, `k::big::roots::<impl k::big::Big>::nth_root`, `k::big::roots::<impl k::big::Big>::sqrt`)
         public API: `k::big::roots::<impl k::big::Big>::cbrt` changes, and a different crate can use it (in `k::big::roots::<impl k::big::Big>::cbrt`)

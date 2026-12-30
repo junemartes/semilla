@@ -97,7 +97,7 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::total` (src/lib.rs:5): graph changes: −1 call, +4 arrows, −2 arrows; moved in from `shop::total::{closure#0}::{removed by the intent file}`: 3 calls; MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
             10 more under [2], [3]
         public API: `shop::total` changes, and a different crate can use it (in `shop::total`)
     [2] 3 bodies: 1 with equal compiled code, 2 with a compiled difference

@@ -27,7 +27,7 @@ The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). 
 | The graph page: the boxes of the control flow | yes | yes |
 | `step`, `status`, `tag`, `verify`, `review`, `ui`, the MCP tools | yes | yes |
 | The check that a step makes no compiler error | yes: the build check | TypeScript, JavaScript in a project with a `tsconfig.json` or a `jsconfig.json`, Python, and Go: [the type check](docs/agent-guide.md#the-type-check) |
-| The compiled code: the judgment of each statement, proofs, SMT queries | yes | no |
+| The compiled code: the judgment of each statement | yes | no |
 | `expand` and `index` | yes | no |
 
 A repository needs no `Cargo.toml`: then the build check says `no compiled code`. In a repository with
@@ -40,7 +40,6 @@ has the rules of each language, with a section for
 
 ```sh
 cargo build --workspace --locked # the workspace uses the pinned nightly in rust-toolchain.toml
-scripts/fetch-z3.sh         # optional: installs Z3 in .semilla/tools/ of this workspace for the SMT checks
 ```
 
 The build needs libclang (for example the package `libclang-dev`): the crate `libmdbx` makes the bindings of the C library of its database with `bindgen` (design 88).
@@ -52,8 +51,6 @@ The binaries are in `target/debug/`:
 - `spike-transform`: the tree intent checker and review tools. It checks two directories without
   a build. See the [writer guide](crates/semilla-transform/GUIDE.md).
 - `semilla-sandbox`: the launcher of each build. It applies the sandbox to itself and then starts `cargo` (design 108). `semilla` finds it next to its own binary.
-
-Semilla finds the solver in this order: `SEMILLA_Z3`, a `z3` next to the Semilla binary or in the `tools` folder of the user cache, a `z3` on `PATH`, and the `.semilla/tools/z3` of this workspace. It does not use a `z3` in the repository that it checks.
 
 ## The workflow
 
@@ -205,7 +202,7 @@ A result for a reviewer has a commit: it is each output of `review <commit>`, `s
   visible. Semilla checks the transformations against the trees; the reviewer checks the
   meaning of step titles, comments, and reasons. A quoted reason is not a proved assertion.
 
-- **The tools are outside the repository folder.** These are `git`, `cargo`, the pinned toolchain, the MIR driver, and the solver. If a tool is in the repository folder, the result has a warning line.
+- **The tools are outside the repository folder.** These are `git`, `cargo`, the pinned toolchain, and the MIR driver. If a tool is in the repository folder, the result has a warning line.
 - **The cache is outside the repository folder.** The MIR records, the stored results, and the review state are in `$SEMILLA_CACHE_DIR`, or `$XDG_CACHE_HOME/semilla`, or `~/.cache/semilla`. If Semilla cannot write the folder, it works with no cache and prints one note.
 - **`--fresh` reads no cache.** It computes each record again in a temporary folder. Use it when the agent could write outside the repository folder.
 - **Each check build runs in a sandbox** with three limits (design 27.6, 27.12, 27.13). Each process of the build has them: `cargo`, the compiler, each build script, and each proc macro.
@@ -269,7 +266,6 @@ Semilla adds the cover rule (each changed line is in a statement), proofs from t
 | `semilla-syntax` | The lossless parse (`ra_ap_syntax`), the entity tree from the source, anchors, source positions, the workspace graph |
 | `semilla-mir` | The rustc driver: canonical MIR at each level, N3 inlining, loop-free body terms |
 | `semilla-normal` | Runs the driver on a workspace, and compares bodies (N0 to N3) |
-| `semilla-smt` | The equivalence of two versions of a body on the MIR, with Z3 |
 | `semilla-transform` | The tree intent file: its parse, its check against the two syntax trees, and its guide |
 | `semilla-view` | Review inputs, checked statements, syntax and project data shared by live and offline views |
 | `semilla-tools` | The compilers and the type checkers of the languages other than Rust: how to find them, their settings, and the type check of a step |
@@ -291,7 +287,6 @@ graphs and materializes unchanged bodies on demand.
 ## Tests
 
 ```sh
-just z3
 just test                         # cargo test --workspace --locked
 ```
 

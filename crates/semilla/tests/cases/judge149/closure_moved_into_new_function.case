@@ -114,7 +114,7 @@ step 0  "the change"
               − call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, shop::count::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:-3)
               − arrow call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, shop::count::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:-3) → return (src/lib.rs:-4) (return)
               − arrow entry (src/lib.rs:-1) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:-3)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
             3 more under [3]
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::total` (src/lib.rs:1): graph changes: +1 call, −3 calls, +2 arrows, −4 arrows; MIR changes

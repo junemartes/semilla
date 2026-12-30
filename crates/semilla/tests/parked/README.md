@@ -9,8 +9,8 @@ name parts that the runner does not know now.
 ## The claim cases (20)
 
 These cases test a claim, a typed statement, or a proposal of Semilla. A claim is a statement
-about values that the solver proves. Each case waits for the claim tool of the reviewer after the
-step.
+about values that the solver proved. Each case waits for the claim tool of the reviewer after the
+step. The solver is removed (design 159), so such a tool needs a new check.
 
 - `agent1/old_claim.case`
 - `compiled/reach_chain.case`

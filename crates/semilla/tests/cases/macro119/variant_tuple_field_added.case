@@ -63,7 +63,7 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::Kind::Other` (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         public API: `probe::Kind::Other::1` changes, and a different crate can use it (in `probe::Kind::Other`)
         public API: `probe::Kind::Other` changes, and a different crate can use it (in `probe::Kind::Other`)
         macro call `#[derive]` at src/lib.rs:1: expansion changed, after [1] the input of the call changes; makes 4 item(s); made bodies with a compiled difference: `<probe::Kind as core::clone::Clone>::clone`, `<probe::Kind as core::cmp::PartialEq>::eq`, `<probe::Kind as core::fmt::Debug>::fmt`; texts: `semilla expand src/lib.rs:1 --step 0`

@@ -2,9 +2,9 @@
 //!
 //! The driver writes the MIR of each body at N0 (after the drop elaboration, before the
 //! optimization passes: the MIR of the graph) as a small structured form (`q` in the record).
-//! The check of `semilla-smt` (`mir.rs`) reads it. The form keeps the order of the MIR and each
-//! check of the MIR. It never drops a part that it does not model: such a part is `U` with its
-//! cause, and the check gives "not decided" for a path that reaches it.
+//! No program runs a solver on it: the compare of the records uses it as a text. The form keeps
+//! the order of the MIR and each check of the MIR. It never drops a part that it does not model:
+//! such a part is `U` with its cause.
 //!
 //! - Each type is in a table: `Bool`, `Char`, `Unit`, `Never`, `Int` (the width and the sign),
 //!   `Tuple`, `Adt` (a struct or an enum of the workspace, `Option`, `Result`, `Ordering`: the

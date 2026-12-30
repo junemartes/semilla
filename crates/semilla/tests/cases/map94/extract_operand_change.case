@@ -103,7 +103,7 @@ step 0  "the change"
               − panic `overflow` (src/lib.rs:-2) (with [2])
               + arrow entry (src/lib.rs:1) → call `depot::part` (src/lib.rs:2) (with [2])
               − arrow entry (src/lib.rs:-1) → check `overflow: a * 3` (src/lib.rs:-2) (with [2])
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
     [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `depot::part` (src/lib.rs:6): graph added: 6 points, 5 arrows
             11 more under [1]

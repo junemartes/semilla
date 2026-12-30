@@ -15,7 +15,8 @@ similarity warning, review, and refinement rules.
   compiler records. See sections 137, 140–144, and 149.
 - Typed intent files, agent facts, and claims are no longer CLI or MCP inputs. The typed
   intent crates and the syntax diff check path are removed. Older sections about those
-  interfaces describe historical designs, not commands to run. The SMT library remains.
+  interfaces describe historical designs, not commands to run. The SMT library is removed
+  too (159).
 - `tag [COMMIT]` attaches the checked session to a commit that agrees with its steps.
   It needs recorded steps. It does not reconstruct an arbitrary commit or accept a range
   as the replay workflow of the earlier design did. See section 146 for tree agreement.
@@ -18372,3 +18373,17 @@ On 2026-12-29, the check ran on the last commits of 12 public projects: chi, cob
 - **Real commits.** 358 commits change a file of these languages. The check rejects one. That commit of ky has a type error that the compiler of the project reports too.
 - **Seeded errors.** An unknown name after a `return`, or a definition with a new name that its uses do not have: 149 errors in 10 of the projects. The check rejects 141. Each of the other eight has a cause that this section names: code for a different system or a file with a build tag (six), and a module that makes its names when it runs (two).
 - **Time.** One step takes 1 to 4 seconds in Python, about 2 seconds in Go after the first compilation, and 5 to 15 seconds in the TypeScript projects of a usual size, with up to eight checks at the same time on 12 cores. hono has 29 projects of TypeScript, and one tree takes 18 seconds with no other work on the computer. The first check of hugo compiles all its packages in about one minute.
+
+## 159. The solver is removed
+
+Date: 2026-12-30. The decision of the user:
+
+> 2026-12-30: "Could we remove the proofs? I think for now the rust UI doesn't use proofs at all".
+
+**The state before.** Since design 84, a step started the solver only for a claim of an intent file. Then the typed claims left the product, so no command started the solver. Only six test files called the equivalence check of `semilla-smt`. The detail line of each body still gave `no callee inlined; 0 solver queries; 0 ms`, which read like a result of a solver.
+
+1. [R159-1] **The crate `semilla-smt` is gone.** With it go the six test files that called it, their helper `tests/forms`, the script `scripts/fetch-z3.sh`, the recipe `just z3`, and the Z3 step of the CI. No part of Semilla looks for a solver, so the key of the tools and the warning for a tool in the repository folder name only the Semilla binary and the MIR driver.
+2. [R159-2] **The detail line of a body gives only the result of the equal-MIR check.** It is `equivalence (in CONFIGURATION): RESULT`. An answer of the oracle is the verdict and no more.
+3. [R159-3] **The driver still writes the forms `q` and `qx`.** The compare of the records of more than one target reads `q` as a text (two records with one text and one form are one record). No program runs a solver on a form.
+
+Sections 61, 78, and 84 describe the solver as history. The equal-MIR check, the judgment of each statement, and the build check do not change.

@@ -209,7 +209,7 @@ pub struct BodyRecord {
     )]
     pub graph: Option<std::sync::Arc<graph::RecordGraph>>,
     /// The body in the form of the equivalence check (design 61; only at N0). Shared, as
-    /// `elements`. The check of `semilla-smt` reads it.
+    /// `elements`. The compare of the records of more than one target reads it as a text.
     /// It loads on its first read (R86.2-1).
     #[serde(default, skip_serializing_if = "lazy::LazyText::is_none")]
     pub q: lazy::LazyText,

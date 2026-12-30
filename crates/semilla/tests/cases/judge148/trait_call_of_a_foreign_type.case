@@ -184,12 +184,12 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `<shop::Gauge as core::convert::From<u32>>::from` (src/lib.rs:6): same structure: 1 changed check; MIR changes
               ~ check `overflow: x as u64 + 1` → `overflow: x as u64 + 2` (src/lib.rs:-7, src/lib.rs:7)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         public API: `<shop::Gauge as core::convert::From<u32>>::from` changes, and a different crate can use it (in `<shop::Gauge as core::convert::From<u32>>::from`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `<shop::Ticks as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:17): same structure: 1 changed `try` point; MIR changes
               ~ try `self.left.checked_sub(1)?` → `self.left.checked_sub(2)?` (src/lib.rs:-18, src/lib.rs:18)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         public API: `<shop::Ticks as core::iter::traits::iterator::Iterator>::next` changes, and a different crate can use it (in `<shop::Ticks as core::iter::traits::iterator::Iterator>::next`)
     [3] 1 body: 1 with equal compiled code, 0 with a compiled difference
         equal: `shop::total` (src/lib.rs:23): equivalent (proved by equal MIR)
