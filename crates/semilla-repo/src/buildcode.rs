@@ -39,8 +39,10 @@ const CONFIG_NAME: &str = "a configuration file of the tree has this file name";
 
 /// One changed part of the build code: the path, and why the path is build code.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub(crate) struct Part {
+pub struct Part {
+    /// The path of the part in the tree.
     pub path: String,
+    /// Why the path is build code.
     pub why: String,
     /// True if the path alone tells the reviewer what the part is (a build script, a file of a
     /// host package, a configuration file). Else a message prints the cause too.
@@ -56,7 +58,8 @@ impl Part {
         }
     }
 
-    pub(crate) fn other(path: &str, why: impl Into<String>) -> Part {
+    /// A part whose path alone does not tell the reviewer what the part is.
+    pub fn other(path: &str, why: impl Into<String>) -> Part {
         Part {
             path: path.to_string(),
             why: why.into(),
@@ -78,7 +81,7 @@ impl Part {
 /// build code: the cause can be a package that is not in the cargo cache (cargo runs with
 /// `--offline`). The command stops with its own message, and nothing goes into the cache.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct GraphFailure {
+pub struct GraphFailure {
     /// True: the base tree. False: the tree of the step.
     pub base: bool,
     /// The first error line of cargo.
@@ -112,14 +115,16 @@ pub(crate) fn labels(parts: &[Part]) -> String {
 
 /// One tree for the test: its snapshot folder, and its workspace (with the entries of the git
 /// tree in `files`).
-pub(crate) struct Side<'a> {
+pub struct Side<'a> {
+    /// The snapshot folder of the tree.
     pub dir: &'a Path,
+    /// The workspace of the tree.
     pub ws: &'a Workspace,
 }
 
 /// The host packages of a tree, from `cargo metadata` with the dependency graph.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub(crate) struct HostInfo {
+pub struct HostInfo {
     /// Each host package (name, version, and source or folder), with its checksum from the lock
     /// file and its features.
     pub packages: BTreeMap<String, (Option<String>, Vec<String>)>,
@@ -137,7 +142,11 @@ pub(crate) struct HostInfo {
 impl HostInfo {
     /// Reads the host packages from the output of `cargo metadata` (with the dependency graph)
     /// and from the text of the lock file of the tree.
-    pub(crate) fn from_metadata(metadata: &serde_json::Value, lock: Option<&str>) -> Result<HostInfo> {
+    ///
+    /// # Errors
+    /// Returns an error when the metadata has no workspace root, no package list, or no
+    /// dependency graph.
+    pub fn from_metadata(metadata: &serde_json::Value, lock: Option<&str>) -> Result<HostInfo> {
         let root = metadata
             .get("workspace_root")
             .and_then(|r| r.as_str())
@@ -247,7 +256,10 @@ fn is_manifest_or_lock(path: &str) -> bool {
 /// A failed read of the dependency graph is not a decision about build code (batch 5n, A6): the
 /// cause can be a package that is not in the cargo cache. The result is then a [`GraphFailure`],
 /// and the caller must not store it.
-pub(crate) fn changed_build_code(base: &Side, tree: &Side, full: &mut impl FnMut(&Path) -> Result<HostInfo>) -> Result<Vec<Part>, GraphFailure> {
+///
+/// # Errors
+/// Returns a [`GraphFailure`] when `full` fails for the base tree or for the tree.
+pub fn changed_build_code(base: &Side, tree: &Side, full: &mut impl FnMut(&Path) -> Result<HostInfo>) -> Result<Vec<Part>, GraphFailure> {
     let mut scan = BuildScan::new(base, tree);
     if scan.changed.is_empty() {
         return Ok(Vec::new());
@@ -277,7 +289,7 @@ pub(crate) fn changed_build_code(base: &Side, tree: &Side, full: &mut impl FnMut
 /// outside the host packages. The build scripts, the files of the host packages, the manifests,
 /// the lock file, the configuration files, and each other file are in the digest. Two trees
 /// with the same digest have the same build code.
-pub(crate) fn state_digest(side: &Side, host: &HostInfo) -> String {
+pub fn state_digest(side: &Side, host: &HostInfo) -> String {
     let mut host_files: BTreeSet<String> = BTreeSet::new();
     for root in &host.roots {
         host_files.extend(semilla_syntax::load::module_files(side.dir, &side.dir.join(root)));
@@ -302,13 +314,8 @@ pub(crate) fn state_digest(side: &Side, host: &HostInfo) -> String {
 /// part, so the two trees have the same build code. The key is the tree itself (`strict`) if
 /// the base is not trusted, if Semilla cannot read the entries of the tree, or if the test
 /// stopped at a configuration file: the list of the parts is then not complete.
-pub(crate) fn marked_key(
-    base: &str,
-    tree: &str,
-    parts: &[Part],
-    files: Option<&BTreeMap<String, semilla_syntax::load::FileEntry>>,
-    strict: bool,
-) -> String {
+#[must_use]
+pub fn marked_key(base: &str, tree: &str, parts: &[Part], files: Option<&BTreeMap<String, semilla_syntax::load::FileEntry>>, strict: bool) -> String {
     let files = match files {
         Some(files) if !strict && !parts.iter().any(|part| part.why == CONFIG_FILE || part.why == CONFIG_NAME) => files,
         _ => return format!("tree-{tree}"),
@@ -355,7 +362,7 @@ fn feature_change(old: &[String], new: &[String]) -> String {
 /// What a command does with the build code that the change set changes (design 28).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum Mode {
+pub enum Mode {
     /// The default of each command. The command runs the changed build code in the sandbox and
     /// in separate folders. Each proof that depends on it gets the mark (invariant I6).
     #[default]
@@ -368,13 +375,16 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
-    pub(crate) fn runs_build_code(self) -> bool {
+    /// True if the command runs the build code that the change set changes.
+    #[must_use]
+    pub fn runs_build_code(self) -> bool {
         self == Mode::Run
     }
 
     /// The suffix of a queue file of this mode. A job of one mode never replaces a job of
     /// the other mode.
-    pub(crate) fn suffix(self) -> &'static str {
+    #[must_use]
+    pub fn suffix(self) -> &'static str {
         match self {
             Mode::Run => "",
             Mode::NoBuildCode => ".no-build-code",
@@ -384,13 +394,14 @@ impl Mode {
 
 /// The bound of the base line (design 28.5): the number of commits before a change set that
 /// Semilla examines for a change of build code.
-pub(crate) const BASE_WALK: usize = 20;
+pub const BASE_WALK: usize = 20;
 
 /// The line about the build code of the base (design 28.5). `commits` are the commits before the
 /// change set that changed build code, from the newest commit back, each with its files.
 /// `stopped` is true if the history has more commits than the bound. No line: no commit changed
 /// build code, and Semilla examined each commit after the first commit of the history.
-pub(crate) fn base_code_line(commits: &[(String, Vec<String>)], stopped: bool) -> Option<String> {
+#[must_use]
+pub fn base_code_line(commits: &[(String, Vec<String>)], stopped: bool) -> Option<String> {
     let list = |items: Vec<String>, sep: &str| {
         let more = items.len().saturating_sub(3);
         let mut text = items.into_iter().take(3).collect::<Vec<_>>().join(sep);
@@ -449,13 +460,15 @@ pub(crate) fn sandbox_guard(mode: Mode, missing: Option<&semilla_host::sandbox::
 }
 
 /// [`sandbox_guard`] with the state of this machine and this process.
-pub(crate) fn reviewer_mode(mode: Mode, anyway: bool) -> (Mode, Option<String>) {
+#[must_use]
+pub fn reviewer_mode(mode: Mode, anyway: bool) -> (Mode, Option<String>) {
     sandbox_guard(mode, semilla_host::sandbox::missing().as_ref(), anyway)
 }
 
 /// The build code state of one step.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub(crate) struct StepCode {
+pub struct StepCode {
+    /// The index of the step.
     pub index: usize,
     /// True if the old tree of the step has changed build code.
     pub before: bool,
@@ -474,7 +487,8 @@ impl StepCode {
 /// The build code state of a change set: for each tree, if its build code is the build code of
 /// the base tree.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub(crate) struct BuildCode {
+pub struct BuildCode {
+    /// The build code state of each step.
     pub steps: Vec<StepCode>,
     /// The trees with changed build code. Only the separate folder set of the change set builds
     /// them, and not for a command with `--no-build-code`.
@@ -495,7 +509,8 @@ pub(crate) struct BuildCode {
 
 impl BuildCode {
     /// The changed files of a step that are files of a host package: the path and the cause.
-    pub(crate) fn host_files(&self, step: &semilla_core::Step) -> Vec<(String, String)> {
+    #[must_use]
+    pub fn host_files(&self, step: &semilla_core::Step) -> Vec<(String, String)> {
         let Some(code) = self.steps.iter().find(|code| code.index == step.index) else {
             return Vec::new();
         };
@@ -508,7 +523,8 @@ impl BuildCode {
 
     /// The paths of the build code that a step can change: the changed parts of its new tree
     /// and of its old tree. A fact of the step for one of these files is a build code change.
-    pub(crate) fn change_paths(&self, step: usize) -> BTreeSet<String> {
+    #[must_use]
+    pub fn change_paths(&self, step: usize) -> BTreeSet<String> {
         let position = self.steps.iter().position(|code| code.index == step);
         let previous = position.and_then(|position| position.checked_sub(1));
         [position, previous]
@@ -521,7 +537,8 @@ impl BuildCode {
     /// The note for a result, or `None` if no step uses changed build code. Each run of steps
     /// that use changed build code is one entry: its first step changes the build code. `ran` is
     /// true if the command runs the changed build code.
-    pub(crate) fn note(&self, ran: bool) -> Option<semilla_core::report::BuildCodeNote> {
+    #[must_use]
+    pub fn note(&self, ran: bool) -> Option<semilla_core::report::BuildCodeNote> {
         let mut changes: Vec<semilla_core::report::BuildCodeChange> = Vec::new();
         let mut open = false;
         for step in &self.steps {

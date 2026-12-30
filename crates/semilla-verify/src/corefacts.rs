@@ -1,4 +1,4 @@
-use super::{BTreeSet, StepReport, checks, facts, files, is_identity, is_public, owners, records};
+use super::{BTreeSet, StepReport, checks, facts, is_identity, is_public, owners, records};
 
 impl owners::Input<'_> {
     pub(super) fn build_inputs(&self, report: &mut StepReport) {
@@ -23,7 +23,7 @@ impl owners::Input<'_> {
                         && !fact.spotlight
                         && fact.affected.is_empty()
                         && !(input.before.is_rust_file(file) || input.after.is_rust_file(file))
-                        && !files::is_manifest(file)
+                        && !semilla_syntax::datafiles::is_manifest(file)
                 }) else {
                     return;
                 };

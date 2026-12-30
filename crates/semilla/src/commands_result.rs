@@ -9,7 +9,8 @@ use anyhow::{Context as _, Result};
 
 use super::Handled;
 use crate::app::{self, App};
-use crate::{Command, background, configs};
+use crate::{Command, background};
+use semilla_repo::configs;
 
 /// The options of `semilla review`.
 struct ReviewOptions {

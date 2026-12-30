@@ -330,6 +330,22 @@ pub trait ContentStore {
     fn put_content(&self, cache: &Path, kind: Kind, key: &str, format: &'static str, payload: Vec<u8>) -> Result<()>;
 }
 
+/// The content entries of the database of a cache folder.
+pub struct Contents;
+
+impl ContentStore for Contents {
+    fn content(&self, cache: &Path, kind: Kind, key: &str, format: &str) -> Option<Vec<u8>> {
+        database_for(cache)?.get(kind, key, format, |payload| Some(payload.to_vec()))
+    }
+
+    fn put_content(&self, cache: &Path, kind: Kind, key: &str, format: &'static str, payload: Vec<u8>) -> Result<()> {
+        match database_for(cache) {
+            Some(db) => db.put(&[(kind, key.to_string(), format, payload)]),
+            None => Ok(()),
+        }
+    }
+}
+
 /// [R91.1-1] The text of a digest of the stored results of design 91: the first 16 bytes of
 /// SHA-256, as hexadecimal.
 #[must_use]

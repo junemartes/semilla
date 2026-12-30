@@ -128,7 +128,7 @@ fn cause(fact: &Fact) -> bool {
 
 /// True for the entry of a manifest, a lock file, or a tool chain file.
 fn build_input(fact: &Fact) -> bool {
-    fact.file.as_deref().is_some_and(crate::files::is_manifest)
+    fact.file.as_deref().is_some_and(semilla_syntax::datafiles::is_manifest)
 }
 
 /// The items that hold the definition of a body: each path prefix of the body, or of the self
@@ -498,9 +498,12 @@ impl Causes<'_> {
     /// True when the entry of a manifest, a lock file, or a tool chain file differs between the
     /// two trees (a step with a tree intent file has no entry of the syntax diff for it).
     fn manifest_changes(&self) -> bool {
-        let [old, new] = self
-            .sides
-            .map(|ws| ws.files.iter().filter(|(path, _)| crate::files::is_manifest(path)).collect::<Vec<_>>());
+        let [old, new] = self.sides.map(|ws| {
+            ws.files
+                .iter()
+                .filter(|(path, _)| semilla_syntax::datafiles::is_manifest(path))
+                .collect::<Vec<_>>()
+        });
         old != new
     }
 

@@ -7,7 +7,8 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 
 use crate::app::{self, App};
-use crate::{Command, onestep, timing};
+use crate::{Command, onestep};
+use semilla_repo::timing::timing;
 
 #[path = "commands_result.rs"]
 mod result;

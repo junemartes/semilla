@@ -52,8 +52,8 @@ pub(crate) use tree::TreeKey;
 pub(crate) struct NormalOracle {
     pub repo: Repo,
     /// The build code state of each tree of the change set.
-    pub code: crate::buildcode::BuildCode,
-    pub mode: crate::buildcode::Mode,
+    pub code: semilla_repo::buildcode::BuildCode,
+    pub mode: semilla_repo::buildcode::Mode,
     /// The configurations of each step that this oracle compared (batch 5s).
     pub log: ConfigLog,
     /// The configurations that Semilla adds for a proof (batch 5u, part C).
@@ -373,44 +373,6 @@ fn one_side_cause(before: &[String], after: &[String]) -> Option<String> {
     ))
 }
 
-impl crate::app::Selected {
-    /// [R85.4-4] The features of each member for the selection by the folder of the member
-    /// (the form of [`semilla_verify::Unit::package`]), from the dependency graph of cargo.
-    /// Empty when cargo has no graph for the selection.
-    fn by_folder(&self) -> BTreeMap<String, std::collections::BTreeSet<String>> {
-        let crate::app::Selected::Graph(metadata) = self else {
-            return BTreeMap::new();
-        };
-        metadata
-            .member_folders()
-            .into_iter()
-            .map(|(folder, name)| {
-                let on = metadata.member_features(&name);
-                (folder, on)
-            })
-            .collect()
-    }
-
-    /// The features of each package of the graph for the selection, or `None` when cargo has no
-    /// graph for it.
-    fn state(&self) -> Option<semilla_syntax::metadata::FeatureState> {
-        match self {
-            crate::app::Selected::Graph(metadata) => metadata.feature_state(),
-            _ => None,
-        }
-    }
-
-    /// The features of the selection that cargo does not find in the tree. `None` when cargo
-    /// fails for a different cause.
-    fn missing(&self) -> Option<&[String]> {
-        match self {
-            crate::app::Selected::Graph(_) => Some(&[]),
-            crate::app::Selected::Missing(names) => Some(names),
-            crate::app::Selected::Failed => None,
-        }
-    }
-}
-
 /// [R85.4-4] The dependencies of each member folder, as cargo reports them: the name (the
 /// rename, if the manifest has one), and true for an optional dependency.
 fn dependencies_by_folder(metadata: &semilla_syntax::metadata::CargoMetadata) -> BTreeMap<String, BTreeMap<String, bool>> {
@@ -455,7 +417,7 @@ pub(crate) const SELECT_ALL: &str = "the feature graphs of the other configurati
 
 /// The `cargo metadata` output with the dependency graph of each tree and feature selection of
 /// this process (design 115), by the tree and the cargo arguments of the selection.
-static SELECTED: std::sync::Mutex<BTreeMap<(String, Vec<String>), crate::app::Selected>> = std::sync::Mutex::new(BTreeMap::new());
+static SELECTED: std::sync::Mutex<BTreeMap<(String, Vec<String>), semilla_repo::metadata::Selected>> = std::sync::Mutex::new(BTreeMap::new());
 
 /// The name of the file that marks the records of a tree with changed build code. The file
 /// holds the base tree of the change set.
@@ -608,7 +570,7 @@ impl NormalOracle {
             let Ok(text) = std::fs::read_to_string(dir.join("Cargo.toml")) else {
                 continue;
             };
-            if let Some(list) = crate::configs::setting(&text)? {
+            if let Some(list) = semilla_repo::configs::setting(&text)? {
                 let all = found.get_or_insert_with(Vec::new);
                 all.extend(list.into_iter().filter(|entry| !all.contains(entry)).collect::<Vec<_>>());
             }
@@ -623,7 +585,7 @@ impl NormalOracle {
             Some(list) if list.is_empty() => self.list_setting(&[&step.tree_before, &step.tree_after])?,
             _ => None,
         };
-        crate::configs::resolve(step.configurations.as_deref(), setting)
+        semilla_repo::configs::resolve(step.configurations.as_deref(), setting)
     }
 
     /// [R85.2-2] Checks the list of a step against the manifests of its two trees: a feature of
@@ -703,7 +665,7 @@ impl NormalOracle {
             let states = selected.map(|selected| selected.by_folder());
             out.push(semilla_verify::OtherConfig {
                 name: config.name(),
-                option: crate::configs::option_of(&config),
+                option: semilla_repo::configs::option_of(&config),
                 truths: predicted,
                 roots,
                 states,
@@ -731,7 +693,7 @@ impl NormalOracle {
             return known;
         }
         // [R88.5-1] From the store when it has the output.
-        let found = crate::app::tree_metadata(&self.repo, tree).ok().map(std::sync::Arc::new);
+        let found = semilla_repo::metadata::tree_metadata(&self.repo, tree).ok().map(std::sync::Arc::new);
         if let Ok(mut cache) = METADATA.lock() {
             cache.insert(tree.to_string(), found.clone());
         }
@@ -769,7 +731,7 @@ impl NormalOracle {
                             .map(|(tree, features)| {
                                 (
                                     (tree.clone(), features.cargo_args()),
-                                    crate::app::selection_metadata(&self.repo, tree, features),
+                                    semilla_repo::metadata::selection_metadata(&self.repo, tree, features),
                                 )
                             })
                             .collect::<Vec<_>>()
@@ -783,12 +745,12 @@ impl NormalOracle {
         }
     }
 
-    fn selected(&self, tree: &str, features: &Features) -> crate::app::Selected {
+    fn selected(&self, tree: &str, features: &Features) -> semilla_repo::metadata::Selected {
         let key = (tree.to_string(), features.cargo_args());
         if let Some(known) = SELECTED.lock().ok().and_then(|cache| cache.get(&key).cloned()) {
             return known;
         }
-        let found = crate::app::selection_metadata(&self.repo, tree, features);
+        let found = semilla_repo::metadata::selection_metadata(&self.repo, tree, features);
         if let Ok(mut cache) = SELECTED.lock() {
             cache.insert(key, found.clone());
         }
@@ -1039,7 +1001,7 @@ impl NormalOracle {
                 return Err(error);
             }
         };
-        crate::timing(&format!("cargo check {name} of tree {}", &tree[..8.min(tree.len())]), started);
+        semilla_repo::timing::timing(&format!("cargo check {name} of tree {}", &tree[..8.min(tree.len())]), started);
         // [R99.7-1] The end of the build (the copy to the cache, the marks) is on the time line.
         let _end_span = semilla_core::tasks::span("the end of a build");
         // [R91.5-1] The split of the build from the timing lines of the driver.
@@ -1651,7 +1613,7 @@ impl semilla_normal::cargo::UnitListener for UnitWork {
 /// the time in rustc after the driver (sums over the crates), and the rest of the cargo
 /// command (the build of the dependencies, and cargo). The totals of the process get the parts.
 pub(crate) fn split_line(build: &str, split: &semilla_normal::cargo::DriverSplit) {
-    let seconds = |nanos: u64| crate::num::in_unit(nanos, 1e9);
+    let seconds = |nanos: u64| semilla_repo::num::in_unit(nanos, 1e9);
     for (phase, nanos) in [
         (BUILD_BEFORE, split.before),
         (BUILD_DRIVER, split.driver),
@@ -1692,12 +1654,12 @@ pub(crate) const BUILD_MEMBERS: &str = "the builds: the compiles of the member c
 pub(crate) const BUILD_OTHER: &str = "the builds: the dependencies and cargo (wall time)";
 
 /// The totals of the time of the phases that run for each configuration (batch 5x, part F).
-pub(crate) static N0_TIME: crate::TimeTotal = crate::TimeTotal::new();
-pub(crate) static MARK_TIME: crate::TimeTotal = crate::TimeTotal::new();
+pub(crate) static N0_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
+pub(crate) static MARK_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
 /// The time of the parts of the body checks of the equivalence check (design 66, part D).
-pub(crate) static FORM_TIME: crate::TimeTotal = crate::TimeTotal::new();
-pub(crate) static STD_FORM_TIME: crate::TimeTotal = crate::TimeTotal::new();
-pub(crate) static SOLVE_TIME: crate::TimeTotal = crate::TimeTotal::new();
+pub(crate) static FORM_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
+pub(crate) static STD_FORM_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
+pub(crate) static SOLVE_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
 
 use crate::recstore::RecordStore as _;
 
@@ -2601,7 +2563,7 @@ impl BodyOracle for NormalOracle {
                 answers[index] = equal_mir(&queries[index], &old, &new, &renames, true, &closure);
             }
         }
-        crate::timing(&format!("the equal-MIR check of {} bodies", plain.len()), started);
+        semilla_repo::timing::timing(&format!("the equal-MIR check of {} bodies", plain.len()), started);
         // [R84.5-1] The variant of each fact (the result "alone", R66.11-3): the build of the
         // variant and its equal-MIR compare. The count of the builds stays (R77.2-2).
         let rank = |config: &str| checked.iter().position(|known| known.name() == config).unwrap_or(usize::MAX);
@@ -2659,7 +2621,7 @@ impl BodyOracle for NormalOracle {
                 }
             }
         }
-        crate::timing(&format!("the builds and the equal-MIR checks of {} variants", keys.len()), started);
+        semilla_repo::timing::timing(&format!("the builds and the equal-MIR checks of {} variants", keys.len()), started);
         answers
     }
 

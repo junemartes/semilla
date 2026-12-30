@@ -6,12 +6,14 @@
 //! - [`tree`]: the node tree inside an item.
 //! - [`tt`]: the token trees and the compare text.
 //! - [`diff`]: the rename map and helpers for item lists and unparsed files.
+//! - [`datafiles`]: what Semilla knows about a file that is not source code.
 //! - [`doc`]: the code part of a doc text (doc tests).
 //! - [`graph`]: the workspace graph.
 
 pub mod comments;
 mod compiled;
 pub mod cover;
+pub mod datafiles;
 pub mod diff;
 pub mod doc;
 pub mod graph;

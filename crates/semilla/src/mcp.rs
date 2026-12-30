@@ -83,14 +83,14 @@ impl ToolCall<'_> {
         // Each proof that depends on it has the mark (I6). The result of a tagged commit and
         // `verify` are reviewer commands: with a limit of the sandbox missing, they do not run it.
         let (mode, guard) = match self.name {
-            "verify" => crate::buildcode::reviewer_mode(crate::buildcode::Mode::Run, false),
-            "results" if self.text("commit").is_some() => crate::buildcode::reviewer_mode(crate::buildcode::Mode::Run, false),
-            _ => (crate::buildcode::Mode::Run, None),
+            "verify" => semilla_repo::buildcode::reviewer_mode(semilla_repo::buildcode::Mode::Run, false),
+            "results" if self.text("commit").is_some() => semilla_repo::buildcode::reviewer_mode(semilla_repo::buildcode::Mode::Run, false),
+            _ => (semilla_repo::buildcode::Mode::Run, None),
         };
         app.mode = mode;
         // [R85.2-4] The list of the build configurations of the arguments (design 85), as for the
         // options of the command line.
-        let list = crate::configs::Options {
+        let list = semilla_repo::configs::Options {
             release: self.flag("release"),
             features: self.words("features"),
             all_features: self.flag("all_features"),
@@ -99,14 +99,14 @@ impl ToolCall<'_> {
         }
         .list()?;
         app.new_list = Vec::new();
-        crate::configs::set_override(None);
+        semilla_repo::configs::set_override(None);
         match (self.name, list) {
             (_, None) => {}
             ("step" | "tag", Some(list)) => app.new_list = list,
-            ("results" | "verify", Some(list)) => crate::configs::set_override(Some(list)),
+            ("results" | "verify", Some(list)) => semilla_repo::configs::set_override(Some(list)),
             (_, Some(_)) => anyhow::bail!(
                 "{}",
-                crate::configs::form_error(&format!("the tool `{}` takes no argument of the build configurations", self.name))
+                semilla_repo::configs::form_error(&format!("the tool `{}` takes no argument of the build configurations", self.name))
             ),
         }
         Ok(guard.map_or_default(|line| format!("{line}\n")))

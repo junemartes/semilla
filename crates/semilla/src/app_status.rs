@@ -189,7 +189,7 @@ impl App {
         crate::background::Job {
             key: key.to_string(),
             hash: hash.to_string(),
-            changeset: (key == "session" || crate::configs::override_list().is_some()).then(|| crate::configs::listed(set)),
+            changeset: (key == "session" || semilla_repo::configs::override_list().is_some()).then(|| semilla_repo::configs::listed(set)),
             mode: self.mode,
         }
     }

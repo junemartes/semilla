@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use semilla_host::cargo::{Configuration, Features};
 use semilla_syntax::metadata::CargoMetadata;
 
-use crate::app::Selected;
+use semilla_repo::metadata::Selected;
 
 /// The configurations of the search for an option, in its order: one feature with `dev`,
 /// `release`, one feature with `release`, no default features, each set of `feature-sets`, all

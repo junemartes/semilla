@@ -1105,7 +1105,10 @@ dependencies = [
  "semilla-core",
  "semilla-host",
  "semilla-syntax",
+ "serde",
+ "serde_json",
  "tempfile",
+ "toml",
 ]
 
 [[package]]
@@ -1128,6 +1131,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "toml",
  "tree-sitter",
  "tree-sitter-c",
  "tree-sitter-cpp",

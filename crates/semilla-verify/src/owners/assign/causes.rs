@@ -42,7 +42,7 @@ impl<'m> Assign<'m> {
                                 .report
                                 .facts
                                 .get(index)
-                                .is_some_and(|fact| fact.file.as_deref().is_some_and(crate::files::is_manifest))
+                                .is_some_and(|fact| fact.file.as_deref().is_some_and(semilla_syntax::datafiles::is_manifest))
                         {
                             let entry = self.cause_count.entry(index).or_default();
                             entry.0 += 1;

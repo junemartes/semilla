@@ -69,7 +69,7 @@ impl<'s, 'a> BuildScan<'s, 'a> {
 
     /// Part 1: The configuration files, and each file whose name is in a configuration file.
     pub(super) fn config_parts(&mut self) {
-        let is_config = semilla_verify::files::is_tool_config;
+        let is_config = semilla_syntax::datafiles::is_tool_config;
         let configs: BTreeSet<String> = self
             .base
             .ws
@@ -214,7 +214,7 @@ impl<'s, 'a> BuildScan<'s, 'a> {
         for path in self.changed.iter().filter(|path| path.ends_with("Cargo.toml")) {
             let old = base.ws.files.contains_key(*path).then(|| Self::read(base, path));
             let new = tree.ws.files.contains_key(*path).then(|| Self::read(tree, path));
-            match semilla_verify::files::key_changes(path, old.as_deref(), new.as_deref()) {
+            match semilla_syntax::datafiles::key_changes(path, old.as_deref(), new.as_deref()) {
                 None => self.parts.push(Part::other(path, "Semilla cannot decide: the manifest does not parse")),
                 Some(found_parts) => {
                     for change in found_parts.iter().filter(|change| !is_plain_manifest_key(&change.key)) {
@@ -267,7 +267,7 @@ impl<'s, 'a> BuildScan<'s, 'a> {
         if host.dirs.values().any(|is_host| *is_host) {
             kinds.push("a host package");
         }
-        if side.ws.files.keys().any(|path| semilla_verify::files::is_tool_config(path)) {
+        if side.ws.files.keys().any(|path| semilla_syntax::datafiles::is_tool_config(path)) {
             kinds.push("a cargo or rustup configuration file");
         }
         kinds
@@ -326,7 +326,7 @@ impl<'s, 'a> BuildScan<'s, 'a> {
                 continue;
             }
             // (b) A neutral file, if no build code has its name.
-            if !link && semilla_verify::files::is_inert_file(path) {
+            if !link && semilla_syntax::datafiles::is_inert_file(path) {
                 if Self::names(&code_texts, path) {
                     self.parts.push(Part::other(path, "build code of the tree has this file name"));
                 }
