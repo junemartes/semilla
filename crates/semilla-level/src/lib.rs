@@ -139,7 +139,7 @@ pub trait Level: Default {
     ///
     /// # Errors
     /// Returns an error when a list of build configurations names a feature that no tree has,
-    /// and the error of `load`.
+    /// and the error of `load`. An implementation with no build gives only the error of `load`.
     fn check<F: FnOnce() -> Result<Workspaces>>(&mut self, ask: Ask<'_>, load: F) -> Result<Checked>;
 
     /// True if a check of this process built each target of the new tree of a step in the

@@ -27,7 +27,7 @@ def turns_on(part: str, key: str) -> bool:
 
 def allowed(package: dict, dependency: dict) -> bool:
     """The optional dependency of the program that only the feature `compiled` turns on."""
-    if package["name"] != PROGRAM or dependency["name"] != OPTIONAL or not dependency["optional"]:
+    if package["name"] != PROGRAM or dependency["name"] != OPTIONAL or not dependency["optional"] or dependency["kind"]:
         return False
     key = dependency["rename"] or dependency["name"]
     features = [name for name, parts in package["features"].items() if any(turns_on(part, key) for part in parts)]
@@ -51,9 +51,14 @@ def findings(metadata: dict, root: str) -> list[str]:
 def main() -> int:
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     command = ["cargo", "metadata", "--format-version", "1", "--no-deps", "--locked", "--manifest-path", os.path.join(root, "Cargo.toml")]
-    run = subprocess.run(command, check=False, capture_output=True, text=True)
     # A tree with manifests that cargo does not read has a finding too, so its list is never empty.
-    lines = findings(json.loads(run.stdout), root) if run.returncode == 0 else ["Cargo.toml: `cargo metadata --locked` fails"]
+    failed = ["Cargo.toml: `cargo metadata --locked` fails"]
+    try:
+        run = subprocess.run(command, check=False, capture_output=True, text=True)
+    except OSError as error:
+        print(f"{failed[0]}: {error}")
+        return 1
+    lines = findings(json.loads(run.stdout), root) if run.returncode == 0 else failed
     sys.stderr.write(run.stderr)
     print("\n".join(lines), end="\n" if lines else "")
     return 1 if lines else 0

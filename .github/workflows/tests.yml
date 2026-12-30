@@ -272,12 +272,12 @@ jobs:
           scripts/style-check.sh --list > "${RUNNER_TEMP}/head.txt"
           echo "open findings: $(wc -l < "${RUNNER_TEMP}/head.txt")"
 
-      # The parent is listed with the script of the tree, so the two lists have one form.
+      # The parent is listed with the scripts of the tree, so the two lists have one form.
       - name: List the open findings of the parent
         run: |
           tree="$(git rev-parse HEAD)"
           git checkout --quiet --detach HEAD^1
-          git checkout --quiet "${tree}" -- scripts/style-check.sh
+          git checkout --quiet "${tree}" -- scripts/style-check.sh scripts/level-boundary.py
           scripts/style-check.sh --list > "${RUNNER_TEMP}/base.txt"
           echo "open findings of the parent: $(wc -l < "${RUNNER_TEMP}/base.txt")"
 
