@@ -1,0 +1,118 @@
+step "The sandbox and the toolchain of Semilla get their own crate, `semilla-host`. They were in `semilla-normal`, the crate that reads and compares the records of the driver, so the review graph and the type checks of each language depended on the crate of the records. This is the second step of design 160. No behavior changes, except the name of the crate in one error message." {
+    step "The new crate has the two modules and the dependencies that the sandbox needs: `anyhow`, `libc` on Linux, and `tempfile` for its tests." {
+        add file "crates/semilla-host/Cargo.toml"
+        add file "crates/semilla-host/src/lib.rs"
+    }
+    step "The files of the sandbox and its launcher program move to the new crate with no change of their code." {
+        file "crates/semilla-normal/src/sandbox.rs" => "crates/semilla-host/src/sandbox.rs"
+        file "crates/semilla-normal/src/sandbox/network_tests.rs" => "crates/semilla-host/src/sandbox/network_tests.rs"
+        file "crates/semilla-normal/src/sandbox/open.rs" => "crates/semilla-host/src/sandbox/open.rs"
+        file "crates/semilla-normal/src/sandbox/open_tests.rs" => "crates/semilla-host/src/sandbox/open_tests.rs"
+        file "crates/semilla-normal/src/sandbox/start_tests.rs" => "crates/semilla-host/src/sandbox/start_tests.rs"
+        step "The launcher finds its program with the function of the new module `toolchain`. Its error for a program that is not found names the new crate in the build command. The doc of the program names the new crate." {
+            file "crates/semilla-normal/src/sandbox/launch.rs" => "crates/semilla-host/src/sandbox/launch.rs" {
+                in fn find {
+                    replace { crate::cargo::beside_this_program } => { crate::toolchain::beside_this_program }
+                    replace { "cannot find {NAME}. Run `cargo build -p semilla-normal`" } => { "cannot find {NAME}. Run `cargo build -p semilla-host`" }
+                }
+            }
+            file "crates/semilla-normal/src/bin/semilla-sandbox.rs" => "crates/semilla-host/src/bin/semilla-sandbox.rs" {
+                text "See `semilla_normal::sandbox`." => "See `semilla_host::sandbox`."
+                replace { semilla_normal::sandbox::Launcher::main } => { semilla_host::sandbox::Launcher::main }
+            }
+        }
+        file "crates/semilla-normal/src/lib.rs" {
+            remove { pub mod sandbox; }
+        }
+    }
+    step "The functions for the toolchain and the environment of a build command move from `cargo.rs` to the new module `toolchain`: the name and the folder of the toolchain, the cargo home, the rustup home, the place of a program of Semilla, the environment of a build command, and the paths that a build can read. Their code does not change." {
+        add file "crates/semilla-host/src/toolchain.rs"
+        file "crates/semilla-normal/src/cargo.rs" {
+            move { const TOOLCHAIN_FILE … } to file "crates/semilla-host/src/toolchain.rs"
+            move { pub fn toolchain … } to file "crates/semilla-host/src/toolchain.rs"
+            move { pub fn semilla_workspace … } to file "crates/semilla-host/src/toolchain.rs"
+            move { pub fn build_environment … } to file "crates/semilla-host/src/toolchain.rs" {
+                doc fn build_environment
+            }
+            move { pub fn read_list … } to file "crates/semilla-host/src/toolchain.rs"
+            step "The key of the settings of a build stays in `semilla-normal`, so the docs name it in words and not as a link." {
+                move { pub fn cargo_home … } to file "crates/semilla-host/src/toolchain.rs" {
+                    doc fn cargo_home
+                }
+                move { pub fn toolchain_root … } to file "crates/semilla-host/src/toolchain.rs" {
+                    doc fn toolchain_root
+                }
+                move { pub fn outer_configs … } to file "crates/semilla-host/src/toolchain.rs" {
+                    doc fn outer_configs
+                }
+            }
+            step "Two functions become public, because `cargo.rs` still calls them from the other crate." {
+                move { pub(crate) fn beside_this_program … } to file "crates/semilla-host/src/toolchain.rs" {
+                    replace { pub(crate) } => { #[must_use] pub }
+                }
+                move { fn rustup_home … } to file "crates/semilla-host/src/toolchain.rs" {
+                    in fn rustup_home { add { #[must_use] } }
+                    add { pub } before { fn rustup_home … }
+                }
+            }
+            add { use semilla_host::toolchain::{beside_this_program, build_environment, cargo_home, outer_configs, read_list, rustup_home, toolchain, toolchain_root}; } after { use anyhow::{Context, Result, bail}; }
+        }
+    }
+    step "Each user names the new crate." {
+        step "A path into the sandbox changes only in its first part. In `semilla-normal` the path started with `crate`. The moved function `build_environment` keeps that path, because the sandbox is in its crate again." {
+            rewrite { semilla_normal::sandbox::$x:ident } => { semilla_host::sandbox::$x }
+            rewrite { crate::sandbox::$x:ident } => { semilla_host::sandbox::$x } except in fn build_environment
+            rewrite { use semilla_normal::sandbox::{$..x}; } => { use semilla_host::sandbox::{$..x}; }
+            rewrite { use semilla_normal::sandbox; } => { use semilla_host::sandbox; }
+        }
+        step "A path to a moved function names the module `toolchain` of the new crate. In `program.rs` the import also goes below the import of the sandbox, to its place in the sorted list. Nine test files of `semilla-normal` take the folder of the Semilla workspace from the new module." {
+            file "crates/semilla-graph/src/facts/program.rs" {
+                move { use semilla_normal::cargo::{build_environment, cargo_home, read_list, toolchain, toolchain_root}; } to after { use semilla_normal::sandbox::{self, Network, OpenCommand, Sandbox}; } {
+                    replace { use semilla_normal::cargo::{build_environment, cargo_home, read_list, toolchain, toolchain_root}; } => { use semilla_host::toolchain::{build_environment, cargo_home, read_list, toolchain, toolchain_root}; }
+                }
+            }
+            file "crates/semilla/tests/trait_table.rs" { replace { semilla_normal::cargo::toolchain } => { semilla_host::toolchain::toolchain } }
+            file "crates/semilla-normal/src/tests.rs" { replace { cargo::outer_configs } => { semilla_host::toolchain::outer_configs } }
+            rewrite { semilla_normal::cargo::semilla_workspace } => { semilla_host::toolchain::semilla_workspace }
+        }
+    }
+    step "The manifests follow: `semilla-graph` and `semilla-tools` depend on `semilla-host` and no longer on `semilla-normal`. `semilla-normal` and the program depend on the new crate, and `semilla-normal` needs `libc` no more." {
+        file "crates/semilla-graph/Cargo.toml" changed {
+            replace "semilla-normal = { path = \"../semilla-normal\" }\n" => "semilla-host = { path = \"../semilla-host\" }\n"
+        }
+        file "crates/semilla-tools/Cargo.toml" changed {
+            replace "semilla-normal = { path = \"../semilla-normal\" }\n" => "semilla-host = { path = \"../semilla-host\" }\n"
+        }
+        file "crates/semilla-normal/Cargo.toml" changed {
+            insert "semilla-host = { path = \"../semilla-host\" }\n" after "anyhow = \"1\"\n"
+            delete "[target.'cfg(target_os = \"linux\")'.dependencies]\nlibc = \"0.2\"\n\n"
+        }
+        file "crates/semilla/Cargo.toml" changed {
+            insert "semilla-host = { path = \"../semilla-host\" }\n" after "semilla-graph = { path = \"../semilla-graph\" }\n"
+        }
+        file "Cargo.lock" changed {
+            insert " \"semilla-host\",\n" after " \"semilla-graph\",\n"
+            replace " \"semilla-core\",\n \"semilla-normal\",\n" => " \"semilla-core\",\n \"semilla-host\",\n"
+            insert "]\n\n[[package]]\nname = \"semilla-host\"\nversion = \"0.1.0\"\ndependencies = [\n \"anyhow\",\n \"libc\",\n \"tempfile\",\n" after " \"tempfile\",\n \"toml_edit\",\n"
+            replace " \"anyhow\",\n \"libc\",\n" => " \"anyhow\",\n"
+            insert " \"semilla-host\",\n" after " \"libc\",\n \"ra_ap_syntax\",\n"
+            replace " \"regex\",\n \"semilla-normal\",\n" => " \"regex\",\n \"semilla-host\",\n"
+        }
+    }
+}
+
+step "The documents name the new crate: the table of crates in the README, the place of the list `SYSTEM_READ` in the name lists, and rule R160-2 of the design." {
+    file "README.md" changed {
+        insert "| `semilla-host` | The sandbox of each program that Semilla starts, and the toolchain and the environment of a build command |\n" after "| `semilla-normal` | Runs the driver on a workspace, and compares bodies (N0 to N3) |\n"
+    }
+    file "docs/name-lists.md" changed {
+        replace "| `crates/semilla-normal/src/sandbox.rs` | `const SYSTEM_READ` | tool | the system folders that the sandbox lets a build read |\n" => "| `crates/semilla-host/src/sandbox.rs` | `const SYSTEM_READ` | tool | the system folders that the sandbox lets a build read |\n"
+    }
+    file "docs/design.md" changed {
+        insert "2. [R160-2] **The sandbox and the toolchain are in `semilla-host`.** The crate holds the sandbox of each program that Semilla starts, its launcher `semilla-sandbox`, and the toolchain and the environment of a build command (`semilla_host::toolchain`). The crates `semilla-graph` and `semilla-tools` depend on it and not on `semilla-normal`. The message for a launcher that is not found names the new crate: `cargo build -p semilla-host`.\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 399 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/399.intent"
+}
