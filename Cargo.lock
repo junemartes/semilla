@@ -1022,6 +1022,7 @@ dependencies = [
  "semilla-core",
  "semilla-graph",
  "semilla-host",
+ "semilla-level",
  "semilla-normal",
  "semilla-repo",
  "semilla-report",
@@ -1045,8 +1046,10 @@ dependencies = [
  "anyhow",
  "semilla-core",
  "semilla-host",
+ "semilla-level",
  "semilla-normal",
  "semilla-repo",
+ "semilla-report",
  "semilla-syntax",
  "semilla-verify",
  "serde",
@@ -1092,6 +1095,17 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+]
+
+[[package]]
+name = "semilla-level"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "semilla-core",
+ "semilla-repo",
+ "semilla-report",
+ "semilla-syntax",
 ]
 
 [[package]]

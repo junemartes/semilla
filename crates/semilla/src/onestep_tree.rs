@@ -9,6 +9,7 @@ use std::fmt::Write as _;
 use anyhow::{Context, Result, bail};
 use semilla_core::text::{put_line, quoted};
 use semilla_core::{GroupKind, IntentFile};
+use semilla_level::Level as _;
 
 use super::StepRequest;
 use super::run::StepTrees;
@@ -169,14 +170,7 @@ impl App {
             tags: Vec::new(),
             configurations: Some(configurations.to_vec()),
         };
-        semilla_compiled::oracle::NormalOracle {
-            repo: self.repo.clone(),
-            code: semilla_repo::buildcode::BuildCode::default(),
-            mode: self.mode,
-            log: std::sync::Arc::default(),
-            added: std::sync::Mutex::default(),
-        }
-        .check_list(&step)
+        crate::ActiveLevel::check_list(self.at(), &semilla_repo::buildcode::BuildCode::default(), &step)
     }
 
     /// The files of a tree, for the check of the library.

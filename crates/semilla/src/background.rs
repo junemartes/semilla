@@ -19,6 +19,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use semilla_core::{ChangeSet, Report};
+use semilla_level::Level as _;
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
@@ -252,7 +253,7 @@ pub(crate) fn run_worker(app: &mut App, log: bool) -> Result<bool> {
     }
     app.no_bodies = false;
     // [R112.2-9] The builds of the background check give their records while they run.
-    semilla_compiled::live::turn_on();
+    crate::ActiveLevel::live_on();
     let mode = app.mode;
     loop {
         let Some((path, job)) = jobs(app).into_iter().next() else { break };

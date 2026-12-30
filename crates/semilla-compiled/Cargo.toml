@@ -10,8 +10,10 @@ license.workspace = true
 anyhow = "1"
 semilla-core = { path = "../semilla-core" }
 semilla-host = { path = "../semilla-host" }
+semilla-level = { path = "../semilla-level" }
 semilla-normal = { path = "../semilla-normal" }
 semilla-repo = { path = "../semilla-repo" }
+semilla-report = { path = "../semilla-report" }
 semilla-syntax = { path = "../semilla-syntax" }
 semilla-verify = { path = "../semilla-verify" }
 serde = { version = "1", features = ["derive"] }

@@ -14,11 +14,9 @@ use semilla_core::view::{TreeNode, WorkspaceGraph};
 use semilla_core::{ChangeSet, Claim, ClaimStatus, Compare, Group, GroupKind, Report, Step};
 use semilla_report::Options;
 use semilla_syntax::Workspace;
-use semilla_verify::StepOutcome;
 use serde::{Deserialize, Serialize};
 
-use semilla_compiled::oracle::NormalOracle;
-use semilla_compiled::stepmemo::StoredSteps;
+use semilla_level::{At, ExpandView, Level as _, Used};
 use semilla_repo::buildcode::{BuildCode, Mode};
 use semilla_repo::git::Repo;
 
@@ -37,7 +35,6 @@ pub(crate) use summary::summary_line;
 
 #[path = "app_macros.rs"]
 mod macros;
-use macros::ExpansionSides;
 #[path = "app_tag.rs"]
 mod tag;
 
@@ -137,14 +134,11 @@ pub(crate) struct App {
     /// [R99.6-1] The loaded workspaces of this process, shared: a reader that only reads a
     /// workspace takes the shared value, with no copy (design 99).
     workspaces: BTreeMap<String, std::sync::Arc<Workspace>>,
-    /// The step results of this process (design 37.21). A second check of an equal step with
-    /// equal inputs reads its result here.
-    step_memo: BTreeMap<String, StepOutcome>,
+    /// [R160-8] The compiled level: the step results, the builds, and the records of this
+    /// process. Each call of the compiled level goes through the trait `semilla_level::Level`.
+    level: crate::ActiveLevel,
     /// [R138-5] The forms of the tree intent files that this process checked.
     tree_forms: treeform::TreeForms,
-    /// The configurations of the steps that this process compared. The log lives as long as
-    /// the step results, because a step result from `step_memo` writes no log.
-    config_log: semilla_compiled::oracle::ConfigLog,
     /// For tests: skip the MIR body check.
     pub no_bodies: bool,
     /// What the command does with the build code that the change set changes (design 28): it
@@ -156,11 +150,6 @@ pub(crate) struct App {
     /// [R85.2-1] The list of the build configurations of a new step of this command (design 85):
     /// the entries of the options. Empty: no option, so the step has the default list.
     pub new_list: Vec<String>,
-    /// [R96.10-1] The oracle of the checks of this command, by the build code state, the mode,
-    /// and the state "after the commit": a second check of a step (a derived identity, a
-    /// `--reason` with two `=`) reads the builds, the records, and the compares of the first one
-    /// from its memos.
-    oracle: Option<(String, std::sync::Arc<NormalOracle>)>,
     /// [R99.3-1] The tree of the working files of the `step` command that runs now (design 99):
     /// the command writes the tree one time, and each later reader of the open step reads it.
     /// `None` out of a `step` command: each reader writes the tree of the working files then.
@@ -170,17 +159,6 @@ pub(crate) struct App {
 /// Puts the mark on each node of the change tree with the result `code equal` whose step used
 /// changed build code (design 28, invariant I6). The count of a parent node says how many of its
 /// `code equal` nodes have the mark. Returns that count.
-/// [R96.10-1] The value of the slot if it has the key, else a new value from `make` (the slot
-/// keeps it with the key).
-fn reuse<T>(slot: &mut Option<(String, std::sync::Arc<T>)>, key: String, make: impl FnOnce() -> T) -> std::sync::Arc<T> {
-    if let Some((_, value)) = slot.as_ref().filter(|(known, _)| *known == key) {
-        return value.clone();
-    }
-    let built_value = std::sync::Arc::new(make());
-    *slot = Some((key, built_value.clone()));
-    built_value
-}
-
 fn mark_tree(node: &mut TreeNode, build_note: &semilla_core::report::BuildCodeNote, single: Option<usize>) -> usize {
     let marked: usize = node.children.iter_mut().map(|child| mark_tree(child, build_note, single)).sum();
     let mark = if node.steps.is_empty() {
@@ -453,14 +431,12 @@ impl App {
         Ok(App {
             repo,
             workspaces: BTreeMap::new(),
-            step_memo: BTreeMap::new(),
+            level: crate::ActiveLevel::default(),
             tree_forms: treeform::TreeForms::default(),
-            config_log: std::sync::Arc::default(),
             no_bodies: std::env::var_os("SEMILLA_NO_BODIES").is_some(),
             mode: Mode::default(),
             trusted_bases: std::cell::RefCell::default(),
             new_list: Vec::new(),
-            oracle: None,
             work_tree: None,
         })
     }
@@ -471,15 +447,23 @@ impl App {
         self.repo.cache_dir().join("review.json")
     }
 
-    /// The key of the tools that a result depends on: the Semilla binary, the MIR driver, the
-    /// solver, the toolchain, and the build settings outside the tree. A stored result is valid
-    /// only for the same key.
+    /// The repository and the mode of this command, for a question to the compiled level.
+    pub(crate) fn at(&self) -> At<'_> {
+        At {
+            repo: &self.repo,
+            mode: self.mode,
+        }
+    }
+
     /// The list of the build configurations for a step that this command makes for its own
     /// check (an expansion, an intent check): the list of the options (design 85).
     pub(crate) fn request_list(&self) -> Vec<String> {
         semilla_repo::configs::override_list().unwrap_or_else(|| self.new_list.clone())
     }
 
+    /// The key of the tools that a result depends on: the Semilla binary, the MIR driver, the
+    /// toolchain, and the build settings outside the tree. A stored result is valid only for the
+    /// same key.
     pub(crate) fn tools_key(&self) -> String {
         let file = |path: Option<std::path::PathBuf>| match path {
             Some(path) => {
@@ -756,35 +740,18 @@ impl App {
 
     /// [R91.4-1] The inputs that the stored steps of the session can use: the pair of trees of
     /// each step, and the digest of the content of each Rust file of their trees.
-    pub(crate) fn store_live(&mut self) -> semilla_compiled::recstore::Live {
-        let mut live = semilla_compiled::recstore::Live::default();
+    pub(crate) fn store_live(&mut self) -> Used {
+        let mut live = Used::default();
         let steps = self.load_session().map_or_default(|session| session.changeset.steps);
-        let mut trees = BTreeSet::new();
         for step in &steps {
             live.pairs.insert(format!("{}:{}", step.tree_before, step.tree_after));
-            trees.insert(step.tree_before.clone());
-            trees.insert(step.tree_after.clone());
+            live.trees.insert(step.tree_before.clone());
+            live.trees.insert(step.tree_after.clone());
         }
-        for tree in trees {
+        for tree in live.trees.clone() {
             if let Ok(ws) = self.workspace(&tree) {
                 live.texts
                     .extend(ws.rust_files.values().map(|text| semilla_repo::db::hex_digest(text.as_bytes())));
-            }
-            // [R93.4-1] The pointer lists of the records folders of the tree, in each folder set.
-            for set in ["shared", "build-code"] {
-                let Ok(keys) = std::fs::read_dir(self.repo.cache_dir().join(set)) else {
-                    continue;
-                };
-                for key in keys.flatten() {
-                    let Ok(folders) = std::fs::read_dir(key.path().join("mir").join(&tree)) else {
-                        continue;
-                    };
-                    for folder in folders.flatten() {
-                        let list = std::fs::read_to_string(folder.path().join(semilla_compiled::recstore::BODIES_FILE)).unwrap_or_default();
-                        live.bodies
-                            .extend(list.lines().filter(|line| *line != "-" && !line.is_empty()).map(str::to_string));
-                    }
-                }
             }
         }
         live
@@ -957,10 +924,7 @@ impl App {
     /// in the configuration `dev` (design 53, rule 9). The log has the configuration only if the
     /// build of the tree before the step and the build of the tree after it have no error.
     pub(crate) fn compiled_build(&self, before: &str, after: &str) -> bool {
-        let key = (before.to_string(), after.to_string());
-        self.config_log
-            .lock()
-            .is_ok_and(|log| log.get(&key).is_some_and(|configs| configs.checked.iter().any(|name| name == "dev")))
+        self.level.built(before, after, "dev")
     }
 
     /// Ends the open step. `queue` starts the background check (a plan queues it once, at the end).
@@ -1367,7 +1331,7 @@ impl App {
         step: Option<usize>,
         commit: Option<&str>,
         full: bool,
-        sides: semilla_verify::expand::Sides,
+        sides: semilla_report::Sides,
     ) -> Result<String> {
         let Some(place) = place else {
             return self.expand_step(step, commit);
@@ -1384,14 +1348,34 @@ impl App {
             step.map_or_default(|step| format!(" --step {step}")),
             commit.map_or_default(|commit| format!(" --commit {commit}"))
         );
-        let (units, trees) = self.expansion_sides(&before, &after)?;
-        semilla_verify::expand::view(place, [&units[0], &units[1]], [&trees[0], &trees[1]], full, sides, &again)
-            .map_err(|error| anyhow::anyhow!(error))
+        let (step, code) = self.expansion_step(&before, &after)?;
+        let view = ExpandView {
+            place,
+            full,
+            sides,
+            again: &again,
+        };
+        let repo = self.repo.clone();
+        let at = At {
+            repo: &repo,
+            mode: self.mode,
+        };
+        self.with_level(|app, level| level.expand(at, code, &step, view, || Ok([app.workspace(&before)?, app.workspace(&after)?])))
     }
 
-    /// The expansion records and the source trees of the two versions of a step: the build
-    /// code of the two trees, with the cache of the records.
-    pub(crate) fn expansion_sides(&mut self, before: &str, after: &str) -> Result<ExpansionSides> {
+    /// [R160-8] Asks the compiled level a question whose answer needs this value too (the load of
+    /// a workspace, the form of a tree intent file). The level is out of this value while the
+    /// question runs.
+    pub(crate) fn with_level<T>(&mut self, ask: impl FnOnce(&mut Self, &mut crate::ActiveLevel) -> T) -> T {
+        let mut level = std::mem::take(&mut self.level);
+        let answer = ask(self, &mut level);
+        self.level = level;
+        answer
+    }
+
+    /// The step of the two versions of an expansion and the build code of its two trees: the
+    /// compiled level gets the expansion records of this step.
+    pub(crate) fn expansion_step(&mut self, before: &str, after: &str) -> Result<(Step, BuildCode)> {
         self.repo.need_manifest(after, "expand")?;
         let step = Step {
             index: 0,
@@ -1414,17 +1398,7 @@ impl App {
             ..Default::default()
         };
         let code = self.build_code(&set)?;
-        let oracle = NormalOracle {
-            repo: self.repo.clone(),
-            code,
-            mode: self.mode,
-            log: self.config_log.clone(),
-            added: std::sync::Mutex::default(),
-        };
-        let units =
-            semilla_verify::BodyOracle::expansions(&oracle, &step).context("the compiled build of the two trees gives no expansion records")?;
-        let trees = [self.workspace(before)?, self.workspace(after)?];
-        Ok((units, trees))
+        Ok((step, code))
     }
 
     /// The step that a full-text command names (R76.1-1), as a change set of the one step, and
@@ -1607,15 +1581,7 @@ impl App {
                 head_tree: tree.clone(),
                 ..Default::default()
             })?;
-            let records = NormalOracle {
-                repo: self.repo.clone(),
-                code,
-                mode: self.mode,
-                log: std::sync::Arc::default(),
-                added: std::sync::Mutex::default(),
-            }
-            .records(&tree, "n0")?;
-            semilla_normal::body_hashes(&records)
+            crate::ActiveLevel::body_hashes(self.at(), code, &tree)?
         };
         let items: Vec<serde_json::Value> = ws
             .items
@@ -1867,65 +1833,6 @@ impl App {
         ))
     }
 
-    /// [R93.1-1] The stored step results for the check of a change set: the inputs of the check
-    /// of each step that the step does not have. `None`: no database, or a check with no MIR.
-    fn stored_steps(
-        &self,
-        set: &ChangeSet,
-        skip: &BTreeSet<usize>,
-        code: &BuildCode,
-        log: &semilla_compiled::oracle::ConfigLog,
-    ) -> Option<StoredSteps> {
-        if self.no_bodies {
-            return None;
-        }
-        let db = semilla_repo::db::database_for(&self.repo.cache_dir()).or_else(|| semilla_repo::db::open_database(&self.repo.cache_dir()))?;
-        let oracle = NormalOracle {
-            repo: self.repo.clone(),
-            code: code.clone(),
-            mode: self.mode,
-            log: std::sync::Arc::default(),
-            added: std::sync::Mutex::default(),
-        };
-        let driver = semilla_host::cargo::find_driver().ok();
-        // Each variable of Semilla can change a check (a test switch, a budget); the timing
-        // lines change no result.
-        let variables: Vec<String> = std::env::vars()
-            .filter(|(name, _)| name.starts_with("SEMILLA_") && name != "SEMILLA_TIMING")
-            .map(|(name, value)| format!("{name}={value}"))
-            .collect();
-        let common = format!("mode {:?}\ntools {}\nvariables {variables:?}", self.mode, self.tools_key());
-        let mut inputs = BTreeMap::new();
-        for step in &set.steps {
-            // The build code state of the two trees: the folder set of each tree (its key), and
-            // the settings of its builds outside the tree.
-            let tree = |tree: &str| match oracle.root(tree) {
-                Ok((root, marked)) => format!(
-                    "{} {marked} {}",
-                    root.display(),
-                    semilla_host::cargo::settings_key(&root.join("build"), driver.as_deref())
-                ),
-                Err(error) => format!("no folder set: {error:#}"),
-            };
-            inputs.insert(
-                step.index,
-                format!(
-                    "{common}\nskipped {}\nhost files {:?}\nbefore {}\nafter {}",
-                    skip.contains(&step.index),
-                    code.host_files(step),
-                    tree(&step.tree_before),
-                    tree(&step.tree_after)
-                ),
-            );
-        }
-        Some(StoredSteps {
-            db,
-            inputs,
-            log: log.clone(),
-            noted: 0,
-        })
-    }
-
     pub(crate) fn check_set(&mut self, set: &ChangeSet, require_groups: bool) -> Result<CheckResult> {
         let code = self.build_code(set)?;
         self.check_set_with(set, require_groups, &code)
@@ -2004,108 +1911,6 @@ impl App {
             );
         }
         Ok(text)
-    }
-
-    /// Replaces the guessed external calls of the graph with the calls from the MIR, when the N0
-    /// records of the tree are in the cache (design 10.2: full paths and signature badges).
-    fn add_external_calls(&self, graph: &mut WorkspaceGraph, workspace: &Workspace, tree: &str, code: &BuildCode) {
-        // [R99.6-1] The records of the folder from the reader of the store: the one list in
-        // memory (R86.3-2), with the result of `semilla_normal::read_records` (R88.2-1).
-        use semilla_compiled::recstore::RecordStore as _;
-        use semilla_core::view::{GraphEdge, GraphEdgeKind, GraphNode, GraphNodeKind, Status};
-        // The folder set of the tree. A command with `--no-build-code` reads no record of a
-        // tree with changed build code.
-        let Ok((root, marked)) = (NormalOracle {
-            repo: self.repo.clone(),
-            code: code.clone(),
-            mode: self.mode,
-            log: std::sync::Arc::default(),
-            added: std::sync::Mutex::default(),
-        })
-        .root(tree) else {
-            return;
-        };
-        let settings = semilla_host::cargo::settings_key(&root.join("build"), semilla_host::cargo::find_driver().ok().as_deref());
-        let cache = root.join("mir").join(tree).join(format!("n0-s{settings}"));
-        if !cache.join(".complete").exists() || (!marked && cache.join(semilla_compiled::oracle::BUILD_CODE_FILE).exists()) {
-            return;
-        }
-        let Ok(records) = semilla_compiled::recstore::store().records(&cache) else {
-            return;
-        };
-        let mut calls: BTreeMap<String, BTreeMap<String, BTreeSet<String>>> = BTreeMap::new();
-        // [R99.6-1] The functions of the workspace whose file ends the file of a span, one time
-        // for each file of a span, in the order of the items.
-        let mut functions: BTreeMap<&str, Vec<&semilla_syntax::Item>> = BTreeMap::new();
-        for record in &records {
-            let Some(span) = &record.span else { continue };
-            let candidates = functions.entry(span.file.as_str()).or_insert_with(|| {
-                workspace
-                    .items
-                    .values()
-                    .filter(|item| item.kind == semilla_syntax::ItemKind::Fn && span.file.ends_with(&item.file))
-                    .collect()
-            });
-            let item = candidates
-                .iter()
-                .copied()
-                .filter(|item| item.line_start <= span.line_start && span.line_start <= item.line_end)
-                .min_by_key(|item| item.line_end - item.line_start);
-            let Some(item) = item else { continue };
-            for external in &record.externals {
-                calls
-                    .entry(item.path.clone())
-                    .or_default()
-                    .entry(external.path.clone())
-                    .or_default()
-                    .extend(external.badges.iter().cloned());
-            }
-        }
-        if calls.is_empty() {
-            return;
-        }
-        // The MIR knows the real calls of these functions: drop their guessed external edges.
-        graph
-            .edges
-            .retain(|edge| !(edge.kind == GraphEdgeKind::Call && edge.to.starts_with("ext::") && calls.contains_key(&edge.from)));
-        for (from, targets) in calls {
-            for (path, badges) in targets {
-                let id = format!("ext::{path}");
-                match graph.nodes.iter_mut().find(|node| node.id == id) {
-                    Some(node) => {
-                        node.badges = node
-                            .badges
-                            .iter()
-                            .cloned()
-                            .chain(badges.iter().cloned())
-                            .collect::<BTreeSet<_>>()
-                            .into_iter()
-                            .collect();
-                    }
-                    None => graph.nodes.push(GraphNode {
-                        id: id.clone(),
-                        label: path.clone(),
-                        kind: GraphNodeKind::External,
-                        parent: None,
-                        status: Status::Same,
-                        changes: 0,
-                        badges: badges.into_iter().collect(),
-                        entry: false,
-                        test: false,
-                        file: None,
-                    }),
-                }
-                graph.edges.push(GraphEdge {
-                    from: from.clone(),
-                    to: id,
-                    kind: GraphEdgeKind::Call,
-                    status: Status::Same,
-                });
-            }
-        }
-        // Remove the external nodes without an edge.
-        let used: BTreeSet<String> = graph.edges.iter().map(|edge| edge.to.clone()).collect();
-        graph.nodes.retain(|node| node.kind != GraphNodeKind::External || used.contains(&node.id));
     }
 
     /// Builds the data of the review UI for the work in progress.
@@ -2194,7 +1999,7 @@ impl App {
         let mut graph: WorkspaceGraph = semilla_report::views::graph(&head);
         // The external calls come from the records of the compiled check.
         if !set.steps.is_empty() {
-            self.add_external_calls(&mut graph, &head, &set.head_tree, &code);
+            crate::ActiveLevel::external_calls(self.at(), &code, &set.head_tree, &head, &mut graph);
         }
         drop(graph_span);
         let mut data = semilla_ui::UiData {
@@ -2391,28 +2196,6 @@ fn no_note(commit: &str, error: anyhow::Error) -> anyhow::Error {
 
 #[cfg(test)]
 mod store_tests {
-    // [R96.10-1] One oracle for the checks of a command: a second check with the same build code
-    // state and mode reads the memos of the first one.
-    // rule+ R96.10-1
-    #[test]
-    fn a_second_check_with_the_same_key_gets_the_same_oracle() {
-        let mut slot = None;
-        let one = super::reuse(&mut slot, "code mode".to_string(), || 1u32);
-        let two = super::reuse(&mut slot, "code mode".to_string(), || 2u32);
-        assert!(std::sync::Arc::ptr_eq(&one, &two) && *two == 1);
-    }
-
-    // [R96.10-1] The negative case: another key gets a new oracle, and the slot keeps it.
-    // rule- R96.10-1
-    #[test]
-    fn a_check_with_another_key_gets_a_new_oracle() {
-        let mut slot = None;
-        let one = super::reuse(&mut slot, "code mode".to_string(), || 1u32);
-        let other = super::reuse(&mut slot, "other code".to_string(), || 2u32);
-        assert!(!std::sync::Arc::ptr_eq(&one, &other) && *other == 2);
-        assert_eq!(*super::reuse(&mut slot, "other code".to_string(), || 3u32), 2);
-    }
-
     // [R88.5-1] The key of the stored syntax data has the tree, the output of `cargo metadata`,
     // and the identity of the binary: a workspace that another binary stored is not read.
     // rule- R88.5-1

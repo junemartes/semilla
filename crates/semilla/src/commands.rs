@@ -5,6 +5,7 @@ use std::ops::ControlFlow::{self, Break, Continue};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
+use semilla_level::Level as _;
 
 use crate::app::{self, App};
 use crate::{Command, onestep};
@@ -91,11 +92,11 @@ impl App {
                     return Ok(ExitCode::SUCCESS);
                 }
                 let sides = if before {
-                    semilla_verify::expand::Sides::Before
+                    semilla_report::Sides::Before
                 } else if after {
-                    semilla_verify::expand::Sides::After
+                    semilla_report::Sides::After
                 } else {
-                    semilla_verify::expand::Sides::Both
+                    semilla_report::Sides::Both
                 };
                 print!("{}", self.expand(place.as_deref(), step, commit.as_deref(), full, sides)?);
             }
@@ -134,7 +135,7 @@ impl App {
         // output of the command does not change.
         // [R91.4-1] Also each stored result of a pair of trees that no stored step has.
         let live = self.store_live();
-        let _ = semilla_compiled::recstore::clean_database(&self.repo.cache_dir(), &live);
+        let _ = crate::ActiveLevel::clean_store(&self.repo.cache_dir(), live);
         Ok(())
     }
 }
