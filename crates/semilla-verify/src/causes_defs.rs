@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_core::causes::{CompiledDifference, Definition};
 use semilla_core::namerec::Target;
-use semilla_core::treejudge::Lines;
+use semilla_core::places::Lines;
 use semilla_syntax::rs;
 
 use super::Causes;

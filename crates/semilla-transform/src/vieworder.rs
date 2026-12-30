@@ -167,7 +167,7 @@ impl ReviewPlace {
         let mut side = |old: bool| {
             let numbers: Vec<usize> = keys.iter().filter(|key| key.0 == old && key.1 == file).map(|key| key.2).collect();
             let (lo, hi) = (numbers.iter().min()?, numbers.iter().max()?);
-            sites.push(semilla_core::treejudge::Lines {
+            sites.push(semilla_core::places::Lines {
                 old,
                 file: file.to_string(),
                 first: *lo,

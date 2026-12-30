@@ -178,14 +178,14 @@ impl View<'_> {
     }
 
     /// Keep the coordinates together with the label. A folded block may have no code lines.
-    fn site(&self, run: &[At], old: bool) -> (String, Option<semilla_core::treejudge::Lines>) {
+    fn site(&self, run: &[At], old: bool) -> (String, Option<semilla_core::places::Lines>) {
         let span = self.span(run, old);
         let (Some((lo, _)), Some((hi, _)), Some((file, i))) = (span.first(), span.last(), run.first()) else {
             return ("-".to_string(), None);
         };
         let lines = if lo == hi { lo.to_string() } else { format!("{lo}-{hi}") };
         let label = format!("{file}:{lines} {}", self.flags.item_path((file, *i), old));
-        let site = semilla_core::treejudge::Lines {
+        let site = semilla_core::places::Lines {
             old,
             file: file.clone(),
             first: *lo,

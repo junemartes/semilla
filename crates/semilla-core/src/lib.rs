@@ -4,6 +4,7 @@
 //! - [`anchor`]: locations in the entity tree.
 //! - [`ops`]: the rule table of all claim operations.
 //! - [`claim`]: claims, steps, groups, subgroups, and the change set.
+//! - [`places`]: line ranges of a file of a tree, and the places of a pair of a tree intent mapping.
 //! - [`treeform`] and [`treereview`]: checked tree intent statements and their review data.
 //! - [`treebodies`]: body pairs derived from a tree intent mapping.
 //! - [`report`]: the verification results.
@@ -24,6 +25,7 @@ pub mod namerec;
 pub mod names;
 mod num;
 pub mod ops;
+pub mod places;
 pub mod report;
 pub mod run;
 pub mod stored;

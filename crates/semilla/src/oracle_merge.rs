@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_core::causes::CallPlace;
-use semilla_core::treejudge::Lines;
+use semilla_core::places::Lines;
 use semilla_verify::{BodyComparison, BodyStatus};
 
 use super::{BodyKey, PreparedSets, SetState, changed_consts, changed_glue, changed_layouts, combine, graph_pair, mir_diff, target_files};

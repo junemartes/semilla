@@ -59,7 +59,7 @@ pub struct CompiledDifference {
     /// definition on each side where it is, and the lines of the outermost macro call of a body
     /// from a macro expansion.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub places: Vec<crate::treejudge::Lines>,
+    pub places: Vec<crate::places::Lines>,
     /// [R139-3] The changed definitions that the body names by reference, each with a compiled
     /// difference of its own (the links of the chain of R128-4).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -95,7 +95,7 @@ pub struct ChangedCall {
     pub command: String,
     /// The lines of the call on each side where it is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub lines: Vec<crate::treejudge::Lines>,
+    pub lines: Vec<crate::places::Lines>,
     /// `changed`, `added`, or `removed`.
     pub expansion: String,
     /// [R147-2] The direct changes: each statement with its kind in words.
@@ -257,7 +257,7 @@ pub struct CompiledCauses {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Definition {
     /// The lines of its definitions.
-    pub places: Vec<crate::treejudge::Lines>,
+    pub places: Vec<crate::places::Lines>,
     /// The definitions that the names in its places resolve to (the value of a constant can
     /// change by a changed `const fn` that it calls).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -271,7 +271,7 @@ pub struct Definition {
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct BodyPair {
     pub name: String,
-    pub places: Vec<crate::treejudge::Lines>,
+    pub places: Vec<crate::places::Lines>,
     /// The pairs of the definitions that the old body names (`OLD → NEW`), from the rename map
     /// of the compare.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -288,7 +288,7 @@ pub struct BodyPair {
 pub struct EqualBody {
     pub body: String,
     pub place: String,
-    pub places: Vec<crate::treejudge::Lines>,
+    pub places: Vec<crate::places::Lines>,
     /// The proof: `equal MIR text`, or the result of the equivalence check.
     pub proof: String,
 }

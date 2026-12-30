@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_core::macros::Definition;
-use semilla_core::treejudge::PairPlaces;
+use semilla_core::places::PairPlaces;
 use semilla_core::treeorigins::{TokenOrigin, TokenOrigins};
 use semilla_syntax::Workspace;
 

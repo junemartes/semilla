@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use semilla_core::treejudge::PairPlaces;
+use semilla_core::places::PairPlaces;
 use semilla_syntax::Workspace;
 use semilla_syntax::rs;
 use semilla_syntax::tree::Pos;
