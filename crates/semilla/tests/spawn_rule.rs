@@ -72,7 +72,7 @@ fn no_child_starts_with_code_between_fork_and_exec() {
         .flat_map(|entry| rust_files(&entry.path().join("src")))
         .collect();
     assert!(
-        files.iter().any(|file| file.ends_with("semilla-normal/src/sandbox/launch.rs")),
+        files.iter().any(|file| file.ends_with("semilla-host/src/sandbox/launch.rs")),
         "the scan reads the launcher"
     );
     let hits: Vec<String> = files
