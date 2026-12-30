@@ -137,7 +137,7 @@ fn a_long_step_with_a_part_in_no_substep_gets_a_note() {
     let high = format!("step \"No caller adds to the high ones.\" {{ {three} {four} }}");
     let step = |parts: &str| format!("step \"Use larger numbers. No caller changes.\" {{\n    {parts}\n}}\n");
     lib.pair(
-        NoteRule::StepText,
+        NoteRule::PartText,
         (&step(&format!("{one} {two} {three} {four}")), &step(&format!("{low} {high}"))),
     );
     let (_, report) = lib.rules(&step(&format!("{low} {three} {four}")));
@@ -145,6 +145,47 @@ fn a_long_step_with_a_part_in_no_substep_gets_a_note() {
         report.contains("step at intent line 1: 2 of the 4 statements of the step are in no substep"),
         "{report}"
     );
+}
+
+/// A substep is one part with its own text, so it can hold each count of statements.
+#[test]
+fn a_long_substep_gets_no_note_about_its_parts() {
+    let functions = |add: usize| (1..=9).map(move |at| format!("fn f{at}() -> u8 {{\n    {}\n}}\n", at + add));
+    let text = |add: usize| functions(add).collect::<Vec<_>>().concat();
+    let lib = Lib::of(&text(10), &text(30));
+    let edits = |range: std::ops::RangeInclusive<usize>| {
+        let edits = range.map(|at| format!("replace {{ {at} }} => {{ {} }}\n", at + 20));
+        edits.collect::<Vec<_>>().concat()
+    };
+    let long = format!("step \"Use larger numbers.\" {{\n{}}}\n", edits(11..=19));
+    let parts = format!(
+        "step \"Use larger numbers.\" {{\nstep \"The first eight go up by 20.\" {{\n{}}}\nstep \"So does the last one, which no caller reads.\" {{\n{}}}\n}}\n",
+        edits(11..=18),
+        edits(19..=19)
+    );
+    lib.pair(NoteRule::PartText, (&long, &parts));
+}
+
+/// A step can say the effect, and its one substep how the code does it. A third text in that
+/// substep is about the same statements again.
+#[test]
+fn three_texts_around_the_same_statements_get_a_note() {
+    let lib = Lib::of("fn a() -> u8 {\n    1\n}\n", "fn a() -> u8 {\n    3\n}\n");
+    let chain = "step \"The value changes.\" {\n    step \"It becomes 3.\" {\n        step \"No caller reads it.\" {\n            replace { 1 } => { 3 }\n        }\n    }\n}\n";
+    let two = "step \"The value changes.\" {\n    step \"It becomes 3, and no caller reads it.\" {\n        replace { 1 } => { 3 }\n    }\n}\n";
+    lib.pair(NoteRule::PartText, (chain, two));
+    let (_, report) = lib.rules(chain);
+    assert!(
+        report.contains("note: part text: step at intent line 1: the step, its one substep, and the one substep in it hold the same statements"),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_rule_has_the_name_that_its_notes_show() {
+    assert_eq!("part text".parse(), Ok(NoteRule::PartText));
+    let error = "part".parse::<NoteRule>().unwrap_err();
+    assert!(error.contains("`part` is no rule") && error.contains("`part text`"), "{error}");
 }
 
 #[test]

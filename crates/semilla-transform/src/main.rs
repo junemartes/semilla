@@ -64,8 +64,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use semilla_transform::{
-    Carrier, Files, Mapping, Measure, RefineRun, Restated, SetCompare, SetList, SetOptions, Similar, Split, Token, TokenFate, TokenOrigin, Verdict,
-    ViewFold, Warnings,
+    Carrier, Files, Mapping, Measure, NoteRule, RefineRun, Restated, SetCompare, SetList, SetOptions, Similar, Split, Token, TokenFate, TokenOrigin,
+    Verdict, ViewFold, Warnings,
 };
 
 /// The command line.
@@ -79,6 +79,8 @@ struct Command {
     /// The output file of the command `refine`.
     out: Option<PathBuf>,
     review: semilla_transform::ReviewOptions,
+    /// The rule whose notes make the command `notes` fail.
+    deny: Option<NoteRule>,
     /// The pairs of the loop file of the command `restate`.
     keys: Option<String>,
     /// The bound in seconds of the trials of the converter in `refine` and `convert`.
@@ -104,7 +106,7 @@ struct Places<'a> {
 impl Command {
     fn parse(args: &[String]) -> Result<Command, String> {
         let usage =
-            "usage: spike-transform check [--deny-warnings] OLD_DIR NEW_DIR FILE | spike-transform check|result|pairs|review|nodes|lines|origins|notes|holes|similar OLD_DIR NEW_DIR FILE | spike-transform review [--flow] [--step N] [--full|--folded] OLD_DIR NEW_DIR FILE | spike-transform refine [--trials N] OLD_DIR NEW_DIR FILE [OUT] | spike-transform convert [--seconds N] OLD_DIR NEW_DIR FILE OUT | spike-transform restate OLD_DIR NEW_DIR FILE OUT [KEYS] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform check-intents LIST|FILE.intent | spike-transform compare BASE NEW [--list-changed]"
+            "usage: spike-transform check [--deny-warnings] OLD_DIR NEW_DIR FILE | spike-transform check|result|pairs|review|nodes|lines|origins|notes|holes|similar OLD_DIR NEW_DIR FILE | spike-transform notes [--deny RULE] OLD_DIR NEW_DIR FILE | spike-transform review [--flow] [--step N] [--full|--folded] OLD_DIR NEW_DIR FILE | spike-transform refine [--trials N] OLD_DIR NEW_DIR FILE [OUT] | spike-transform convert [--seconds N] OLD_DIR NEW_DIR FILE OUT | spike-transform restate OLD_DIR NEW_DIR FILE OUT [KEYS] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform check-intents LIST|FILE.intent | spike-transform compare BASE NEW [--list-changed]"
                 .to_string();
         match args {
             [name, old, new, intent]
@@ -143,6 +145,10 @@ impl Command {
             [name, flag, old, new, intent] if name == "check" && flag == "--deny-warnings" => {
                 Ok(Command::new("check-deny", (old, new), Some(intent)))
             }
+            [name, flag, rule, old, new, intent] if name == "notes" && flag == "--deny" => Ok(Command {
+                deny: Some(rule.parse()?),
+                ..Command::new(name, (old, new), Some(intent))
+            }),
             [name, options @ .., old, new, intent] if name == "review" => {
                 let mut command = Command::new(name, (old, new), Some(intent));
                 command.review_options(options)?;
@@ -207,6 +213,7 @@ impl Command {
             place: None,
             out: None,
             review: semilla_transform::ReviewOptions::default(),
+            deny: None,
             keys: None,
             seconds: semilla_transform::TRIAL_SECONDS,
             trials: semilla_transform::NOTE_TRIALS,
@@ -242,7 +249,7 @@ impl Command {
             "nodes" => Ok(Command::nodes(&mapping.check())),
             "lines" => Ok(Command::lines(&mapping.check())),
             "origins" => Ok(Command::origins(&mapping.check())),
-            "notes" => Ok(Command::notes(&mapping.check())),
+            "notes" => Ok(self.notes(&mapping.check())),
             "holes" => Ok(Command::holes(&mapping.check())),
             "similar" => Ok(Command::similar(&mapping.check())),
             "restate" => self.restate(&mapping.check(), &text),
@@ -312,15 +319,16 @@ impl Command {
         verdict.accepted()
     }
 
-    /// `notes`: the quality notes of an accepted file, one for each line, then their count.
-    fn notes(verdict: &Verdict) -> bool {
+    /// `notes`: the quality notes of an accepted file, one for each line, then their count. True
+    /// when no note has the denied rule.
+    fn notes(&self, verdict: &Verdict) -> bool {
         if !verdict.accepted() {
             print!("{}", verdict.report());
             return false;
         }
         verdict.notes().iter().for_each(|note| println!("{note}"));
         println!("quality notes: {}", verdict.notes().len());
-        true
+        verdict.notes().iter().all(|note| Some(note.rule) != self.deny)
     }
 
     /// `holes`: each hole over a change, then the count of the holes, of their statements, and
