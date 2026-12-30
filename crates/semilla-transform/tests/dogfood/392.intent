@@ -559,6 +559,12 @@ step "The documents give the new rules. The design has one rule each for a list 
     }
 }
 
+step "Register the reviewed intent of pull request 391, which merged as `6d1a2c7f67140712b2dd154db0761fccfd78b55f`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "391\t.\t698b362ac8b40d859dbd8e3f135b880f0e79ae1c\t6d1a2c7f67140712b2dd154db0761fccfd78b55f\t391.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 392 to the pull request." {
     add file "crates/semilla-transform/tests/dogfood/392.intent"
 }
