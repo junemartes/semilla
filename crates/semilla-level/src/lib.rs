@@ -20,6 +20,10 @@ use semilla_repo::git::Repo;
 use semilla_report::{Options, Sides, TargetHidden};
 use semilla_syntax::Workspace;
 
+mod nolevel;
+
+pub use nolevel::NoLevel;
+
 /// The loaded workspaces of a check, by the name of their tree.
 pub type Workspaces = BTreeMap<String, Arc<Workspace>>;
 

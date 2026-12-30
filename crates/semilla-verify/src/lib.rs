@@ -1968,14 +1968,7 @@ pub fn verify_changeset_shared(
 ) -> (Report, Vec<StepOutcome>) {
     let mut report = Report::default();
     let mut outcomes = Vec::new();
-    let mut previous_tree = set.base_tree.clone();
     for step in &set.steps {
-        if step.tree_before != previous_tree {
-            report
-                .organization
-                .push(format!("step {} does not start at the tree where the previous step ends", step.index));
-        }
-        previous_tree.clone_from(&step.tree_after);
         let loaded = load(&step.tree_before).and_then(|before| Ok((before, load(&step.tree_after)?)));
         match loaded {
             Ok((shared_before, shared_after)) => {
@@ -2031,16 +2024,7 @@ pub fn verify_changeset_shared(
             }
         }
     }
-    if !set.steps.is_empty() && previous_tree != set.head_tree && !set.head_tree.is_empty() {
-        // [R146-1] A difference in formatting only is allowed.
-        if options.head_formatting_only {
-            report
-                .warnings
-                .push("the head tree differs from the last step only in formatting".to_string());
-        } else {
-            report.organization.push("the last step does not end at the head tree".to_string());
-        }
-    }
+    organize::chain(set, &mut report, options);
     // [R99.7-1] The organization of a change set is on the time line (design 99).
     let _organize_span = semilla_core::tasks::span("the organization of a change set");
     report.steps = outcomes.iter().map(|outcome| outcome.report.clone()).collect();

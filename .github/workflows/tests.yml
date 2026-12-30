@@ -145,6 +145,13 @@ jobs:
           SEMILLA_LANGUAGE_SERVER_TESTS: required
         run: cargo test --workspace --no-fail-fast --locked -- --skip each_case_gives_its_expected_text_and_keeps_the_properties
 
+      # [R160-9] The program builds with no crate of the compiled level, and its tests of the
+      # other parts pass (design 160).
+      - name: Test the program with no compiled level
+        env:
+          SEMILLA_LANGUAGE_SERVER_TESTS: required
+        run: cargo test --locked -p semilla --no-default-features
+
   # The case set, in four jobs that run at the same time. scripts/case-shard.sh puts each group
   # of the cases in exactly one job.
   cases:
