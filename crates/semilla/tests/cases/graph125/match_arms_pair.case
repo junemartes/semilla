@@ -109,7 +109,7 @@ step 0  "the change"
               − arrow try `write!(f, "reset")?` (src/lib.rs:-11) → return (src/lib.rs:-18) (continue)
               − arrow try `write!(f, "reset")?` (src/lib.rs:-11) → return (src/lib.rs:-18) (exit)
               − arrow branch `(mode, s.is_empty())` (src/lib.rs:-10) → call `core::fmt::Arguments::<'_>::from_str` (src/lib.rs:-11) (depot::Mode::Reset)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
             12 more under [2], [3]
         macro call `write!` at src/lib.rs:11 (removed): expansion removed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:-11 --step 0`
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference

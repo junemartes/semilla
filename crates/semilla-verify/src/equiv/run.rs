@@ -182,33 +182,19 @@ impl<'c> EquivRun<'c> {
     }
 }
 
-/// `status --verbose`: the method, the inlined callees, the time, and the query count of each
-/// answer of a body, once for each configuration and text.
+/// `status --verbose`: the answer of a body, once for each configuration and text.
 fn answer_details(results: &[BodyResult]) -> Vec<String> {
     let mut details = Vec::new();
     let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
     for (config, verdict, answer) in results {
-        let Some(answer) = answer else { continue };
+        if answer.is_none() {
+            continue;
+        }
         let text = format!("{}{}", verdict.word(), verdict.rest(false));
         if !seen.insert((config.clone(), text.clone())) {
             continue;
         }
-        let inlined = if answer.inlined.is_empty() {
-            "no callee inlined".to_string()
-        } else {
-            format!(
-                "inlined: {}",
-                answer.inlined.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
-            )
-        };
-        // The body-local result (design 61.10, defect 1): only here.
-        let local = answer.local.as_ref().map_or_default(|local| format!("; body-local: {local}"));
-        details.push(format!(
-            "equivalence (in {config}): {text}{local}; {inlined}; {} solver quer{}; {} ms",
-            answer.queries,
-            if answer.queries == 1 { "y" } else { "ies" },
-            answer.millis
-        ));
+        details.push(format!("equivalence (in {config}): {text}"));
     }
     details
 }

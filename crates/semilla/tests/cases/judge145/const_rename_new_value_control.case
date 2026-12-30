@@ -78,7 +78,7 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::total` (src/lib.rs:3): same structure: 1 changed check; MIR changes
               ~ check `overflow: x + LIMIT` → `overflow: x + MAX` (src/lib.rs:-4, src/lib.rs:4)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         public API: `shop::LIMIT` changes, and a different crate can use it (old src/lib.rs:1)
         public API: `shop::MAX` changes, and a different crate can use it (src/lib.rs:1)
     [2] no body: no pair of the statement is in a body or holds one

@@ -1,7 +1,6 @@
 # Semilla dev tasks. Run `just` to list recipes.
 #
-# The workspace builds with the pinned nightly in rust-toolchain.toml. The SMT
-# tests need Z3: `just z3` installs the pinned release.
+# The workspace builds with the pinned nightly in rust-toolchain.toml.
 
 _default:
     @just --list
@@ -27,6 +26,3 @@ fmt:
 test:
     cargo test --workspace --locked
 
-# Install the pinned Z3 release in .semilla/tools/ (x86_64 Linux).
-z3:
-    scripts/fetch-z3.sh

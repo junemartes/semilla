@@ -91,7 +91,7 @@ step 0  "the change"
               − arrow entry (src/lib.rs:-12) → call `depot::read` (src/lib.rs:-13)
               − arrow call `depot::read` (src/lib.rs:-13) → call `depot::write` (src/lib.rs:-14) (return)
               − arrow call `depot::write` (src/lib.rs:-14) → return (src/lib.rs:-16) (return)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
             2 outside the changed lines:
               ~ moved call `depot::read` (src/lib.rs:-13, src/lib.rs:14)
               + arrow call `depot::read` (src/lib.rs:14) → return (src/lib.rs:16) (return)

@@ -90,7 +90,7 @@ step 0  "the change"
               + call `depot::cost_of` (src/lib.rs:10)
               + arrow call `depot::cost_of` (src/lib.rs:10) → return (src/lib.rs:13) (return)
               + arrow branch `s` (src/lib.rs:8) → call `depot::cost_of` (src/lib.rs:10) (depot::Shape::Line)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
             2 outside the changed lines:
               + arrow branch `s` (src/lib.rs:8) → call `depot::cost_of` (src/lib.rs:11) (depot::Shape::Box)
               − arrow branch `s` (src/lib.rs:-8) → call `depot::cost_of` (src/lib.rs:-10) (otherwise)

@@ -95,7 +95,7 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::ops::<impl depot::Tool>::b` (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         public API: `depot::Tool::b` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::b`)
         public API: `depot::ops::<impl depot::Tool>::b` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::b`)
         public API: `depot::Tool` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::b`)

@@ -112,7 +112,7 @@ step 0  "the change"
         differs: `shop::price` (shop/src/lib.rs:5): same structure: 1 changed call target, 1 changed check; MIR changes
               ~ call `<(u8, u8) as depot::Size>::size` → `<(u8, u8, u8) as depot::Size>::size` (shop/src/lib.rs:-5, shop/src/lib.rs:5)
               ~ check `overflow: <(u8, u8)>::size() * 2` → `overflow: <(u8, u8, u8)>::size() * 2` (shop/src/lib.rs:-5, shop/src/lib.rs:5)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         macro call `twice!` at shop/src/lib.rs:5: expansion changed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand shop/src/lib.rs:5 --step 0`
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

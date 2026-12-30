@@ -70,7 +70,7 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, +2 arrows, −5 arrows; moved out to `depot::total::{closure#0}`: 2 checks, 2 panics; MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
             12 more under [2]
         differs: `depot::total::{closure#0}` (src/lib.rs:2): added: no old body is its partner
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference

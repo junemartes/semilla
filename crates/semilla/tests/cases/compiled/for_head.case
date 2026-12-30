@@ -75,7 +75,7 @@ step 0  "the change"
               ~ for `v.iter()` → `v.iter().rev()` (src/lib.rs:-3, src/lib.rs:3); callees −`<core::slice::iter::Iter<'_, u32> as core::iter::traits::collect::IntoIterator>::into_iter` −`<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::next` +`<core::iter::adapters::rev::Rev<core::slice::iter::Iter<'_, u32>> as core::iter::traits::collect::IntoIterator>::into_iter` +`<core::iter::adapters::rev::Rev<core::slice::iter::Iter<'_, u32>> as core::iter::traits::iterator::Iterator>::next`
               + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:3) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::rev (trait default)` (src/lib.rs:3) (return)
               − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-3) → for `v.iter()` (src/lib.rs:-3) (return)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

@@ -122,7 +122,7 @@ step 0  "the change"
               ~ panic `assert_eq!(first(&[]), Err(OldError::Empty), "an empty list")` → `assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")` (src/lib.rs:-16, src/lib.rs:16) (with [2], [3])
               + arrow entry (src/lib.rs:15) → call `core::array::<impl core::ops::index::Index<core::ops::range::RangeTo<usize>> for [u32; 1]>::index` (src/lib.rs:16) (with [2], [3])
               − arrow entry (src/lib.rs:-15) → call `probe::first` (src/lib.rs:-16) (with [2], [3])
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         public API: `probe::NewError` changes, and a different crate can use it (in `<probe::NewError as core::cmp::PartialEq>::eq`, `<probe::NewError as core::fmt::Debug>::fmt`)
         public API: `probe::OldError` changes, and a different crate can use it (in `<probe::NewError as core::cmp::PartialEq>::eq`, `<probe::NewError as core::fmt::Debug>::fmt`)
         public API: `probe::first` changes, and a different crate can use it (in `probe::first`)

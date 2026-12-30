@@ -80,7 +80,7 @@ step 0  "the change"
               − arrow branch `w > 10` (src/lib.rs:-2) → check `overflow: base + 1` (src/lib.rs:-3) (true)
               + arrow entry (src/lib.rs:5) → call `depot::ship` (src/lib.rs:6)
               − arrow entry (src/lib.rs:-1) → branch `w > 10` (src/lib.rs:-2)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         differs: `depot::ship` (src/lib.rs:1): graph added: 3 points, 3 arrows
               + entry (src/lib.rs:1)
               + arrow entry (src/lib.rs:1) → branch `w > 10` (src/lib.rs:2)

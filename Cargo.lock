@@ -1022,7 +1022,6 @@ dependencies = [
  "semilla-core",
  "semilla-graph",
  "semilla-normal",
- "semilla-smt",
  "semilla-syntax",
  "semilla-tools",
  "semilla-transform",
@@ -1093,15 +1092,6 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
-]
-
-[[package]]
-name = "semilla-smt"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "semilla-core",
- "serde",
 ]
 
 [[package]]

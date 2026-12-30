@@ -78,7 +78,7 @@ step 0  "the change"
     [1] 2 bodies: 1 with equal compiled code, 1 with a compiled difference
         equal: `depot::b::scale::{closure#0}` (src/lib.rs:5): equal MIR text at n0
         differs: `depot::b::scale` (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         public API: `depot::a::scale` changes, and a different crate can use it (in `depot::b::scale`)
         public API: `depot::b::scale` changes, and a different crate can use it (in `depot::b::scale`)
         public API: `depot::a::scale` changes, and a different crate can use it (in `depot::b::scale`, `depot::b::scale::{closure#0}`)

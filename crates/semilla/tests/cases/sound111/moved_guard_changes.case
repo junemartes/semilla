@@ -77,7 +77,7 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::push_both` (src/lib.rs:1): same structure: 1 changed condition; MIR changes
               ~ branch `a > 0` → `a > 1` (src/lib.rs:-2, src/lib.rs:2)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::push_both` (src/lib.rs:1): same structure: 1 changed condition; MIR changes
             1 more under [1]

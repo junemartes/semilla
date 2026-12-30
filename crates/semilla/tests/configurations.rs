@@ -60,10 +60,6 @@ fn command(repo: &Path) -> Command {
         .env("SEMILLA_CACHE_DIR", repo.parent().unwrap().join("cache"))
         .env("SEMILLA_NO_WORKER", "1");
     command.env_remove("SEMILLA_COMPILED").env_remove("SEMILLA_NO_CHECK");
-    let z3 = root.join(".semilla/tools/z3");
-    if z3.exists() {
-        command.env("SEMILLA_Z3", z3);
-    }
     command
 }
 

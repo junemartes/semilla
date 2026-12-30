@@ -98,7 +98,7 @@ step 0  "the change"
               + panic `overflow` (src/rules.rs:4)
               + arrow entry (src/rules.rs:4) → check `overflow: x + 1` (src/rules.rs:4)
               − arrow entry (src/rules.rs:-4) → return (src/rules.rs:-4)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

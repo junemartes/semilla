@@ -2473,13 +2473,7 @@ fn equal_mir(
     } else {
         Verdict::MirChanges(String::new())
     };
-    Some(Answer {
-        verdict,
-        inlined: Vec::new(),
-        queries: 0,
-        millis: 0,
-        local: None,
-    })
+    Some(Answer { verdict })
 }
 
 impl BodyOracle for NormalOracle {
@@ -2588,15 +2582,7 @@ impl BodyOracle for NormalOracle {
         let renames: Vec<(String, String)> = renames.iter().map(|(old, new)| (old.clone(), new.clone())).collect();
         let started = std::time::Instant::now();
         let safety = started + SAFETY_STEP;
-        let answer = |verdict: Verdict| {
-            Some(Answer {
-                verdict,
-                inlined: Vec::new(),
-                queries: 0,
-                millis: 0,
-                local: None,
-            })
-        };
+        let answer = |verdict: Verdict| Some(Answer { verdict });
         let mut answers: Vec<Option<Answer>> = vec![None; queries.len()];
         // The bodies of the step: one set of sides and one closure (R84.1-2) for each
         // configuration.
@@ -2640,7 +2626,7 @@ impl BodyOracle for NormalOracle {
             }
             if std::time::Instant::now() >= safety {
                 for index in jobs {
-                    answers[index] = answer(Verdict::NotChecked(semilla_smt::budget::SAFETY_CAUSE.into()));
+                    answers[index] = answer(Verdict::NotChecked(semilla_verify::equiv::SAFETY_CAUSE.into()));
                 }
                 continue;
             }
@@ -3167,13 +3153,6 @@ impl NormalOracle {
             })
             .collect())
     }
-}
-
-/// [R84.7-1] The path of the solver for a check of `repo`, with no run of it (design 84): only a
-/// claim of an intent file starts the solver. The search never takes a solver from the
-/// repository folder (I5): see [`semilla_smt::Solver::find_for`].
-pub(crate) fn solver_path(repo: &Repo) -> Option<std::path::PathBuf> {
-    semilla_smt::Solver::locate_for(&crate::store::tool_dirs(&repo.root), Some(&repo.root))
 }
 
 /// [R97.2-1] The element table of a body pair in the form of the verifier (design 97).

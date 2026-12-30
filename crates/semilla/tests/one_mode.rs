@@ -42,7 +42,6 @@ fn repository(folder: &Path, old: &str, new: &str, intent: &str) -> PathBuf {
 /// Runs semilla with the driver `driver` and more variables. Gives the exit code, stdout, and
 /// stderr.
 fn semilla(repo: &Path, driver: &Path, args: &[&str], env: &[(&str, &str)]) -> (Option<i32>, String, String) {
-    let root = workspace_root();
     let mut command = Command::new(env!("CARGO_BIN_EXE_semilla"));
     command.current_dir(repo).args(args);
     command
@@ -53,10 +52,6 @@ fn semilla(repo: &Path, driver: &Path, args: &[&str], env: &[(&str, &str)]) -> (
         .env_remove("SEMILLA_NO_CHECK")
         .env_remove("SEMILLA_TEST_RULE_OFF");
     command.envs(env.iter().copied());
-    let z3 = root.join(".semilla/tools/z3");
-    if z3.exists() {
-        command.env("SEMILLA_Z3", z3);
-    }
     let output = command.output().unwrap();
     (
         output.status.code(),

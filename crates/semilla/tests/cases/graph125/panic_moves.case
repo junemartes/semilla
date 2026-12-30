@@ -111,7 +111,7 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::tests::first` (src/lib.rs:8): same structure: 2 changed conditions, 1 changed panic call; MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
             3 more under [2], [3]
         macro call `#[test]` at src/lib.rs:7: expansion changed, after [1] the input of the call changes; [2] the input of the call changes; [3] the input of the call changes; makes 2 item(s); texts: `semilla expand src/lib.rs:7 --step 0`
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference

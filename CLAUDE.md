@@ -13,7 +13,7 @@ there are the review bar for this repository.
 Before you open a pull request, or push a branch that a pull request will use:
 
 1. Run `just style` (or `scripts/style-check.sh`). Every mechanical check must pass.
-2. Run `just test`. The SMT tests need Z3: run `just z3` once.
+2. Run `just test`.
 3. Read the diff against the judgment rules in `docs/STYLE.md`: self-contained comments,
    no mutex where a channel or ownership works, no `dyn`, no defensive checks, methods
    instead of standalone functions, no nested loops, no duplicated shape.

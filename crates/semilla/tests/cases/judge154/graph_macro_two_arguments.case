@@ -90,7 +90,7 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `k::tests::adds` (src/lib.rs:8): same structure: 1 changed condition; MIR changes
               ~ branch `assert_eq!(super::add(1, 22), 23)` → `assert_eq!(super::add(1, 25), 7)` (src/lib.rs:-9, src/lib.rs:9) (with [2])
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         macro call `#[test]` at src/lib.rs:7: expansion changed, after [1] the input of the call changes; [2] the input of the call changes; makes 2 item(s); texts: `semilla expand src/lib.rs:7 --step 0`
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `k::tests::adds` (src/lib.rs:8): same structure: 1 changed condition; MIR changes

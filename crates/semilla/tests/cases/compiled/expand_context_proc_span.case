@@ -107,7 +107,7 @@ step 0  "the change"
     [1] no code: no pair of the statement is in Rust code
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::two` (shop/src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         macro call `depot::here!` at shop/src/lib.rs:8 (old: shop/src/lib.rs:6): expansion changed, after [2] the input of the call changes; makes 0 item(s); texts: `semilla expand shop/src/lib.rs:8 --step 0`
   map check: 2 compiled difference(s): 1 in a statement, 0 indirect, 1 with no cause in the source; 0 mismatch(es)
     no cause in the source: `shop::one` (shop/src/lib.rs:3): only the position changes: each changed element comes from a macro call that moves, and the compiler makes the place of the call in its code (R128-16)

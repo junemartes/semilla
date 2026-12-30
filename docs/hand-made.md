@@ -15,6 +15,9 @@ for the callers, and the later sections of [the design](design.md) for subsequen
 and compiler-backed rules. Current steps require a tree intent file; a “default mode” or
 “claims only” row does not describe an optional CLI mode.
 
+The crate `semilla-smt` is removed (design 159). The row T6 and each place in `semilla-smt` of
+a different row describe code that is gone.
+
 ## How to read a row
 
 - **Id**: the class letter and a number. The id stays when the row changes.

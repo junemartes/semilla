@@ -248,28 +248,28 @@ step 0  "the change"
               ~ call `shop::View::<'_>::push_item` → `shop::Core::push_item` (src/lib.rs:-17, src/lib.rs:8)
               + arrow entry (src/lib.rs:7) → call `shop::Core::push_item` (src/lib.rs:8)
               − arrow entry (src/lib.rs:-16) → call `shop::Core::view` (src/lib.rs:-17)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         differs: `shop::Core::again` (src/lib.rs:19): graph changes: −1 call, 1 changed call target, +1 arrow, −2 arrows; MIR changes
               − call `shop::Core::view` (src/lib.rs:-29)
               − arrow call `shop::Core::view` (src/lib.rs:-29) → call `shop::View::<'_>::clear_and_push` (src/lib.rs:-29) (return)
               ~ call `shop::View::<'_>::clear_and_push` → `shop::Core::clear_and_push` (src/lib.rs:-29, src/lib.rs:20)
               + arrow entry (src/lib.rs:19) → call `shop::Core::clear_and_push` (src/lib.rs:20)
               − arrow entry (src/lib.rs:-28) → call `shop::Core::view` (src/lib.rs:-29)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         differs: `shop::Core::reset` (src/lib.rs:11): graph changes: −1 call, 1 changed call target, +1 arrow, −2 arrows; MIR changes
               − call `shop::Core::view` (src/lib.rs:-21)
               − arrow call `shop::Core::view` (src/lib.rs:-21) → call `shop::View::<'_>::clear_all` (src/lib.rs:-21) (return)
               ~ call `shop::View::<'_>::clear_all` → `shop::Core::clear_all` (src/lib.rs:-21, src/lib.rs:12)
               + arrow entry (src/lib.rs:11) → call `shop::Core::clear_all` (src/lib.rs:12)
               − arrow entry (src/lib.rs:-20) → call `shop::Core::view` (src/lib.rs:-21)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         differs: `shop::Core::total` (src/lib.rs:15): graph changes: −1 call, 1 changed call target, +1 arrow, −2 arrows; MIR changes
               − call `shop::Core::view` (src/lib.rs:-25)
               − arrow call `shop::Core::view` (src/lib.rs:-25) → call `shop::View::<'_>::sum_items` (src/lib.rs:-25) (return)
               ~ call `shop::View::<'_>::sum_items` → `shop::Core::sum_items` (src/lib.rs:-25, src/lib.rs:16)
               + arrow entry (src/lib.rs:15) → call `shop::Core::sum_items` (src/lib.rs:16)
               − arrow entry (src/lib.rs:-24) → call `shop::Core::view` (src/lib.rs:-25)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
     [4] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::Core::push_item` (src/lib.rs:23): − instance View::<'_>::push_item
     [5] 1 body: 0 with equal compiled code, 1 with a compiled difference

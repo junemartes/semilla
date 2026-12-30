@@ -70,7 +70,7 @@ step 0  "the change"
               − arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::both::{closure#1}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-2) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:-3) (return)
               − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-3) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::both::{closure#0}> (trait default)` (src/lib.rs:-3) (return)
               − arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::both::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-3) → return (src/lib.rs:-5) (return)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
             3 outside the changed lines:
               + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:3) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::both::{closure#1}> (trait default)` (src/lib.rs:3) (return)
               + arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::both::{closure#1}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:3) → return (src/lib.rs:5) (return)

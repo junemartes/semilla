@@ -96,7 +96,7 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::list::larger` (src/list/mod.rs:11): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
               − arrow call `core::cmp::max::<u32>` (src/list.rs:-12) → return (src/list.rs:-14) (return)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
             5 more under [2]
         public API: `depot::list::first` changes, and a different crate can use it (in `depot::list::first`)
         public API: `depot::list::larger` changes, and a different crate can use it (in `depot::list::larger`)

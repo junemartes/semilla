@@ -959,8 +959,7 @@ impl App {
         };
         let driver = semilla_normal::cargo::find_driver().ok();
         let settings = semilla_normal::cargo::settings_key(&self.repo.build_base(), driver.as_deref());
-        let solver = crate::oracle::solver_path(&self.repo);
-        let text = format!("{}|{}|{}|{settings}", file(std::env::current_exe().ok()), file(driver), file(solver));
+        let text = format!("{}|{}|{settings}", file(std::env::current_exe().ok()), file(driver));
         format!("{:016x}", crate::store::stable_hash(text.as_bytes()))
     }
 
@@ -978,7 +977,6 @@ impl App {
                     semilla_normal::cargo::find_driver().ok()
                 },
             ),
-            ("the solver", crate::oracle::solver_path(&self.repo)),
         ];
         tools
             .into_iter()

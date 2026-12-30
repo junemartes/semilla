@@ -98,11 +98,11 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 3 bodies: 0 with equal compiled code, 3 with a compiled difference
         differs: `shop::depth` (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         differs: `shop::size` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         differs: `shop::width` (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         public API: `shop::size` changes, and a different crate can use it (in `shop::size`)
         public API: `shop::width` changes, and a different crate can use it (in `shop::width`)
   map check: 4 compiled difference(s): 3 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)

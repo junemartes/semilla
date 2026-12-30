@@ -17,7 +17,6 @@ libmdbx = { version = "=0.9.0", default-features = false }
 semilla-core = { path = "../semilla-core" }
 semilla-graph = { path = "../semilla-graph" }
 semilla-normal = { path = "../semilla-normal" }
-semilla-smt = { path = "../semilla-smt" }
 semilla-syntax = { path = "../semilla-syntax" }
 semilla-tools = { path = "../semilla-tools" }
 semilla-transform = { path = "../semilla-transform" }

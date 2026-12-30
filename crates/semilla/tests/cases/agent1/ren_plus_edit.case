@@ -117,10 +117,10 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `depot::cap` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         differs: `depot::tests::t_limit` (src/lib.rs:19): same structure: 1 changed condition; MIR changes
               ~ branch `assert_eq!(limit(), 10)` → `assert_eq!(cap(), 20)` (src/lib.rs:-19, src/lib.rs:19) (with [3])
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in dev): MIR changes
         public API: `depot::cap` changes, and a different crate can use it (in `depot::cap`)
         public API: `depot::limit` changes, and a different crate can use it (in `depot::cap`)
         macro call `#[test]` at src/lib.rs:19: expansion changed, after [1] the input of the call changes; [3] the input of the call changes; makes 2 item(s); texts: `semilla expand src/lib.rs:19 --step 0`

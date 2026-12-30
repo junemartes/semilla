@@ -181,26 +181,6 @@ impl Drop for Store {
     }
 }
 
-/// The folders where Semilla looks for a tool (the solver), in order, after the environment
-/// variable of the tool: next to the Semilla binary, then the cache folder of the user. A folder
-/// in the checked repository is never in the list (I5).
-pub(crate) fn tool_dirs(repo_root: &Path) -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    if let Some(dir) = std::env::current_exe()
-        .ok()
-        .and_then(|exe| std::fs::canonicalize(exe).ok())
-        .and_then(|exe| exe.parent().map(Path::to_path_buf))
-    {
-        dirs.push(dir.join("tools"));
-        dirs.push(dir);
-    }
-    if let Some(base) = user_cache() {
-        dirs.push(base.join("tools"));
-    }
-    dirs.retain(|dir| !is_inside(dir, repo_root));
-    dirs
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,7 +190,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let repo = dir.path().join("repo");
         std::fs::create_dir_all(&repo).unwrap();
-        assert!(is_inside(&repo.join(".semilla/tools/z3"), &repo));
+        assert!(is_inside(&repo.join(".semilla/tools/driver"), &repo));
         assert!(is_inside(&repo, &repo));
         assert!(!is_inside(&dir.path().join("cache"), &repo));
         // A link out of the repository is not inside. A link into the repository is inside.
