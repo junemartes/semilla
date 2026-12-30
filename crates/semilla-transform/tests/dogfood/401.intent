@@ -335,6 +335,12 @@ step "The documents follow: the table of crates in the README gets a row for `se
     }
 }
 
+step "Register the reviewed intent of pull request 400, which merged as `0418c355b5affd7d28222debb67b88dd624288b8`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "400\t.\t56f625fd8bd9aab9c79c4341a3c307aee81a97c6\t0418c355b5affd7d28222debb67b88dd624288b8\t400.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 401 to the pull request." {
     add file "crates/semilla-transform/tests/dogfood/401.intent"
 }
