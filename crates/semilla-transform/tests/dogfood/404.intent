@@ -277,6 +277,12 @@ step "The documents follow the move. They name the new crate, and they give the 
     }
 }
 
+step "Register the reviewed intent of pull request 403, which merged as `d677c4a1cb7c86a938d59f7531616723c307709c`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "403\t.\tde8a29e9af0cdbca7ec67628b4fef576a860b839\td677c4a1cb7c86a938d59f7531616723c307709c\t403.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 404 to the pull request." {
     add file "crates/semilla-transform/tests/dogfood/404.intent"
 }
