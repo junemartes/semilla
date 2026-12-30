@@ -20,7 +20,6 @@ mod buildcheck;
 mod buildcode;
 mod commands;
 mod configs;
-mod git;
 mod graph_page;
 mod intent_review;
 mod live;
@@ -31,7 +30,6 @@ mod oracle;
 mod place;
 mod recstore;
 mod relocate;
-mod store;
 mod typecheck;
 
 use std::path::PathBuf;
@@ -442,7 +440,7 @@ fn safe_path(dir: &std::path::Path) {
         .find(|folder| folder.join(".git").exists())
         .map(std::path::Path::to_path_buf);
     let kept: Vec<PathBuf> = std::env::split_paths(&path)
-        .filter(|entry| entry.is_absolute() && root.as_ref().is_none_or(|root| !store::is_inside(entry, root)))
+        .filter(|entry| entry.is_absolute() && root.as_ref().is_none_or(|root| !semilla_repo::store::is_inside(entry, root)))
         .collect();
     if let Ok(joined) = std::env::join_paths(kept) {
         // No other thread runs yet: this is the start of `main`.
@@ -452,7 +450,7 @@ fn safe_path(dir: &std::path::Path) {
 
 fn run(cli: Cli) -> Result<ExitCode> {
     let dir = cli.repo.clone().unwrap_or(std::env::current_dir()?);
-    store::set_fresh(cli.fresh);
+    semilla_repo::store::set_fresh(cli.fresh);
     safe_path(&dir);
     // [R83.1-1] A removed option of the mode is one error line, before each other work.
     if let Some(line) = removed_option(&cli.command) {

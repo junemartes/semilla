@@ -81,7 +81,7 @@ impl Place {
     }
 
     /// The folders at the place: the build folder, its file record (the name of
-    /// [`crate::git::Repo::checkout_build`]), and the target folder.
+    /// [`semilla_repo::git::Repo::checkout_build`]), and the target folder.
     fn folders(&self) -> [PathBuf; 3] {
         [self.build(), self.build().with_extension("files"), self.target()]
     }

@@ -13,31 +13,13 @@
 
 use std::sync::{Arc, OnceLock};
 
-use sha2::{Digest as _, Sha256};
+use semilla_host::digest::{Digest, digest};
 
 use crate::BodyRecord;
 
 /// The format key of an index (R88.4-1). A change of the content or of the encoding of an
 /// index needs a new key: an entry with another key is built again.
 pub const FORMAT: &str = "semilla-index-1";
-
-/// A digest of a text: the first 16 bytes of its SHA-256 digest.
-pub type Digest = [u8; 16];
-
-/// The digest of a text.
-#[must_use]
-pub fn digest(text: &str) -> Digest {
-    digest_bytes(text.as_bytes())
-}
-
-/// The digest of bytes.
-#[must_use]
-pub fn digest_bytes(bytes: &[u8]) -> Digest {
-    let full = Sha256::digest(bytes);
-    let mut out = [0u8; 16];
-    out.copy_from_slice(&full[..16]);
-    out
-}
 
 /// The facts of the text of a record that a compare reads before the text (R88.3-1).
 #[derive(Clone, Debug, PartialEq, Eq)]

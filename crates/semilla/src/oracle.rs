@@ -8,7 +8,7 @@ use semilla_core::Step;
 use semilla_host::cargo::{Configuration, Features};
 use semilla_verify::{BodyComparison, BodyOracle, BodyStatus};
 
-use crate::git::Repo;
+use semilla_repo::git::Repo;
 
 #[path = "reach.rs"]
 pub(crate) mod reach;
@@ -601,7 +601,7 @@ impl NormalOracle {
     fn list_setting(&self, trees: &[&str]) -> Result<Option<Vec<String>>> {
         let mut found: Option<Vec<String>> = None;
         for tree in trees {
-            if crate::git::is_empty_tree(tree) {
+            if semilla_repo::git::is_empty_tree(tree) {
                 continue;
             }
             let dir = self.repo.materialize(tree)?;
@@ -971,7 +971,7 @@ impl NormalOracle {
     pub(crate) fn records_or_build(&self, tree: &str, level: &str, config: &Configuration, read: bool) -> Result<semilla_normal::Records> {
         // Design 62: the tree before a root commit is the empty tree. It has no body, so it has
         // no record, and no build runs.
-        if crate::git::is_empty_tree(tree) {
+        if semilla_repo::git::is_empty_tree(tree) {
             return Ok(semilla_normal::Records::default());
         }
         let read_cached = |cache: &std::path::Path| {
@@ -1108,7 +1108,7 @@ impl NormalOracle {
         let mut keys = records.as_os_str().to_owned();
         keys.push(".bodies");
         let keys = std::path::Path::new(&keys);
-        let db = crate::recstore::database_for(&self.repo.cache_dir()).filter(|_| level == "n0" && std::env::var_os(FULL_DRIVER).is_none());
+        let db = semilla_repo::db::database_for(&self.repo.cache_dir()).filter(|_| level == "n0" && std::env::var_os(FULL_DRIVER).is_none());
         let Some(db) = db else {
             return semilla_normal::run_cargo_check_delta_config(build_dir, level, records, target, config);
         };
@@ -1173,7 +1173,7 @@ impl NormalOracle {
                         // a build of the tree after the step runs only after the tree before it
                         // builds, as before.
                         let complete = |tree: &str| {
-                            crate::git::is_empty_tree(tree)
+                            semilla_repo::git::is_empty_tree(tree)
                                 || self
                                     .cache_folder(tree, level, features)
                                     .is_ok_and(|(_, cache, _, _)| crate::recstore::store().is_complete(&cache))
@@ -1367,7 +1367,7 @@ impl NormalOracle {
             let ready = self.cache_folder(&step.tree_before, "n0", &config).is_ok_and(|(_, cache, marked, _)| {
                 store.is_complete(&cache) && (marked || store.mark(&cache, BUILD_CODE_FILE).is_none()) && store.mark(&cache, FAILED_FILE).is_none()
             });
-            if !ready || crate::git::is_empty_tree(&step.tree_before) {
+            if !ready || semilla_repo::git::is_empty_tree(&step.tree_before) {
                 continue;
             }
             semilla_core::tasks::delay("the read of the records before the step");
@@ -1540,7 +1540,7 @@ impl NormalOracle {
 /// and makes its index. `finish` waits for each given file, so no task writes in the records
 /// folder when cargo ends.
 pub(crate) struct UnitWork {
-    db: std::sync::Arc<crate::recstore::Db>,
+    db: std::sync::Arc<semilla_repo::db::Db>,
     records: std::path::PathBuf,
     keys: std::path::PathBuf,
     /// True while the build runs: a message after the end gives no job.
@@ -1579,7 +1579,7 @@ impl UnitWork {
     /// Runs `build` with the unit tasks. The result is the result of `build` and the first
     /// missing pointer of a task. Each given file ends before the return.
     pub(crate) fn run<T>(
-        db: &std::sync::Arc<crate::recstore::Db>,
+        db: &std::sync::Arc<semilla_repo::db::Db>,
         records: &std::path::Path,
         keys: &std::path::Path,
         run_build: impl FnOnce(&UnitWork) -> T,
@@ -1600,7 +1600,7 @@ impl UnitWork {
     }
 
     /// The job of one record file, on the pool of the tasks.
-    fn one(db: &std::sync::Arc<crate::recstore::Db>, file: &std::path::Path, keys: &std::path::Path, jobs: &UnitJobs) {
+    fn one(db: &std::sync::Arc<semilla_repo::db::Db>, file: &std::path::Path, keys: &std::path::Path, jobs: &UnitJobs) {
         semilla_core::tasks::delay("a unit task");
         let span = semilla_core::tasks::span("a unit task");
         let done = crate::recstore::unit_task(db, file, keys);
@@ -2419,7 +2419,7 @@ pub(crate) fn changed_names(old: &EquivSide, new: &EquivSide, renames: &[(String
         let renamed_name = rename_text(name);
         seen.insert(renamed_name.clone());
         // [R88.3-2] The texts by their digests: a digest names one text.
-        let texts: std::collections::BTreeSet<semilla_normal::index::Digest> =
+        let texts: std::collections::BTreeSet<semilla_host::digest::Digest> =
             list.iter().map(|record| semilla_normal::renamed_digest(record, renames)).collect();
         let other = new.records.get(renamed_name.as_str());
         if other.is_none_or(|other| {
@@ -2829,7 +2829,7 @@ impl BodyOracle for NormalOracle {
         .map(|(config, _)| config)
         .collect();
         let complete = |tree: &str, config: &Configuration| {
-            crate::git::is_empty_tree(tree)
+            semilla_repo::git::is_empty_tree(tree)
                 || self
                     .cache_folder(tree, "n0", config)
                     .is_ok_and(|(_, cache, _, _)| crate::recstore::store().is_complete(&cache))
@@ -3186,7 +3186,7 @@ mod tests {
     #[test]
     fn a_unit_task_starts_only_for_the_files_of_a_message() {
         let dir = tempfile::tempdir().unwrap();
-        let db = crate::recstore::open_database(dir.path()).unwrap();
+        let db = semilla_repo::db::open_database(dir.path()).unwrap();
         let records = dir.path().join("n0-records");
         let keys = dir.path().join("n0-records.bodies");
         std::fs::create_dir_all(&records).unwrap();

@@ -5,8 +5,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Result;
+use semilla_repo::db::{Db, Kind};
 
-use super::{BODY_FORMAT, BODY_PHASE, Db, Kind, MissingBody, POINTER_MEMBER};
+use super::{BODY_FORMAT, BODY_PHASE, MissingBody, POINTER_MEMBER};
 
 /// The start of the last line of a file and the count of its lines.
 pub(super) fn last_line_start(file: &Path) -> Result<(u64, usize)> {

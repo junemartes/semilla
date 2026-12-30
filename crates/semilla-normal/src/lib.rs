@@ -290,10 +290,10 @@ pub fn same_after_renames(old: &BodyRecord, new: &BodyRecord, renames: &[(String
 
 /// [R88.3-2] The digest of the text of a record after a rename map: the digest of the index if no
 /// key of the map can match a path of the text, else the digest of the renamed text.
-pub fn renamed_digest(record: &BodyRecord, renames: &[(String, String)]) -> index::Digest {
+pub fn renamed_digest(record: &BodyRecord, renames: &[(String, String)]) -> semilla_host::digest::Digest {
     match record.known.from_index() {
         Some(facts) if renames.is_empty() || !index::may_rename(&facts.paths, renames) => facts.text,
-        _ => index::digest(&paths::rename_cow(&record.text, renames)),
+        _ => semilla_host::digest::digest(&paths::rename_cow(&record.text, renames)),
     }
 }
 
@@ -1310,7 +1310,7 @@ struct Group {
     /// [R88.3-1] The digests of the raw texts of each target, from the index of the records.
     /// `None` if a record of the group has no digest from the index, or a text that the
     /// normal form of the test positions changes: then the compare reads the texts.
-    digests: Option<BTreeMap<String, BTreeSet<index::Digest>>>,
+    digests: Option<BTreeMap<String, BTreeSet<semilla_host::digest::Digest>>>,
     /// True if a record of the group has no digest of its raw text.
     no_digest: bool,
     /// [R151-2] The position digests of the N0 records of each target (`None` for a record

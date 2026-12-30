@@ -65,7 +65,7 @@ impl GraphPage {
         let title = intent.file_stem().unwrap_or(intent.as_os_str()).to_string_lossy().into_owned();
         Ok(Self {
             title: title.clone(),
-            key: format!("{:016x}", crate::store::stable_hash(&text)),
+            key: format!("{:016x}", semilla_repo::store::stable_hash(&text)),
             links: Vec::new(),
             steps: vec![GraphStep {
                 step: semilla_view::OFFLINE_STEP,

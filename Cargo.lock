@@ -1018,11 +1018,11 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
- "libmdbx",
  "semilla-core",
  "semilla-graph",
  "semilla-host",
  "semilla-normal",
+ "semilla-repo",
  "semilla-syntax",
  "semilla-tools",
  "semilla-transform",
@@ -1071,6 +1071,7 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
 ]
 
@@ -1092,7 +1093,18 @@ dependencies = [
  "semilla-host",
  "serde",
  "serde_json",
- "sha2",
+ "tempfile",
+]
+
+[[package]]
+name = "semilla-repo"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "libmdbx",
+ "semilla-core",
+ "semilla-host",
+ "semilla-syntax",
  "tempfile",
 ]
 
