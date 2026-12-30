@@ -17,6 +17,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use semilla_core::Step;
+use semilla_report::Sides;
 use semilla_syntax::Workspace;
 
 use crate::inputs::{self};
@@ -614,14 +615,6 @@ pub fn links(step: &Step, trees: [&Workspace; 2], bodies: &(impl crate::BodyOrac
         out.push(link);
     }
     out
-}
-
-/// The sides that `semilla expand` prints (R63.5-1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Sides {
-    Both,
-    Before,
-    After,
 }
 
 /// The most lines of the text of one call in `semilla expand` with no `--full`.

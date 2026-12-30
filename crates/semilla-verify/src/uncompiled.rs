@@ -23,6 +23,7 @@
 
 use std::collections::BTreeSet;
 
+use semilla_report::TargetHidden;
 use semilla_syntax::Workspace;
 use semilla_syntax::tt::{Delimiter, LineColumn, Spacing, TokenStream, TokenTree};
 
@@ -905,34 +906,6 @@ fn target_value(pred: &Pred, host: &BTreeSet<String>) -> Option<bool> {
                 None
             }
         }
-    }
-}
-
-/// R68.12-1: one `cfg` attribute of the new tree whose condition the target of the build check
-/// makes false, around changed code: the check did not build that code.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct TargetHidden {
-    pub file: String,
-    /// The line of the attribute.
-    pub line: usize,
-    /// The text of the attribute: `#[cfg(not(target_feature = "sse2"))]`.
-    pub attr: String,
-    /// The changed lines of the new tree in the range of the attribute.
-    pub changed: Vec<usize>,
-}
-
-impl TargetHidden {
-    /// The line of the step output.
-    #[must_use]
-    pub fn text(&self, target: &str) -> String {
-        let lines: Vec<String> = self.changed.iter().map(|line| format!("{}:{line}", self.file)).collect();
-        format!(
-            "! build check: not built: the check did not build the changed code under `{}` at {}:{} (changed lines: {}): the target of the check ({target}) makes the condition false",
-            self.attr,
-            self.file,
-            self.line,
-            lines.join(", ")
-        )
     }
 }
 

@@ -17,7 +17,7 @@ semilla-compiled = { path = "../semilla-compiled" }
 semilla-core = { path = "../semilla-core" }
 semilla-graph = { path = "../semilla-graph" }
 semilla-host = { path = "../semilla-host" }
-semilla-normal = { path = "../semilla-normal" }
+semilla-level = { path = "../semilla-level" }
 semilla-repo = { path = "../semilla-repo" }
 semilla-report = { path = "../semilla-report" }
 semilla-syntax = { path = "../semilla-syntax" }
@@ -25,7 +25,6 @@ semilla-tools = { path = "../semilla-tools" }
 semilla-transform = { path = "../semilla-transform" }
 semilla-ui = { path = "../semilla-ui" }
 semilla-view = { path = "../semilla-view" }
-semilla-verify = { path = "../semilla-verify" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
@@ -33,4 +32,7 @@ toml = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
 
 [dev-dependencies]
+# The tests `cases` and `trait_table` read the records of the driver: they test the compiled level.
+semilla-normal = { path = "../semilla-normal" }
 semilla-syntax = { path = "../semilla-syntax", features = ["cargo-load"] }
+semilla-verify = { path = "../semilla-verify" }

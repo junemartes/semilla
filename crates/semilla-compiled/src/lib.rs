@@ -14,6 +14,7 @@ macro_rules! eprintln {
 
 pub mod confignote;
 pub mod guard;
+pub mod level;
 pub mod live;
 pub mod oracle;
 mod place;

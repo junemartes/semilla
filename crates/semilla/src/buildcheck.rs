@@ -10,6 +10,7 @@
 use anyhow::{Context, Result};
 use semilla_core::BuildCheck;
 use semilla_host::cargo::{BuildRun, CheckToolchain, NO_UNIT, TreeToolchain, UnitState};
+use semilla_level::Level as _;
 use std::fmt::Write as _;
 
 use crate::app::App;
@@ -287,7 +288,6 @@ impl App {
             output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
         };
         let Some(cfg) = run(&["--print", "cfg"]) else { return Vec::new() };
-        let host = semilla_verify::print_cfg_atoms(&cfg);
         let target = run(&["-vV"])
             .and_then(|text| {
                 text.lines()
@@ -300,7 +300,7 @@ impl App {
         let config = [".cargo/config.toml", ".cargo/config"]
             .into_iter()
             .find(|file| self.repo.git(&["cat-file", "-e", &format!("{after}:{file}")]).is_ok());
-        semilla_verify::target_hidden([&old, &new], &host)
+        crate::ActiveLevel::target_hidden([&old, &new], &cfg)
             .iter()
             .map(|hidden| match config {
                 Some(file) => format!("  ! build check: maybe not built: the changed code under `{}` at {}:{} has a target condition, and the file `{file}` of the tree can set the target of the check: Semilla does not know if the check built it", hidden.attr, hidden.file, hidden.line),

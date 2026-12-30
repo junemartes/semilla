@@ -16,9 +16,9 @@ use semilla_core::treeimages::{NodeAt, NodeImages};
 use semilla_core::treejudge::Judge;
 use semilla_core::treeorigins::{TokenOrigin, TokenOrigins};
 use semilla_core::{ChangeSet, IntentFile, Step, StepReport};
+use semilla_level::TreePairs;
 
 use super::App;
-use semilla_compiled::oracle::NormalOracle;
 
 /// The key of a checked tree intent file: the old tree, the new tree, and the text of the file.
 type FormKey = (String, String, String);
@@ -60,22 +60,24 @@ impl App {
         Ok(true)
     }
 
-    /// [R140-1] Gives the oracle the pairs of each step with a tree intent file: they pair the
-    /// bodies of the compare of the step. [R147-1] The origins of the tokens pair the macro calls.
-    pub(crate) fn put_tree_pairs(&mut self, set: &ChangeSet, oracle: &NormalOracle) -> Result<()> {
-        set.steps.iter().try_for_each(|step| {
+    /// [R140-1] The pairs of each step with a tree intent file, for the compiled level: they pair
+    /// the bodies of the compare of the step. [R147-1] The origins of the tokens pair the macro
+    /// calls.
+    pub(crate) fn tree_pairs(&mut self, set: &ChangeSet) -> Result<Vec<TreePairs>> {
+        let mut files = Vec::new();
+        for step in &set.steps {
             let Some(file) = &step.agent.tree_intent else {
-                return Ok(());
+                continue;
             };
-            let (_, _, all, images, origins) = self.tree_form(step, file)?;
-            oracle.put_tree_pairs(
-                (step.tree_before.clone(), step.tree_after.clone(), file.text.clone()),
-                all,
+            let (_, _, pairs, images, origins) = self.tree_form(step, file)?;
+            files.push(TreePairs {
+                key: (step.tree_before.clone(), step.tree_after.clone(), file.text.clone()),
+                pairs,
                 images,
                 origins,
-            );
-            Ok(())
-        })
+            });
+        }
+        Ok(files)
     }
 
     /// Only interactive reports include files outside the checked edits.

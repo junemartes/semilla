@@ -53,7 +53,7 @@ pub mod transforms;
 pub use opaque::{KNOWN_TRAITS, KnownTrait};
 mod srcconfig;
 mod uncompiled;
-pub use uncompiled::{TargetHidden, print_cfg_atoms, target_hidden};
+pub use uncompiled::{print_cfg_atoms, target_hidden};
 pub mod pattern;
 mod positions;
 mod treespot;
