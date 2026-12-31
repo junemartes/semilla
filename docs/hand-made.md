@@ -191,8 +191,7 @@ Rows of design 116 (open):
 |---|---|---|---|---|---|---|---|
 
 Not read in full for this class: `astmap/moved.rs`, `pattern.rs`, `template.rs`, `equiv.rs`,
-`rewrites.rs`, `transforms.rs`, and `codemap.rs`. The heads of `rewrites.rs`, `transforms.rs`,
-and `codemap.rs` say that they read the element compare of the MIR (design 90) and the checks of
+`rewrites.rs`, and `transforms.rs`. The heads of `rewrites.rs` and `transforms.rs` say that they read the element compare of the MIR (design 90) and the checks of
 `semilla-normal`; `pattern.rs` works on the nodes of the tree.
 
 

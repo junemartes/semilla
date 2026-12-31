@@ -12,7 +12,6 @@
 mod causes;
 pub mod cfgcond;
 pub mod checks;
-pub mod codemap;
 mod comments;
 mod comparefacts;
 mod corecheck;

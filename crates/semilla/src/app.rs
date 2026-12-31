@@ -211,19 +211,18 @@ fn mark_not_checked(step: &mut semilla_core::report::StepReport, reason: &str) {
     }
 }
 
-/// True if a step has a problem that is not a missing check: an error, a change with no fact, a
-/// false fact, or a claim that is wrong.
+/// True if a step has a problem that is not a missing check: an error, a change with no fact, or
+/// a claim that is wrong.
 pub(crate) fn hard_problem(step: &semilla_core::report::StepReport) -> bool {
     !step.errors.is_empty()
         || !step.uncovered.is_empty()
         || step.claims.iter().any(|claim| !(claim.status.is_verified() || claim.status.is_pending() || matches!(claim.status, ClaimStatus::NotChecked { .. })))
-        || step.agent_facts.iter().any(semilla_core::AgentFact::rejects)
         // Design 55.3: a tag with a position with no edit.
         || step.tags.iter().any(|tag| tag.error.is_some())
 }
 
-/// The problems of a rejected step, one text for each: a claim that is not verified, a false
-/// fact of the agent, an error, a change with no fact.
+/// The problems of a rejected step, one text for each: a claim that is not verified, an error, a
+/// change with no fact.
 pub(crate) fn step_problems(step: &semilla_core::report::StepReport) -> Vec<String> {
     // [R106.4-3] An open spotlight is a proposal, not a cause of a reject: it is not a problem.
     let mut problems = Vec::new();
@@ -234,9 +233,6 @@ pub(crate) fn step_problems(step: &semilla_core::report::StepReport) -> Vec<Stri
             claim.status.text(),
             claim.hint.as_ref().map_or_default(|h| format!("; {h}"))
         ));
-    }
-    for fact in step.agent_facts.iter().filter(|fact| fact.rejects()) {
-        problems.push(format!("the fact {} of the agent is false: {}", fact.id, fact.line()));
     }
     problems.extend(step.tags.iter().filter_map(|tag| tag.error.clone()));
     problems.extend(step.errors.iter().cloned());
@@ -2072,11 +2068,7 @@ pub(crate) fn short_text(report: &Report) -> String {
         {
             put_line(&mut text, &format!("  ✗ {} {}", claim.claim, claim.status.text()));
         }
-        // Design 54.5: each fact of the agent with its check result, and one line with the
-        // count of the items that are not stated.
-        for fact in &step.agent_facts {
-            put_line(&mut text, &format!("  {} {}", fact.mark(), fact.line()));
-        }
+        // Design 54.5: one line with the count of the items that are not stated.
         if let Some(line) = step.gap_line() {
             put_line(&mut text, &format!("  {line}"));
         }

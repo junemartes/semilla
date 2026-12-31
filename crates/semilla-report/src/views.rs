@@ -302,7 +302,7 @@ fn is_spotlight_line(line: &str) -> bool {
 fn spotlight_runs(
     order: &[&semilla_core::report::Fact],
     names: bool,
-    place_of: &impl Fn(&semilla_core::report::Fact) -> Result<usize, usize>,
+    group_of: &impl Fn(&semilla_core::report::Fact) -> usize,
 ) -> Vec<Option<(usize, usize)>> {
     let none = Shared::default();
     let lines: Vec<Option<String>> = order
@@ -317,7 +317,7 @@ fn spotlight_runs(
             && end + 1 < order.len()
             && lines[end + 1] == lines[start]
             && rank(order[end + 1]) == rank(order[start])
-            && place_of(order[end + 1]) == place_of(order[start])
+            && group_of(order[end + 1]) == group_of(order[start])
         {
             end += 1;
         }
@@ -337,8 +337,7 @@ pub const LINE_MAX: usize = 500;
 /// - Facts with the same text, the same category, the same compare result, and the same lines
 ///   below are one line with the count, the numbers, and the places.
 ///   Returns the build code section (it comes before the claims) and the other facts. Each
-///   other entry has the place of its lines (design 54.5) and the lines: the index of the fact
-///   of the agent that the fact is below, or the group of a fact that Semilla filled in.
+///   other entry has the group of its facts (design 54.5) and the lines.
 fn fact_list(step: &StepReport, names: bool, noted: &mut bool, full: bool) -> (String, Vec<Block>) {
     let mut list = FactList::new(step, names, full);
     let shared = list.shared();
@@ -362,8 +361,8 @@ fn entry_item(fact: &semilla_core::report::Fact) -> String {
 
 /// The lines of one fact line of the text report, with the place of the block in the output.
 struct Block {
-    /// The fact of the agent that the facts are below, or the group of the filled facts.
-    place: Result<usize, usize>,
+    /// The group of the facts in the output.
+    group: usize,
     /// The first tag of the facts (design 55.3).
     tag: TagGroup,
     text: String,
@@ -420,23 +419,10 @@ pub fn tag_lines(step: &StepReport, blocks: &impl Fn(TagGroup) -> Vec<String>) -
     lines
 }
 
-/// The lines of the facts of the agent and of the gap list of one step (design 54.5, parts 1
-/// and 2). `below` gives the lines of the facts that are below one fact of the agent. With
-/// `limit`, the gap list shows its first lines and a count.
-pub fn agent_lines(step: &StepReport, limit: Option<usize>, below: &impl Fn(usize) -> Vec<String>) -> Vec<String> {
-    let mut lines = Vec::new();
-    if !step.agent_facts.is_empty() {
-        lines.push(format!("  facts of the agent ({}):", semilla_core::report::AGENT_FACTS_NOTE));
-    }
-    for (index, fact) in step.agent_facts.iter().enumerate() {
-        lines.push(format!("  {} {}", fact.mark(), fact.line()));
-        lines.extend(fact.lines().iter().map(|line| format!("      {line}")));
-        lines.extend(below(index));
-    }
-    // The coverage line, then the gap list.
-    let mut gap = step.gap_lines(limit).into_iter();
-    lines.extend(gap.next());
-    lines.extend(gap);
+/// The lines of the gap list of one step (design 54.5, part 2): the coverage line, then the
+/// list. With `limit`, the list shows its first lines and a count.
+fn gap_list_lines(step: &StepReport, limit: Option<usize>) -> Vec<String> {
+    let mut lines = step.gap_lines(limit);
     if let Some(command) = step.gap_command(limit) {
         lines.push(format!("  {command}"));
     }
@@ -487,7 +473,7 @@ fn text_report_lists(steps: &[StepReport], short_failures: bool, names: bool, fu
         // A property claim states its scope (what Semilla examined, and what it did not).
         let property = |status: &ClaimStatus| matches!(status, ClaimStatus::Verified { proof } if matches!(proof.as_str(), "partial" | "mir" | "graph" | "syntax"));
         writer.claims(short_failures, &property);
-        writer.agent(&facts);
+        writer.gap_list();
         writer.entry_groups(&facts);
         writer.tags(&facts);
         writer.checks();

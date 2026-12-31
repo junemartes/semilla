@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use semilla_core::report::TagGroup;
 use semilla_core::{ClaimStatus, StepReport, text};
 
-use super::{Block, REMAINING_LIMIT, agent_lines, body_list, fit_line, remaining_command, short_cause, tag_lines};
+use super::{Block, REMAINING_LIMIT, body_list, fit_line, gap_list_lines, remaining_command, short_cause, tag_lines};
 
 /// The writer of the lines of one step into the text report.
 pub(super) struct StepWriter<'a> {
@@ -81,40 +81,10 @@ impl<'a> StepWriter<'a> {
         self.step.facts.iter().any(|fact| fact.section().is_some())
     }
 
-    /// Design 54.5, the order of the result: the facts of the agent with the facts below
-    /// them, the gap list, then the facts that Semilla filled in, in groups.
-    /// Design 55.3: in a step with tags, each fact shows in the group of its tag. The fact
-    /// of the agent names its facts.
-    pub(super) fn agent(&mut self, facts: &[Block]) {
-        let step = self.step;
-        let tagged = self.tagged();
-        // [R90.5-1] A fact of the agent is the source of its entries: the entries are in the one
-        // list below, and the fact names them.
-        let sectioned = self.sectioned();
-        let below = |agent: usize| -> Vec<String> {
-            if tagged {
-                let ids = &step.agent_facts[agent].facts;
-                return if ids.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![format!("      facts, in the groups of the tags below: {}", ids.join(", "))]
-                };
-            }
-            if sectioned {
-                let ids = &step.agent_facts[agent].facts;
-                return if ids.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![format!("      entries, in the list below: {}", ids.join(", "))]
-                };
-            }
-            facts
-                .iter()
-                .filter(|block| block.place == Ok(agent))
-                .flat_map(|block| block.text.lines().map(|line| format!("  {line}")))
-                .collect()
-        };
-        for line in agent_lines(step, if self.names { None } else { Some(semilla_core::report::GAP_LIMIT) }, &below) {
+    /// The gap list of the step (design 54.5, part 2): it comes before the facts.
+    pub(super) fn gap_list(&mut self) {
+        let limit = if self.names { None } else { Some(semilla_core::report::GAP_LIMIT) };
+        for line in gap_list_lines(self.step, limit) {
             // Design 54.7: a line with a fact text has no cut.
             self.put_full(&line);
         }
@@ -135,7 +105,7 @@ impl<'a> StepWriter<'a> {
         // code that changes with no edit" (design 98).
         let no_entry: &[semilla_core::report::NoEntryGraph] = step.flow.as_ref().map_or(&[][..], |flow| flow.no_entry.as_slice());
         for (group, name) in groups.iter().enumerate().filter(|_| !tagged) {
-            let blocks: Vec<&Block> = facts.iter().filter(|block| block.place == Err(group)).collect();
+            let blocks: Vec<&Block> = facts.iter().filter(|block| block.group == group).collect();
             let alone = sectioned && *name == semilla_core::report::NO_EDIT_SECTION && !no_entry.is_empty();
             if blocks.is_empty() && !alone {
                 continue;

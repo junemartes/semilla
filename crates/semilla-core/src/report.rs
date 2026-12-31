@@ -183,9 +183,6 @@ pub struct StepReport {
     /// 40.3). `semilla status --verbose` shows them.
     #[serde(default, skip_serializing_if = "MirMapCounts::is_empty")]
     pub mir_map: MirMapCounts,
-    /// The facts of the agent with their check results (design 54).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub agent_facts: Vec<AgentFact>,
     /// [R77.1-2] The coverage of the changed bodies of a step with an intent file (design 77):
     /// the state of each changed, added, and removed body. Empty for a step with no intent file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -359,10 +356,6 @@ pub struct FlowReport {
     /// equivalence check stopped after 60 s: 41 bodies not checked; semilla status --verbose`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub equivalence_stop: Option<String>,
-    /// [R75.1-1] The suggested test of each sure difference of the step section (design 75), by
-    /// the name of its module: each line of a result names its test.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub tests: Vec<crate::run::SuggestedTest>,
     /// The `reaches:` line of each fact whose body is in the start set of the walk, by the id
     /// of the fact, and the reached public functions of the fact (name and place) for the
     /// Markdown review.
@@ -1204,145 +1197,6 @@ impl AstEntry {
             AstState::Semilla => format!("mapped by Semilla ({}) [{}]: {node}", self.by, self.rule),
             AstState::NotMapped => format!("not mapped [{}]: {node}", self.rule),
         }
-    }
-}
-
-/// One fact of the agent with its check result (design 54).
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct AgentFact {
-    /// The number in the step, for example `a1`.
-    pub id: String,
-    /// `same` or `change`.
-    pub kind: String,
-    /// The claim of a `same` fact (`rename OLD NEW`), or the items of a `change` fact as the
-    /// agent gave them.
-    pub text: String,
-    /// The sentences of a `change` fact. Semilla does not check them.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub sentences: Vec<String>,
-    /// The check result: true if the tag agrees with the edit that Semilla sees.
-    pub holds: bool,
-    /// [R130-11] The check of a place is false only because each edit of an item keeps the
-    /// behavior: each item resolves and has an edit.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub kept_only: bool,
-    /// [R130-17] The fact is a form of an intent file with a check of its own (a new construct,
-    /// a fact of a manifest, an item string): no option of the command gives it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub from_form: bool,
-    /// The text of the check result: what holds, or the cause of a false fact.
-    pub result: String,
-    /// The lines below the result: a note, a candidate, or what Semilla sees in an item.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub notes: Vec<String>,
-    /// The places that the fact covers.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub places: Vec<String>,
-    /// The numbers of the facts that are fully below this fact. Each one has the origin `stated`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub facts: Vec<String>,
-    /// The facts with some places below this fact: the number and the count of the places.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub partial: Vec<String>,
-    /// The options that give the fact again, for the command of a rejected step.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub options: Vec<String>,
-    /// The width of a `change` fact (design 55.3): the count of the facts, of the items, and
-    /// of the changed lines that it covers. The result line shows it.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub covers: String,
-    /// [R102.6-1] The scope of a `change` fact (a sentence on a scope, design 102): the paths of
-    /// each item in the scope in the two trees, and the files of the scope.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub scope_items: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub scope_files: Vec<String>,
-    /// [R122-2] The items that the scope of a `change` fact names, in the two trees: not the
-    /// items in them, and not a file.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub scope_roots: Vec<String>,
-}
-
-/// [R119-6] The start of the result of a fact that Semilla cannot check.
-pub const NOT_CHECKED: &str = "not checked: ";
-
-/// [R130-1] The result of a text on Rust code: it is not a statement of the language.
-pub const REMOVED_FACT: &str = "removed: a text on Rust code is not a statement of the language (R130-1)";
-
-impl AgentFact {
-    /// [R130-1] True for a text on Rust code: it states nothing, and a command to run again
-    /// omits its option.
-    #[must_use]
-    pub fn removed(&self) -> bool {
-        self.result == REMOVED_FACT
-    }
-
-    /// The mark of the fact in an output: `·` (a removed text on Rust code: no check, R130-1),
-    /// `✓` (holds), `…` (its name waits for the front end, R112.2-5, or it is not checked,
-    /// R119-6), or `✗` (false).
-    #[must_use]
-    pub fn mark(&self) -> &'static str {
-        if self.removed() {
-            "·"
-        } else if self.holds {
-            "✓"
-        } else if self.waits() || self.not_checked() {
-            "…"
-        } else {
-            "✗"
-        }
-    }
-
-    /// [R112.2-5] True for a fact whose name waits for the record of the compiler: it has no
-    /// result yet, so it is not false. [R132-11] A doc test form that waits for the doc test record
-    /// of rustdoc has no result yet too.
-    #[must_use]
-    pub fn waits(&self) -> bool {
-        !self.holds && (crate::front::waits(&self.result) || self.result.starts_with(crate::doctests::WAITS))
-    }
-
-    /// [R119-6] True for a fact that Semilla cannot check: the compiler expands no call of the
-    /// changed tokens of a macro. It states no line, and it is not false.
-    #[must_use]
-    pub fn not_checked(&self) -> bool {
-        !self.holds && self.result.starts_with(NOT_CHECKED)
-    }
-
-    /// [R112.2-5] True for a fact that rejects a step: a fact with a result that does not hold.
-    /// A fact that waits for the front end has no result yet. [R119-6] A fact that is not
-    /// checked has no result.
-    #[must_use]
-    pub fn rejects(&self) -> bool {
-        !self.holds && !self.waits() && !self.not_checked()
-    }
-
-    /// The first line of the fact in an output, without the mark.
-    #[must_use]
-    pub fn line(&self) -> String {
-        let sentences = self.sentences.iter().fold(String::new(), |mut out, text| {
-            let _ = write!(out, " {}", crate::text::quoted(text));
-            out
-        });
-        let covers = if self.covers.is_empty() {
-            String::new()
-        } else {
-            format!("; {}", self.covers)
-        };
-        format!("{} {}: {}{sentences} ({}{covers})", self.id, self.kind, self.text, self.result)
-    }
-
-    /// The lines below the first line: the places, the notes, and the facts with some places.
-    #[must_use]
-    pub fn lines(&self) -> Vec<String> {
-        let mut lines = Vec::new();
-        if !self.places.is_empty() {
-            lines.push(format!("places: {}", self.places.join(", ")));
-        }
-        if !self.partial.is_empty() {
-            lines.push(format!("a part of: {}", self.partial.join(", ")));
-        }
-        lines.extend(self.notes.iter().cloned());
-        lines
     }
 }
 
@@ -2435,32 +2289,6 @@ fn reach_lines(flow: &FlowReport, full: bool, step: usize) -> Vec<String> {
     out
 }
 
-/// [R75.1-1] The part `suggested tests:` after the control flow section (at its level): each
-/// test with its place, its command, and its text (design 75). Semilla does not run a test.
-#[must_use]
-pub fn test_lines(tests: &[crate::run::SuggestedTest]) -> Vec<String> {
-    if tests.is_empty() {
-        return Vec::new();
-    }
-    let mut out = vec![format!(
-        "suggested tests: {} (design 75: each one passes on the old code and fails on the new code; Semilla does not run them)",
-        tests.len()
-    )];
-    for test in tests {
-        let also = test.also.iter().fold(String::new(), |mut out, command| {
-            let _ = write!(out, "; also: `{command}`");
-            out
-        });
-        out.push(format!("  `{}`: add it to {}; run it: `{}`{also}", test.name, test.place, test.command));
-        out.extend(
-            test.text
-                .lines()
-                .map(|line| if line.is_empty() { String::new() } else { format!("    {line}") }),
-        );
-    }
-    out
-}
-
 impl StepReport {
     /// The control flow section of the step (design 60, C2): `control flow: N bodies`, and one
     /// line for each body. `full` adds the full diff of each body (C3). A step with no graph
@@ -2468,17 +2296,9 @@ impl StepReport {
     #[must_use]
     pub fn flow_lines(&self, full: bool) -> Vec<String> {
         // Decided by Claude: a step with no body with a result has no section.
-        let Some(flow) = self
-            .flow
-            .as_ref()
-            .filter(|flow| !flow.bodies.is_empty() || !flow.reached.is_empty() || !flow.tests.is_empty())
-        else {
+        let Some(flow) = self.flow.as_ref().filter(|flow| !flow.bodies.is_empty() || !flow.reached.is_empty()) else {
             return Vec::new();
         };
-        // [R75.1-3] A step with only the tests of false claims has only their part.
-        if flow.bodies.is_empty() && flow.reached.is_empty() {
-            return test_lines(&flow.tests);
-        }
         let count = flow.bodies.len();
         let mut out = vec![format!("control flow: {count} bod{}", if count == 1 { "y" } else { "ies" })];
         for body in &flow.bodies {
@@ -2489,7 +2309,6 @@ impl StepReport {
         }
         out.extend(flow.equivalence_stop.iter().map(|line| format!("  {line}")));
         out.extend(reach_lines(flow, full, self.step));
-        out.extend(test_lines(&flow.tests));
         out
     }
 
@@ -2594,9 +2413,8 @@ impl StepReport {
         comment_count_line(self.comments_no_edit())
     }
 
-    /// The facts in the order of the output (design 54.5, 55.3): the build code changes, the
-    /// facts below each fact of the agent, then the groups of the facts that Semilla filled
-    /// in. In a step with tags: the facts of each tag, the facts in no tag, then the facts
+    /// The facts in the order of the output (design 54.5, 55.3): the build code changes, then
+    /// the groups of the facts that Semilla filled in. In a step with tags: the facts of each tag, the facts in no tag, then the facts
     /// with no position. The order in one group is the order of [`Fact::text_rank`].
     #[must_use]
     pub fn output_order(&self) -> Vec<&Fact> {
@@ -2606,16 +2424,11 @@ impl StepReport {
             if rank == 0 {
                 return (0, 0, 0);
             }
-            let (part, group) = match (
-                tagged,
-                self.tag_group(fact),
-                self.agent_facts.iter().position(|agent| agent.facts.contains(&fact.id)),
-            ) {
-                (true, TagGroup::Tag(tag), _) => (1, tag),
-                (true, TagGroup::Outside, _) => (2, 0),
-                (true, TagGroup::NoPosition, _) => (3, 0),
-                (false, _, Some(agent)) => (1, agent),
-                (false, _, None) => (2, fact.filled_group()),
+            let (part, group) = match (tagged, self.tag_group(fact)) {
+                (true, TagGroup::Tag(tag)) => (1, tag),
+                (true, TagGroup::Outside) => (2, 0),
+                (true, TagGroup::NoPosition) => (3, 0),
+                (false, _) => (2, fact.filled_group()),
             };
             (part, group, rank)
         };
@@ -2650,7 +2463,6 @@ impl StepReport {
             // [R106.4-3] A spotlight with no reason is a proposal of Semilla: it never rejects a
             // step alone (design 106).
             && self.claims.iter().all(|claim| claim.status.is_verified())
-            && self.agent_facts.iter().all(|fact| !fact.rejects())
             && self.tags.iter().all(|tag| tag.error.is_none())
     }
 
@@ -2896,8 +2708,7 @@ impl StepReport {
         items
     }
 
-    /// The line with the count of the items that are not stated. A step with a fact of the
-    /// agent always has the line (design 54.14). `None`: no gap and no fact of the agent.
+    /// The line with the count of the items that are not stated. `None`: no gap.
     #[must_use]
     pub fn gap_line(&self) -> Option<String> {
         // [R102.7-3] A step with the states of design 102: the line of the remaining diff in
@@ -2906,10 +2717,9 @@ impl StepReport {
             let explained = crate::explain::explain(self);
             // [R106.6-1] A proposal of Semilla also gives the line.
             let open = explained.count(crate::explain::Group::Remaining) + explained.count(crate::explain::Group::Proposed) > 0;
-            return (open || !self.agent_facts.is_empty()).then(|| crate::explain::remaining_line(self, &explained));
+            return open.then(|| crate::explain::remaining_line(self, &explained));
         }
         gap_count_line(self.gap_items().len(), self.gaps.iter().map(|gap| gap.places.len()).sum())
-            .or_else(|| (!self.agent_facts.is_empty()).then(|| NO_GAP_LINE.to_string()))
     }
 
     /// [R102.1-1] True for a step whose entries have the states of design 102 (a record of an
@@ -3021,10 +2831,9 @@ impl Report {
                 proposed += explained.count(crate::explain::Group::Proposed);
                 statements += crate::explain::proposal_count(&explained);
             }
-            let stated = self.steps.iter().any(|step| !step.agent_facts.is_empty());
             // [R106.6-1] The words of the last line of a step: the lines with no proposal, then
             // the lines that Semilla proposes.
-            return (lines > 0 || proposed > 0 || stated).then(|| {
+            return (lines > 0 || proposed > 0).then(|| {
                 format!(
                     "remaining diff: {hunks} hunk(s), {lines} of {total} changed line(s) with no proposal; {proposed} proposed by Semilla ({statements} statement{}){}",
                     if statements == 1 { "" } else { "s" },
@@ -3036,23 +2845,8 @@ impl Report {
             self.steps.iter().map(|step| step.gap_items().len()).sum(),
             self.steps.iter().flat_map(|step| &step.gaps).map(|gap| gap.places.len()).sum(),
         )
-        .or_else(|| {
-            self.steps
-                .iter()
-                .any(|step| !step.agent_facts.is_empty())
-                .then(|| NO_GAP_LINE.to_string())
-        })
     }
 }
-
-/// The count line of a step or a change set with a fact of the agent and with no gap
-/// (design 54.14).
-pub const NO_GAP_LINE: &str = "not stated: 0 item(s)";
-
-/// What Semilla checks for the facts of the agent (design 54.12). The text is true for each
-/// kind of fact: a `change`, a `rename`, a `move`, and a `rewrite`.
-pub const AGENT_FACTS_NOTE: &str =
-    "Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`";
 
 /// The count line of the comments with no edit (design 58.8). No line for the count 0.
 #[must_use]
@@ -4237,71 +4031,6 @@ mod tests {
         };
         assert_eq!((note.mark_of(2), note.mark_of(3), note.mark_of(4)), (Some(1), None, Some(4)));
         assert_eq!(note.count_text(3), " (3 with changed build code)");
-    }
-
-    #[test]
-    fn a_fact_that_the_compiler_gives_no_expansion_for_is_not_checked_and_does_not_reject_a_step() {
-        // [R119-6] No expansion of the changed tokens: no result, not false, and no line stated.
-        let unchecked = AgentFact {
-            result: format!("{NOT_CHECKED}the compiler expands no call of the changed tokens at `p::m!` (src/lib.rs:1) (R119-6)"),
-            ..AgentFact::default()
-        };
-        assert!(unchecked.not_checked() && !unchecked.rejects() && !unchecked.waits(), "{unchecked:?}");
-        assert_eq!(unchecked.mark(), "…");
-        // [R130-1] A removed text on Rust code has no check: it has the mark `·`, not `✓`.
-        let removed = AgentFact {
-            holds: true,
-            result: REMOVED_FACT.into(),
-            ..AgentFact::default()
-        };
-        assert_eq!((removed.mark(), removed.rejects()), ("·", false));
-        // Negative: a false fact rejects the step, and a fact that holds is not "not checked".
-        let wrong = AgentFact {
-            result: "false: no site by the syntax (R110.1-1)".into(),
-            ..AgentFact::default()
-        };
-        assert!(!wrong.not_checked() && wrong.rejects());
-        let holds = AgentFact {
-            holds: true,
-            result: format!("{NOT_CHECKED}x"),
-            ..AgentFact::default()
-        };
-        assert!(!holds.not_checked() && !holds.rejects());
-    }
-
-    #[test]
-    fn a_fact_whose_name_waits_for_the_front_end_does_not_reject_a_step() {
-        // [R112.2-5] A fact with no result yet: not false, and the step is accepted.
-        let waiting = AgentFact {
-            result: "not placed: no single item; waits for the front end: the name needs the record of the compiler for the old version (R112.2-1)"
-                .into(),
-            ..AgentFact::default()
-        };
-        assert!(waiting.waits() && !waiting.rejects(), "{waiting:?}");
-        assert_eq!(waiting.mark(), "…");
-        // [R132-11] A doc test form with no doc test record of a tree waits too.
-        let doc = AgentFact {
-            result: format!("{}: the doc tests of `shop::fee` are not known (R132-6)", crate::doctests::WAITS),
-            ..AgentFact::default()
-        };
-        assert!(doc.waits() && !doc.rejects(), "{doc:?}");
-        let step = StepReport {
-            agent_facts: vec![waiting],
-            ..StepReport::default()
-        };
-        assert!(step.accepted());
-        // Negative: a fact that is not placed for another cause is false, and it rejects.
-        let not_placed = AgentFact {
-            result: "not placed: the item tree of the two versions has no single item (R110.2-2)".into(),
-            ..AgentFact::default()
-        };
-        assert!(!not_placed.waits() && not_placed.rejects());
-        assert_eq!(not_placed.mark(), "✗");
-        let step = StepReport {
-            agent_facts: vec![not_placed],
-            ..StepReport::default()
-        };
-        assert!(!step.accepted());
     }
 
     #[test]
