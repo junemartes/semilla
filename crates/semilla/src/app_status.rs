@@ -23,8 +23,6 @@ struct StatusView<'a> {
     verbose: bool,
     wait: Option<u64>,
     state: State,
-    /// [R112.2-12] The wait ended because a fact of phase 1 rejects its step.
-    stopped: bool,
 }
 
 impl App {
@@ -46,7 +44,7 @@ impl App {
         // command: a check that this command starts, or that ends while it computes phase 1,
         // is not in it. The same store gives the same output at each speed of the machine.
         let early = wait.is_none().then(|| crate::background::stored_for(self, &key, &hash));
-        let (state, stopped) = self.status_state(&key, &hash, &set, wait, commit.is_some())?;
+        let state = self.status_state(&key, &hash, &set, wait)?;
         // Rule T6: no result comes from a git note or from a stored text. Phase 1 runs again now.
         // Phase 2 comes only from a report that this machine computed for this change set.
         let phase1 = self.phase1(&set, commit.is_some())?;
@@ -60,7 +58,6 @@ impl App {
             verbose,
             wait,
             state,
-            stopped,
         };
         let mut text = view.first_line(stored.is_some());
         self.put_status_notices(&mut text, &set, &view);
@@ -137,25 +134,9 @@ impl App {
         phase1
     }
 
-    /// [R112.2-12] True when a fact of phase 1 rejects its step, with the records that are there
-    /// now.
-    /// Phase 1 runs again only when the records of a live build of a tree of the change set
-    /// change (`seen` keeps the last lines of the builds; `None` before the first run).
-    fn phase1_rejects(&mut self, set: &ChangeSet, commit: bool, seen: &mut Option<Vec<String>>) -> bool {
-        let trees: Vec<(usize, String)> = set.steps.iter().map(|step| (step.index, step.tree_after.clone())).collect();
-        let lines = crate::ActiveLevel::progress_lines(&self.repo.cache_dir(), &trees);
-        if seen.as_ref() == Some(&lines) {
-            return false;
-        }
-        *seen = Some(lines);
-        self.phase1(set, commit).is_ok_and(|phase1| rejects(&phase1.report))
-    }
-
     /// The state of the background check of the key: starts the check if no check exists, and
-    /// waits for it if `wait` has a time. [R112.2-12] The wait of the session ends when a fact
-    /// of phase 1 rejects its step: a false statement rejects the step when its records are
-    /// written. The flag is true when the wait ended so.
-    fn status_state(&mut self, key: &str, hash: &str, set: &ChangeSet, wait: Option<u64>, commit: bool) -> Result<(State, bool)> {
+    /// waits for it if `wait` has a time.
+    fn status_state(&mut self, key: &str, hash: &str, set: &ChangeSet, wait: Option<u64>) -> Result<State> {
         let mut state = crate::background::state(self, key, hash);
         // No check for this change set exists on this machine (a stale report, a forged or copied
         // report note, a new clone): start the check now.
@@ -166,23 +147,17 @@ impl App {
             // (the worker can end it before a second read).
             state = State::Queued;
         }
-        let mut rejected = false;
         if let Some(seconds) = wait {
             let timeout = std::time::Duration::from_secs(seconds);
             let started = std::time::Instant::now();
-            let mut seen = None;
-            // A commit waits for the full result: a reviewer has no use for a part of it.
-            state = crate::background::wait_until(self, key, hash, timeout, |app| {
-                rejected = !commit && app.phase1_rejects(set, commit, &mut seen);
-                rejected
-            })?;
+            state = crate::background::wait(self, key, hash, timeout)?;
             // A lost or failed job: start it again, and run it in this process (M1).
-            if state != State::Ready && !rejected && !set.steps.is_empty() && started.elapsed() < timeout {
+            if state != State::Ready && !set.steps.is_empty() && started.elapsed() < timeout {
                 crate::background::enqueue(self, &self.status_job(key, hash, set))?;
                 state = crate::background::wait(self, key, hash, timeout.saturating_sub(started.elapsed()))?;
             }
         }
-        Ok((state, rejected))
+        Ok(state)
     }
 
     /// The job of the background check of the key.
@@ -210,16 +185,6 @@ impl App {
             put_line(text, &line);
         }
     }
-}
-
-/// [R112.2-12] True when a fact of the agent in phase 1 rejects its step: it is false or not
-/// placed with the records that are there (a fact that waits has no result yet).
-fn rejects(report: &Report) -> bool {
-    report
-        .steps
-        .iter()
-        .flat_map(|step| &step.agent_facts)
-        .any(semilla_core::AgentFact::rejects)
 }
 
 impl StatusView<'_> {
@@ -286,13 +251,7 @@ impl StatusView<'_> {
     fn put_phase1(&self, text: &mut String, phase1: CheckResult, worker_log: &std::path::Path) {
         text.push_str("phase 1 (computed now):\n");
         text.push_str(&self.scoped(if self.verbose { phase1.text } else { self.short(&phase1.report) }));
-        if self.stopped {
-            // [R112.2-12] The wait ended at the rejection.
-            put_line(
-                text,
-                "phase 2: not ready (queued); the wait ends: a fact of phase 1 rejects its step with the records of the compiler that are there (R112.2-12)",
-            );
-        } else if self.wait.is_some() {
+        if self.wait.is_some() {
             let log = std::fs::read_to_string(worker_log).unwrap_or_default();
             let last = log.lines().rev().find(|line| line.contains("failed")).unwrap_or("no message");
             put_line(

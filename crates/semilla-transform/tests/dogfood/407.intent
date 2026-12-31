@@ -1,0 +1,130 @@
+step "Design 161 removes three parts of the code that no command reaches (rules R161-1 to R161-3). This step removes the first part: the question `code_maps` of the trait `BodyOracle`, with the code that only this question used. The question gave the check of the map of code across functions (design 104.4 to 104.7): for a set of old bodies and a set of new bodies, it aligned the two texts of each root body. A pass of the verifier asked the question. Pull request 229 removed that pass, and it left the question, its two implementations, and the check below them. A search of `crates/` and `spikes/` for the name of each removed item finds a use only in the removed code. So the removal of this part changes no output of a command. Only the third part can change one output, and its step gives the case." {
+    step "In `lib.rs` of `semilla-verify`, the trait `BodyOracle` loses the method `code_maps`. The method had a default body that gave `None`. Its only caller was the implementation of `Guard`, which goes in a later part of this step. The three public structs of the question and of its answer go too: `MapQuery` (the two sets of item paths, and the members that are roots in each case), `MapRootAnswer` (the check of one root body), and `MapAnswer` (the check of one set). Only the removed code names them." {
+        file "crates/semilla-verify/src/lib.rs" {
+            remove struct MapQuery
+            remove struct MapRootAnswer
+            remove struct MapAnswer
+            in trait BodyOracle { remove fn code_maps }
+        }
+    }
+    step "The doc of `code_maps` had six lines. The first four lines describe `fn names` of the same trait: the name records of the two trees of the step. They were above `code_maps` by mistake, and `fn names` had no doc. The four lines move to `fn names`, and their text does not change. The two lines about the map check go with the method." {
+        file "crates/semilla-verify/src/lib.rs" {
+            in trait BodyOracle {
+                move comment "The name records of the two trees of the step" to before { fn names … } {
+                    text "\n/// [R104.4-1] The map check of each set of a statement of a map of code across functions\n/// (design 104), with the rename map of the compare. `None`: the oracle has no compiled code." => ""
+                }
+            }
+        }
+    }
+    step "The two implementations of the method go from `semilla-compiled`. `Guard::code_maps` in `guard.rs` gave the question to the normal oracle for a step that gets body data, and it gave `None` for each other step. `NormalOracle::code_maps` in `oracle.rs` made a `semilla_normal::MapSet` from each query and ran `semilla_normal::code_maps` on the records of each checked configuration. When two configurations gave different answers for a set, each root of the set with no cause got the cause `the checked configurations give two results of the map check`. The private function `map_answer` in `oracle.rs` changed a `semilla_normal::CodeMap` into a `MapAnswer`. Only `NormalOracle::code_maps` called it." {
+        file "crates/semilla-compiled/src/guard.rs" {
+            remove fn code_maps
+        }
+        file "crates/semilla-compiled/src/oracle.rs" {
+            remove fn code_maps
+            remove fn map_answer
+        }
+    }
+    step "The check below the question goes from `semilla-normal`. In `lib.rs`, these items go: the public structs `MapSet` and `CodeMap`, the private function `body_names_of`, the public functions `code_map` (one set) and `code_maps` (each set), the declaration of the private module `code_map`, and the import of `one_code_map` from that module. Only `NormalOracle::code_maps` and `code_map` called `code_maps`, and no code called `code_map`. The file `code_map.rs` goes whole. It held the function `one_code_map`, the private struct `MapSides` with the methods that find the members of a set, their callers, and the check of each root, and the private function `cross_moves` for the code that moves between two roots. The last part of `transform.rs` goes: its comment line, the constant `MOST_MAP_CALLS` (16 calls), the struct `MapBody`, the type `ElementForm`, the struct `MapRoot`, the private type `PutIn`, and the functions `element_form`, `put_in_members`, `map_root`, and `cross_match`. Only `code_map.rs` and one test used them. That test, `a_region_that_moves_between_two_bodies_matches_under_one_map_of_the_locals`, called only `cross_match`. It goes from `transform/tests.rs` with its two rule comments of R104.7-1. Each helper that the removed code called stays, because other code of the crate calls it." {
+        file "crates/semilla-normal/src/lib.rs" {
+            remove { mod code_map; }
+            remove { use code_map::one_code_map; }
+            remove struct MapSet
+            remove struct CodeMap
+            remove fn body_names_of
+            remove fn code_map
+            remove fn code_maps
+        }
+        remove file "crates/semilla-normal/src/code_map.rs"
+        file "crates/semilla-normal/src/transform.rs" {
+            comment "[R104.4-1] The map of code across functions (design 104): N bodies into M bodies." => ""
+            remove const MOST_MAP_CALLS
+            remove struct MapBody
+            remove type ElementForm
+            remove struct MapRoot
+            remove fn element_form
+            remove type PutIn
+            remove fn put_in_members
+            remove fn map_root
+            remove fn cross_match
+        }
+        file "crates/semilla-normal/src/transform/tests.rs" {
+            remove fn a_region_that_moves_between_two_bodies_matches_under_one_map_of_the_locals
+        }
+    }
+    step "The module `codemap` of `semilla-verify` keeps only the type of the entry of a map, `MapEntry`, because the plan of a stored step names it. Its two public constants go: `PHASE` (the name of the phase of the removed pass in the timing of a step) and `RULE_ENTRY` (the rule id `R104.6-1`). No code names them: a search of `crates/` and `spikes/` for `codemap` finds only the declaration of the module and the type `codemap::MapEntry` in the plan. The module doc described the removed pass: a list of the rules R104.4-1 to R104.7-2, and a last paragraph about the data that the pass reads. The new doc has five lines. Its title names the entry of a map of code across functions. Its one paragraph says that the pass that made the entries is removed, with the check of the oracle for each set (rule R161-1, design 161), that sections 104.4 to 104.7 of the design describe the pass as history, and that the module keeps the type of the entry." {
+        file "crates/semilla-verify/src/codemap.rs" {
+            doc file "crates/semilla-verify/src/codemap.rs"
+            remove const PHASE
+            remove const RULE_ENTRY
+        }
+    }
+}
+
+step "This step removes the second part (rule R161-2): the module `suggest` of the oracle in `semilla-compiled`. The file `suggest.rs` held a module doc, one import, and an empty `impl NormalOracle {}`. It had no function, so no code can call it. The doc said that the module gives each sure difference the text of a test (design 75). Pull request 229 removed the functions of the `impl` and left the file, and no step makes a suggested test now. `oracle.rs` loses the declaration `pub(crate) mod suggest;` with its attribute `#[path = \"suggest.rs\"]`. No path with `suggest::` is in `crates/` or `spikes/`. The function that writes the text of a test, `semilla_core::run::suggest`, is in a different crate, and it stays." {
+    remove file "crates/semilla-compiled/src/suggest.rs"
+    file "crates/semilla-compiled/src/oracle.rs" {
+        remove mod suggest
+    }
+}
+
+step "This step removes the third part (rule R161-3): the early end of `semilla status --wait`. Rule R112.2-12 ended the wait of the session when a fact of the agent in phase 1 rejected its step. The test of the early end read the list `agent_facts` in the report of each step of phase 1. Earlier cuts removed the code that makes a fact of the agent. A search of `crates/` and `spikes/` for `agent_facts` finds a write of the field only in the unit tests of `semilla-core`. Phase 1 reads no stored step result, so an older report cannot give the field a value. Thus the list was always empty, the test was always false, and the wait never ended early. The wait ends as before: when the state of the check is not `Queued`, or when the time is over. The work of the test goes with it: for the session, the wait ran phase 1 one time at its start and again each time the progress lines of the live builds changed." {
+    step "These parts go from `app_status.rs`. The function `rejects` gave true when a fact of the agent in a report rejected its step. `App::phase1_rejects` read the progress lines of the live builds of the trees of the change set (`ActiveLevel::progress_lines`). When the lines were not the lines of its last call, it ran phase 1 and gave the answer of `rejects`. The wait of the session called it in each round of its loop, while the job was in the queue and the time was not over. So a wait of the session reads no progress line and runs no phase 1 now. `status` runs phase 1 one time after the wait, as before. `status_state` calls `background::wait` in place of `background::wait_until` with the test. It gives only the state: the flag of its result, its parameter `commit`, the locals `rejected` and `seen`, and the comment about a commit go, and its doc does not name the rule. The condition that starts a lost job again loses `!rejected`, which was always true. `status` does not give `commit.is_some()` to `status_state`. `StatusView` loses the field `stopped`. `put_phase1` loses the branch of that field, which printed `phase 2: not ready (queued); the wait ends: a fact of phase 1 rejects its step with the records of the compiler that are there (R112.2-12)`. The two other branches stay as they are. One printed result can change. The compiled level keeps the result of each step with no error in a memo of the process, and the key of the memo does not have the state of the records. Before, when the wait of the session ended with no result of phase 2, the phase 1 that `status` prints took such a result from the first phase 1 of the wait. That phase 1 is the first one of the process now, so it reads the records that are in the store after the wait." {
+        file "crates/semilla/src/app_status.rs" {
+            remove fn rejects
+            remove fn phase1_rejects
+            remove field stopped in struct StatusView
+            in fn status {
+                replace { (state, stopped) } => { state }
+                in let { (state, stopped) } { remove { commit.is_some() } }
+                in let view { remove { stopped } }
+            }
+            doc fn status_state
+            in fn status_state {
+                remove { commit: bool }
+                replace { Result<(State, bool)> } => { Result<State> }
+                remove { let mut rejected = false; }
+                remove { let mut seen = None; }
+                comment "A commit waits for the full result: a reviewer has no use for a part of it." => ""
+                replace { crate::background::wait_until($..a, |app| { rejected = !commit && app.phase1_rejects(set, commit, &mut seen); rejected }) } => { crate::background::wait($..a) }
+                replace { $a && !rejected && $b && $c } => { $a && $b && $c }
+                replace { Ok((state, rejected)) } => { Ok(state) }
+            }
+            in fn put_phase1 {
+                replace {
+                    if self.stopped {
+                        // [R112.2-12] The wait ended at the rejection.
+                        put_line(
+                            text,
+                            "phase 2: not ready (queued); the wait ends: a fact of phase 1 rejects its step with the records of the compiler that are there (R112.2-12)",
+                        );
+                    } else $rest
+                } => { $rest }
+            }
+        }
+    }
+    step "In `background.rs`, `wait` was one call of `wait_until` with a test `stop` that always gave false. The only other caller of `wait_until` was `status_state`, which calls `wait` now. So `wait_until` goes: its body moves into `wait` and takes the place of the call, and the end condition of its loop loses `|| stop(app)`. The head and the doc of `wait_until` go. `wait` keeps its head and its doc. The loop does for each caller of `wait` what it did before. It reads the state of the key. It gives the state when the state is not `Queued` or when more time than `timeout` is over. Else it calls `run_worker`, and it sleeps 200 milliseconds when that call gives false." {
+        file "crates/semilla/src/background.rs" {
+            inline fn wait_until into { wait_until(app, key, hash, timeout, |_| false) } {
+                replace { $a || stop(app) } => { $a }
+            }
+        }
+    }
+}
+
+step "The design document states the removal. Rule R112.2-12 of section 112.2 gets a note after its title: design 161 removed the rule, because no code makes a fact of the agent, so the early end never came. The text of the rule stays as history. The new section 161, `Three parts with no caller are removed`, goes to the end of the document. It has the date, the decision of the user, the state before, and the three rules. The paragraph of the state before says that no command reached one of the three parts, and that one output can change in one case, which rule R161-3 gives. R161-1: the oracle has no question for the map of code across functions, the module `codemap` of the verifier loses its two constants with no user and the description of the pass in its doc, and sections 104.4 to 104.7 describe the map check as history. R161-2: the module `suggest` of the oracle is gone. R161-3: `semilla status --wait` has no early end, and `background::wait` is the one wait function. The rule gives the case of the output that can change: when the wait of a session ends with no result of phase 2, the command prints phase 1. Before, the first run of phase 1 inside the wait kept its step results for the process, so that text gave the records from the start of the wait. Now phase 1 runs one time, after the wait, and its text gives the records that are there then. The last paragraph of the section names three more parts with no writer that stay: the field `agent_facts` of the report of a step, the variant `TestNote::Open` with the model of a test run, and the field `maps` of the plan of a step with `codemap::MapEntry`. Each one is a part of a stored value, so its removal changes a stored format and needs a decision of its own." {
+    file "docs/design.md" changed {
+        insert "(Removed by design 161: no code makes a fact of the agent, so the early end never came.) " after "**`semilla status --wait` ends when a fact rejects its step.** "
+        insert "\n## 161. Three parts with no caller are removed\n\nDate: 2026-12-31. The decision of the user, after the list of the three parts:\n\n> 2026-12-31: \"Let's remove those\".\n\n**The state before.** Earlier cuts removed the callers of three parts and left the parts. The work of design 160 moved code and found them. No command reached one of them. One output can change in one case, which rule R161-3 gives.\n\n1. [R161-1] **The oracle has no question for the map of code across functions.** Pull request 229 removed the pass of design 104.4 to 104.7 from the verifier, so no code asked `BodyOracle::code_maps`. The question goes, with its two implementations in `semilla-compiled`, the types `MapQuery`, `MapAnswer`, and `MapRootAnswer` of the verifier, and the check below them in `semilla-normal`: `code_map`, `code_maps`, `MapSet`, `CodeMap`, the module `code_map`, and the part of `transform` for a map (`MapBody`, `MapRoot`, `map_root`, `cross_match`, and the one test of `cross_match`). The module `codemap` of the verifier loses its two constants with no user (`PHASE`, `RULE_ENTRY`), and its doc describes the pass no more. Sections 104.4 to 104.7 describe the map check as history. The pair of items (104.1 to 104.3) and the list form of `#[extract]` and `#[inlined]` (R104.5-1) do not change.\n2. [R161-2] **The module `suggest` of the oracle is gone.** It held a doc and an empty `impl`. No step makes a suggested test (design 75).\n3. [R161-3] **`semilla status --wait` has no early end.** Rule R112.2-12 ended the wait when a fact of the agent in phase 1 rejected its step. No code makes such a fact now, so the test was always false. With it goes the work of the test: the wait ran phase 1 again each time the lines of a live build changed. The wait ends when phase 2 is there or the time is over, and `background::wait` is the one wait function. One output can change: when the wait of a session ends with no result of phase 2, the command prints phase 1. Before, the first run of phase 1 inside the wait kept its step results for the process, so that text gave the records from the start of the wait. Now phase 1 runs one time, after the wait, and its text gives the records that are there then, as its head line `phase 1 (computed now)` says.\n\n**What stays, and why.** Three more parts have no writer, but each is a field or a variant of a stored value, so its removal changes a stored format: the field `agent_facts` of the report of a step with its readers, the variant `TestNote::Open` with the model of a test run (`semilla_core::run`), and the field `maps` of the plan of a step with `codemap::MapEntry`. They need a decision of their own.\n" at end
+    }
+}
+
+step "Register the reviewed intent of pull request 406, which merged as `3338a9419e3c623bb54b798f5582e8177cf4054d`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "406\t.\t9a9a68d3e04a4ac9212e419260368ce2f7ca6bf6\t3338a9419e3c623bb54b798f5582e8177cf4054d\t406.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 407 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/407.intent"
+}

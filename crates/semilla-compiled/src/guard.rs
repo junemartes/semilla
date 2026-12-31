@@ -201,15 +201,6 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         }
     }
 
-    fn code_maps(
-        &self,
-        step: &Step,
-        renames: &BTreeMap<String, String>,
-        queries: &[semilla_verify::MapQuery],
-    ) -> Option<Vec<semilla_verify::MapAnswer>> {
-        self.on(step).and_then(|inner| inner.code_maps(step, renames, queries))
-    }
-
     fn equivalence_budget(&self, step: &Step) -> Option<String> {
         self.on(step).and_then(|inner| inner.equivalence_budget(step))
     }
