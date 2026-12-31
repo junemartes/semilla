@@ -1,0 +1,317 @@
+step "Design 162 removes three parts of the stored values that no code writes (rules R162-1 to R162-3). This step removes the first part: the facts of the agent in the report of a step. `StepReport::agent_facts` held one entry for each typed statement of the agent, with its check result (design 54). Pull request 229 removed the pass that checked the typed statements, and with it the only writer of the field. A search of `crates/` and `spikes/` for `agent_facts` finds a write only in the unit tests of `semilla-core`. So in the program the list is always empty, and each reader takes its branch for an empty list. This step removes the field, its type, and the other branches. The statements of a step are in its tree intent file, and `StepReport::tree` holds their results. One printed output changes: `semilla tag` does not print the line `0 fact(s) of the agent, each one checked`. No JSON output changes: the JSON of a report left out an empty `agent_facts`, and the JSON of the review UI had no entry in its list `agent`." {
+    step "The type and its constants go from `semilla-core`. In `report.rs`, these items go: the field `agent_facts` of `StepReport`, the struct `AgentFact`, and its `impl` with the methods `removed`, `mark`, `waits`, `not_checked`, `rejects`, `line`, and `lines`. The constants `NOT_CHECKED` and `REMOVED_FACT` go too: they were the texts of two results of a fact. `lib.rs` does not export `AgentFact`. Only `AgentFact::waits` used the function `front::waits` and the constant `doctests::WAITS`, so the two go. The constant `front::WAITS` stays, because the text of `EntryKind::Waits` uses it. Two unit tests go, because they check only `AgentFact` and its effect on `StepReport::accepted`: one for a fact with no check, and one for a fact that waits for the front end." {
+        file "crates/semilla-core/src/report.rs" {
+            remove field agent_facts in struct StepReport
+            remove struct AgentFact
+            remove const NOT_CHECKED
+            remove const REMOVED_FACT
+            remove impl { AgentFact }
+            remove fn a_fact_that_the_compiler_gives_no_expansion_for_is_not_checked_and_does_not_reject_a_step
+            remove fn a_fact_whose_name_waits_for_the_front_end_does_not_reject_a_step
+        }
+        file "crates/semilla-core/src/lib.rs" {
+            in use report { remove { AgentFact } }
+        }
+        file "crates/semilla-core/src/front.rs" { remove fn waits }
+        file "crates/semilla-core/src/doctests.rs" { remove const WAITS }
+    }
+    step "The methods of the report in `report.rs` do not read the list. `StepReport::output_order` had a key for a fact below a fact of the agent. In a step with no tag, each fact that is not a build code change now has the key of its filled group, as it had with an empty list. The doc of the method does not name the facts of the agent. `StepReport::accepted` loses the condition that no fact of the agent rejects the step, which was always true. `StepReport::gap_line` and `Report::gap_line` gave a count line for a step with a fact of the agent and with no gap. Now they give a line only when there is a gap or an open entry, which is the same result. The constant `NO_GAP_LINE`, the text of that count line (`not stated: 0 item(s)`), goes. The constant `AGENT_FACTS_NOTE` goes too: it was the note above the list of the facts of the agent in the text report and in the two exports." {
+        file "crates/semilla-core/src/report.rs" {
+            doc fn output_order
+            in fn output_order {
+                remove { self.agent_facts.iter().position(|agent| agent.facts.contains(&fact.id)) }
+                rewrite { (true, $t, _) } => { (true, $t) }
+                remove { (false, _, Some(agent)) => (1, agent) }
+                replace { (false, _, None) } => { (false, _) }
+            }
+            in fn accepted in impl { StepReport } {
+                replace { $a && self.agent_facts.iter().all(|fact| !fact.rejects()) } => { $a }
+            }
+            doc fn gap_line in impl { StepReport }
+            in fn gap_line in impl { StepReport } {
+                replace { (open || !self.agent_facts.is_empty()) } => { open }
+                replace { $a.or_else(|| (!self.agent_facts.is_empty()).then(|| NO_GAP_LINE.to_string())) } => { $a }
+            }
+            in fn gap_line in impl { Report } {
+                remove { let stated = self.steps.iter().any(|step| !step.agent_facts.is_empty()); }
+                replace { lines > 0 || proposed > 0 || stated } => { lines > 0 || proposed > 0 }
+                replace { $a.or_else(|| { self.steps.iter().any(|step| !step.agent_facts.is_empty()).then(|| NO_GAP_LINE.to_string()) }) } => { $a }
+            }
+            remove const NO_GAP_LINE
+            remove const AGENT_FACTS_NOTE
+        }
+    }
+    step "`sentence_lines` in `explain.rs` of `semilla-core` prints one line for each text of the agent on a scope. It printed the line `removed` also for a text whose id belongs to a removed fact of the agent. With an empty list, no id belongs to one, so the local `removed` was always false. It goes. The line `removed` stays for a text that explains no line, that has no line of its own, and that has a note. The unit test of the line loses its case with a fact of the agent. Its case before that one stays as a negative case: a text whose place names no item, and that has no note, does not get the line `removed`. The comment above that case says so." {
+        file "crates/semilla-core/src/explain.rs" {
+            in fn sentence_lines {
+                remove { let removed = …; }
+                replace { removed || ($a) } => { $a }
+            }
+            in mod tests {
+                comment "R130-1: a removed fact whose place names no item has no line" => "// R130-1 (negative): a sentence whose place names no item, with no note, is not removed."
+                remove { report.agent_facts = …; }
+                remove { assert_eq!(sentence_lines(&report, &found), [format!("a4 removed: {REMOVED_TEXT} (`nothing_here`)")]); }
+            }
+        }
+    }
+    step "The text report of `semilla-report` prints no facts of the agent. In `views.rs`, `agent_lines` printed the head and the lines of each fact of the agent, and then the gap list. It becomes the private function `gap_list_lines`, which prints only the gap list and its command. In `views/report.rs`, `StepWriter::agent` becomes `StepWriter::gap_list`. It has no list of the facts below each fact of the agent. The place of a block was a `Result<usize, usize>`: `Ok` with the index of the fact of the agent that states the facts, or `Err` with the group of the facts. With no fact of the agent, each place was an `Err`. So the place becomes the group, a `usize`: the field `place` of `Line` and of `Block` becomes `group`, and `FactList::place_of` becomes `group_of`. The group is the section of an entry of the map, or else the filled group of the fact. `Line` loses the field `agent`, which was always `None`, so the same facts share a line as before. The sort of the facts, the runs of equal spotlight lines in `spotlight_runs`, and the order of the output read the group. The order and the text of the report do not change." {
+        file "crates/semilla-report/src/views/factlist.rs", "crates/semilla-report/src/views.rs" {
+            rewrite { Result<usize, usize> } => { usize }
+        }
+        file "crates/semilla-report/src/views/factlist.rs" {
+            in struct Line {
+                remove field agent
+                doc field place
+            }
+            rename field place => group
+            rename fn place_of => group_of
+            doc fn place_of
+            in fn place_of {
+                remove { step: &StepReport }
+                replace {
+                    match ($s, step.agent_facts.iter().position(|agent| agent.facts.contains(&fact.id))) {
+                        (Some(section), _) => Err(section),
+                        (None, Some(agent)) => Ok(agent),
+                        (None, None) => Err($g),
+                    }
+                } => { $s.unwrap_or_else(|| $g) }
+            }
+            in fn new {
+                replace { |fact| { ( Self::place_of(step, fact).err().unwrap_or(0), $a, $b, ) } } => { |fact| (Self::group_of(fact), $a, $b) }
+                replace { |fact| Self::place_of(step, fact) } => { Self::group_of }
+            }
+            in fn merge {
+                remove { let agent = Self::place_of(step, fact).ok(); }
+                replace { |line| { $a && line.agent == agent && $b } } => { |line| $a && $b }
+                remove { agent }
+                replace { Self::place_of(step, fact) } => { Self::group_of(fact) }
+            }
+            doc fn output
+            in fn output {
+                remove { line.place }
+                rewrite { (_, true, $t, _) } => { (_, true, $t) }
+                remove { (_, false, _, Ok(agent)) => (1, agent) }
+                replace { (_, false, _, Err(group)) } => { (_, false, _) }
+                replace { (2, group) } => { (2, line.group) }
+            }
+        }
+        file "crates/semilla-report/src/views.rs" {
+            in fn spotlight_runs {
+                rename local place_of => group_of
+            }
+            doc fn fact_list
+            in struct Block {
+                doc field place
+            }
+            rename field place => group
+            rename fn agent_lines => gap_list_lines
+            doc fn agent_lines
+            in fn agent_lines {
+                remove { pub }
+                remove { below: &impl Fn(usize) -> Vec<String> }
+                remove { let mut lines = Vec::new(); }
+                remove { if !step.agent_facts.is_empty() { … } }
+                remove { for (index, fact) in step.agent_facts.iter().enumerate() { … } }
+                comment "The coverage line, then the gap list." => ""
+                replace { let mut gap = $g.into_iter(); } => { let mut lines = $g; }
+                remove { lines.extend(gap.next()); }
+                remove { lines.extend(gap); }
+            }
+            rewrite { writer.agent(&facts) } => { writer.gap_list() }
+        }
+        file "crates/semilla-report/src/views/report.rs" {
+            in use super { remove { agent_lines } add { gap_list_lines } }
+            rename fn agent => gap_list
+            doc fn agent
+            in fn agent {
+                remove { facts: &[Block] }
+                remove { let step = self.step; }
+                remove { let tagged = self.tagged(); }
+                remove { let sectioned = self.sectioned(); }
+                remove { let below = …; }
+                move { if self.names { None } else { Some(semilla_core::report::GAP_LIMIT) } } => { limit } to let limit
+                replace { agent_lines(step, $l, &below) } => { gap_list_lines(self.step, $l) }
+            }
+            in fn entry_groups { replace { block.place == Err(group) } => { block.group == group } }
+        }
+    }
+    step "`diffmap::entries` in `semilla-verify` gives each fact of a step the fields of its entry. It collected the ids of the facts of the agent that state the entry, and it wrote them to `Fact::source`. The list was empty for each fact, so the field got an empty list, which is also its default value. The loop goes, and `entries` does not write the field. An entry is not stated when it counts as a real edit and no proved claim of an intent file explains its item. The test that its source is empty goes, because it was always true. The two docs do not name the source. The doc of the comment pass in `comments/pass.rs` said that the pass runs after the facts of the agent. It now names only the positions." {
+        file "crates/semilla-verify/src/diffmap.rs" {
+            doc file "crates/semilla-verify/src/diffmap.rs"
+            doc fn entries
+            in fn entries {
+                remove { let agents = outcome.report.agent_facts.clone(); } keep comment
+                remove { let mut source: Vec<String> = Vec::new(); }
+                remove { let item = fact.at.as_ref().map(|at| at.item.clone()); }
+                remove { for agent in agents … { … } }
+                replace { item.as_ref().is_some_and(|item| explained.contains(item)) } => { fact.at.as_ref().is_some_and(|at| explained.contains(&at.item)) }
+                remove { fact.source = source; }
+                replace { $a && fact.source.is_empty() && $b } => { $a && $b }
+            }
+        }
+        file "crates/semilla-verify/src/comments/pass.rs" { doc fn apply }
+    }
+    step "The program `semilla` does not read the list. In `app.rs`, `hard_problem` and `step_problems` lose the case of a false fact of the agent, and their docs do not name it. The short text of a step loses the loop that printed each fact of the agent, and the count line of the gaps stays. In `app_tag.rs`, `CheckResult::agent_lines` becomes `count_lines`. It gives only the count line of the items that are not stated and the count line of the comments with no edit, each one when the report has it. It does not give the line `0 fact(s) of the agent, each one checked`, which `semilla tag` printed for each tag. The doc of `tagged_text` names the count lines." {
+        file "crates/semilla/src/app.rs" {
+            doc fn hard_problem
+            in fn hard_problem {
+                replace { $a || step.agent_facts.iter().any(semilla_core::AgentFact::rejects) } => { $a }
+            }
+            doc fn step_problems
+            in fn step_problems {
+                remove { for fact in step.agent_facts.iter().filter(|fact| fact.rejects()) { … } }
+            }
+            remove { for fact in &step.agent_facts { put_line(&mut text, &format!("  {} {}", fact.mark(), fact.line())); } } keep comment
+            comment "each fact of the agent with its check result, and one line" => "// Design 54.5: one line with the count of the items that are not stated."
+        }
+        file "crates/semilla/src/app_tag.rs" {
+            doc fn tagged_text
+            rename agent_lines => count_lines
+            doc fn agent_lines
+            in fn agent_lines {
+                remove { let verdict = self; }
+                remove { let agent: usize = …; }
+                remove { let mut gaps = …; }
+                remove { for step in verdict.report.steps.iter().filter(|step| !step.agent_facts.is_empty()) { … } }
+                remove { if let Some(line) = verdict.report.gap_line() { … } }
+                remove { if let Some(line) = verdict.report.comment_count_line() { … } }
+                replace { gaps } => { [self.report.gap_line(), self.report.comment_count_line()].iter().flatten().fold(String::new(), |out, line| format!("{out}\n{line}")) }
+            }
+        }
+    }
+    step "The review UI in `semilla-ui` does not show the facts of the agent. In `export.rs`, `Model::agent_lines` becomes `count_lines`: it loses the line with the count of the facts of the agent, which it gave only for a count above zero. `fact_place` becomes `fact_group` and gives the group of a fact, a `usize`, as in the text report. The head `Steps with no group` of the Markdown export depends only on the facts of these steps. In `html_facts.rs` and `md_facts.rs`, the methods `agent_facts` and `agent_fact` go. They wrote the list of the facts of the agent. `gaps` loses the parameter `count` and the line `not stated: 0 item(s)`, which needed a count above zero. `derived_facts` counts and groups all derived facts, because no fact is below a fact of the agent. In `summary.rs`, `AgentView` loses the field `facts`, so the JSON has no empty list `facts` in an entry of `agent`. An entry stays for each step with a gap in `StepReport::gaps`. Only a unit test writes a gap now, so the program makes no such entry, and it leaves out the empty list `agent`. `app.js` loses the list `Facts of the agent` and its count line. The page showed neither one, because the list `facts` was always empty. The HTML and Markdown exports do not change." {
+        file "crates/semilla-ui/src/export.rs" {
+            rename agent_lines => count_lines
+            doc fn agent_lines
+            in fn agent_lines {
+                remove { let count: usize = …; }
+                remove { let facts = …; }
+                replace { facts.into_iter().chain($g) } => { $g.into_iter() }
+            }
+            rename fn fact_place => fact_group
+            doc fn fact_place
+            in fn fact_place {
+                remove { model: &Model }
+                replace { Result<usize, usize> } => { usize }
+                remove { if let Some(section) = view.fact.section() { … } }
+                remove { let agent = …; }
+                replace { agent.ok_or($g) } => { $s.unwrap_or_else(|| $g) } { file "crates/semilla-ui/src/export.rs" { in fn fact_place { move { view.fact.section() } to $s } } }
+            }
+            replace { $a || model.report().steps.iter().any(|step| free.contains(&step.step) && !step.agent_facts.is_empty()) } => { $a }
+        }
+        file "crates/semilla-ui/src/export/html_facts.rs" {
+            in use semilla_core::report { remove { AgentFact } }
+            in use super { remove { fact_place } add { fact_group } }
+            in fn html_facts {
+                remove { let count = facts.agent_facts(); }
+                remove { count }
+            }
+            remove fn agent_facts
+            remove fn agent_fact
+            in fn gaps {
+                remove { count: usize }
+                replace { if let Some(line) = $e $b else if count > 0 { let _ = writeln!(out, "<p class=\"muted\">{}</p>", esc(semilla_core::report::NO_GAP_LINE)); } } => { if let Some(line) = $e $b }
+            }
+            doc fn derived_facts
+            in fn derived_facts {
+                replace { |view| fact_place(model, view).is_err() } => { |_| true }
+                replace { fact_place(model, view) == Err(group) } => { fact_group(view) == group }
+            }
+        }
+        file "crates/semilla-ui/src/export/md_facts.rs" {
+            in use semilla_core::report { remove { AgentFact } }
+            in use super { remove { fact_place } add { fact_group } }
+            doc fn md_facts
+            in fn md_facts {
+                remove { let count = facts.agent_facts(); }
+                remove { count }
+            }
+            remove fn agent_facts
+            remove fn agent_fact
+            in fn gaps {
+                remove { count: usize }
+                replace { if let Some(line) = $e $b else if count > 0 { // Design 54.14: a change set with a fact of the agent always has the count line.
+                    let _ = writeln!(out, "{}\n", md(semilla_core::report::NO_GAP_LINE)); } } => { if let Some(line) = $e $b }
+            }
+            in fn derived_facts { replace { { fact_place(model, view).is_err() && $b } } => { $b } }
+            replace { fact_place(model, view) == Err(group) } => { fact_group(view) == group }
+        }
+        file "crates/semilla-ui/src/summary.rs" {
+            doc field agent in struct ChangeSetSummary
+            doc struct AgentView
+            remove field facts in struct AgentView
+            replace { !step.agent_facts.is_empty() || $b } => { $b }
+            remove { facts: step.agent_facts.clone() }
+        }
+        file "crates/semilla-ui/assets/app.js" {
+            comment "Design 54.5: the facts of the agent with the check results" => "// Design 54.5: the items that are not stated, then the facts of Semilla. The origin of each fact is in its line."
+            remove { const agentFacts = …; }
+            remove { if (agentFacts.length) { body.appendChild(h('h4', …)); … } }
+            replace {
+                if (gaps.length) $b else if (agentFacts.length) {
+                    // Design 54.14: a group with a fact of the agent always has the count line.
+                    body.appendChild(h('p', { class: 'facts' }, 'not stated: 0 item(s)'));
+                }
+            } => { if (gaps.length) $b }
+        }
+    }
+}
+
+step "This step removes the second part (rule R162-2): the suggested test of a sure difference (design 75). The model of the equivalence check gave the calls of a difference, and a function of `semilla-core` made the text of a Rust test from them. Pull request 229 removed the code that made a test, and the solver that gave the model is removed too. A search of `crates/` and `spikes/` for `Verdict::Different` finds a constructor only in two unit tests of `equiv.rs`. They write `TestNote::None`, the value for no test. No code makes a `TestNote::Test`, so the list `tests` of `FlowReport` was always empty. So the readers printed nothing for a test, and the part `suggested tests:` was not in a report. No output changes. The driver still records the data for a test, because its removal changes the records." {
+    step "The module and its readers go from `semilla-core`. The file `run.rs` goes whole. It held the model of a call (`RunSide`, `ArgMode`, `RunArg`, `Pat`, `RunExit`, `RunOut`, `RunCall`, `RunCase`), the test and its place (`SuggestedTest`, `TestNote`, `TestPlace`), the functions `blind_cause` and `suggest` with their helpers, and the unit tests of the module. No code outside the file called `suggest`. `lib.rs` does not declare the module. In `report.rs`, `FlowReport` loses the field `tests`, and `test_lines`, which printed the part `suggested tests:`, goes. `StepReport::flow_lines` loses the call of `test_lines`, and the branch for a step with only tests. Its first condition does not read the list: a step has the section when it has a changed body or a reached body. The JSON of a report does not change, because it left out an empty `tests`." {
+        remove file "crates/semilla-core/src/run.rs"
+        file "crates/semilla-core/src/lib.rs" { remove mod run }
+        file "crates/semilla-core/src/report.rs" {
+            remove field tests in struct FlowReport
+            remove fn test_lines
+            in fn flow_lines {
+                replace { $a || !flow.tests.is_empty() } => { $a }
+                remove { if flow.bodies.is_empty() && flow.reached.is_empty() { … } }
+                remove { out.extend(test_lines(&flow.tests)); }
+            }
+        }
+    }
+    step "The verdict of a check in `semilla-verify` has no test. In `equiv.rs`, `Verdict::Different` loses the field `test`, and its doc does not name it. The export of `TestNote` goes. These functions go: `test_text` (the text of a test after the outcomes), `add_test` and `merge_test` (they put a test into the list of the step, once for each name). `test_text` gave an empty text for `TestNote::None`, so the two texts of a difference, in the line of a reached body and in `Verdict::rest`, end after the outcomes as before. The line of each reached body does not add a test. In `equiv/run.rs`, the method `add_tests`, which added the test of each result of a body, goes with its call. The two unit tests that make a `Verdict::Different` do not give the field." {
+        file "crates/semilla-verify/src/equiv.rs" {
+            remove { pub use semilla_core::run::TestNote; }
+            doc variant Different
+            in enum Verdict { remove { test: TestNote } }
+            rewrite { Verdict::Different { $..f, test } } => { Verdict::Different { $..f } }
+            replace { format!("different through {through}{configs}: {}: {}{}", $a, $b, test_text(test, false)) } => { format!("different through {through}{configs}: {}: {}", $a, $b) }
+            in fn rest {
+                replace { { format!(" ({}: {}{})", $a, $b, test_text(test, true)) } } => { format!(" ({}: {})", $a, $b) }
+                replace { { format!(": {}: {}{}", $a, $b, test_text(test, false)) } } => { format!(": {}: {}", $a, $b) }
+            }
+            remove fn test_text
+            remove fn add_test
+            remove fn merge_test
+            remove { body.results.iter().for_each(|(_, verdict)| add_test(&mut flow.tests, verdict)); }
+            in mod tests { rewrite { test: TestNote::None } => { } }
+        }
+        file "crates/semilla-verify/src/equiv/run.rs" {
+            in use super { remove { add_test } }
+            remove { run.add_tests(&mut flow); }
+            remove fn add_tests
+        }
+    }
+}
+
+step "This step removes the third part (rule R162-3): the maps of code across functions in the plan of a step. The field `Plan::maps` in `transforms.rs` of `semilla-verify` held the entries of these maps (design 104.6). Pull request 229 removed the pass that made them. A search of `crates/` and `spikes/` finds no write and no read of the field, in the unit tests too: a step result gets the default plan, with an empty list. The module `codemap` goes with the field. It held only the type of an entry, `MapEntry`, and only the field named that type. No output changes. The stored result of a step loses the empty list `maps`. A stored result is valid only for the Semilla binary that wrote it, so a new binary reads no older one." {
+    file "crates/semilla-verify/src/transforms.rs" { remove field maps in struct Plan }
+    remove file "crates/semilla-verify/src/codemap.rs"
+    file "crates/semilla-verify/src/lib.rs" { remove mod codemap }
+}
+
+step "The documents state the removal. In `docs/design.md`, the last paragraph of section 161 lists the three parts and says that they stay. It gets a note at its end: design 162 removes the three. The new section 162, `Three parts of the stored values with no writer are removed`, goes to the end of the document. It has the date, the decision of the user, the state before, the three rules R162-1 to R162-3, a paragraph about the outputs, and a paragraph about the stored values. In `docs/hand-made.md`, the list of the files that the audit did not read in full, and the sentence about their heads, do not name `codemap.rs`, because the file is gone." {
+    file "docs/design.md" changed {
+        insert " (Design 162 removes the three.)" after "with `codemap::MapEntry`. They need a decision of their own."
+        insert "\n## 162. Three parts of the stored values with no writer are removed\n\nDate: 2026-12-31. The decision of the user, after the list at the end of design 161:\n\n> 2026-12-31: \"Let's remove those as well\".\n\n**The state before.** Pull request 229 removed the typed statements of the agent. Three parts of the stored values stayed, with their readers. Only unit tests wrote them, so each reader read an empty value.\n\n1. [R162-1] **The report of a step has no facts of the agent.** The field `agent_facts` goes, with the type `AgentFact` and each reader: the result of a step, the text report, the short text, the two exports of a review, the summary for the review UI, and `app.js`. The statements of a step are in its tree intent file (design 137), and `TreeForm` holds their results. The struct `AgentFacts` of a stored step stays: it holds the tree intent file.\n2. [R162-2] **A verdict has no suggested test.** The module `semilla_core::run` goes: the model of a test run, the text of a test, `TestNote`, and `SuggestedTest`. With it go the field `test` of `Verdict::Different`, the field `tests` of the control flow report, and the part `suggested tests:` of a report. Design 75 describes the feature as history. The driver still records the data of design 75 (the text of an assert, the mark of a constant body), because its removal changes the records.\n3. [R162-3] **The plan of a step has no maps of code.** The field `maps` goes, with the module `codemap` and its type `MapEntry`.\n\n**One output changes.** `semilla tag` printed the line `0 fact(s) of the agent, each one checked` for each tag. The count was always zero, so the line goes. No JSON output changes: a report left out each of these lists when it was empty, and the review data had no entry in its list `agent`.\n\n**The stored values.** Semilla reads back a report, a step result, and review data only with the same key of the tools, and that key has the path, the size, and the time of the Semilla binary. So a new binary does not read a value of an old binary: it computes the value again. Semilla also writes a report to two places that it never reads: the git note `semilla-report` of a commit, for other tools, and the file `.semilla/report.json`. Their form does not change, because an empty list was not in the JSON. The git note `semilla` holds a change set, and its form does not change.\n" at end
+    }
+    file "docs/hand-made.md" changed {
+        replace "`rewrites.rs`, `transforms.rs`, and `codemap.rs`. The heads of `rewrites.rs`, `transforms.rs`,\nand `codemap.rs` say that they read the element compare of the MIR (design 90) and the checks of\n`semilla-normal`; `pattern.rs` works on the nodes of the tree." => "`rewrites.rs`, and `transforms.rs`. The heads of `rewrites.rs` and `transforms.rs` say that they\nread the element compare of the MIR (design 90) and the checks of `semilla-normal`; `pattern.rs`\nworks on the nodes of the tree."
+    }
+}
+
+step "Add the reviewed intent of pull request 408 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/408.intent"
+}
