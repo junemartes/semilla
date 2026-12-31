@@ -772,16 +772,12 @@ pub struct BodyChanges {
     /// The result word of the body: `graph changes`, `graph added`, …
     pub word: String,
     pub(crate) elements: Vec<Element>,
-    /// [R102.4-3] The points of the old graph and of the new graph of the first result.
-    pub points: [usize; 2],
 }
 
 /// One result of a body in one or more configurations.
 struct Outcome {
     /// `same graph`, `same structure`, `graph changes`, `graph added`, …
     word: String,
-    /// [R102.4-3] The points of the old graph and of the new graph (0 with no graph pair).
-    points: [usize; 2],
     summary: String,
     elements: Vec<Element>,
     configs: Vec<String>,

@@ -606,12 +606,6 @@ impl Position {
         self.end + 1 - self.start.min(self.end + 1)
     }
 
-    /// True if each line of `other` is a line of this position.
-    #[must_use]
-    pub fn contains(&self, other: &Position) -> bool {
-        self.file == other.file && self.old == other.old && self.start <= other.start && other.end <= self.end
-    }
-
     /// The positions in order, with no line twice: ranges that touch are one range.
     #[must_use]
     pub fn normal(mut positions: Vec<Position>) -> Vec<Position> {

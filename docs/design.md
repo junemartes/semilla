@@ -18482,11 +18482,11 @@ After the check build of a tree at level N0, Semilla ran `cargo test --doc --uni
 
 Date: 2026-12-31. The decision of the user is the decision of section 163.
 
-Section 102 gave each entry of the map a state: derived by Semilla, follows another entry, stated, or remaining. The typed statements of the agent set these states. The typed statements are gone (section 144), so no rule sets a state.
+Section 102 gave each entry of the map a state: derived by Semilla, follows another entry, stated, or remaining. The typed statements of the agent, and the rules that read them, set these states. The typed statements are gone (section 144), and no rule sets a state now.
 
-1. [R165-1] **The module `explain` is gone**, with the state of an entry, the sentences, the remaining hunks, the statements of the method form, and the messages of the typed intent files. Each output read them only for a step with a state. So the coverage line, the block "what it proves", and the section "Remaining diff" of the Markdown review go too. The line `remaining diff: 0 hunk(s)` of a tree step does not use this module, and it stays (R138-3).
-2. [R165-2] **The part "what it causes" of a statement is gone** (R106.22-2), with the hidden and the shown graph changes and the shape of an entry, which only this part and the states read. The class of each compiled difference stays (R106.22-1).
+1. [R165-1] **The module `explain` is gone**, with the state of an entry, the sentences, the remaining hunks, the statements of the method form, and the messages of the typed intent files. Each of these values was always empty. So the coverage line, the block "what it proves", and the section "Remaining diff" of the Markdown review go too. The line `remaining diff: 0 hunk(s)` of a tree step does not use this module, and it stays (R138-3).
+2. [R165-2] **The part "what it causes" of a statement is gone** (R106.22-2), with the hidden and the shown graph changes of an entry, which only this part read, and the shape of an entry, which no code read. The list of the false statements of the map check (R106.23-2) is gone too: only a test filled it. The class of each compiled difference stays (R106.22-1).
 3. [R165-3] **The mismatches of the map check stay in the text report.** The function that printed the remaining diff printed them too. The report prints them directly now, at the same place.
 4. [R165-4] **The entry kind `waits` is gone.** No rule gives it.
 
-**No output changes.** The unread data of a step result goes too: the gates of the pairs and the templates of the sentences.
+**No output changes.** Data of a step result that no code read goes too: the pairing of the graph points (R102.4-3), the gates of the pairs, and the templates of the sentences. The key of a stored step result has the identity of the Semilla binary, so no command reads a stored result of an earlier version.

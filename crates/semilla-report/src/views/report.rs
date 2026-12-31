@@ -152,8 +152,9 @@ impl<'a> StepWriter<'a> {
         }
     }
 
-    /// The lines of the checks of the step: the cover, the compiled differences, the remaining
-    /// diff, the causes, the graphs, the expansions, the hunks, and the comments.
+    /// The lines of the checks of the step: the cover, the compiled differences, the
+    /// mismatches of the map check, the causes, the graphs, the expansions, the hunks, and the
+    /// comments.
     pub(super) fn checks(&mut self) {
         let step = self.step;
         let names = self.names;

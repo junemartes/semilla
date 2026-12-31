@@ -1150,7 +1150,7 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
     semilla_core::timing::phase(flowmap::PHASE, || flowmap::apply(&mut plain));
     semilla_core::timing::phase("the comments of the facts", || comments::apply(input, &mut plain));
     semilla_core::timing::phase(itempairs::PHASE, || itempairs::impl_moves(input, &mut plain));
-    // [R106.22-1] The cause of each compiled difference, after the map and the statements.
+    // [R106.22-1] The cause of each compiled difference, after the map.
     semilla_core::timing::phase(causes::PHASE, || causes::apply(input, &mut plain));
     // [R106.23-1] The map check, after the classes of the compiled differences.
     semilla_core::timing::phase(mapcheck::PHASE, || mapcheck::apply(input, &mut plain));

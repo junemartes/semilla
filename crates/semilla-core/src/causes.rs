@@ -297,10 +297,9 @@ impl CompiledCauses {
     }
 
     /// [R106.22-1] [R106.23-1] The lines of the step output: the line of the map check,
-    /// then each difference that is not direct (a
-    /// direct difference is a part of the judgment of its entry). A difference with no class is
-    /// a mismatch: [`CompiledCauses::mismatch_lines`] shows it first in the review. With a limit,
-    /// each class shows its first lines and a count.
+    /// then each difference that is not direct (a direct difference is a part of the judgment of
+    /// its entry). A difference with no class is a mismatch: [`CompiledCauses::mismatch_lines`]
+    /// shows it. With a limit, each class shows its first lines and a count.
     #[must_use]
     pub fn lines(&self, limit: bool, full: &str) -> Vec<String> {
         let mut out = vec![format!(
@@ -340,8 +339,8 @@ impl CompiledCauses {
         format!(" ({} with an indirect part: {})", with.len(), ids.join(", "))
     }
 
-    /// [R106.23-1] The lines of the mismatches, the first lines of the review of the rest: each
-    /// mismatch with its class and its cause, with no limit.
+    /// [R106.23-1] The lines of the mismatches: each mismatch with its class and its cause, with
+    /// no limit.
     #[must_use]
     pub fn mismatch_lines(&self) -> Vec<String> {
         if self.mismatches.is_empty() {

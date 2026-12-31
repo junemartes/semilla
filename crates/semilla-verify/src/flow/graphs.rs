@@ -123,7 +123,6 @@ impl BodyPass<'_, '_> {
             let _ = write!(summary, "; {cause}");
         }
         Outcome {
-            points: [old.points.len(), new.points.len()],
             word: word.into(),
             summary,
             elements,
@@ -143,7 +142,6 @@ impl BodyPass<'_, '_> {
             .entry(pair.config.clone())
             .or_insert_with(|| FirstGraphs::Whole(graph.clone(), side));
         Outcome {
-            points: [0, 0],
             word: word.into(),
             summary: format!("{}, {}", count(graph.points.len(), "point"), count(graph.arrows.len(), "arrow")),
             elements: whole(graph, side, self.lines),
@@ -258,10 +256,9 @@ impl BodyPass<'_, '_> {
     }
 }
 
-/// An outcome with no points and no elements.
+/// An outcome with no elements.
 fn plain(word: &str, summary: String, rank: FlowResult) -> Outcome {
     Outcome {
-        points: [0, 0],
         word: word.into(),
         summary,
         elements: Vec::new(),
@@ -496,7 +493,6 @@ fn flow_changes(results: &[BodyResult]) -> Vec<BodyChanges> {
             aligned: result.aligned,
             word: result.outcomes[0].word.clone(),
             elements: result.outcomes[0].elements.clone(),
-            points: result.outcomes[0].points,
         })
         .collect()
 }
@@ -523,7 +519,6 @@ mod tests {
     fn outcome(word: &str, configs: &[&str], elements: Vec<super::super::Element>) -> Outcome {
         Outcome {
             word: word.into(),
-            points: [0, 0],
             summary: String::new(),
             elements,
             configs: configs.iter().map(|config| (*config).to_string()).collect(),

@@ -12,7 +12,7 @@
 //! 4. one answer for one place: no two entries give two compare results for one body.
 //!
 //! A mismatch is an alarm with its class. It rejects nothing, and the check changes no entry,
-//! no owner, no compare result, and no line of the remaining diff.
+//! no owner, and no compare result.
 
 use std::collections::BTreeMap;
 
