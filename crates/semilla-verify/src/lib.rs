@@ -359,44 +359,6 @@ pub struct MirTransform {
     pub via: Vec<(String, String)>,
 }
 
-/// [R104.4-1] The two sets of a statement of a map of code across functions (design 104): the
-/// item paths of the old bodies and of the new bodies, and the members of each side that are
-/// roots in any case (a public item).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct MapQuery {
-    pub old: Vec<String>,
-    pub new: Vec<String>,
-    pub roots: [Vec<String>; 2],
-}
-
-/// [R104.4-1] The map check of one root body of a set (design 104).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct MapRootAnswer {
-    pub name: String,
-    /// The calls that the check put in on each side: the callee and the place of the call.
-    pub calls: [Vec<(String, Option<MirPlace>)>; 2],
-    /// The token place of each element of each text with the callees in it.
-    pub places: [Vec<MirPlace>; 2],
-    /// The elements that differ after the check: old (0) and new (1).
-    pub left: [Vec<MirElement>; 2],
-    pub moved: usize,
-    pub equal: usize,
-    /// [R104.4-3] Why the check cannot decide.
-    pub refused: Option<String>,
-}
-
-/// [R104.4-1] The map check of one set (design 104).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct MapAnswer {
-    pub roots: Vec<MapRootAnswer>,
-    pub inner: [Vec<String>; 2],
-    pub alone: [Vec<String>; 2],
-    pub missing: Vec<String>,
-    /// [R104.7-1] Code that moves between two roots: the old root, the new root, the old places,
-    /// and the new places.
-    pub crossed: Vec<(String, String, Vec<MirPlace>, Vec<MirPlace>)>,
-}
-
 /// [R94.4-2] A new order of the same parts of a body pair (design 94).
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MirReorder {
@@ -894,16 +856,6 @@ pub trait BodyOracle {
         self.expansions(step)
     }
 
-    /// The name records of the two trees of the step (design 70, R70.1-1): the records of the
-    /// units of the expansion records. Records of an earlier driver with no name record give the
-    /// cause (R70.1-1); an oracle with no data (a virtual crate of an expansion compare, a
-    /// configuration that does not build) gives neither.
-    /// [R104.4-1] The map check of each set of a statement of a map of code across functions
-    /// (design 104), with the rename map of the compare. `None`: the oracle has no compiled code.
-    fn code_maps(&self, _step: &Step, _renames: &BTreeMap<String, String>, _queries: &[MapQuery]) -> Option<Vec<MapAnswer>> {
-        None
-    }
-
     /// [R112.2-1] The front end records of the two trees of the step (design 112): the records
     /// of the units of the expansion records. `None`: no data (an oracle of a test, a virtual
     /// crate).
@@ -919,6 +871,10 @@ pub trait BodyOracle {
         Some([0, 1].map(|side| expand::ExpansionUnit::doc_test_state(&units[side])))
     }
 
+    /// The name records of the two trees of the step (design 70, R70.1-1): the records of the
+    /// units of the expansion records. Records of an earlier driver with no name record give the
+    /// cause (R70.1-1); an oracle with no data (a virtual crate of an expansion compare, a
+    /// configuration that does not build) gives neither.
     fn names(&self, step: &Step) -> NameState {
         let Some(units) = self.expansions(step) else {
             return NameState::None;

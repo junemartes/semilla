@@ -17,8 +17,8 @@
 //!   the map explains each place of the two regions; else the hunks stay with a hint (the
 //!   statement of the map).
 //!
-//! The pass reads the data of the step and one check of the oracle for each set. No search over
-//! maps, no solver.
+//! [R161-1] The pass and the check of the oracle for each set are removed (design 161). This
+//! module keeps the type of the entry, because the plan of a stored step names it.
 
 /// The name of the phase in the timing of a step.
 pub const PHASE: &str = "the map of code across functions (design 104)";

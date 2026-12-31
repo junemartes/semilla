@@ -15,7 +15,6 @@
 
 pub mod anchors;
 pub mod cargo;
-mod code_map;
 mod compare;
 pub mod elements;
 pub mod graph;
@@ -37,7 +36,6 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use code_map::one_code_map;
 use pairs::graph_pairs;
 use params::param_names;
 use transforms::transforms;
@@ -2075,79 +2073,3 @@ pub fn target_stem(target: &str) -> &str {
 
 #[cfg(test)]
 mod tests;
-
-/// [R104.4-1] The two sets of a statement of a map of code across functions (design 104): the
-/// paths of the old bodies and of the new bodies (item paths of the source), and the members
-/// that are roots in any case (a public item: a different crate can call it).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct MapSet {
-    pub old: Vec<String>,
-    pub new: Vec<String>,
-    pub roots: [Vec<String>; 2],
-}
-
-/// [R104.4-1] The result of the map check of a set.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct CodeMap {
-    /// The check of each root body pair.
-    pub roots: Vec<transform::MapRoot>,
-    /// The members of each side that only the members call (they go in at their calls).
-    pub inner: [Vec<String>; 2],
-    /// The roots of one side only (no partner on the other side): their code is no part of an
-    /// alignment.
-    pub alone: [Vec<String>; 2],
-    /// The paths of the set with no body on their side.
-    pub missing: Vec<String>,
-    /// [R104.7-1] The code that moves from one root to another root of the set: the old root,
-    /// the new root, the old places, and the new places (equal under one map of the locals).
-    pub crossed: Vec<(String, String, Vec<elements::Place>, Vec<elements::Place>)>,
-}
-
-/// The body names of a side that fit an item path: the name, or a name with generic lists.
-fn body_names_of(side: &Side, path: &str) -> Vec<String> {
-    side.names
-        .iter()
-        .filter(|(name, original)| {
-            name.as_str() == path
-                || original.as_str() == path
-                || paths::generic_prefix(original, path) == Some(original.as_str())
-                || paths::generic_prefix(name, path) == Some(name.as_str())
-        })
-        .map(|(name, _)| name.clone())
-        .collect()
-}
-
-/// [R104.4-1] [R104.4-3] The map check of a set of old bodies and a set of new bodies (design
-/// 104): on each side, each member that only members of the set call (an inner member) goes in
-/// at each of its calls in the other members; each other member is a root. A root of the two
-/// sides gets one check (`transform::map_root`). The renames of the step apply to the old side,
-/// as in the compare.
-#[must_use]
-pub fn code_map(before: &Levels, after: &Levels, renames: &BTreeMap<String, String>, set: &MapSet) -> CodeMap {
-    code_maps(before, after, renames, std::slice::from_ref(set)).pop().unwrap_or_default()
-}
-
-/// [`code_map`] for each set: the two sides and the index of the calls are made one time.
-#[must_use]
-pub fn code_maps(before: &Levels, after: &Levels, renames: &BTreeMap<String, String>, sets: &[MapSet]) -> Vec<CodeMap> {
-    let mut rename_pairs = usable_renames(before, renames);
-    let generic = generic_renames(before, after, &rename_pairs, renames);
-    rename_pairs.retain(|(key, _)| !generic.iter().any(|(other, _)| other == key));
-    rename_pairs.extend(generic);
-    let use_targets = [before, after]
-        .iter()
-        .all(|levels| levels.values().flatten().all(|record| !record.target.is_empty()));
-    let marks = Marks::default();
-    let mut sides = [
-        Side::new(before, &rename_pairs, use_targets, &marks),
-        Side::new(after, &[], use_targets, &marks),
-    ];
-    let [old, new] = &mut sides;
-    old.link(new);
-    let indexes = [std::cell::OnceCell::new(), std::cell::OnceCell::new()];
-    let mut calls_of: [BTreeMap<String, BTreeSet<String>>; 2] = Default::default();
-    let mut done: [BTreeSet<String>; 2] = Default::default();
-    sets.iter()
-        .map(|set| one_code_map(&sides, &indexes, renames, set, &mut calls_of, &mut done))
-        .collect()
-}
