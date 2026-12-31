@@ -119,6 +119,12 @@ step "The design document states the removal. Rule R112.2-12 of section 112.2 ge
     }
 }
 
+step "Register the reviewed intent of pull request 406, which merged as `3338a9419e3c623bb54b798f5582e8177cf4054d`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "406\t.\t9a9a68d3e04a4ac9212e419260368ce2f7ca6bf6\t3338a9419e3c623bb54b798f5582e8177cf4054d\t406.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 407 to the pull request." {
     add file "crates/semilla-transform/tests/dogfood/407.intent"
 }
