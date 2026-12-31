@@ -312,6 +312,12 @@ step "The documents state the removal. In `docs/design.md`, the last paragraph o
     }
 }
 
+step "Register the reviewed intent of pull request 407, which merged as `cf796781da45bc1aa36c63f38ab9a0ddca4c759d`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "407\t.\t3338a9419e3c623bb54b798f5582e8177cf4054d\tcf796781da45bc1aa36c63f38ab9a0ddca4c759d\t407.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 408 to the pull request." {
     add file "crates/semilla-transform/tests/dogfood/408.intent"
 }
