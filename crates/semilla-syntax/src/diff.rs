@@ -4,19 +4,6 @@ use std::collections::BTreeMap;
 
 use crate::load::ItemKind;
 
-/// True for a doc line (`///`, `//!`, or a `#[doc]` attribute). A plain `//` comment is not one.
-#[must_use]
-pub fn is_doc_line(line: &str) -> bool {
-    line.starts_with("///") || line.starts_with("//!") || is_doc_attribute(line)
-}
-
-/// True for a doc attribute in its token form (`#[doc = …]`, `#![doc = …]`): a doc text that the
-/// parser does not give as a doc comment.
-fn is_doc_attribute(line: &str) -> bool {
-    let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
-    compact.starts_with("#[doc=") || compact.starts_with("#![doc=")
-}
-
 /// The rename map of a step: the old path of each item to its new path. The pairs of the tree
 /// intent file of the step fill it. It applies to the "before" side.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]

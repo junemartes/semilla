@@ -408,7 +408,7 @@ pub fn front_file(unit: &str) -> String {
 /// record (`k.lib.1a2b.macros.json` and `k.lib.1a2b.macros.nodes`, R117.1-1). A records folder
 /// of an earlier Semilla can have a doc test record (`k.lib.1a2b.doctests.json`): it is a file of
 /// Semilla too, and no program of the build made it. `None`: the file is no such record.
-fn front_unit(name: &str) -> Option<String> {
+pub(crate) fn front_unit(name: &str) -> Option<String> {
     name.strip_suffix(".front.json")
         .or_else(|| name.strip_suffix(".doctests.json"))
         .or_else(|| name.strip_suffix(".macros.json"))
