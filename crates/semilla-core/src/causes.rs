@@ -229,10 +229,6 @@ pub struct CompiledCauses {
     /// entry: it is an alarm, and its normal count is zero.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mismatches: Vec<Mismatch>,
-    /// [R106.23-2] The statements that the compiled check finds false: their places go back to
-    /// Semilla, so the map of the full run can differ from the map of pass A.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub false_statements: Vec<String>,
     /// [R140-2] For a step with a tree intent file: each body with equal compiled code that a pair
     /// of a statement is inside, with its proof.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -300,18 +296,8 @@ impl CompiledCauses {
         self.differences.iter().filter(|difference| difference.class == class).count()
     }
 
-    /// [R106.22-2] The count of the indirect differences that name one of the entries as a
-    /// possible cause.
-    #[must_use]
-    pub fn naming(&self, entries: &[&str]) -> usize {
-        self.differences
-            .iter()
-            .filter(|difference| difference.class == CauseClass::Indirect && difference.causes.iter().any(|cause| entries.contains(&cause.as_str())))
-            .count()
-    }
-
-    /// [R106.22-1] [R106.23-1] The lines of the step output: the line of the map check, the
-    /// statements whose places go back to Semilla, then each difference that is not direct (a
+    /// [R106.22-1] [R106.23-1] The lines of the step output: the line of the map check,
+    /// then each difference that is not direct (a
     /// direct difference is a part of the judgment of its entry). A difference with no class is
     /// a mismatch: [`CompiledCauses::mismatch_lines`] shows it first in the review. With a limit,
     /// each class shows its first lines and a count.
@@ -326,11 +312,6 @@ impl CompiledCauses {
             self.count(CauseClass::Build),
             self.mismatches.len()
         )];
-        out.extend(
-            self.false_statements
-                .iter()
-                .map(|id| format!("  the statement {id} is false; Semilla describes its places (R106.23-2)")),
-        );
         out.extend(
             [CauseClass::Indirect, CauseClass::Build]
                 .into_iter()
@@ -451,9 +432,6 @@ mod tests {
                 "  no cause in the source: `shop::add` (src/lib.rs:1): a manifest, a lock file, or a tool chain file changes (f3)",
             ]
         );
-        assert_eq!(compiled.naming(&["f1"]), 1);
-        // A direct difference is not an indirect difference that names its entry.
-        assert_eq!(compiled.naming(&["f2"]), 0);
         assert_eq!(compiled.mismatch_lines(), Vec::<String>::new());
         // Negative: a difference with no class is a mismatch: the count line has it, and the
         // review shows its line first.
@@ -464,7 +442,6 @@ mod tests {
                 class: MismatchClass::WrongKind,
                 text: "the entry f1 is \"syntax only\"".into(),
             }],
-            false_statements: vec!["a1".into()],
             equal: Vec::new(),
             pairs: Vec::new(),
             definitions: std::collections::BTreeMap::new(),
@@ -472,8 +449,7 @@ mod tests {
         };
         let lines = unknown.lines(true, "semilla expand --step 0");
         assert!(lines[0].ends_with("0 with no cause in the source; 1 mismatch(es)"), "{lines:?}");
-        assert_eq!(lines[1], "  the statement a1 is false; Semilla describes its places (R106.23-2)");
-        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(lines.len(), 1, "{lines:?}");
         let review = unknown.mismatch_lines();
         assert_eq!(
             review[1],

@@ -426,16 +426,6 @@ fn gap_list_lines(step: &StepReport, limit: Option<usize>) -> Vec<String> {
     lines
 }
 
-/// [R102.7-1] The most lines of the remaining diff in a short output: the cut names the command
-/// of the full remaining diff.
-pub const REMAINING_LIMIT: usize = 40;
-
-/// [R102.7-1] The command that prints the full remaining diff of a stored step.
-#[must_use]
-pub fn remaining_command(step: usize) -> String {
-    format!("semilla remaining --step {step}")
-}
-
 /// The text report. With `short_failures`, a claim that is not verified shows only its status
 /// and a short cause: the caller prints the full text and the hint before the report.
 #[must_use]

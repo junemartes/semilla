@@ -618,10 +618,6 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         differences,
         ..CompiledCauses::default()
     };
-    let parts = statement_parts(outcome, flow, &compiled);
-    for (statement, part) in outcome.report.method_calls.iter_mut().zip(parts) {
-        statement.causes = part;
-    }
     let compiled = placed_entries(&mut outcome.report.facts, compiled);
     outcome.report.compiled = Some(caused_type_changes(&mut outcome.report.facts, compiled));
 }
@@ -636,31 +632,6 @@ fn crate_names(bodies: &[crate::BodyComparison]) -> [BTreeSet<&str>; 2] {
             .filter_map(|body| body.name.split("::").next())
             .collect()
     })
-}
-
-/// [R106.22-1] The causes of each statement of the report, from the classes of the compiled
-/// differences.
-fn statement_parts(outcome: &crate::StepOutcome, flow: &FlowReport, compiled: &CompiledCauses) -> Vec<String> {
-    let one_side: BTreeSet<&str> = outcome
-        .bodies
-        .iter()
-        .filter(|body| matches!(body.status, crate::BodyStatus::BeforeOnly | crate::BodyStatus::AfterOnly))
-        .map(|body| body.name.as_str())
-        .collect();
-    outcome
-        .report
-        .method_calls
-        .iter()
-        .map(|statement| {
-            Statement {
-                facts: &outcome.report.facts,
-                flow,
-                compiled,
-                one_side: &one_side,
-            }
-            .causes(&statement.id)
-        })
-        .collect()
 }
 
 /// [R128-16] An entry of the compiled code of bodies with no edit, whose bodies each change only
@@ -814,87 +785,6 @@ impl TreeEqual<'_> {
             crate::BodyStatus::Equal { level, proof } => format!("equal MIR text at {level} after {}", proof.join(", ")),
             _ => String::new(),
         }
-    }
-}
-
-/// The data of the part "what it causes" of the statements of a step.
-struct Statement<'a> {
-    facts: &'a [Fact],
-    flow: &'a FlowReport,
-    compiled: &'a CompiledCauses,
-    /// The names of the bodies that only one version has.
-    one_side: &'a BTreeSet<&'a str>,
-}
-
-impl Statement<'_> {
-    /// [R106.22-2] The part "what it causes" of one statement: the hidden graph changes of its
-    /// entries, then the other graph changes, then the graph changes of the bodies that its
-    /// entries add or remove (R124-6), then the count of the indirect differences that name one
-    /// of its entries. A statement with no entry has no part.
-    fn causes(&self, id: &str) -> String {
-        let entries: Vec<&str> = self
-            .facts
-            .iter()
-            .filter(|fact| !id.is_empty() && fact.source.iter().any(|source| source == id))
-            .map(|fact| fact.id.as_str())
-            .collect();
-        if entries.is_empty() {
-            return String::new();
-        }
-        let graphs: Vec<&semilla_core::report::EntryGraph> = entries.iter().filter_map(|entry| self.flow.entries.get(*entry)).collect();
-        let join = |pick: fn(&semilla_core::report::EntryGraph) -> &String| -> String {
-            let all: Vec<&str> = graphs.iter().map(|graph| pick(graph).as_str()).filter(|text| !text.is_empty()).collect();
-            all.join(", ")
-        };
-        let (hidden, shown) = (join(|graph| &graph.hidden), join(|graph| &graph.shown));
-        let mut parts: Vec<String> = Vec::new();
-        if !hidden.is_empty() {
-            parts.push(format!("hidden effects: {hidden}"));
-        }
-        if !shown.is_empty() {
-            parts.push(format!("control flow: {shown}"));
-        }
-        parts.extend(self.added_or_removed(&entries));
-        if parts.is_empty() {
-            parts.push("no control-flow change".into());
-        }
-        parts.push(format!(
-            "{} indirect difference(s) name it as a possible cause",
-            self.compiled.naming(&entries)
-        ));
-        parts.join("; ")
-    }
-
-    /// [R124-6] The graph changes of the bodies that the entries of a statement add or remove,
-    /// when the changes go to a different entry. A body that only one version has is a direct
-    /// part of each entry that lists it (R124-2), so its graph is an effect of the statement too.
-    /// The entries are the other causes of the compiled differences of such bodies.
-    fn added_or_removed(&self, entries: &[&str]) -> Option<String> {
-        let others: BTreeSet<&str> = self
-            .compiled
-            .differences
-            .iter()
-            .filter(|found| self.one_side.contains(found.body.as_str()) && found.causes.iter().any(|cause| entries.contains(&cause.as_str())))
-            .flat_map(|found| found.causes.iter().map(String::as_str))
-            .filter(|cause| !entries.contains(cause))
-            .collect();
-        let graphs: Vec<(&str, &str)> = self
-            .facts
-            .iter()
-            .filter(|fact| others.contains(fact.id.as_str()))
-            .filter_map(|fact| self.flow.entries.get(&fact.id).map(|graph| (fact.id.as_str(), graph.summary.as_str())))
-            .filter(|(_, summary)| !summary.is_empty())
-            .collect();
-        if graphs.is_empty() {
-            return None;
-        }
-        let ids: Vec<&str> = graphs.iter().map(|(id, _)| *id).collect();
-        let summaries: Vec<&str> = graphs.iter().map(|(_, summary)| *summary).collect();
-        Some(format!(
-            "the bodies that its entries add or remove, in {}: {}",
-            ids.join(", "),
-            summaries.join(", ")
-        ))
     }
 }
 

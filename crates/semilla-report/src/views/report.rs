@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use semilla_core::report::TagGroup;
 use semilla_core::{ClaimStatus, StepReport, text};
 
-use super::{Block, REMAINING_LIMIT, body_list, fit_line, gap_list_lines, remaining_command, short_cause, tag_lines};
+use super::{Block, body_list, fit_line, gap_list_lines, short_cause, tag_lines};
 
 /// The writer of the lines of one step into the text report.
 pub(super) struct StepWriter<'a> {
@@ -170,8 +170,8 @@ impl<'a> StepWriter<'a> {
         {
             self.put_full(&format!("  {line}"));
         }
-        // [R102.7-1] The remaining diff of the step (design 102): the full text has each hunk.
-        for line in semilla_core::explain::remaining_lines(step, (!names).then_some(REMAINING_LIMIT), &remaining_command(step.step)) {
+        // [R106.23-1] Each mismatch of the map check, with its cause.
+        for line in step.compiled.iter().flat_map(semilla_core::causes::CompiledCauses::mismatch_lines) {
             self.put_full(&format!("  {line}"));
         }
         // Design 56.4: the cause of each line with no fact, in the full text only.

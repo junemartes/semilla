@@ -345,7 +345,6 @@ pub fn source_files(input: &Input, report: &mut StepReport) {
         report.facts.push(Fact {
             expanded: Vec::new(),
             kind: None,
-            state: None,
             template: None,
             source: Vec::new(),
             check: String::new(),
