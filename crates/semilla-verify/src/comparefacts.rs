@@ -87,17 +87,12 @@ impl CompareInputs<'_> {
         if fact.compare == Compare::NotChecked {
             return;
         }
-        let no_code = match fact.category {
-            Category::Docs => fact.part != "doc test",
-            Category::Manifest | Category::File | Category::BuildCode => true,
-            _ => false,
-        };
-        // A doc test, and a `doc(test(…))` attribute that changes each doc test of the crate.
-        let doc_test = fact.part == "doc test"
-            || fact
-                .spotlight_why
-                .as_deref()
-                .is_some_and(|why| why.starts_with(facts::DOC_TEST_SPOTLIGHT));
+        let no_code = matches!(fact.category, Category::Docs | Category::Manifest | Category::File | Category::BuildCode);
+        // A `doc(test(…))` attribute changes each doc test of the crate.
+        let doc_test = fact
+            .spotlight_why
+            .as_deref()
+            .is_some_and(|why| why.starts_with(facts::DOC_TEST_SPOTLIGHT));
         if doc_test {
             fact.compare = Compare::NoCompare;
             Self::note(fact, format!("{} {}", uncompiled::NO_COMPARE, facts::DOC_TEST_COMPARE));
@@ -136,8 +131,8 @@ impl CompareInputs<'_> {
     }
 
     fn set_compiled(&self, fact: &mut semilla_core::Fact, no_code: bool) {
-        // Rustdoc does not document code that no checked configuration compiles: the
-        // doc text of such a function has no doc test record, so it has no compare too. A plain
+        // Rustdoc does not document code that no checked configuration compiles, so the
+        // doc text of such a function has no compare too. A plain
         // comment, and a doc text of an item that holds such a function, keep `no code`.
         let own_doc = fact.is_doc();
         let inactive = fact.at.as_ref().filter(|_| !no_code || own_doc).and_then(|at| {

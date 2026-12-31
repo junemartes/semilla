@@ -863,13 +863,6 @@ pub trait BodyOracle {
         Some([0, 1].map(|side| expand::ExpansionUnit::front_state(&units[side])))
     }
 
-    /// [R123-12] The doc test records of the two trees of the step: the records of the library
-    /// units of the expansion records. `None`: no data (an oracle of a test, a virtual crate).
-    fn doc_tests(&self, step: &Step) -> Option<[semilla_core::doctests::DocTestState; 2]> {
-        let units = self.expansions(step)?;
-        Some([0, 1].map(|side| expand::ExpansionUnit::doc_test_state(&units[side])))
-    }
-
     /// The name records of the two trees of the step (design 70, R70.1-1): the records of the
     /// units of the expansion records. Records of an earlier driver with no name record give the
     /// cause (R70.1-1); an oracle with no data (a virtual crate of an expansion compare, a
@@ -1063,11 +1056,6 @@ pub struct StepOutcome {
     /// new path, and the text of the change. Data of the check only.
     #[serde(skip)]
     pub pair_gates: Vec<(String, String, String)>,
-    /// [R123-19] The identities of the facts that own the code of a macro call with a changed
-    /// doc test of a made item: the entry of such a fact is never "syntax only". Data of the
-    /// check only.
-    #[serde(skip)]
-    pub doc_test_facts: BTreeSet<String>,
 }
 
 /// Checks one step with the old protocol: an edit with no claim and no type-level fact is
@@ -1124,11 +1112,6 @@ pub fn verify_step_with(input: &StepInput, bodies: &impl BodyOracle, exprs: &imp
     if let Some([old, new]) = bodies.front(input.step) {
         input.before.front.set(Some(std::sync::Arc::new(old)));
         input.after.front.set(Some(std::sync::Arc::new(new)));
-    }
-    // [R123-12] The doc test records of the two trees.
-    if let Some([old, new]) = bodies.doc_tests(input.step) {
-        input.before.doc_tests.set(Some(std::sync::Arc::new(old)));
-        input.after.doc_tests.set(Some(std::sync::Arc::new(new)));
     }
     let mut outcome = verify_step_records(input, bodies, exprs, derive_edits, &guessed);
     outcome.report.names_gap = names_gap;
@@ -1961,7 +1944,6 @@ pub fn verify_changeset_shared(
                     flow_changes: Vec::new(),
                     sentence_templates: BTreeMap::new(),
                     pair_gates: Vec::new(),
-                    doc_test_facts: BTreeSet::new(),
                 });
             }
         }

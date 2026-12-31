@@ -230,7 +230,6 @@ pub(crate) fn units(base: &Path, name: &str, tree: &str) -> Option<(Vec<Expansio
                 names: seen.names_done.then(|| crate::recstore::unit_names(&file)).flatten(),
                 front: crate::recstore::front_record(&file),
                 macros: None,
-                doc_tests: crate::recstore::doc_test_record(&file),
             }
         })
         .collect();
@@ -404,7 +403,6 @@ mod tests {
             names: Some(std::sync::Arc::default()),
             front: None,
             macros: None,
-            doc_tests: None,
         };
         let names = |found: Option<Vec<ExpansionUnit>>| found.map(|units| units.iter().filter(|unit| unit.names.is_some()).count());
         assert_eq!(

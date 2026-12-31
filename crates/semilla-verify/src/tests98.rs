@@ -361,7 +361,6 @@ fn verify_empty() -> StepOutcome {
         flow_changes: Vec::new(),
         sentence_templates: BTreeMap::default(),
         pair_gates: Vec::new(),
-        doc_test_facts: std::collections::BTreeSet::new(),
     }
 }
 

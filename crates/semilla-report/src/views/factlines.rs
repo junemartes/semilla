@@ -3,7 +3,7 @@
 use semilla_core::report::Fact;
 use semilla_core::{Compare, text};
 
-use super::{DOC_TEST_LINES, EQUAL_SITES, Shared, body_list, fit_line, id_list, in_order, is_spotlight_line, shared_text, step_text_command};
+use super::{EQUAL_SITES, Shared, body_list, fit_line, id_list, in_order, is_spotlight_line, shared_text, step_text_command};
 
 /// The state of the lines of one fact: the lines under the first line, and the line of each
 /// shown line before its cut.
@@ -279,8 +279,7 @@ impl<'a> FactLines<'a> {
     }
 
     /// `diff` adds the content change of the fact (a build code change, design 28.3): a change
-    /// of a file with many facts shows one time, after the last fact. Design 55.5, class 4: a
-    /// doc test fact shows the changed doc lines.
+    /// of a file with many facts shows one time, after the last fact.
     pub(super) fn content(&mut self) {
         let fact = self.fact;
         if let Some(content) = fact.content.as_deref().filter(|_| fact.build_code_change) {
@@ -305,13 +304,6 @@ impl<'a> FactLines<'a> {
                 for line in content.lines() {
                     self.put(&format!("        {line}"), false);
                 }
-            }
-        }
-        // A code block of the docs is code: `cargo test` compiles and runs it.
-        if let Some(content) = fact.content.as_deref().filter(|_| fact.part == "doc test" && !fact.build_code_change) {
-            self.put(&format!("      {DOC_TEST_LINES}"), false);
-            for line in content.lines() {
-                self.put(&format!("        {line}"), false);
             }
         }
     }

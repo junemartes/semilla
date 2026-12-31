@@ -289,9 +289,6 @@ fn command_key(text: &str, own: &str) -> String {
     text
 }
 
-/// The line above the changed doc lines of a doc test fact (design 55.5).
-pub const DOC_TEST_LINES: &str = "changed doc lines (`-` old, `+` new):";
-
 /// True for the spotlight line of a fact.
 fn is_spotlight_line(line: &str) -> bool {
     line.starts_with("      spotlight: ") || line.starts_with("      ✗ spotlight: ") || line.starts_with("      ! spotlight: ")

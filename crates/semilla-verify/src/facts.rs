@@ -1,13 +1,13 @@
 //! The attributes of an item (the `derive` list, the name of an attribute, the attributes of a
-//! new item), the words of the facts of doc tests and of inactive code, and the note of the
+//! new item), the words of the facts of a `doc(test(…))` attribute and of inactive code, and the note of the
 //! configuration of a body.
 
 use semilla_syntax::tt::{Delimiter, TokenStream, TokenTree};
 
 use crate::checks::BodyIndex;
 
-/// [R123-14] The cause of the result `no compare` of a doc test entry: the record of rustdoc
-/// gives the code text of each doc test, and no build of the step compiles it.
+/// [R123-14] The cause of the result `no compare` of a changed `doc(test(…))` attribute: no
+/// build of the step compiles a doc test.
 pub(crate) const DOC_TEST_COMPARE: &str = "the build check of the step does not compile doc tests (`cargo test --doc` compiles them)";
 
 /// The changed elements of two arrays of one length: the element form of the size rule
