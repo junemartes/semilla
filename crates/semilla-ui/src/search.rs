@@ -383,7 +383,7 @@ mod tests {
             }]
         );
         assert_ne!(parse("path:main").errors, [] as [std::string::String; 0]);
-        // The keys of the facts and of the claims are gone: each one is a symbol search now.
+        // A key that the search does not know is a part of a symbol search.
         assert_eq!(parse("category:semantics").terms, vec![Term::Fuzzy("category:semantics".into())]);
         assert_ne!(parse("kind:leak").errors, [] as [std::string::String; 0]);
     }

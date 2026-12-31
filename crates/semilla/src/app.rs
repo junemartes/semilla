@@ -1917,7 +1917,7 @@ impl App {
 
     /// The review data that a command stored for this change set (design 37.21), with the
     /// notices of this moment. `None` if no stored data is for this change set, these tools,
-    /// this mode, and these decisions of the reviewer.
+    /// and this mode.
     pub(crate) fn stored_ui_data(&mut self, key: &str, set: &ChangeSet) -> Option<semilla_ui::UiData> {
         let mut data = crate::background::stored_review(self, key, &crate::background::changeset_hash(set))?;
         self.add_notices(&mut data.report, set, (key != "session").then_some(key));
@@ -1941,22 +1941,12 @@ impl App {
     /// The check of a change set for a reviewer: the report and the text of the check, and the
     /// review data. Stores the review data (with no notice) for the next `semilla review`.
     pub(crate) fn review_parts(&mut self, set: &ChangeSet, commit: Option<&str>) -> Result<(Report, String, semilla_ui::UiData)> {
-        let input = set;
-        let mut set = set.clone();
-        let code = self.build_code(&set)?;
-        let result = self.check_set_with(&set, false, &code)?;
+        let code = self.build_code(set)?;
+        let result = self.check_set_with(set, false, &code)?;
         // [R99.7-1] The review data is on the time line (design 99).
         let _span = semilla_core::tasks::span("the review data of a change set");
         let (plain, text) = (result.report.clone(), result.text.clone());
-        // Each group shows the engine suggestion of its subgroups. A stored layout has labels of
-        // the agent (a role, a title), and no reviewer output shows a stored label (5k, A3).
         let parts_span = semilla_core::tasks::span("the sources of the review data");
-        let test_items = self.test_items(&set)?;
-        set.subgroups.clear();
-        for group in set.groups.clone() {
-            let suggestion = semilla_report::organize::suggest(&set, &group.id, &result.report.steps, &test_items);
-            set.subgroups.extend(suggestion);
-        }
         // The sources come from one map from the base tree to the head tree: an early step can
         // change an item that a later step changes again.
         let head_ws = self.shared_workspace(&set.head_tree).unwrap_or_default();
@@ -1993,7 +1983,7 @@ impl App {
         }
         drop(graph_span);
         let mut data = semilla_ui::UiData {
-            changeset: set,
+            changeset: set.clone(),
             report: result.report,
             tree: result.tree,
             graph,
@@ -2002,9 +1992,9 @@ impl App {
         self.index_projects(&mut data)?;
         // A failed write only costs time: the next command computes the data again.
         let write_span = semilla_core::tasks::span("the write of the review data");
-        let _ = crate::background::store_review(self, commit.unwrap_or("session"), &crate::background::changeset_hash(input), &data);
+        let _ = crate::background::store_review(self, commit.unwrap_or("session"), &crate::background::changeset_hash(set), &data);
         drop(write_span);
-        self.add_notices(&mut data.report, input, commit);
+        self.add_notices(&mut data.report, set, commit);
         Ok((plain, text, data))
     }
 }

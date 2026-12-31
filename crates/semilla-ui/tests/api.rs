@@ -111,7 +111,7 @@ async fn the_groups_have_the_order_of_their_first_step() {
 #[tokio::test]
 async fn the_order_of_the_groups_is_the_order_of_the_numbers() {
     let mut data = demo_data();
-    // The IDs G1, G10, G2 have a different order as text.
+    // The IDs G1, G10, G3 have a different order as text.
     data.changeset.groups[1].id = "G10".into();
     data.changeset.groups[1].steps = vec![10];
     let cs = get(&router(data), "/api/changeset").await;
@@ -133,6 +133,14 @@ async fn a_step_with_no_group_is_in_a_group_of_semilla() {
 }
 
 // ------------------------------------------------------------------ nodes, paths, sources
+
+#[tokio::test]
+async fn an_item_with_no_node_in_the_graph_has_the_module_of_its_path() {
+    let mut data = demo_data();
+    data.graph.nodes.retain(|node| node.id != TOTAL);
+    let node = get(&router(data), &format!("/api/node/{}", enc(TOTAL))).await;
+    assert_eq!(node["module"], "shop_core::cart");
+}
 
 #[tokio::test]
 async fn node_endpoints_accept_encoded_ids() {

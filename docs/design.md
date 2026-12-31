@@ -18503,4 +18503,6 @@ Since section 144, a step has a tree intent file, and the review of a step is th
 4. [R166-4] **The route `/api/group/:id` is gone.** No page read it. The groups are in `/api/changeset`.
 5. [R166-5] **The search has no key `category`, `compare`, `step`, or `group`.** Each key found nodes only through the facts and the claims. A term with such a key is a search for a symbol now, as with each unknown key. The key `changed` stays.
 
-The change tree, the sources, the callers and the callees of a function, the notices, the warnings, and the review by statement are as before.
+6. [R166-6] **The form of the reports.** The first column of the summary table has the head `Part` in the Markdown report. The answer of `/api/node` and a hit of `/api/search` have no key of the facts and the claims, and each step of a group in `/api/changeset` is an object with its number, its intent, and its errors.
+
+The change tree, the sources, the callers and the callees of a function, the notices, the warnings, and the review by statement are as before. Sections 11.2, 11.3, 11.7, 11.8, 11.10, 27.2, and 27.3 describe the removed parts as history.

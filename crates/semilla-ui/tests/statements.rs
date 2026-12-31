@@ -115,6 +115,7 @@ fn form() -> TreeForm {
         ..StatementReview::default()
     };
     TreeForm {
+        statements: vec![1, 2],
         project: ProjectFlow {
             statement_files: [(1, ["src/lib.rs".into(), "src/util.rs".into()].into())].into(),
             items: vec![declaration("src/b.rs", "fn f"), declaration("src/other.rs", "fn far")],
@@ -301,6 +302,8 @@ fn the_markdown_has_each_statement_with_its_lines_in_a_diff_block() {
     }
     // The review of the statements comes before the groups.
     assert!(md.find("## Review by statement") < md.find("## Groups"), "{md}");
+    // The result line and the summary table count the statements.
+    assert!(md.contains(" · 2 statements\n") && md.contains("| Statements | 2 |"), "{md}");
     // Negative: data with no tree intent file has no part of the review by statement.
     assert!(!semilla_ui::export::render_markdown(&demo_data(), false).contains("Review by statement"));
 }

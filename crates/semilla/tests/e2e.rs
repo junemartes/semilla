@@ -2370,8 +2370,8 @@ fn terminal_outputs_have_the_mark(repo: &Path) {
     }
 }
 
-/// The Markdown report (short and full) and the HTML report, in the folder `dir`: the build
-/// code change comes first, and each proof from step 1 on has the mark.
+/// The Markdown report (short and full) and the HTML report, in the folder `dir`: each one has the
+/// diff of the build code change, and each proof from step 1 on has the mark.
 fn reports_have_the_mark(repo: &Path, dir: &Path) {
     let (md, full, html) = (dir.join("r.md"), dir.join("full.md"), dir.join("r.html"));
     run(repo, &["review", "--md", md.to_str().unwrap()], 0);
@@ -2387,28 +2387,20 @@ fn reports_have_the_mark(repo: &Path, dir: &Path) {
         // The scripts and the styles of the HTML report are not text of the report.
         let text = text.split("<script").next().unwrap().rsplit("</style>").next().unwrap();
         no_proof_without_mark(name, text, 1);
-        let first_group = text.find("step 0 ·").or(text.find(">step 0<")).expect("the group of step 0");
-        let section = text.find("Build code changes (1): read these changes first").unwrap_or(usize::MAX);
-        assert!(
-            section < first_group && text.contains("the build script ran"),
-            "{name}: the build code change comes first, with its diff\n{text}"
-        );
+        assert!(text.contains("the build script ran"), "{name}: the diff of the build code change\n{text}");
     }
     let md_text = &texts[0].1;
     assert!(md_text.contains(&format!("{PROVED} {MARK_1}")), "{md_text}");
 }
 
-/// The data of the UI: each proof has the mark, and the group of the build code change is the
-/// first group.
+/// The data of the UI: each proof has the mark.
 fn ui_data_has_the_mark(repo: &Path) {
-    let answers = ui_get(repo, &[], &["/api/changeset", "/api/group/G4", "/api/tree", "/api/search?q=total"]);
+    let answers = ui_get(repo, &[], &["/api/changeset", "/api/tree", "/api/search?q=total"]);
     let mut proofs = 0;
     for answer in &answers {
         json_proofs_have_the_mark("the UI data", &json_body(answer), 1, &mut proofs);
     }
     assert!(proofs > 0, "the UI data shows the proof of step 3: {proofs}");
-    let set = json_body(&answers[0]);
-    assert_eq!(set["groups"][0]["steps"], serde_json::json!([1]), "{set}");
 }
 
 const NOT_CHECKED_1_3: &str = "steps 1–3 not checked: build code changed in step 1 (crates/shop-core/build.rs). The command does not run it (the option --no-build-code, or a build sandbox that is not complete).";
@@ -4517,8 +4509,7 @@ fn a_name_of_the_repository_shows_each_hidden_character() {
 
 #[test]
 fn a_reviewer_output_shows_computed_labels() {
-    // Batch 5k, A3 (trial 6, D3, attempts 16 and 24): a stored label of a group is not a result,
-    // so no reviewer output shows it. The words of the agent are in quote marks.
+    // A stored label of a group is not a result, so no reviewer output shows it. The words of the agent are in quote marks.
     let dir = setup();
     let repo = &dir.path().join("repo");
     write(repo, "crates/shop-app/src/main.rs", MAIN_V1);

@@ -9,7 +9,7 @@ use crate::ctx::Ctx;
 
 /// The data of the first view of the UI (`/api/changeset`).
 #[derive(Clone, Debug, Serialize)]
-pub struct ChangeSetSummary {
+pub(crate) struct ChangeSetSummary {
     pub base_tree: String,
     pub head_tree: String,
     pub accepted: bool,
@@ -30,7 +30,7 @@ pub struct ChangeSetSummary {
 
 /// One group with its steps.
 #[derive(Clone, Debug, Serialize)]
-pub struct GroupSummary {
+pub(crate) struct GroupSummary {
     pub id: String,
     pub title: String,
     pub why: String,
@@ -41,7 +41,7 @@ pub struct GroupSummary {
 
 /// One step of a group.
 #[derive(Clone, Debug, Serialize)]
-pub struct StepLine {
+pub(crate) struct StepLine {
     pub index: usize,
     pub intent: String,
     pub errors: Vec<String>,
@@ -50,7 +50,7 @@ pub struct StepLine {
 impl ChangeSetSummary {
     /// The summary of the change set of `ctx`.
     #[must_use]
-    pub fn of(ctx: &Ctx) -> ChangeSetSummary {
+    pub(crate) fn of(ctx: &Ctx) -> ChangeSetSummary {
         let (set, report) = (&ctx.data.changeset, &ctx.data.report);
         let mut groups: Vec<&Group> = ctx.groups.iter().collect();
         // The order of the change set is the order of the steps, as numbers: the list of the
@@ -79,7 +79,7 @@ impl ChangeSetSummary {
     /// The result word of the change set. A step with no check gives `not complete` (design 28):
     /// the first notice gives the steps and the cause.
     #[must_use]
-    pub fn result_word(&self) -> &'static str {
+    pub(crate) fn result_word(&self) -> &'static str {
         match (self.accepted, self.not_complete) {
             (true, _) => "accepted",
             (false, true) => "not complete",

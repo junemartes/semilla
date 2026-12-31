@@ -22,9 +22,9 @@ pub mod graph;
 pub mod graphview;
 pub mod search;
 pub mod statements;
-pub mod summary;
+mod summary;
 
-pub use ctx::Ctx;
+use ctx::Ctx;
 
 /// All the data that the UI shows. The CLI writes it as JSON and the UI reads it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

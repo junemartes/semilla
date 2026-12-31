@@ -185,7 +185,7 @@ semilla review HEAD --html review.html # a self-contained HTML report (works off
 semilla load HEAD && semilla ui        # load the commit, then open its review UI
 ```
 
-The UI shows first each statement of each step with a tree intent file, with the lines of the review view of the library under it (each field of a line comes from the data of the library), the outline of a new Rust file followed by its lines, its judgment, and its quality notes; then each group with its steps and their errors, the change tree, and search. The details of a function show its callers, its callees, and each function that can reach it. The graph page shows the control flow and the map of the change. The change tree is one diff from the base to the head of the change set; a node shows the steps that changed it.
+The UI shows first each statement of each step with a tree intent file, with the lines of the review view of the library under it (each field of a line comes from the data of the library), the outline of a new Rust file followed by its lines, its judgment, and its quality notes; then each group with its steps and their errors, the change tree, and search. The details of a function show its callers, its callees, and each function that can reach it. The graph page shows the control flow and the map of the change. The change tree has each step with its statements.
 
 ## What Semilla trusts
 

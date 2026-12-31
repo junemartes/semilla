@@ -27,7 +27,7 @@ use md_review::MdReview;
 const CSS: &str = r#"
 :root {
   color-scheme: light dark;
-  --bg: #fbfaf7; --fg: #1f2328; --muted: #646d76; --panel: #ffffff; --panel-2: #f3f1ec;
+  --bg: #fbfaf7; --fg: #1f2328; --muted: #646d76; --panel: #ffffff;
   --border: #d9d5cc; --accent: #4d7a1f; --code-bg: #f1efe9;
   --added: #1f883d; --added-bg: #dcf5e1; --removed: #c62828; --removed-bg: #fde2e1;
   --changed: #b06d00; --changed-bg: #fff1c9;
@@ -36,7 +36,7 @@ const CSS: &str = r#"
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #14171a; --fg: #e4e6e8; --muted: #9aa3ab; --panel: #1c2024; --panel-2: #23282d;
+    --bg: #14171a; --fg: #e4e6e8; --muted: #9aa3ab; --panel: #1c2024;
     --border: #353c43; --accent: #8fc24e; --code-bg: #23282d;
     --added: #56d364; --added-bg: #1d3a24; --removed: #ff7b72; --removed-bg: #47201f;
     --changed: #e3b341; --changed-bg: #3d3115;
@@ -134,7 +134,7 @@ pub fn render_markdown(data: &UiData, full: bool) -> String {
     md_groups(&mut out, &model, full);
     if full {
         out.push_str("## Change tree\n\n");
-        out.push_str(&fence("text", data.tree.render().trim_end(), ""));
+        out.push_str(&fence("text", data.tree.render().trim_end()));
         out.push('\n');
         md_sources(&mut out, &model);
     } else {
@@ -257,8 +257,8 @@ impl GroupSummary {
         }
     }
 
-    /// The title or the `why` of the group: the words of the agent, in quote marks (batch 5k,
-    /// A3). A group that the report makes (the steps with no group) has text of Semilla.
+    /// The title or the `why` of the group: the words of the agent, in quote marks. A group that
+    /// the report makes (the steps with no group) has text of Semilla.
     fn agent_text(&self, words: &str) -> String {
         if self.synthetic { words.to_string() } else { text::quoted(words) }
     }
@@ -266,6 +266,41 @@ impl GroupSummary {
     /// True if the one step of the group says only the title of the group again.
     fn repeats_title(&self) -> bool {
         matches!(self.steps.as_slice(), [step] if step.intent == self.title && step.errors.is_empty())
+    }
+
+    /// The group with its steps as a section of the HTML report.
+    fn html(&self, out: &mut String) {
+        let _ = writeln!(
+            out,
+            "<section class=\"group\" id=\"group-{0}\" data-group=\"{0}\">\n<div class=\"group-head\"><code>{0}</code> <span class=\"muted\">{1}</span><h3>{2}</h3></div>",
+            esc(&self.id),
+            esc(&self.steps_label()),
+            esc(&self.agent_text(&self.title)),
+        );
+        if !self.why.is_empty() {
+            let _ = writeln!(out, "<p>{}</p>", esc(&self.agent_text(&self.why)));
+        }
+        if !self.steps.is_empty() {
+            out.push_str("<ul class=\"steps\">\n");
+            self.steps.iter().for_each(|step| step.html(out));
+            out.push_str("</ul>\n");
+        }
+        out.push_str("</section>\n");
+    }
+
+    /// The group with its steps as a section of the Markdown report. The short report does not
+    /// repeat the title of the group as the text of its one step.
+    fn markdown(&self, out: &mut String, full: bool) {
+        let (id, steps, title) = (code(&self.id), md(&self.steps_label()), md(&self.agent_text(&self.title)));
+        let _ = writeln!(out, "### {id} · {steps} · {title}\n");
+        if !self.why.is_empty() {
+            let _ = writeln!(out, "{}\n", md(&self.agent_text(&self.why)));
+        }
+        if !self.steps.is_empty() && (full || !self.repeats_title()) {
+            out.push_str("Steps:\n\n");
+            self.steps.iter().for_each(|step| step.markdown(out));
+            out.push('\n');
+        }
     }
 }
 
@@ -365,18 +400,18 @@ fn diff_text(before: &str, after: &str) -> String {
     out.trim_end_matches('\n').to_string()
 }
 
+/// The two header lines of the diff of a source pair, as in a unified diff.
+fn diff_header(key: &str, pair: &SourcePair) -> [String; 2] {
+    let side = |mark: &str, name: &str, text: &Option<String>| match text {
+        Some(_) => format!("{mark} {name}: {key}"),
+        None => format!("{mark} (does not exist {name})"),
+    };
+    [side("---", "before", &pair.before), side("+++", "after", &pair.after)]
+}
+
 /// The source pair as a diff, with headers as in a unified diff.
 fn source_diff(key: &str, pair: &SourcePair) -> String {
-    let before = if pair.before.is_some() {
-        format!("--- before: {key}")
-    } else {
-        "--- (does not exist before)".to_string()
-    };
-    let after = if pair.after.is_some() {
-        format!("+++ after: {key}")
-    } else {
-        "+++ (does not exist after)".to_string()
-    };
+    let [before, after] = diff_header(key, pair);
     let body = diff_text(pair.before.as_deref().unwrap_or(""), pair.after.as_deref().unwrap_or(""));
     format!("{before}\n{after}\n{body}")
 }
@@ -418,16 +453,12 @@ fn html_list(out: &mut String, class: &str, items: &[String]) {
     out.push_str("</ul>\n");
 }
 
-fn html_diff(out: &mut String, before: &str, after: &str, header: Option<(&str, &str)>) {
+fn html_diff(out: &mut String, key: &str, pair: &SourcePair) {
     out.push_str("<pre class=\"diff\">");
-    if let Some((old, new)) = header {
-        let _ = write!(
-            out,
-            "<span class=\"muted\">{}\n</span><span class=\"muted\">{}\n</span>",
-            esc(old),
-            esc(new)
-        );
+    for line in diff_header(key, pair) {
+        let _ = write!(out, "<span class=\"muted\">{}\n</span>", esc(&line));
     }
+    let (before, after) = (pair.before.as_deref().unwrap_or(""), pair.after.as_deref().unwrap_or(""));
     for (kind, line) in line_diff(before, after) {
         let (class, mark) = match kind {
             Line::Same => ("ctx", ' '),
@@ -478,29 +509,7 @@ fn html_groups(out: &mut String, model: &Model) {
     if model.summary.groups.is_empty() {
         out.push_str("<p class=\"muted\">No groups.</p>\n");
     }
-    for group in &model.summary.groups {
-        let _ = writeln!(
-            out,
-            "<section class=\"group\" id=\"group-{0}\" data-group=\"{0}\">\n<div class=\"group-head\"><code>{0}</code> <span class=\"muted\">{1}</span><h3>{2}</h3></div>",
-            esc(&group.id),
-            esc(&group.steps_label()),
-            esc(&group.agent_text(&group.title)),
-        );
-        if !group.why.is_empty() {
-            let _ = writeln!(out, "<p>{}</p>", esc(&group.agent_text(&group.why)));
-        }
-        html_steps(out, group);
-        out.push_str("</section>\n");
-    }
-}
-
-fn html_steps(out: &mut String, group: &GroupSummary) {
-    if group.steps.is_empty() {
-        return;
-    }
-    out.push_str("<ul class=\"steps\">\n");
-    group.steps.iter().for_each(|step| step.html(out));
-    out.push_str("</ul>\n");
+    model.summary.groups.iter().for_each(|group| group.html(out));
 }
 
 fn html_sources(out: &mut String, model: &Model) {
@@ -512,22 +521,7 @@ fn html_sources(out: &mut String, model: &Model) {
         let pair = model.source(key);
         let _ = writeln!(out, "<details class=\"source\" id=\"source-{index}\" data-source=\"{}\" open>", esc(key));
         let _ = writeln!(out, "<summary><code>{}</code></summary>", esc(key));
-        let old = if pair.before.is_some() {
-            format!("--- before: {key}")
-        } else {
-            "--- (does not exist before)".to_string()
-        };
-        let new = if pair.after.is_some() {
-            format!("+++ after: {key}")
-        } else {
-            "+++ (does not exist after)".to_string()
-        };
-        html_diff(
-            out,
-            pair.before.as_deref().unwrap_or(""),
-            pair.after.as_deref().unwrap_or(""),
-            Some((&old, &new)),
-        );
+        html_diff(out, key, pair);
         out.push_str("</details>\n");
     }
 }
@@ -617,18 +611,13 @@ fn code(text: &str) -> String {
     format!("{ticks}{pad}{text}{pad}{ticks}")
 }
 
-/// A fenced code block. Each line has the indent, so the block can be part of a list item.
-fn fence(lang: &str, body: &str, indent: &str) -> String {
+/// A fenced code block.
+fn fence(lang: &str, body: &str) -> String {
     let body = &text::block(body);
     let ticks = "`".repeat(longest_run(body, '`').max(2) + 1);
-    let mut out = format!("{indent}{ticks}{lang}\n");
-    for line in body.lines() {
-        out.push_str(indent);
-        out.push_str(line);
-        out.push('\n');
-    }
-    let _ = writeln!(out, "{indent}{ticks}");
-    out
+    let lines: Vec<&str> = body.lines().collect();
+    let end = if lines.is_empty() { "" } else { "\n" };
+    format!("{ticks}{lang}\n{}{end}{ticks}\n", lines.join("\n"))
 }
 
 fn longest_run(text: &str, c: char) -> usize {
@@ -681,31 +670,7 @@ fn md_groups(out: &mut String, model: &Model, full: bool) {
     if model.summary.groups.is_empty() {
         out.push_str("No groups.\n\n");
     }
-    for group in &model.summary.groups {
-        let _ = writeln!(
-            out,
-            "### {} · {} · {}\n",
-            code(&group.id),
-            md(&group.steps_label()),
-            md(&group.agent_text(&group.title))
-        );
-        if !group.why.is_empty() {
-            let _ = writeln!(out, "{}\n", md(&group.agent_text(&group.why)));
-        }
-        // The short report does not repeat the title of the group as the text of its one step.
-        if full || !group.repeats_title() {
-            md_steps(out, group);
-        }
-    }
-}
-
-fn md_steps(out: &mut String, group: &GroupSummary) {
-    if group.steps.is_empty() {
-        return;
-    }
-    out.push_str("Steps:\n\n");
-    group.steps.iter().for_each(|step| step.markdown(out));
-    out.push('\n');
+    model.summary.groups.iter().for_each(|group| group.markdown(out, full));
 }
 
 fn md_sources(out: &mut String, model: &Model) {
@@ -715,7 +680,7 @@ fn md_sources(out: &mut String, model: &Model) {
     }
     for key in &model.sources {
         let _ = writeln!(out, "### {}\n", code(key));
-        out.push_str(&fence("diff", &source_diff(key, model.source(key)), ""));
+        out.push_str(&fence("diff", &source_diff(key, model.source(key))));
         out.push('\n');
     }
 }
@@ -737,7 +702,7 @@ mod tests {
         assert_eq!(md("a <b> *c*"), "a &lt;b&gt; \\*c\\*");
         assert_eq!(code("x`y"), "``x`y``");
         assert_eq!(code("`x"), "`` `x ``");
-        assert!(fence("text", "```\nin", "").starts_with("````text\n"));
+        assert!(fence("text", "```\nin").starts_with("````text\n"));
     }
 
     #[test]
@@ -775,7 +740,7 @@ mod tests {
         // A code span and a code fence are longer than each run of backticks in the content. A
         // line break cannot end a code span. A fence keeps its line breaks.
         assert_eq!(code("a\n```\nb"), "````a\\n```\\nb````");
-        let block = fence("diff", "+ a\u{1b}[8m\r\n````\n+ b\u{202e}", "");
+        let block = fence("diff", "+ a\u{1b}[8m\r\n````\n+ b\u{202e}");
         assert_eq!(block, "`````diff\n+ a\\u{1b}[8m\\r\n````\n+ b\\u{202e}\n`````\n");
         // The HTML report: the same escapes, then the HTML escape.
         assert_eq!(esc("a\n<b>\u{1b}"), "a\\n&lt;b&gt;\\u{1b}");

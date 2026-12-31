@@ -169,6 +169,9 @@
     return 'steps ' + sorted.join(', ');
   }
 
+  // A count with its noun: `1 step`, `2 steps`.
+  const counted = (noun, count) => [h('b', null, count), ' ' + noun + (count === 1 ? '' : 's')];
+
   function renderChangeset() {
     const cs = state.changeset;
     const root = clear($('#view-changeset'));
@@ -177,7 +180,7 @@
       h('div', { class: 'cs-head' },
         h('h1', null, 'Change set'),
         h('span', { class: 'chip ' + (cs.accepted ? 'ok' : cs.not_complete ? 'warn' : 'bad') }, cs.accepted ? 'accepted' : cs.not_complete ? 'not complete' : 'rejected'),
-        h('span', { class: 'facts' }, h('b', null, cs.groups.length), ' groups · ', h('b', null, cs.step_count), ' steps · ', h('b', null, cs.statement_count), ' statements'),
+        h('span', { class: 'facts' }, counted('group', cs.groups.length), ' · ', counted('step', cs.step_count), ' · ', counted('statement', cs.statement_count)),
       ),
     );
     // A3: the reviewer must know which text is not a result.
