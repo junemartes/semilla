@@ -4,14 +4,13 @@
 //! The change set has three groups, as in the example of design section 11.3:
 //!
 //! - G1 `fix`: return 0 for an empty cart, with two renames and a new test.
-//! - G2 `api`: return `Result` from `Cart::total`, with one uncovered difference.
-//! - G3 `refactor`: extract the price of a line into a `billing` module, with one refuted claim.
+//! - G2 `api`: return `Result` from `Cart::total`.
+//! - G3 `refactor`: extract the price of a line into a `billing` module. One of its steps
+//!   has an error.
 
 use std::collections::BTreeMap;
 
-use serde_json::Value;
-
-use semilla_core::{Category, Claim, ClaimResult, ClaimStatus, Role, Step, Subgroup};
+use semilla_core::Step;
 
 use crate::{SourcePair, UiData};
 
@@ -27,50 +26,11 @@ pub use tree::demo_tree;
 
 const TOTAL: &str = "shop_core::cart::Cart::total";
 
-fn claim(id: &str, op: &str, at: Option<&str>, args: Value) -> Claim {
-    Claim {
-        id: id.to_string(),
-        op: op.to_string(),
-        at: at.map(|at| at.parse().expect("the fixture anchors are valid")),
-        args: match args {
-            Value::Object(map) => map,
-            _ => serde_json::Map::default(),
-        },
-    }
-}
-
-fn result(claim: &str, step: usize, status: ClaimStatus, category: Option<Category>) -> ClaimResult {
-    ClaimResult {
-        build_code: None,
-        claim: claim.to_string(),
-        step,
-        status,
-        category,
-        effect: None,
-        witness: None,
-        hint: None,
-        before: None,
-        after: None,
-        affected: Vec::new(),
-        complete_calls: Vec::new(),
-    }
-}
-
-fn verified(claim: &str, step: usize, proof: &str, category: Category) -> ClaimResult {
-    result(claim, step, ClaimStatus::Verified { proof: proof.to_string() }, Some(category))
-}
-
-fn texts(mut result: ClaimResult, before: &str, after: &str) -> ClaimResult {
-    result.before = (!before.is_empty()).then(|| before.to_string());
-    result.after = (!after.is_empty()).then(|| after.to_string());
-    result
-}
-
-fn step(index: usize, intent: &str, claims: Vec<Claim>) -> Step {
+fn step(index: usize, intent: &str) -> Step {
     Step {
         index,
         intent: intent.to_string(),
-        claims,
+        claims: Vec::new(),
         tree_before: format!("{:040x}", index * 0x1111),
         tree_after: format!("{:040x}", (index + 1) * 0x1111),
         reasons: BTreeMap::default(),
@@ -80,24 +40,6 @@ fn step(index: usize, intent: &str, claims: Vec<Claim>) -> Step {
         agent: semilla_core::AgentFacts::default(),
         tags: Vec::new(),
         configurations: None,
-    }
-}
-
-fn subgroup(group: &str, role: Role, title: &str, claims: &[&str], edited: bool, why: &str) -> Subgroup {
-    // The engine gives each subgroup the ID `<group>:<role>`.
-    let role_name = serde_json::to_value(role)
-        .ok()
-        .and_then(|value| value.as_str().map(str::to_string))
-        .unwrap_or_default();
-    Subgroup {
-        id: format!("{group}:{role_name}"),
-        group: group.to_string(),
-        role,
-        title: title.to_string(),
-        why: why.to_string(),
-        claims: claims.iter().map(std::string::ToString::to_string).collect(),
-        edited,
-        new_claims: Vec::new(),
     }
 }
 

@@ -84,7 +84,7 @@ The CLI, MCP server, UI, and reports expose the result.
 | `semilla-smt` | Supplies the Z3 checks on MIR. |
 | `semilla-verify` | Judges statements and accounts for direct and indirect compiled differences. |
 | `semilla-core` | Defines the shared data model. |
-| `semilla-ui` | Shows the result and stores review state. |
+| `semilla-ui` | Shows the result. |
 | `semilla` | Runs the CLI, MCP tools, session, and build pipeline. |
 
 Local storage:
@@ -95,7 +95,7 @@ Local storage:
 | Tagged change set | git notes under `refs/notes/semilla` |
 | Tagged base and step snapshots | `refs/semilla/<commit>/base` and `refs/semilla/<commit>/step-<n>` |
 | Working-tree index | `.semilla/index.json` |
-| Build records, stored results, and review state | The user cache (`SEMILLA_CACHE_DIR`, then `XDG_CACHE_HOME/semilla`, then `~/.cache/semilla`); review state is `review.json` inside the repository's cache directory. |
+| Build records and stored results | The user cache (`SEMILLA_CACHE_DIR`, then `XDG_CACHE_HOME/semilla`, then `~/.cache/semilla`). |
 
 Repository files and git notes are input to a check, not trusted results. Reviewer commands
 recheck the mapping and use compiled results from the user cache or compute them again.
@@ -18490,3 +18490,17 @@ Section 102 gave each entry of the map a state: derived by Semilla, follows anot
 4. [R165-4] **The entry kind `waits` is gone.** No rule gives it.
 
 **No output changes.** Data of a step result that no code read goes too: the pairing of the graph points (R102.4-3), the gates of the pairs, and the templates of the sentences. The key of a stored step result has the identity of the Semilla binary, so no command reads a stored result of an earlier version.
+
+## 166. The review shows statements, not facts and claims
+
+Date: 2026-12-31. The user decided that the review by facts does not come back.
+
+Since section 144, a step has a tree intent file, and the review of a step is the list of its statements with their judgments. The report of such a step has no fact, no claim, no uncovered change, and no spotlight. No command makes a claim, a subgroup, a reason, or a tag. The web page, the Markdown report, and the HTML report still had the code for them, and they showed only zero counts.
+
+1. [R166-1] **A group shows its steps.** Each step has its number, its intent, and its errors. The subgroups, the role labels, the risk, the dependencies between the groups, and the kind of a group are gone. The groups have the order of their first step.
+2. [R166-2] **The summary has the count of the statements** in place of the counts of the facts and of the claims, the API level, and the panic delta. The result line is, for example, `result: accepted · 1 step · 4 statements`.
+3. [R166-3] **No review state.** A reviewer marked claims as reviewed, and a change set has no claim. The marks, the file `review.json`, and the routes `/api/review` are gone (section 11.8). Semilla does not read or delete a file `review.json` of an earlier version.
+4. [R166-4] **The route `/api/group/:id` is gone.** No page read it. The groups are in `/api/changeset`.
+5. [R166-5] **The search has no key `category`, `compare`, `step`, or `group`.** Each key found nodes only through the facts and the claims. A term with such a key is a search for a symbol now, as with each unknown key. The key `changed` stays.
+
+The change tree, the sources, the callers and the callees of a function, the notices, the warnings, and the review by statement are as before.

@@ -1,8 +1,7 @@
 //! The local review UI of semilla (design section 11).
 //!
-//! The crate has four parts:
+//! The crate has three parts:
 //! - a JSON API over the change set, the report, and the view data ([`router`]);
-//! - a review state that follows the claims, not the lines ([`review`]);
 //! - one web page with its scripts, embedded in the binary ([`assets`]);
 //! - a standalone report in HTML or Markdown ([`export`]).
 //!
@@ -11,7 +10,6 @@
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
-use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
@@ -22,7 +20,6 @@ pub mod export;
 pub mod fixture;
 pub mod graph;
 pub mod graphview;
-pub mod review;
 pub mod search;
 pub mod statements;
 pub mod summary;
@@ -54,10 +51,9 @@ pub struct SourcePair {
     pub after: Option<String>,
 }
 
-/// Builds the HTTP router. The review state is read from `review_file` and written to it.
-/// Tests use this function directly; [`serve`] uses it to start the server.
-pub fn router(data: UiData, review_file: PathBuf) -> axum::Router {
-    api::router(Ctx::new(data), review_file)
+/// Builds the HTTP router. Tests use this function directly; [`serve`] uses it to start the server.
+pub fn router(data: UiData) -> axum::Router {
+    api::router(Ctx::new(data))
 }
 
 /// Starts the HTTP server on `addr` and runs it until Ctrl-C. With a graph, the graph page is
@@ -65,8 +61,8 @@ pub fn router(data: UiData, review_file: PathBuf) -> axum::Router {
 ///
 /// # Errors
 /// Returns an error when the server cannot bind `addr`, or when it stops with an error.
-pub async fn serve(data: UiData, review_file: PathBuf, graph: Option<graphview::GraphFeed>, addr: SocketAddr) -> anyhow::Result<()> {
-    let app = router(data, review_file);
+pub async fn serve(data: UiData, graph: Option<graphview::GraphFeed>, addr: SocketAddr) -> anyhow::Result<()> {
+    let app = router(data);
     let app = match graph {
         Some(feed) => app.merge(graphview::router(feed)),
         None => app,

@@ -72,8 +72,6 @@ pub(crate) struct StoredReview {
     /// The mode of the command that computed the data. Only a command of the same mode reads
     /// the data, so a command with `--no-build-code` reads no result of changed build code.
     pub mode: semilla_repo::buildcode::Mode,
-    /// The hash of the review file: the decisions of the reviewer are in the report.
-    pub review: String,
     pub data: semilla_ui::UiData,
 }
 
@@ -82,11 +80,6 @@ fn review_data_file(app: &App, key: &str) -> PathBuf {
         .cache_dir()
         .join("review-data")
         .join(format!("{key}.{:?}.json", app.mode).to_lowercase())
-}
-
-/// The hash of the decisions of the reviewer (empty for no file).
-fn review_hash(app: &App) -> String {
-    std::fs::read(app.review_file()).map_or_default(|bytes| format!("{:016x}", semilla_repo::store::stable_hash(&bytes)))
 }
 
 /// The tree that a result of a key belongs to: empty for the session.
@@ -109,7 +102,6 @@ pub(crate) fn store_review(app: &App, key: &str, hash: &str, data: &semilla_ui::
         hash: hash.to_string(),
         tools: app.tools_key(),
         mode: app.mode,
-        review: review_hash(app),
         data: data.clone(),
     };
     let file = review_data_file(app, key);
@@ -122,19 +114,15 @@ pub(crate) fn store_review(app: &App, key: &str, hash: &str, data: &semilla_ui::
 }
 
 /// The stored review data of a key for a change set hash, if each input is the same: the
-/// change set, the commit tree, the tools, the mode, the phase, and the reviewer decisions.
+/// change set, the commit tree, the tools, the mode, and the phase.
 pub(crate) fn stored_review(app: &App, key: &str, hash: &str) -> Option<semilla_ui::UiData> {
     if app.no_bodies {
         return None;
     }
     let text = std::fs::read_to_string(review_data_file(app, key)).ok()?;
     let stored: StoredReview = serde_json::from_str(&text).ok()?;
-    let same = stored.key == key
-        && stored.hash == hash
-        && stored.tools == app.tools_key()
-        && stored.mode == app.mode
-        && stored.review == review_hash(app)
-        && stored.tree == key_tree(app, key);
+    let same =
+        stored.key == key && stored.hash == hash && stored.tools == app.tools_key() && stored.mode == app.mode && stored.tree == key_tree(app, key);
     same.then_some(stored.data)
 }
 
@@ -480,7 +468,6 @@ pub(crate) fn wait(app: &mut App, key: &str, hash: &str, timeout: std::time::Dur
 #[cfg(test)]
 mod tests {
     use super::*;
-    use semilla_core::{Category, Compare, Fact};
 
     // Batch 9t, part E (design 57.5): a worker that completes between the reads of `state`
     // never gives `Stale`.
@@ -506,80 +493,5 @@ mod tests {
         // No job and no result of this change set.
         assert_eq!(state_of(|| false, || false, || true), State::Stale);
         assert_eq!(state_of(|| false, || false, || false), State::Missing);
-    }
-
-    /// Puts the old category names of 8c into each `category` field of a JSON value, in turn.
-    fn old_names(value: &mut serde_json::Value, next: &mut usize) {
-        const OLD: [&str; 3] = ["logic", "control_flow", "value"];
-        match value {
-            serde_json::Value::Object(map) => {
-                for (key, item) in map.iter_mut() {
-                    if key == "category" && item.as_str() == Some("semantics") {
-                        *item = serde_json::Value::String(OLD[*next % 3].into());
-                        *next += 1;
-                    } else {
-                        old_names(item, next);
-                    }
-                }
-            }
-            serde_json::Value::Array(list) => list.iter_mut().for_each(|item| old_names(item, next)),
-            _ => {}
-        }
-    }
-
-    #[test]
-    fn a_stored_review_and_a_stored_report_of_8c_load_and_show_semantics() {
-        // Design 42: a stored record with the old names `logic`, `control flow`, and `value`
-        // loads with no error, and each output shows `semantics`.
-        let mut data = semilla_ui::fixture::demo_data();
-        let fact = |id: &str| Fact {
-            id: id.into(),
-            part: "edit".into(),
-            description: "changed literal `1` → `2`".into(),
-            status: "derived".into(),
-            category: Category::Semantics,
-            compare: Compare::CodeDifferent,
-            ..Default::default()
-        };
-        data.report.steps[0].facts.extend([fact("f8"), fact("f9"), fact("f10")]);
-        let review = StoredReview {
-            key: "session".into(),
-            tree: String::new(),
-            hash: "h".into(),
-            tools: "t".into(),
-            mode: semilla_repo::buildcode::Mode::default(),
-            review: String::new(),
-            data: data.clone(),
-        };
-        let report = StoredReport {
-            key: "session".into(),
-            tree: String::new(),
-            hash: "h".into(),
-            tools: "t".into(),
-            report: data.report.clone(),
-            text: String::new(),
-        };
-        let mut count = 0;
-        let mut review_json = serde_json::to_value(&review).unwrap();
-        old_names(&mut review_json, &mut count);
-        let mut report_json = serde_json::to_value(&report).unwrap();
-        old_names(&mut report_json, &mut count);
-        let text = format!("{review_json}{report_json}");
-        assert!(
-            count >= 6 && ["\"logic\"", "\"control_flow\"", "\"value\""].iter().all(|name| text.contains(name)) && !text.contains("\"semantics\""),
-            "{count}"
-        );
-        let loaded: StoredReview = serde_json::from_value(review_json).expect("an 8c review loads");
-        let stored: StoredReport = serde_json::from_value(report_json).expect("an 8c report loads");
-        assert_eq!(serde_json::to_value(&loaded).unwrap(), serde_json::to_value(&review).unwrap());
-        assert_eq!(serde_json::to_value(&stored.report).unwrap(), serde_json::to_value(&data.report).unwrap());
-        let markdown = semilla_ui::export::render_markdown(&loaded.data, false);
-        assert!(
-            markdown.contains("\\[semantics · code different\\]")
-                && ["logic", "control flow", "value"]
-                    .iter()
-                    .all(|old| !markdown.contains(&format!("{old} · code")) && !markdown.contains(&format!("category: {old}"))),
-            "{markdown}"
-        );
     }
 }

@@ -49,8 +49,8 @@
     return node;
   }
 
-  async function api(path, options) {
-    const response = await fetch(path, options);
+  async function api(path) {
+    const response = await fetch(path);
     let body = null;
     try {
       body = await response.json();
@@ -79,88 +79,9 @@
     toast('Error: ' + (error && error.message ? error.message : String(error)));
   }
 
-  const MARKERS = { same: '≡', added: '+', removed: '−', changed: '~', moved: '→', extracted: '⤴', uncovered: '✗' };
-  const STATUS_ICONS = { verified: '✓', refuted: '✗', empty: '∅', malformed: '!', pending: '…', not_checked: '–', no_result: '·' };
-  // Design 35: the names of the compare results. A compare result is an observation of the
-  // compiled code. It is no verdict.
-  const COMPARE_LABELS = { code_different: 'code different', code_equal: 'code equal', no_compare: 'no compare', pending: 'pending', not_checked: 'not checked', no_code: 'no code' };
-  const MISMATCH = '! the compiled code changes';
-  const CONFIG_SCOPE = 'Each compare result holds for the checked configurations.';
-  const nameOf = (value) => COMPARE_LABELS[value] || String(value || '').replace(/_/g, ' ');
-  // The title of a build code change of a step (design 28.3).
-  const BUILD_CODE_SECTION = 'build code changed in this step; read this change first';
-  // A folded fact has the count and the text of its sites in its description (batch 5x, part E).
-  // Design 54.7: a long code text of a fact (a block text) has the mark `⏎` at its start, at
-  // its end, and at each line end. The UI shows the full text on one line.
-  const flatText = (text) => String(text || '').replace(/`⏎([^]*?)⏎`/g, (all, inner) => '`' + inner.replace(/ ?⏎ */g, ' ') + '`').replace(/^⏎|⏎$/g, '').replace(/ ?⏎ */g, ' ');
-  const folds = (fact, group) => ['site(s)', 'bodies'].some((what) => fact.description.startsWith(group.sites.length + ' ' + what + ': ' + group.edit));
-  // A list of more than 8 bodies shows the count and the scope (batch 5x, part E).
-  function affectedText(list) {
-    if (list.length <= 8) return list.length + ' affected: ' + list.join(', ');
-    const crates = new Map();
-    for (const body of list) {
-      const name = body.replace(/^[<&]+/, '').split('::')[0];
-      crates.set(name, (crates.get(name) || 0) + 1);
-    }
-    const names = [...crates.keys()].sort();
-    const scope = names.length === 1 ? 'the crate `' + names[0] + '`' : names.length + ' crates: ' + names.map((name) => '`' + name + '` (' + crates.get(name) + ')').join(', ');
-    return list.length + ' affected bodies of ' + scope + ' (the names: the Markdown report with `--full`)';
-  }
-
+  const MARKERS = { same: '≡', added: '+', removed: '−', changed: '~', moved: '→' };
   function marker(status) {
     return h('span', { class: 'marker m ' + (status || 'same'), title: status || '' }, MARKERS[status] || '·');
-  }
-
-  // The chip of a category and a compare result (design 35). Design 28, I6: `buildCode` is
-  // the step whose build code change the compare with the result `code equal` used. The chip
-  // then has the mark.
-  function markChip(category, compare, buildCode) {
-    if (!category && !compare) return null;
-    const text = [category, compare].filter(Boolean).map(nameOf).join(' · ');
-    return h('span', { class: 'chip cmp-' + (compare || 'none') }, text + (buildCode != null ? ' (with the build code of step ' + buildCode + ')' : ''));
-  }
-
-  // The text parts of one derived fact (design 22.5, 35): the text of the change with the
-  // category and the compare result, then the details.
-  function factParts(fact) {
-    const parts = ['step ' + fact.step + ': ' + fact.id + ' ' + (fact.status || 'derived') + ': ' + flatText(fact.description) + ' [' + fact.label + ']' + (fact.mark || '')];
-    for (const group of fact.sites || []) if (!fact.description.startsWith(group.edit + ' in ') && !folds(fact, group)) parts.push(group.sites.length + ' site(s): ' + flatText(group.edit));
-    // Design 35.5: the mismatch mark.
-    if (fact.mismatch) parts.push(MISMATCH + (fact.affected && fact.affected.length ? ': ' + (fact.affected.length <= 8 ? fact.affected.join(', ') : affectedText(fact.affected)) : ''));
-    else if (fact.affected && fact.affected.length) parts.push(affectedText(fact.affected) + (fact.other_edits ? ' (with ' + fact.other_edits + (fact.other_edits === 1 ? ' other edit' : ' other edits') + ' of this body)' : ''));
-    // Design 36.3: a public API change.
-    if (fact.api_change) parts.push('! public API: the compare does not cover the code of a different crate');
-    // Design 36.5: a changed body with `unsafe` code.
-    if (fact.unsafe_code) parts.push('! unsafe code: the changed body has an `unsafe` block');
-    if (fact.note) parts.push('note: ' + fact.note + (fact.part_mark || ''));
-    if (!fact.spotlight_why && fact.reason) parts.push('note: no spotlight; the agent gave a reason: ' + quoted(fact.reason));
-    if (fact.spotlight_why) parts.push('spotlight: ' + fact.spotlight_why + '; reason' + (fact.reason_key ? ' (key `' + fact.reason_key + '`)' : '') + ': ' + (fact.reason ? quoted(fact.reason) : 'MISSING'));
-    return parts;
-  }
-
-  // Design 58.9: the comments of the changed item that show with a fact, as a text block.
-  const commentLines = (fact) => (fact.comment_lines && fact.comment_lines.length ? h('pre', { class: 'comments' }, fact.comment_lines.join('\n')) : null);
-
-  // The filter of the fact lists (design 35.7): a category, a compare result, or both.
-  const shown = (fact) => (!state.factFilter.category || fact.category === state.factFilter.category) && (!state.factFilter.compare || fact.compare === state.factFilter.compare);
-  // The order of the facts in a list (design 35.7). The sort is stable.
-  const ordered = (facts) => facts.filter(shown).sort((a, b) => a.order - b.order);
-
-  // Shows `⟦old⟧→⟦new⟧` parts as a deletion and an insertion.
-  function diffText(text) {
-    const out = [];
-    const pattern = /⟦([^⟧]*)⟧→⟦([^⟧]*)⟧/g;
-    let last = 0;
-    let match;
-    while ((match = pattern.exec(text)) !== null) {
-      if (match.index > last) out.push(text.slice(last, match.index));
-      if (match[1]) out.push(h('del', { class: 'd' }, match[1]));
-      out.push('→');
-      if (match[2]) out.push(h('ins', { class: 'd' }, match[2]));
-      last = pattern.lastIndex;
-    }
-    if (last < text.length) out.push(text.slice(last));
-    return out;
   }
 
   function shortId(id) {
@@ -174,11 +95,9 @@
   const state = {
     view: 'changeset',
     changeset: null,
-    factFilter: { category: '', compare: '' },
     intentStep: '',
     intentMode: 'diff',
     openGroups: null,
-    openSubgroups: {},
     tree: null,
   };
 
@@ -240,10 +159,9 @@
     renderChangeset();
   }
 
-  // The steps of a group for its title (C11): the groups are sorted by risk, so the title gives
-  // the order of the work, for example "steps 4–5".
+  // The steps of a group for its title, for example "steps 4–5".
   function stepsLabel(steps) {
-    const sorted = [...(steps || [])].sort((a, b) => a - b);
+    const sorted = steps.map((step) => step.index).sort((a, b) => a - b);
     if (!sorted.length) return 'no steps';
     if (sorted.length === 1) return 'step ' + sorted[0];
     const first = sorted[0], last = sorted[sorted.length - 1];
@@ -251,65 +169,15 @@
     return 'steps ' + sorted.join(', ');
   }
 
-  function riskDots(level) {
-    const dots = [];
-    for (let i = 0; i < 3; i++) dots.push(h('span', { class: i < level ? 'on' : 'off' }, i < level ? '●' : '○'));
-    return dots;
-  }
-
-  function signed(value) {
-    if (value === null || value === undefined) return null;
-    if (value > 0) return '+' + value;
-    if (value < 0) return '−' + Math.abs(value);
-    return '±0';
-  }
-
-  function reviewBox(target, checked, label) {
-    const input = h('input', { type: 'checkbox', checked: checked || undefined, 'aria-label': 'Reviewed: ' + target });
-    input.addEventListener('click', (event) => event.stopPropagation());
-    input.addEventListener('change', () => {
-      setReviewed(target, input.checked).catch((error) => {
-        input.checked = !input.checked;
-        fail(error);
-      });
-    });
-    return h('label', { class: 'review-box', onclick: (event) => event.stopPropagation() }, input, label || 'reviewed');
-  }
-
-  async function setReviewed(target, reviewed) {
-    await api('/api/review/' + enc(target), { method: reviewed ? 'POST' : 'DELETE' });
-    await loadChangeset();
-    if (!$('#panel').hidden && $('#panel').dataset.node) openPanel($('#panel').dataset.node, true);
-  }
-
   function renderChangeset() {
     const cs = state.changeset;
     const root = clear($('#view-changeset'));
     if (!cs) return;
-    const c = cs.counts;
-    const facts = [
-      h('b', null, cs.group_count), ' groups · ',
-      h('b', null, cs.step_count), ' steps · ',
-      h('b', null, c.claims), ' claims · ',
-      cs.fact_counts.text, ' · API: ',
-      h('b', null, cs.api_level),
-    ];
-    if (cs.panic_delta !== null && cs.panic_delta !== undefined) facts.push(' · panics ', h('b', null, signed(cs.panic_delta)));
     root.appendChild(
       h('div', { class: 'cs-head' },
         h('h1', null, 'Change set'),
         h('span', { class: 'chip ' + (cs.accepted ? 'ok' : cs.not_complete ? 'warn' : 'bad') }, cs.accepted ? 'accepted' : cs.not_complete ? 'not complete' : 'rejected'),
-        h('span', { class: 'facts' }, facts),
-        h('span', { class: 'facts' },
-          c.verified, ' verified', c.marked_text || '',
-          c.partial ? ' · ' + c.partial + ' partial' + (c.partial_marked_text || '') : '',
-          c.refuted ? ' · ' + c.refuted + ' refuted' : '',
-          c.empty ? ' · ' + c.empty + ' empty' : '',
-          c.malformed ? ' · ' + c.malformed + ' malformed' : '',
-          c.pending ? ' · ' + c.pending + ' pending' : '',
-          c.not_checked ? ' · ' + c.not_checked + ' not checked' : '',
-          c.uncovered ? ' · ' + c.uncovered + ' uncovered' : ''),
-        h('span', { class: 'progress' }, c.reviewed + ' / ' + c.claims + ' claims reviewed'),
+        h('span', { class: 'facts' }, h('b', null, cs.groups.length), ' groups · ', h('b', null, cs.step_count), ' steps · ', h('b', null, cs.statement_count), ' statements'),
       ),
     );
     // A3: the reviewer must know which text is not a result.
@@ -320,37 +188,11 @@
     for (const text of cs.organization) messages.push(h('li', { class: 'error' }, '✗ ', text));
     for (const text of cs.warnings) messages.push(h('li', { class: 'warning' }, '⚠ ', text));
     if (messages.length) root.appendChild(h('ul', { class: 'messages' }, messages));
-    if (cs.lines_text) root.appendChild(h('p', { class: 'facts lines' }, cs.lines_text));
     // [R152-5] The review by statement comes first: each statement with its lines and its judgment.
     if (cs.statements && cs.statements.length) root.appendChild(renderStatements(cs.statements, cs.review_notes, cs.projects));
-    if (cs.facts && cs.facts.length) {
-      // Design 35.6: the scope of each compare result, the count of each category, and the
-      // filters of the fact lists.
-      if (!(cs.notices || []).includes(CONFIG_SCOPE)) root.appendChild(h('p', { class: 'facts config-scope' }, CONFIG_SCOPE));
-      const select = (key, rows) => h('select', { class: 'fact-filter', title: 'Show only the facts with this ' + (key === 'category' ? 'category' : 'compare result'), onchange: (event) => { state.factFilter[key] = event.target.value; renderChangeset(); } },
-        h('option', { value: '' }, key === 'category' ? 'each category' : 'each compare result'),
-        rows.map((row) => h('option', { value: row.name.replace(/ /g, '_'), selected: state.factFilter[key] === row.name.replace(/ /g, '_') || undefined }, row.name + ' (' + row.count + ')')));
-      root.appendChild(h('p', { class: 'facts fact-filters' }, 'Facts by category: ', cs.fact_counts.category.map((row) => row.count + ' ' + row.name).join(' · '), ' · show ', select('category', cs.fact_counts.category), ' ', select('compare', cs.fact_counts.compare)));
-    }
-    if (cs.facts && cs.facts.length) {
-      // The derived facts (design 22.5): Semilla computed them from the diff; no claim exists.
-      const items = ordered(cs.facts).map((fact) => {
-        const parts = factParts(fact);
-        // A build code change says so (design 28.3). The server puts it first in its step.
-        const first = fact.build_code_change ? h('b', null, BUILD_CODE_SECTION + ': ') : null;
-        return h('li', { class: fact.spotlight || fact.mismatch ? 'warning fact' : 'fact' }, '◆ ', first, parts.join('; '), fact.content ? h('pre', { class: 'diff' }, fact.content) : null, commentLines(fact));
-      });
-      if (cs.gap_line) root.appendChild(h('p', { class: 'facts' }, cs.gap_line));
-      // Design 58.8: the count of the comments of the changed items that have no edit.
-      if (cs.comment_line) root.appendChild(h('p', { class: 'facts' }, cs.comment_line));
-      root.appendChild(h('h3', {}, 'Derived facts'));
-      root.appendChild(h('ul', { class: 'messages facts' }, items));
-    }
-
     if (state.openGroups === null) {
-      // At the start, open the first group that is not reviewed.
-      const first = cs.groups.find((group) => !group.reviewed);
-      state.openGroups = new Set(first ? [first.id] : []);
+      // At the start, open the first group.
+      state.openGroups = new Set(cs.groups.slice(0, 1).map((group) => group.id));
     }
     for (const group of cs.groups) root.appendChild(renderGroup(group));
     if (!cs.groups.length) root.appendChild(h('p', { class: 'empty' }, 'The change set has no groups.'));
@@ -480,149 +322,34 @@
     return section;
   }
 
+  // A group: its reason, then each step with its intent and its errors.
   function renderGroup(group) {
-    const details = h('details', { class: 'group' + (group.reviewed ? ' reviewed' : ''), open: state.openGroups.has(group.id) || undefined });
+    const details = h('details', { class: 'group', open: state.openGroups.has(group.id) || undefined });
     details.addEventListener('toggle', () => {
       if (details.open) state.openGroups.add(group.id);
       else state.openGroups.delete(group.id);
     });
-    const strip = group.subgroups.map((sub) => sub.role_label + (sub.claims.length > 1 ? ' (' + sub.claims.length + ')' : '')).join(' · ');
-    const right = [];
-    if (group.all_equal) right.push(h('span', { class: 'chip' }, 'each fact: code equal or no code' + (group.mark || '')));
-    if (group.counts.uncovered) right.push(h('span', { class: 'chip bad' }, group.counts.uncovered + ' uncovered'));
-    const failed = group.counts.claims - group.counts.verified - (group.counts.partial || 0);
-    if (failed) right.push(h('span', { class: 'chip warn' }, failed + ' not verified'));
-    if (group.panic_delta) right.push(h('span', { class: 'chip' }, 'panics ' + signed(group.panic_delta)));
-    right.push(h('span', { class: 'chip' }, group.counts.reviewed + '/' + group.counts.claims));
-    right.push(reviewBox(group.id, group.reviewed, 'group reviewed'));
+    const agent = group.synthetic ? String : quoted;
+    const failed = group.steps.filter((step) => step.errors.length).length;
     details.appendChild(
       h('summary', null,
         h('span', { class: 'twisty' }),
         h('span', { class: 'gid' }, group.id),
         h('span', { class: 'steps' }, stepsLabel(group.steps)),
-        h('span', { class: 'kind' }, group.kind + (group.kind_mark || '')),
-        h('span', { class: 'title' }, group.synthetic ? group.title : quoted(group.title)),
-        h('span', { class: 'risk', title: 'risk: ' + (group.risk_reasons.join(', ') || 'none') }, 'risk ', riskDots(group.risk)),
+        h('span', { class: 'title' }, agent(group.title)),
         group.synthetic ? h('span', { class: 'chip warn' }, 'made by the UI') : null,
-        h('span', { class: 'right' }, right),
-        h('span', { class: 'sub-strip' }, strip),
+        failed ? h('span', { class: 'right chip bad' }, failed + (failed === 1 ? ' step' : ' steps') + ' with errors') : null,
       ),
     );
-    const body = h('div', { class: 'body' });
-    if (group.why) body.appendChild(h('p', { class: 'why' }, group.synthetic ? group.why : quoted(group.why)));
-    const facts = ['steps ' + group.steps.join(', ')];
-    if (group.depends_on.length) facts.push('comes after ' + group.depends_on.join(', '));
-    if (group.risk_reasons.length) facts.push('risk: ' + group.risk_reasons.join(', '));
-    body.appendChild(h('p', { class: 'why' }, facts.join(' · ')));
-    if (group.split_hint) body.appendChild(h('p', { class: 'hint' }, '⚠ ', group.split_hint));
-    // The derived facts of the steps of the group (design 22.5): as visible as its claims.
-    // The build code changes come first, each with its diff (design 28.3).
-    const allFacts = ordered((state.changeset.facts || []).filter((fact) => group.steps.includes(fact.step)));
-    const factList = (title, facts) => {
-      if (!facts.length) return;
-      body.appendChild(h('h4', {}, title + ' (' + facts.length + ')'));
-      body.appendChild(h('ul', { class: 'messages facts' }, facts.map((fact) => {
-        const parts = factParts(fact);
-        return h('li', { class: fact.spotlight || fact.mismatch ? 'warning fact' : 'fact' }, '◆ ', parts.join('; '), fact.content ? h('pre', { class: 'diff' }, fact.content) : null, commentLines(fact));
-      })));
-    };
-    factList('Build code changes: read these changes first', allFacts.filter((fact) => fact.build_code_change));
-    // Design 54.5: the items that are not stated, then the facts of Semilla. The origin of each fact is in its line.
-    const agent = (state.changeset.agent || []).filter((view) => group.steps.includes(view.step));
-    const gaps = agent.flatMap((view) => view.gaps.map((gap) => ({ step: view.step, gap })));
-    if (gaps.length) {
-      body.appendChild(h('h4', {}, 'Not stated (' + gaps.length + '): can change the behavior of existing code, and no fact of the agent states it'));
-      body.appendChild(h('ul', { class: 'messages facts' }, gaps.map(({ step, gap }) =>
-        h('li', { class: 'fact' }, '? step ' + step + ': ' + gap.places.length + (gap.places.length === 1 ? ' place: ' : ' places: ') + gap.text + ' (' + gap.facts.join(', ') + ')', h('div', { class: 'why' }, 'in: ' + gap.items.join(', '))))));
-    }
-    factList('Derived facts', allFacts.filter((fact) => !fact.build_code_change));
-    if (group.uncovered.length) {
-      body.appendChild(
-        h('ul', { class: 'uncovered-list' },
-          group.uncovered.map((item) =>
-            h('li', null,
-              h('b', null, '✗ uncovered '),
-              item.at ? h('a', { class: 'mono', href: '#/node/' + enc(item.at), onclick: (event) => { event.preventDefault(); openPanel(item.at); } }, item.at) : item.file || '',
-              ' (', item.view, ', step ', item.step, ') ',
-              h('span', { class: 'mono' }, item.description),
-              item.hint ? h('div', { class: 'hint-text' }, 'hint: ', item.hint) : null,
-            ),
-          ),
-        ),
-      );
-    }
-    for (const sub of group.subgroups) body.appendChild(renderSubgroup(sub));
-    details.appendChild(body);
-    return details;
-  }
-
-  function renderSubgroup(sub) {
-    const known = Object.prototype.hasOwnProperty.call(state.openSubgroups, sub.id);
-    const open = known ? state.openSubgroups[sub.id] : !sub.folded;
-    const details = h('details', { class: 'subgroup' + (sub.reviewed ? ' reviewed' : ''), open: open || undefined });
-    details.addEventListener('toggle', () => { state.openSubgroups[sub.id] = details.open; });
-    const right = [];
-    for (const badge of sub.badges) right.push(h('span', { class: 'chip' }, badge));
-    if (sub.counts.pending) right.push(h('span', { class: 'chip' }, sub.counts.pending + ' pending'));
-    const bad = sub.counts.refuted + sub.counts.empty + sub.counts.malformed;
-    if (bad) right.push(h('span', { class: 'chip bad' }, bad + ' failed'));
-    right.push(reviewBox(sub.id, sub.reviewed));
     details.appendChild(
-      h('summary', null,
-        h('span', { class: 'twisty' }),
-        h('span', { class: 'role' }, sub.role_label),
-        h('span', { class: 'stitle' }, sub.title),
-        sub.edited ? h('span', { class: 'chip edited', title: 'The agent changed the engine suggestion.' }, 'edited by agent') : null,
-        sub.synthetic ? h('span', { class: 'chip warn' }, 'made by the UI') : null,
-        sub.new_claims.length
-          ? h('span', { class: 'chip new', title: 'The engine added these claims after the agent edited the subgroup: ' + sub.new_claims.join(', ') }, sub.new_claims.length + ' new')
-          : null,
-        sub.folded ? h('span', { class: 'note' }, '(folded) ' + sub.claims.length + ' claim' + (sub.claims.length === 1 ? '' : 's')) : null,
-        h('span', { class: 'right' }, right),
-      ),
+      h('div', { class: 'body' },
+        group.why ? h('p', { class: 'why' }, agent(group.why)) : null,
+        h('ul', { class: 'messages' }, group.steps.map((step) => [
+          h('li', null, 'Step ' + step.index + ': ', quoted(step.intent)),
+          step.errors.map((text) => h('li', { class: 'error' }, '✗ ', text)),
+        ]))),
     );
-    if (sub.locations.length) details.appendChild(h('div', { class: 'locations' }, sub.locations.join(' · ')));
-    if (sub.why) details.appendChild(h('div', { class: 'fold-reason' }, sub.why));
-    if (sub.label_mismatch) details.appendChild(h('div', { class: 'mismatch' }, '⚠ ', sub.label_mismatch));
-    details.appendChild(h('div', { class: 'fold-reason' }, (sub.folded ? 'Folded: ' : 'Open: ') + sub.fold_reason));
-    details.appendChild(h('table', { class: 'claims' }, h('tbody', null, sub.claims.map(renderClaim))));
     return details;
-  }
-
-  function renderClaim(claim) {
-    const result = claim.result || {};
-    const details = [];
-    if (result.proof) details.push(h('div', { class: 'detail' }, 'proof: ', result.proof));
-    if (result.reason) details.push(h('div', { class: 'detail' }, claim.status, ': ', result.reason));
-    if (result.effect) details.push(h('div', { class: 'detail' }, 'effect hint: ', result.effect, result.witness ? ' (for example ' + result.witness + ')' : ''));
-    if (result.hint) details.push(h('div', { class: 'detail hint' }, 'hint: ', result.hint));
-    if (claim.review === 'changed') details.push(h('div', { class: 'detail hint' }, 'The claim changed after the review.'));
-    let ba = null;
-    if (claim.property) {
-      // A property claim states a checked fact; it changes no code.
-      if (result.after) details.push(h('div', { class: 'detail' }, 'checked: ', result.after));
-    } else if (result.before || result.after) {
-      ba = h('div', { class: 'ba' },
-        result.before ? h('del', { class: 'd' }, result.before) : null,
-        result.before && result.after ? ' → ' : null,
-        result.after ? h('ins', { class: 'd' }, result.after) : null);
-    }
-    const anchor = claim.at
-      ? h('span', { class: 'anchor', title: claim.at, onclick: () => openPanel(claim.at) }, shortId(claim.at))
-      : h('span', { class: 'anchor' }, claim.args && claim.args.file ? claim.args.file : '');
-    return h('tr', null,
-      h('td', { class: 'icon ' + claim.status, title: claim.status }, STATUS_ICONS[claim.status] || '·'),
-      h('td', null,
-        h('span', { class: 'op' }, claim.op), ' ', anchor, ' ', markChip(claim.category, null, claim.mark && claim.result ? claim.result.build_code : null),
-        // The mark of a claim with no category (I6).
-        !claim.category && claim.mark ? h('span', { class: 'chip' }, claim.mark.trim()) : null,
-        claim.new_in_subgroup ? [' ', h('span', { class: 'chip new', title: 'The engine added this claim after the agent edited the subgroup.' }, 'new')] : null,
-        h('div', { class: 'text' }, claim.summary),
-        ba, details),
-      h('td', { class: 'actions' },
-        h('span', { class: 'mono note' }, claim.id), ' ',
-        reviewBox(claim.id, claim.review === 'reviewed', '')),
-    );
   }
 
   // ---------------------------------------------------------------- change tree
@@ -641,12 +368,8 @@
     const status = node.status || 'same';
     const row = h('span', { class: 'row st-' + status + '-row' },
       marker(status),
-      h('span', { class: 'label', title: node.id, onclick: (event) => { event.preventDefault(); openPanel(node.id); } }, diffText(node.label)),
-      node.diff ? h('span', { class: 'diff' }, diffText(node.diff)) : null,
-      markChip(node.category, node.compare, node.build_code),
+      h('span', { class: 'label', title: node.id, onclick: (event) => { event.preventDefault(); openPanel(node.id); } }, node.label),
       node.summary ? h('span', { class: 'summary' }, node.summary) : null,
-      (node.claims || []).length ? h('span', { class: 'claim-ref' }, node.claims.join(' ')) : null,
-      (node.steps || []).length ? h('span', { class: 'summary' }, (node.steps.length === 1 ? 'step ' : 'steps ') + node.steps.join(', ')) : null,
     );
     const children = (node.children || []).filter((child) => mode !== 'changes' || treeHasChange(child));
     if (!children.length) return h('li', null, h('span', { class: 'leaf-pad' }), row);
@@ -727,10 +450,9 @@
       list.map((node) => h('a', { title: node.id, onclick: () => openPanel(node.id) }, marker(node.status), ' ', node.label || shortId(node.id))));
   }
 
-  async function openPanel(id, keepScroll) {
+  async function openPanel(id) {
     const panel = $('#panel');
     const body = $('#panel-body');
-    const scroll = panel.scrollTop;
     panel.hidden = false;
     panel.dataset.node = id;
     let info;
@@ -751,14 +473,10 @@
     body.appendChild(h('h2', null, marker(info.status), ' ', info.label));
     body.appendChild(h('div', { class: 'mono note' }, info.id));
     body.appendChild(
-      h('div', { class: 'note' }, info.kind, info.status ? ' · ' + info.status : '', ' · module ', info.module, info.file ? ' · file ' + info.file : '', ' ', markChip(info.category, info.compare, info.build_code)),
+      h('div', { class: 'note' }, info.kind, info.status ? ' · ' + info.status : '', ' · module ', info.module, info.file ? ' · file ' + info.file : ''),
     );
-    const actions = [];
-    if (info.parent) actions.push(h('button', { type: 'button', onclick: () => openPanel(info.parent) }, 'Parent'));
-    if (actions.length) body.appendChild(h('div', { class: 'actions' }, actions));
-    if (info.tree && (info.tree.diff || info.tree.summary)) {
-      body.appendChild(h('div', null, info.tree.diff ? h('span', { class: 'diff mono' }, diffText(info.tree.diff)) : null, ' ', info.tree.summary ? h('span', { class: 'note' }, info.tree.summary) : null));
-    }
+    if (info.parent) body.appendChild(h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => openPanel(info.parent) }, 'Parent')));
+    if (info.tree && info.tree.summary) body.appendChild(h('div', { class: 'note' }, info.tree.summary));
     if (neighbors) {
       body.appendChild(h('h3', null, 'Callers'));
       body.appendChild(nodeLinks(neighbors.callers));
@@ -769,19 +487,14 @@
         body.appendChild(h('div', { class: 'note' }, neighbors.impact.length + ' function(s) can reach this node: ', neighbors.impact.map(shortId).join(', ')));
       }
     }
-    if (info.claims.length) {
-      body.appendChild(h('h3', null, 'Claims'));
-      body.appendChild(h('table', { class: 'claims' }, h('tbody', null, info.claims.map(renderClaim))));
-    }
     body.appendChild(h('h3', null, 'Source'));
     const beforeText = before ? before.text : null;
     const afterText = after ? after.text : null;
     if (before && before.from !== 'sources' && before.key) {
-      body.appendChild(h('p', { class: 'source-note' }, 'From ', before.from === 'claim' ? 'claim ' + before.claim : before.key, '.'));
+      body.appendChild(h('p', { class: 'source-note' }, 'From ', before.key, '.'));
     }
     append(body, [sourceBlock(beforeText, afterText)]);
-    if (keepScroll) panel.scrollTop = scroll;
-    else panel.scrollTop = 0;
+    panel.scrollTop = 0;
   }
 
   function closePanel() {
@@ -840,8 +553,8 @@
       box.appendChild(
         h('div', { class: 'hit' + (index === 0 ? ' focus' : ''), onclick: () => pickHit(hit) },
           marker(hit.status || 'same'),
-          h('span', null, h('b', null, hit.label), ' ', markChip(hit.category, hit.compare, hit.build_code)),
-          h('span', { class: 'meta' }, hit.kind, hit.claims.length ? ' · ' + hit.claims.join(' ') : '', hit.matched.length ? ' · ' + hit.matched.join(', ') : ''),
+          h('span', null, h('b', null, hit.label)),
+          h('span', { class: 'meta' }, hit.kind, hit.matched.length ? ' · ' + hit.matched.join(', ') : ''),
           h('span', { class: 'id' }, hit.id)),
       );
     });

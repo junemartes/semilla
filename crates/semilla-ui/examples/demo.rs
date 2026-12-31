@@ -21,7 +21,5 @@ async fn main() -> anyhow::Result<()> {
             other => anyhow::bail!("unknown argument {other}"),
         }
     }
-    let review_file = std::env::temp_dir().join("semilla-demo").join("review.json");
-    eprintln!("review state: {}", review_file.display());
-    semilla_ui::serve(semilla_ui::fixture::demo_data(), review_file, None, addr).await
+    semilla_ui::serve(semilla_ui::fixture::demo_data(), None, addr).await
 }

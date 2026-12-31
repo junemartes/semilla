@@ -437,12 +437,6 @@ impl App {
         })
     }
 
-    /// The review state of the reviewer (the decisions in the UI). It is in the cache folder of
-    /// the user: the agent cannot write a decision of the reviewer (I5).
-    pub(crate) fn review_file(&self) -> std::path::PathBuf {
-        self.repo.cache_dir().join("review.json")
-    }
-
     /// The repository and the mode of this command, for a question to the compiled level.
     pub(crate) fn at(&self) -> At<'_> {
         At {

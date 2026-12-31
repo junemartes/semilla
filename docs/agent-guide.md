@@ -281,8 +281,8 @@ recorded change, this link has the name **Report**.
   card for each place. **Previous** and **Next** go between the cards.
 - **Before** and **After** select the revision of the lines around an edit. **More context** shows
   more lines of the function.
-- The report of a recorded change also has the judgments, the review state, the change tree, and
-  the search. Select a function to see its source, its callers, its callees, and each function
+- The report of a recorded change also has the judgments, the groups with their steps, the change
+  tree, and the search. Select a function to see its source, its callers, its callees, and each function
   that can reach it (**Impact**).
 
 ### Test the library UI

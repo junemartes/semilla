@@ -93,7 +93,7 @@ fn crate_and_module_nodes() -> Vec<GraphNode> {
 /// The nodes of the items of `shop_core`.
 fn core_item_nodes() -> Vec<GraphNode> {
     use GraphNodeKind::{Function, Other, Type};
-    use Status::{Added, Changed, Extracted, Moved, Removed, Same, Uncovered};
+    use Status::{Added, Changed, Moved, Removed, Same};
     vec![
         graph_node("shop_core::cart::Cart", "Cart", Type, Some("shop_core::cart"), Same, 0, ENTRY),
         graph_node("shop_core::cart::MAX_QTY", "MAX_QTY", Other, Some("shop_core::cart"), Same, 0, ENTRY),
@@ -131,7 +131,7 @@ fn core_item_nodes() -> Vec<GraphNode> {
             "line_total",
             Function,
             Some("shop_core::billing"),
-            Extracted,
+            Moved,
             3,
             ENTRY,
         ),
@@ -140,7 +140,7 @@ fn core_item_nodes() -> Vec<GraphNode> {
             "summary",
             Function,
             Some("shop_core::report"),
-            Uncovered,
+            Changed,
             1,
             ENTRY,
         ),

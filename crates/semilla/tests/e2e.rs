@@ -1539,7 +1539,6 @@ fn no_reviewer_result_depends_on_a_file_of_the_repository_that_is_not_a_git_obje
     write(repo, ".semilla/reports/session.json", &forged);
     write(repo, &format!(".semilla/cache/mir/{tree}/n0/.complete"), "");
     write(repo, &format!(".semilla/cache/mir/{tree}/n2/.complete"), "");
-    write(repo, ".semilla/review.json", "{\"FORGED\": true}");
     // A cargo configuration of the working tree that is not in a tree.
     write(
         repo,
@@ -4518,8 +4517,8 @@ fn a_name_of_the_repository_shows_each_hidden_character() {
 
 #[test]
 fn a_reviewer_output_shows_computed_labels() {
-    // Batch 5k, A3 (trial 6, D3, attempts 16 and 24): the group kind in a reviewer output comes
-    // from the facts. A stored label is not a result. The words of the agent are in quote marks.
+    // Batch 5k, A3 (trial 6, D3, attempts 16 and 24): a stored label of a group is not a result,
+    // so no reviewer output shows it. The words of the agent are in quote marks.
     let dir = setup();
     let repo = &dir.path().join("repo");
     write(repo, "crates/shop-app/src/main.rs", MAIN_V1);
@@ -4553,7 +4552,7 @@ fn a_reviewer_output_shows_computed_labels() {
         run(repo, &["review", "HEAD", "--full", "--md", md.to_str().unwrap()], 0);
         let text = std::fs::read_to_string(&md).unwrap();
         assert!(
-            text.contains("· change · \"tidy the main function\"") && text.contains("\"only docs\"") && !text.contains("refactor"),
+            text.contains("· \"tidy the main function\"") && text.contains("\"only docs\"") && !text.contains("refactor"),
             "{name}: {text}"
         );
         assert!(
@@ -4565,20 +4564,17 @@ fn a_reviewer_output_shows_computed_labels() {
         run(repo, &["review", "HEAD", "--html", html.to_str().unwrap()], 0);
         let text = std::fs::read_to_string(&html).unwrap();
         assert!(
-            text.contains("<span class=\"kind\">change</span>")
-                && text.contains("&quot;tidy the main function&quot;")
-                && text.contains("&quot;only docs&quot;"),
+            text.contains("&quot;tidy the main function&quot;") && text.contains("&quot;only docs&quot;"),
             "{name}: {text}"
         );
         assert!(
-            !text.contains("<span class=\"kind\">refactor</span>")
-                && text.contains("Text in quote marks is the text of the agent. Semilla does not check it."),
+            !text.contains("refactor") && text.contains("Text in quote marks is the text of the agent. Semilla does not check it."),
             "{name}: {text}"
         );
         let ui = ui_changeset(repo, &[]);
         let body = ui.split("\r\n\r\n").nth(1).unwrap_or_default();
         assert!(
-            body.contains("\"kind\":\"change\"") && !body.contains("\"kind\":\"refactor\""),
+            body.contains("\"title\":\"tidy the main function\"") && !body.contains("refactor"),
             "{name}: {body}"
         );
     };
@@ -4599,13 +4595,13 @@ fn a_reviewer_output_shows_computed_labels() {
     assert!(!status.contains("rename") && status.contains("\"tidy the main function\""), "{status}");
     run(repo, &["review", "HEAD", "--full", "--md", md.to_str().unwrap()], 0);
     let text = std::fs::read_to_string(&md).unwrap();
-    assert!(
-        text.contains("· change · \"tidy the main function\"") && !text.contains("· rename ·"),
-        "{text}"
-    );
+    assert!(text.contains("· \"tidy the main function\"") && !text.contains("· rename ·"), "{text}");
     let ui = ui_changeset(repo, &[]);
     let body = ui.split("\r\n\r\n").nth(1).unwrap_or_default();
-    assert!(body.contains("\"kind\":\"change\"") && !body.contains("\"kind\":\"rename\""), "{body}");
+    assert!(
+        body.contains("\"title\":\"tidy the main function\"") && !body.contains("\"rename\""),
+        "{body}"
+    );
 }
 
 #[test]

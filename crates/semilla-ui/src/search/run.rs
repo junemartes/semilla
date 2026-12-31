@@ -2,17 +2,12 @@
 
 use std::collections::BTreeSet;
 
-use semilla_core::Category;
-
 use super::{
     Entity, Hit, MAX_RESULTS, Query, SearchResult, SiteKind, Term, changed, entities, fuzzy_score, has_site, kind_matches, kind_rank, parse,
     site_text,
 };
-use crate::ctx::{Ctx, contains};
+use crate::ctx::Ctx;
 use crate::graph;
-
-/// A claim with an anchor: its id, its anchor, its step, and its category.
-type AnchoredClaim = (String, String, usize, Option<Category>);
 
 /// Runs a query.
 #[must_use]
@@ -107,30 +102,21 @@ impl Run<'_> {
     /// The hits of the entities that the graph terms allow and that each term matches.
     fn hits(&self) -> Vec<Hit> {
         let ctx = self.ctx;
-        let claims: Vec<AnchoredClaim> = ctx
-            .all_claims()
-            .filter_map(|(step, claim)| {
-                claim
-                    .at
-                    .as_ref()
-                    .map(|at| (claim.id.clone(), at.to_string(), step.index, ctx.claim_category(claim)))
-            })
-            .collect();
         entities(ctx)
             .into_values()
             .filter(|entity| self.allowed.as_ref().is_none_or(|allowed| allowed.contains(&entity.id)))
-            .filter_map(|entity| self.entity_hit(entity, &claims))
+            .filter_map(|entity| self.entity_hit(entity))
             .collect()
     }
 
     /// The hit of one entity, if each term matches it.
-    fn entity_hit(&self, entity: Entity, claims: &[AnchoredClaim]) -> Option<Hit> {
-        let (entity_claims, score, mut matched) = {
-            let mut found = Match::new(self.ctx, &entity, claims);
+    fn entity_hit(&self, entity: Entity) -> Option<Hit> {
+        let (score, mut matched) = {
+            let mut found = Match::new(self.ctx, &entity);
             if !found.hit(&self.query.terms) {
                 return None;
             }
-            (found.claims, found.score, found.matched)
+            (found.score, found.matched)
         };
         matched.dedup();
         Some(Hit {
@@ -138,54 +124,25 @@ impl Run<'_> {
             label: entity.label,
             kind: entity.kind,
             status: entity.status,
-            category: entity.category,
-            compare: entity.compare,
-            build_code: entity.build_code,
-            claims: entity_claims,
             score,
             matched,
         })
     }
 }
 
-/// The match state of one entity: its claims, categories, and steps, and the score and the
-/// matched parts of the terms.
+/// The match state of one entity: the score and the matched parts of the terms.
 struct Match<'a> {
     ctx: &'a Ctx,
     entity: &'a Entity,
-    claims: Vec<String>,
-    categories: Vec<Option<Category>>,
-    steps: BTreeSet<usize>,
     score: u32,
     matched: Vec<String>,
 }
 
 impl<'a> Match<'a> {
-    /// The claims, the categories, and the steps of `entity`.
-    fn new(ctx: &'a Ctx, entity: &'a Entity, claims: &[AnchoredClaim]) -> Self {
-        let mut entity_claims: Vec<String> = entity.tree_claims.clone();
-        let mut categories: Vec<Option<Category>> = entity.category.into_iter().map(Some).collect();
-        let mut steps = BTreeSet::new();
-        for (id, anchor, step, category) in claims {
-            if contains(&entity.id, anchor) || entity_claims.contains(id) {
-                if !entity_claims.contains(id) {
-                    entity_claims.push(id.clone());
-                }
-                categories.push(*category);
-                steps.insert(*step);
-            }
-        }
-        for id in &entity.tree_claims {
-            if let Some(step) = ctx.claim_step.get(id) {
-                steps.insert(*step);
-            }
-        }
+    fn new(ctx: &'a Ctx, entity: &'a Entity) -> Self {
         Match {
             ctx,
             entity,
-            claims: entity_claims,
-            categories,
-            steps,
             score: 0,
             matched: Vec::new(),
         }
@@ -198,7 +155,7 @@ impl<'a> Match<'a> {
 
     /// True if one term matches. Adds to the score and to the matched parts.
     fn term(&mut self, term: &Term) -> bool {
-        let (ctx, entity) = (self.ctx, self.entity);
+        let entity = self.entity;
         match term {
             Term::Fuzzy(word) => {
                 let value = if entity.id.contains('/') { 0 } else { fuzzy_score(word, &entity.id) };
@@ -209,17 +166,7 @@ impl<'a> Match<'a> {
                 value > 0
             }
             Term::Text(needle) => self.text(needle),
-            Term::Changed(kind) => {
-                let is_changed = changed(entity.status) || !self.claims.is_empty();
-                is_changed && kind.as_deref().is_none_or(|kind| kind_matches(kind, &entity.kind))
-            }
-            Term::Category(category) => self.categories.contains(&Some(*category)),
-            Term::Compare(compare) => entity.compare == Some(*compare),
-            Term::Step(step) => self.steps.contains(step),
-            Term::Group(group) => self
-                .steps
-                .iter()
-                .any(|step| ctx.step_group.get(step).is_some_and(|owner| owner.eq_ignore_ascii_case(group))),
+            Term::Changed(kind) => changed(entity.status) && kind.as_deref().is_none_or(|kind| kind_matches(kind, &entity.kind)),
             Term::Kind(kind) => self.site_kind(*kind),
             Term::Callers(_) | Term::Callees(_) => {
                 self.matched.push("graph".to_string());

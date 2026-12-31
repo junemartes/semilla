@@ -240,7 +240,7 @@ impl App {
             });
         let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
         println!("semilla review UI: http://{addr}");
-        tokio::runtime::Runtime::new()?.block_on(semilla_ui::serve(data, self.review_file(), graph, addr))
+        tokio::runtime::Runtime::new()?.block_on(semilla_ui::serve(data, graph, addr))
     }
 
     /// `semilla verify` of the session.
