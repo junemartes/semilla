@@ -910,7 +910,7 @@ Worse, or lost:
   statement of the hole, `and changed` when its tokens differ, and its children pair the same way.
   Code that leaves its block is the same rule with the two sides swapped. A head that a statement
   writes again gives no such partner, so the linked child stays the pair.
-- **The image map** (`Verdict::node_map`, `Verdict::image`, `Verdict::origin`, the command
+- **The image map** (`Verdict::node_map`, `Verdict::origin`, the command
   `nodes`): a node is a function, a closure, a constant, a static, an impl, a module, or the body
   of a function, a closure, a constant, or a static. Each old node that no statement removes has
   exactly one image, the node that the statements make from it: a body is the body of the image of

@@ -1119,14 +1119,13 @@ pub fn verify_step_with(input: &StepInput, bodies: &impl BodyOracle, exprs: &imp
         // No data and no cause: the workspaces keep their state (a virtual crate has none).
         NameState::None => None,
     };
-    // [R112.2-1] The front end records of the two trees: pass A looks each name of a statement
-    // up in them. No data: the workspaces keep their state.
+    // [R163-1] The front end records of the two trees: the exported names of each library. No
+    // data: the workspaces keep their state.
     if let Some([old, new]) = bodies.front(input.step) {
         input.before.front.set(Some(std::sync::Arc::new(old)));
         input.after.front.set(Some(std::sync::Arc::new(new)));
     }
-    // [R123-12] The doc test records of the two trees: the syntax diff takes the doc tests of a
-    // doc comment from them.
+    // [R123-12] The doc test records of the two trees.
     if let Some([old, new]) = bodies.doc_tests(input.step) {
         input.before.doc_tests.set(Some(std::sync::Arc::new(old)));
         input.after.doc_tests.set(Some(std::sync::Arc::new(new)));

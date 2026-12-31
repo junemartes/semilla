@@ -7,7 +7,7 @@
 //! - [R94.1-1] [R94.2-1] an extract or an inline of a function: the nodes at the call (the
 //!   region) and the node of the callee are one entry "extract" ("inline"); the elements that
 //!   the check does not explain are one real edit of their own (R94.1-2);
-//! - [R94.1-3] a tie of two candidates for one region gives no pair, and a template of each;
+//! - [R94.1-3] a tie of two candidates for one region gives no pair;
 //! - [R94.3-1] [R94.3-2] an extracted or an inlined variable;
 //! - [R94.4-1] [R94.4-2] [R94.4-3] a new order of statements, arms, fields, variants, items;
 //! - [R94.5-1] the cases where a call is not its inlined body (`#[track_caller]`);

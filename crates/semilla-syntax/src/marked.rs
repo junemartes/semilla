@@ -106,7 +106,4 @@ mod tests {
         assert_eq!(marked.plain, "fn r() {  f(x) + \"/*<9*/\" }");
         assert!(!marked.ranges.contains_key(&9));
     }
-
-    #[test]
-    fn two_texts_with_one_token_list_are_the_same_also_with_another_layout() {}
 }

@@ -7,8 +7,7 @@ use semilla_core::{ChangeSet, ClaimResult, GroupKind, Report, Role, StepReport, 
 
 use crate::Options;
 
-/// The suggested role of a claim, from the rule table. A fact gets its role from its category
-/// (`Category::role`, design 35).
+/// The suggested role of a claim, from the rule table.
 #[must_use]
 pub fn suggested_role(set: &ChangeSet, claim_id: &str, _result: Option<&ClaimResult>, test_items: &BTreeSet<String>) -> Role {
     let Some((_, claim)) = set.claim(claim_id) else { return Role::Core };

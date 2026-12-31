@@ -23,8 +23,6 @@ pub struct DocTest {
     pub code: String,
 }
 
-impl DocTest {}
-
 /// The doc test record of one library unit: the doc tests, or the cause when rustdoc gives no
 /// list for the library.
 #[derive(Clone, Debug, PartialEq, Eq)]
