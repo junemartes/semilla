@@ -36,7 +36,6 @@ pub const PHASE: &str = "the control-flow map (design 98)";
 
 /// The rules of design 98.
 pub const RULE_PAIR: &str = "R98.1-1";
-pub const RULE_ENTRY: &str = "R98.2-1";
 pub const RULE_NO_ENTRY: &str = "R98.4-1";
 
 /// The entry of one graph change.
@@ -225,13 +224,4 @@ fn hidden_summary(parts: &[(Part, bool)], which: bool) -> String {
 /// True for the line of a body that one tree has (`graph added: 6 points, 5 arrows`).
 fn head_whole(line: &str) -> bool {
     line.starts_with("graph added") || line.starts_with("graph removed")
-}
-
-/// [R98.5-1] The lines of the full text: each graph change with its entry (design 98).
-#[must_use]
-pub fn lines(flow: &semilla_core::report::FlowReport) -> Vec<String> {
-    let Some(cover) = &flow.cover else { return Vec::new() };
-    let mut out = vec![format!("    each control-flow change (of {}):", cover.total)];
-    out.extend(cover.list.iter().map(|line| format!("      {line}")));
-    out
 }

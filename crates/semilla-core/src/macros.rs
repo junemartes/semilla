@@ -111,38 +111,6 @@ pub struct Row(
     #[serde(default)] pub Option<i64>,
 );
 
-impl Row {
-    /// The kind of the node.
-    #[must_use]
-    pub fn kind(&self) -> &str {
-        &self.0
-    }
-
-    /// The expansion of the syntax context of the span, or `None` for a span of the source.
-    #[must_use]
-    pub fn context(&self) -> Option<usize> {
-        self.2
-    }
-
-    /// The relation of the span to the expansion of its context.
-    #[must_use]
-    pub fn relation(&self) -> &str {
-        &self.3
-    }
-
-    /// The place of the span.
-    #[must_use]
-    pub fn place(&self) -> Option<Place> {
-        self.4
-    }
-
-    /// [R119-9] The target of a name that the resolver gives.
-    #[must_use]
-    pub fn target(&self) -> Option<i64> {
-        self.5
-    }
-}
-
 /// One line of the code file: the marked text of a region inside no other region, and the row
 /// of each mark from `m`.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -150,14 +118,6 @@ pub struct Code {
     pub m: usize,
     pub t: String,
     pub n: Vec<Row>,
-}
-
-impl Code {
-    /// The row of the mark `mark`, if the text has it.
-    #[must_use]
-    pub fn row(&self, mark: usize) -> Option<&Row> {
-        mark.checked_sub(self.m).and_then(|index| self.n.get(index))
-    }
 }
 
 /// The macro record of one unit: the index, and the path of the code file.
@@ -224,11 +184,6 @@ impl MacroRecord {
     #[must_use]
     pub fn file(&self, place: Place) -> Option<&str> {
         self.index.f.get(place.0).map(String::as_str)
-    }
-
-    /// The regions inside no other region.
-    pub fn outermost(&self) -> impl Iterator<Item = &Region> {
-        self.index.r.iter().filter(|region| region.o.is_none())
     }
 }
 

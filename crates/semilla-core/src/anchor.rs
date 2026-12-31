@@ -67,23 +67,6 @@ impl Anchor {
             path,
         }
     }
-
-    /// Returns true if `self` is `other` or an ancestor of `other`.
-    #[must_use]
-    pub fn contains(&self, other: &Anchor) -> bool {
-        self.item == other.item && other.path.starts_with(&self.path)
-    }
-
-    /// Returns the parent anchor, or `None` for an item anchor.
-    #[must_use]
-    pub fn parent(&self) -> Option<Anchor> {
-        let mut path = self.path.clone();
-        path.pop()?;
-        Some(Anchor {
-            item: self.item.clone(),
-            path,
-        })
-    }
 }
 
 impl fmt::Display for Anchor {
@@ -176,15 +159,6 @@ mod tests {
         let short: Anchor = "a::f/S2.0".parse().unwrap();
         let long: Anchor = "a::f/S2/body/S0".parse().unwrap();
         assert_eq!(short, long);
-    }
-
-    #[test]
-    fn contains_and_depth() {
-        let outer: Anchor = "a::f/S1".parse().unwrap();
-        let inner: Anchor = "a::f/S1/cond/lhs".parse().unwrap();
-        assert!(outer.contains(&inner));
-        assert!(!inner.contains(&outer));
-        assert_eq!(inner.parent().unwrap().parent().unwrap(), outer);
     }
 
     #[test]

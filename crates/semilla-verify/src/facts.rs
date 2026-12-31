@@ -148,14 +148,6 @@ pub(crate) fn derives_trait(attrs: &[String], trait_name: &str) -> bool {
     derive_list(attrs).iter().any(|(_, path)| path.rsplit("::").next() == Some(trait_name))
 }
 
-/// True for an attribute whose change needs no reason (the shared list of the built-in
-/// attributes, R65.4-1): an attribute that cannot change a MIR body or the behavior, and
-/// `derive`. A derive can change bodies, but the MIR compare shows these bodies, and the fact
-/// owns them (it is not neutral then).
-fn no_spotlight_attribute(name: &str) -> bool {
-    semilla_core::names::attribute_no_mir(name) || name == "derive"
-}
-
 /// True for the name of an attribute of a lint tool (`clippy::`, `diagnostic::`, `rustfmt::`).
 pub(crate) fn is_lint_tool(name: &str) -> bool {
     ["clippy::", "diagnostic::", "rustfmt::"].iter().any(|prefix| name.starts_with(prefix))
@@ -238,64 +230,6 @@ fn doc_attribute_name(rest: &str) -> String {
 
 /// The spotlight of a changed `doc(test(…))` attribute (batch 6a, A3).
 pub(crate) const DOC_TEST_SPOTLIGHT: &str = "a changed `doc(test(…))` attribute: it changes each doc test of the crate";
-
-/// Splits an attribute text into the attributes, with no white space. One line can hold more than
-/// one attribute: `# [test] # [ignore]`.
-fn split_attributes(text: &str) -> Vec<String> {
-    let compact: String = text.split_whitespace().collect();
-    let mut out = Vec::new();
-    let (mut depth, mut start) = (0i32, None);
-    let chars: Vec<char> = compact.chars().collect();
-    let mut index = 0;
-    while index < chars.len() {
-        let c = chars[index];
-        if depth == 0 && c == '#' {
-            start.get_or_insert(index);
-        } else if c == '[' {
-            depth += 1;
-        } else if c == ']' {
-            depth -= 1;
-            if depth == 0
-                && let Some(from) = start.take()
-            {
-                out.push(chars[from..=index].iter().collect());
-            }
-        }
-        index += 1;
-    }
-    out
-}
-
-/// The attributes of a new item that need a reason (brief 5h, B2): the names, in source order.
-///
-/// A new item follows the allow list of a changed item (`no_spotlight_attribute` and the lint tools). Two
-/// more attributes are allowed on a new item: `#[test]` and exactly `#[cfg(test)]`. They only
-/// add test code. Each other attribute needs a reason, also an attribute that Semilla does not
-/// know (invariant I3).
-#[must_use]
-pub fn new_item_attributes(item: &semilla_syntax::Item) -> Vec<String> {
-    new_attributes(&item.attrs)
-}
-
-/// [`new_item_attributes`] for the attribute texts of an item.
-pub(crate) fn new_attributes(attrs: &[String]) -> Vec<String> {
-    let mut names = Vec::new();
-    for attribute in attrs.iter().flat_map(|text| split_attributes(text)) {
-        if attribute == "#[test]" || attribute == "#[cfg(test)]" {
-            continue;
-        }
-        // An attribute that does not parse is unknown, so it is not harmless.
-        let name = attribute_name(&attribute).unwrap_or_else(|| "unknown".into());
-        if !no_spotlight_attribute(&name) && !is_lint_tool(&name) && !names.contains(&name) {
-            names.push(name);
-        }
-    }
-    // An attribute text that the split does not read is unknown.
-    if names.is_empty() && attrs.iter().any(|text| split_attributes(text).is_empty() && !text.trim().is_empty()) {
-        names.push("unknown".into());
-    }
-    names
-}
 
 /// The spotlight of a fact in a function with no body record.
 pub(crate) const INACTIVE: &str = "a fact in inactive code (no checked configuration compiles it)";

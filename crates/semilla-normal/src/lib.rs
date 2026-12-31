@@ -861,32 +861,10 @@ pub fn compare(before: &Levels, after: &Levels, renames: &BTreeMap<String, Strin
 /// record names of the version.
 #[derive(Clone, Debug, Default)]
 pub struct Marks {
-    /// No normal form looks into these bodies: the content hash of N1 uses only the path, and
-    /// N3 does not use a body with one of them inlined (`drop_opaque_inlines`).
+    /// No normal form looks into these bodies: the content hash of N1 uses only the path.
     pub opaque: BTreeSet<String>,
     /// These bodies get no proof: a level above N0 with equal texts is "different".
     pub stop: BTreeSet<String>,
-}
-
-/// Removes each N3 record with an inlined callee that is opaque, or that has no N0 record
-/// (the default is opaque). The N2 record of the body stands in (see `Side::new`).
-pub fn drop_opaque_inlines(levels: &mut Levels, marks: &Marks) {
-    let known: BTreeSet<&str> = levels.get("n0").into_iter().flatten().map(|record| record.name.as_str()).collect();
-    let keep: Vec<bool> = levels
-        .get("n3")
-        .into_iter()
-        .flatten()
-        .map(|record| {
-            record
-                .inlined
-                .iter()
-                .all(|callee| known.contains(callee.as_str()) && !marks.opaque.contains(callee))
-        })
-        .collect();
-    if let Some(records) = levels.get_mut("n3").filter(|_| keep.iter().any(|kept| !kept)) {
-        let mut keep = keep.into_iter();
-        records.make_mut().retain(|_| keep.next().unwrap_or(false));
-    }
 }
 
 /// `compare` with the opaque bodies of each version.

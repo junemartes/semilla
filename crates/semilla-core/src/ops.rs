@@ -145,35 +145,6 @@ impl Category {
             | Category::Indirect => false,
         }
     }
-
-    /// The role of the subgroup of a fact with this category (design 35.7).
-    #[must_use]
-    pub fn role(self) -> Role {
-        match self {
-            Category::Rename | Category::Move | Category::Import | Category::Visibility => Role::Mechanical,
-            Category::Declaration => Role::Interface,
-            Category::Docs | Category::Layout => Role::Docs,
-            Category::Manifest | Category::File | Category::BuildCode | Category::Attribute => Role::Config,
-            Category::Indirect => Role::Propagation,
-            Category::Added | Category::Removed | Category::Semantics | Category::Macro | Category::Text => Role::Core,
-        }
-    }
-
-    /// The weight of the category in a merge of many facts on one tree node: the node shows
-    /// the category with the highest weight.
-    #[must_use]
-    pub fn weight(self) -> u8 {
-        match self {
-            Category::Docs | Category::Layout => 0,
-            Category::Rename | Category::Move | Category::Import | Category::Visibility => 1,
-            Category::Attribute | Category::Manifest | Category::File | Category::Text => 2,
-            Category::Declaration | Category::Added | Category::Removed | Category::Macro => 3,
-            Category::Indirect => 5,
-            // Design 42: the highest weight of `value`, `logic`, and `control flow`.
-            Category::Semantics => 6,
-            Category::BuildCode => 7,
-        }
-    }
 }
 
 /// The compare result of a fact (design 35). It is an observation. It is not a verdict.
@@ -512,10 +483,6 @@ mod tests {
     #[test]
     fn doc_changes_have_their_own_subgroup() {
         assert_eq!(op("edit-doc").unwrap().role, Role::Docs);
-        assert_eq!(Category::Docs.role(), Role::Docs);
-        for category in [Category::Rename, Category::Move, Category::Import, Category::Visibility] {
-            assert_eq!(category.role(), Role::Mechanical, "{}", category.name());
-        }
     }
 
     #[test]
@@ -551,11 +518,8 @@ mod tests {
                 .iter()
                 .any(|category| ["value", "logic", "control flow"].contains(&category.name()))
         );
-        // No mismatch mark, the role `Core`, and the highest weight of the three old names.
+        // No mismatch mark.
         assert!(!Category::Semantics.expects_equal());
-        assert_eq!(Category::Semantics.role(), Role::Core);
-        assert_eq!(Category::Semantics.weight(), 6);
-        assert!(Category::Semantics.weight() > Category::Indirect.weight() && Category::Semantics.weight() < Category::BuildCode.weight());
         // Each op that is not a property has a fixed category.
         for info in OPS {
             assert_eq!(info.category.is_none(), info.kind == OpKind::Property, "{}", info.name);

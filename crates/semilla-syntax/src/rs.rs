@@ -192,11 +192,6 @@ pub fn compare_opt(node: Option<&impl AstNode>) -> String {
     node.map_or_default(compare)
 }
 
-/// The display text of a node (design 39.2): its source text as written, on one line.
-pub fn display(node: &impl AstNode) -> String {
-    display_syntax(node.syntax())
-}
-
 /// The display text of a syntax node.
 #[must_use]
 pub fn display_syntax(node: &SyntaxNode) -> String {
@@ -204,14 +199,6 @@ pub fn display_syntax(node: &SyntaxNode) -> String {
     let start = usize::from(node.text_range().start());
     let text = node.text().to_string();
     crate::tree::one_line(&text[range.start - start..range.end - start])
-}
-
-/// The statements of a statement list in order, with the tail expression at the end.
-#[must_use]
-pub fn statements(list: &ast::StmtList) -> Vec<SyntaxNode> {
-    let mut out: Vec<SyntaxNode> = list.statements().map(|stmt| stmt.syntax().clone()).collect();
-    out.extend(list.tail_expr().map(|expr| expr.syntax().clone()));
-    out
 }
 
 /// The editions for a text with no package (a text of a fact or of a claim): the edition of
@@ -486,11 +473,9 @@ mod tests {
     }
 
     #[test]
-    fn the_display_text_is_the_source_on_one_line() {
+    fn the_compare_text_has_one_space_between_two_tokens() {
         let file = parse_file("// x\n#[cfg(feature = \"std\")]\nfn f(\n    a: u8,\n) {}\n", Edition::Edition2021).unwrap();
         let function = file.syntax().descendants().find_map(ast::Fn::cast).unwrap();
-        assert_eq!(display(&function.attrs().next().unwrap()), "#[cfg(feature = \"std\")]");
         assert_eq!(compare(&function.attrs().next().unwrap()), "# [cfg (feature = \"std\")]");
-        assert_eq!(display(&function), "#[cfg(feature = \"std\")] fn f( a: u8, ) {}");
     }
 }

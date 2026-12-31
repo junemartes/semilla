@@ -13,9 +13,7 @@
 //!
 //! Each rule reads data that the step already has: no search, no solver.
 
-use std::collections::BTreeSet;
-
-use semilla_core::{AstMap, EntryKind, Fact};
+use semilla_core::{EntryKind, Fact};
 
 use crate::StepOutcome;
 
@@ -142,32 +140,4 @@ fn no_node_kind(fact: &Fact) -> (EntryKind, bool, String) {
         _ => "R90.3-2, no changed node (the fact of today)".to_string(),
     };
     (kind, false, check)
-}
-
-/// [R90.7-1] The problems of the properties of the map of a step: complete (each changed node
-/// is in exactly one entry) and checked (each entry has a check). An empty list: the map
-/// keeps the properties.
-#[must_use]
-pub fn problems(map: &AstMap, facts: &[Fact]) -> Vec<String> {
-    let mut problems = Vec::new();
-    let mut seen: BTreeSet<usize> = BTreeSet::new();
-    for fact in facts {
-        if fact.kind.is_none() || fact.check.is_empty() {
-            problems.push(format!("{} has no kind or no check", fact.id));
-        }
-        for node in &fact.nodes {
-            if !seen.insert(*node) {
-                problems.push(format!("n{node} is in two entries"));
-            }
-        }
-    }
-    for (index, entry) in map.entries.iter().enumerate() {
-        if entry.kind.is_none() {
-            problems.push(format!("n{} has no kind", index + 1));
-        }
-        if entry.entry.is_empty() && !seen.contains(&(index + 1)) {
-            problems.push(format!("n{} is in no entry", index + 1));
-        }
-    }
-    problems
 }

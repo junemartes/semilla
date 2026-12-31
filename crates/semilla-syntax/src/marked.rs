@@ -94,64 +94,16 @@ impl Marked {
             None => inner.strip_suffix('>')?.parse().ok().map(|mark| (mark, false)),
         }
     }
-
-    /// The marks whose node is inside `start..end` of the plain text, or else the innermost mark
-    /// whose node holds that range.
-    #[must_use]
-    pub fn marks_in(&self, start: usize, end: usize) -> Vec<usize> {
-        let inside: Vec<usize> = self
-            .ranges
-            .iter()
-            .filter(|(_, (from, to))| start <= *from && *to <= end)
-            .map(|(mark, _)| *mark)
-            .collect();
-        if !inside.is_empty() {
-            return inside;
-        }
-        self.ranges
-            .iter()
-            .filter(|(_, (from, to))| *from <= start && end <= *to)
-            .min_by_key(|(_, (from, to))| to - from)
-            .map_or_default(|(mark, _)| vec![*mark])
-    }
-
-    /// The text of the node of a mark.
-    #[must_use]
-    pub fn node_text(&self, mark: usize) -> Option<&str> {
-        self.ranges.get(&mark).and_then(|(start, end)| self.plain.get(*start..*end))
-    }
-}
-
-/// [R118-4] True if two texts have equal tokens: the lexer of the parser library splits both,
-/// and the layout and the comments do not count.
-#[must_use]
-pub fn same_tokens(one: &str, other: &str) -> bool {
-    match (one.parse::<crate::tt::TokenStream>(), other.parse::<crate::tt::TokenStream>()) {
-        (Ok(one), Ok(other)) => one.to_string() == other.to_string(),
-        _ => false,
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Marked, same_tokens};
+    use super::Marked;
 
     #[test]
-    fn a_mark_is_a_comment_token_and_a_name_starts_at_the_token_before_its_mark() {
+    fn a_mark_is_a_comment_token() {
         let marked = Marked::new("fn r() { /*<0*/ /*<1*/f(x/*2>*/)/*1>*/ + \"/*<9*/\"/*0>*/ }");
         assert_eq!(marked.plain, "fn r() {  f(x) + \"/*<9*/\" }");
-        assert_eq!(marked.node_text(1), Some("f(x)"));
-        assert_eq!(marked.node_text(2), Some("x"));
-        assert_eq!(marked.node_text(0), Some("f(x) + \"/*<9*/\""));
         assert!(!marked.ranges.contains_key(&9));
-        let (start, end) = marked.ranges[&1];
-        assert_eq!(marked.marks_in(start, end), [1, 2]);
-        assert_eq!(marked.marks_in(start + 2, start + 3), [2]);
-    }
-
-    #[test]
-    fn two_texts_with_one_token_list_are_the_same_also_with_another_layout() {
-        assert!(same_tokens("f(x)  *\n2", "f( x ) * 2"));
-        assert!(!same_tokens("71u32", "line!()"));
     }
 }

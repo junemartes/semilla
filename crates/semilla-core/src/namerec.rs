@@ -534,12 +534,6 @@ impl NameIndex {
             },
         })
     }
-
-    /// True if a false `cfg` removes an item with this name in this configuration.
-    #[must_use]
-    pub fn removes(&self, name: &str) -> bool {
-        self.removed.contains(name)
-    }
 }
 
 impl UnitFiles {
@@ -633,7 +627,6 @@ mod tests {
         // The name of an `unsafe fn` in the range.
         assert!(index.unsafe_in("src/lib.rs", 41, 60));
         assert_eq!(index.cfgs_in("src/lib.rs", 80, 120).count(), 1);
-        assert!(index.removes("h"));
         // [R123-8] The names of a `use` item in the range, in the order of their places.
         let given: Vec<&str> = index
             .given_in("src/lib.rs", 100, 121)

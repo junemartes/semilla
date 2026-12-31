@@ -77,11 +77,6 @@ impl LazyText {
     pub fn is_loaded(&self) -> bool {
         self.value.get().is_some()
     }
-
-    /// The text as a shared value.
-    pub fn cloned(&self) -> Option<Arc<String>> {
-        self.as_ref().cloned()
-    }
 }
 
 impl PartialEq for LazyText {

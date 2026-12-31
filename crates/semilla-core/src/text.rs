@@ -86,8 +86,7 @@ pub const CHILD_NOTE: &str =
 /// the line. The mark is not a token of Rust.
 pub const LINE_MARK: char = '⏎';
 
-/// A full text of code that is longer than this number of characters is a block text (see
-/// `semilla_syntax::tree::full`).
+/// A full text of code that is longer than this number of characters is a block text.
 pub const BLOCK_MIN: usize = 80;
 
 /// The parts of a fact text: `(false, text)` is text of the fact line, and `(true, text)` is

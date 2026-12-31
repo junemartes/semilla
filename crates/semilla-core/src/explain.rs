@@ -49,20 +49,6 @@ pub const REASON_SOURCE: &str = "the reason of the agent";
 /// [R130-1] The message of a text statement on Rust code: it is no statement of the language.
 pub const REMOVED_TEXT: &str = "a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)";
 
-impl State {
-    /// The word of the state in an output.
-    #[must_use]
-    pub fn word(self) -> &'static str {
-        match self {
-            State::Derived => "guaranteed by Semilla",
-            State::Proposed => "proposed by Semilla",
-            State::Follows => "follows",
-            State::Form => "stated: the form holds",
-            State::Remaining => "remaining",
-        }
-    }
-}
-
 /// [R102.1-1] The state of an entry, its source, and what Semilla found.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EntryState {
@@ -226,13 +212,6 @@ impl Sentence {
     fn holds(&self, line: &Position) -> bool {
         self.lines.iter().any(|range| range.contains(line))
     }
-
-    /// [R130-1] True if the note of the sentence is on the line (a line of Rust code of its
-    /// scope).
-    #[must_use]
-    pub fn notes(&self, line: &Position) -> bool {
-        self.notes.iter().any(|range| range.contains(line) || line.contains(range))
-    }
 }
 
 /// [R102.8-1] The group of one changed line.
@@ -276,17 +255,6 @@ pub struct Line {
     pub shared: bool,
 }
 
-impl Line {
-    fn position(&self) -> Position {
-        Position {
-            file: self.file.clone(),
-            old: self.old,
-            start: self.line,
-            end: self.line,
-        }
-    }
-}
-
 /// [R102.2-1] The result of [`explain`]: each changed line with its group.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Explained {
@@ -304,17 +272,6 @@ impl Explained {
     #[must_use]
     pub fn follows(&self) -> usize {
         self.lines.iter().filter(|line| line.follows).count()
-    }
-
-    /// The lines of one group, as normal positions.
-    pub fn positions(&self, group: Group) -> Vec<Position> {
-        Position::normal(self.lines.iter().filter(|line| line.group == group).map(Line::position).collect())
-    }
-
-    /// The count of the lines that a statement (or an entry) explains.
-    #[must_use]
-    pub fn by(&self, id: &str) -> usize {
-        self.lines.iter().filter(|line| line.by == id && line.group != Group::Remaining).count()
     }
 
     /// The distinct sources of the lines of one group, in the order of the lines.
@@ -1040,7 +997,6 @@ mod tests {
             notes: vec![at(false, 2, 5)],
             ..Default::default()
         };
-        assert!(note.notes(&at(false, 3, 3)) && !note.notes(&at(false, 7, 7)));
         report.sentences = vec![note];
         let found = explain(&report);
         assert_eq!((found.count(Group::Sentence), found.count(Group::Proposed)), (0, 6));

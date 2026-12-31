@@ -23,30 +23,6 @@ pub struct DocTest {
     pub code: String,
 }
 
-impl DocTest {
-    /// The item path of the name of rustdoc (`Tank::fill`; empty for the crate root).
-    #[must_use]
-    pub fn item_path(&self) -> &str {
-        let rest = self.name.split_once(" - ").map_or(self.name.as_str(), |(_, rest)| rest);
-        rest.rsplit_once("(line ").map_or(rest, |(path, _)| path).trim()
-    }
-
-    /// The last name of the item path of rustdoc, with no generic arguments (`S<T>::new` gives
-    /// `new`, `S<u8>` gives `S`). Empty for the crate root.
-    #[must_use]
-    pub fn last_name(&self) -> &str {
-        let path = self.item_path();
-        let (_, start) = path.char_indices().fold((0usize, 0usize), |(depth, start), (at, c)| match c {
-            '<' => (depth.saturating_add(1), start),
-            '>' => (depth.saturating_sub(1), start),
-            ':' if depth == 0 && path[at..].starts_with("::") => (depth, at + "::".len()),
-            _ => (depth, start),
-        });
-        let last = &path[start..];
-        last.split('<').next().unwrap_or(last)
-    }
-}
-
 /// The doc test record of one library unit: the doc tests, or the cause when rustdoc gives no
 /// list for the library.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -168,34 +144,6 @@ impl DocTestState {
             })
             .map_or_else(|state| state, |tests| DocTestState::Index(tests.into_iter().collect()))
     }
-
-    /// [R123-19] The state of the code of one macro call in a tree: the doc tests of the record
-    /// in the file of the call at the line of the call or below it. A call with no place in a
-    /// file (a call inside an expanded text) takes each doc test of the tree. A state with no
-    /// list keeps its cause.
-    #[must_use]
-    pub fn of_call(&self, file: &str, line: usize) -> DocTestState {
-        match self {
-            DocTestState::Index(tests) | DocTestState::Made(tests) => DocTestState::Made(
-                tests
-                    .iter()
-                    .filter(|test| file.is_empty() || (test.file == file && test.line >= line))
-                    .cloned()
-                    .collect(),
-            ),
-            other => other.clone(),
-        }
-    }
-
-    /// The cause of a state with no list, for the words of an entry. `None` for a list.
-    #[must_use]
-    pub fn cause(&self) -> Option<String> {
-        match self {
-            DocTestState::Index(_) | DocTestState::Made(_) => None,
-            DocTestState::Waits => Some("the doc tests wait for the doc test record of rustdoc (the build check of the tree did not run yet)".into()),
-            DocTestState::Gap(cause) => Some(format!("rustdoc has no doc test record for the tree: {cause}")),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -210,15 +158,6 @@ mod tests {
             attributes: Vec::new(),
             code: "f();".into(),
         }
-    }
-
-    #[test]
-    fn the_name_of_rustdoc_gives_the_item_path_and_its_last_name() {
-        assert_eq!(test("src/lib.rs - S<T>::new (line 40)").item_path(), "S<T>::new");
-        assert_eq!(test("src/lib.rs - S<T>::new (line 40)").last_name(), "new");
-        assert_eq!(test("src/lib.rs - S<a::B> (line 4)").last_name(), "S");
-        assert_eq!(test("src/lib.rs - m::h (line 32)").last_name(), "h");
-        assert_eq!(test("src/lib.rs - (line 3)").last_name(), "");
     }
 
     /// The output of rustdoc for one library with one doc test (`format_version` 2).

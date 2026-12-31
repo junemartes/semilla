@@ -18450,3 +18450,18 @@ Date: 2026-12-31. The decision of the user, after the list at the end of design 
 **One output changes.** `semilla tag` printed the line `0 fact(s) of the agent, each one checked` for each tag. The count was always zero, so the line goes. No JSON output changes: a report left out each of these lists when it was empty, and the review data had no entry in its list `agent`.
 
 **The stored values.** Semilla reads back a report, a step result, and review data only with the same key of the tools, and that key has the path, the size, and the time of the Semilla binary. So a new binary does not read a value of an old binary: it computes the value again. Semilla also writes a report to two places that it never reads: the git note `semilla-report` of a commit, for other tools, and the file `.semilla/report.json`. Their form does not change, because an empty list was not in the JSON. The git note `semilla` holds a change set, and its form does not change.
+
+## 163. The code that no command reaches is removed
+
+Date: 2026-12-31. The decision of the user, after the report of further unused parts:
+
+> 2026-12-31: "Yes let's chase all the dead code we should remove from semilla".
+
+**The search.** The lint of rustc for dead code does not report a public item of a library, so the libraries kept functions of features that earlier cuts removed. The search used the reference index of rust-analyzer. A function, a type, or a constant is live when `main`, a trait impl, or a different live item refers to it. A use in a test does not count. The search removed all other items, then the compiler gave the ones that a format string or an attribute names, and those came back. A second search on the result found the next layer.
+
+1. [R163-1] **The index of the front end record has only the exported names.** The lookup of a written path (R112.2-1, R121-2, R126-2) served the typed statements of the agent. It goes with the tables of the items, the impls, the removed definitions, and the early names (R112.2-8). Each compiled check built these tables, and no code read them. The reader skips those parts of a record; the driver still writes them.
+2. [R163-2] **The compare of the doc tests of an item is gone** (R123-13, R123-21, R123-22): the module `doc` of `semilla-syntax`. No fact used its result.
+3. [R163-3] **The helpers of the removed statement forms and the unread helpers of the report are gone**: the templates and the pattern test of `transforms.rs`, the places of a tag, and the results of an intent claim. The roles and the weights of a category and the lines of a step for changed build code had no reader either, and they go too.
+4. [R163-4] **A short entry point that tests of live code use stays**, for example `Files::from_texts` and `compare`. It runs the live code with default values. A function whose only test checks the function itself is dead, and its test goes with it.
+
+**No output changes.** No command used the result of a removed item. One case differs: a front end record with a wrong form in a part that the reader now skips gave no record before, and now it gives its exported names. The driver writes no such record. The doc test records of the two trees have no reader after R163-2, and the build check still makes them. The fields and the variants of the stored values that nothing writes are not in this change.

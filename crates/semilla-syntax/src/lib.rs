@@ -5,9 +5,8 @@
 //! - [`rs`]: the lossless parse of Rust code with `ra_ap_syntax`.
 //! - [`tree`]: the node tree inside an item.
 //! - [`tt`]: the token trees and the compare text.
-//! - [`diff`]: the rename map and helpers for item lists and unparsed files.
+//! - [`diff`]: the rename map.
 //! - [`datafiles`]: what Semilla knows about a file that is not source code.
-//! - [`doc`]: the code part of a doc text (doc tests).
 //! - [`graph`]: the workspace graph.
 
 pub mod comments;
@@ -15,7 +14,6 @@ mod compiled;
 pub mod cover;
 pub mod datafiles;
 pub mod diff;
-pub mod doc;
 pub mod graph;
 pub mod lang;
 pub mod load;
@@ -36,32 +34,6 @@ pub use load::{BodyItem, BodyItems, CodeFile, CrateInfo, Item, ItemKind, MacroMo
 pub use tree::Node;
 
 use semilla_core::{Anchor, Segment};
-
-/// Splits an item path at `::`, but not inside `<…>`: `a::<T as fmt::Display>::fmt` gives
-/// `a`, `<T as fmt::Display>`, `fmt`.
-#[must_use]
-pub fn split_path(path: &str) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let (mut depth, mut start) = (0i32, 0);
-    let bytes = path.as_bytes();
-    let mut index = 0;
-    while index < bytes.len() {
-        match bytes[index] {
-            b'<' => depth += 1,
-            b'>' => depth -= 1,
-            b':' if depth == 0 && bytes.get(index + 1) == Some(&b':') => {
-                parts.push(&path[start..index]);
-                index += 2;
-                start = index;
-                continue;
-            }
-            _ => {}
-        }
-        index += 1;
-    }
-    parts.push(&path[start..]);
-    parts
-}
 
 /// The role name of an anchor segment.
 #[must_use]
@@ -313,15 +285,6 @@ mod tests {
         let (_dir, ws) = workspace(&[("Cargo.toml", MANIFEST), ("src/lib.rs", src)]);
         assert_eq!(anchor_at(&ws, "src/lib.rs", 4, None).unwrap().to_string(), "demo::tests");
         assert_eq!(anchor_at(&ws, "src/lib.rs", 6, None).unwrap().to_string(), "demo::tests::t");
-    }
-
-    #[test]
-    fn split_path_keeps_trait_impls_together() {
-        assert_eq!(
-            split_path("a::date::<T as fmt::Display>::fmt"),
-            ["a", "date", "<T as fmt::Display>", "fmt"]
-        );
-        assert_eq!(split_path("a"), ["a"]);
     }
 
     #[test]

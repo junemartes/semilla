@@ -3,8 +3,6 @@
 use semilla_core::{AstEntry, AstMap, AstState, Category, EntryKind, Fact, StepReport};
 use semilla_report::views;
 
-use super::*;
-
 fn fact(id: &str, kind: Option<EntryKind>, nodes: Vec<usize>, item: &str) -> Fact {
     Fact {
         id: id.into(),
@@ -39,35 +37,6 @@ fn map(count: usize, entries: &[&str]) -> AstMap {
         entries: entries.iter().map(entry).collect(),
         ..Default::default()
     }
-}
-
-// rule+ R90.7-1 R90.7-2
-// rule- R90.7-1 R90.7-2
-#[test]
-fn the_properties_of_the_map_find_a_node_in_two_entries_and_an_entry_with_no_check() {
-    let facts = vec![
-        fact("f1", Some(EntryKind::SameCode), vec![1], "demo::f"),
-        fact("f2", Some(EntryKind::Replace), vec![2], "demo::g"),
-    ];
-    assert_eq!(diffmap::problems(&map(2, &["f1", "f2"]), &facts), [] as [std::string::String; 0]);
-    let twice = vec![
-        fact("f1", Some(EntryKind::SameCode), vec![1, 2], "demo::f"),
-        fact("f2", Some(EntryKind::Replace), vec![2], "demo::g"),
-    ];
-    assert!(
-        diffmap::problems(&map(2, &["f1", "f2"]), &twice)
-            .iter()
-            .any(|problem| problem.contains("n2 is in two entries"))
-    );
-    let unchecked = vec![
-        fact("f1", None, vec![1], "demo::f"),
-        fact("f2", Some(EntryKind::Replace), vec![2], "demo::g"),
-    ];
-    assert!(
-        diffmap::problems(&map(2, &["f1", "f2"]), &unchecked)
-            .iter()
-            .any(|problem| problem.contains("f1 has no kind or no check"))
-    );
 }
 
 // rule+ R90.5-1 R90.5-3

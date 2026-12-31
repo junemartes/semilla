@@ -4,38 +4,6 @@
 
 use semilla_core::{EntryKind, Fact};
 
-use crate::transforms;
-
-// rule+ R94.4-3
-// rule- R94.4-3
-#[test]
-fn two_arm_patterns_are_disjoint_only_for_different_literals_or_different_variants() {
-    // Negative of a dependence: patterns that no one value can match.
-    assert!(transforms::disjoint("0", "1"));
-    assert!(transforms::disjoint("'a' | 'b'", "'c'"));
-    assert!(transforms::disjoint("Mode::Idle", "Mode::Busy(x)"));
-    assert!(transforms::disjoint("\"on\"", "\"off\""));
-    // Positive: a binding, a wildcard, a range, or one equal literal can match one value of both.
-    assert!(!transforms::disjoint("0", "_"));
-    assert!(!transforms::disjoint("0..=5", "3"));
-    assert!(!transforms::disjoint("x", "1"));
-    assert!(!transforms::disjoint("1 | 2", "2"));
-    assert!(!transforms::disjoint("Mode::Idle", "Other::Busy"));
-}
-
-// rule+ R94.1-3
-#[test]
-fn the_template_of_each_candidate_is_a_statement_with_the_two_paths() {
-    assert_eq!(
-        transforms::template(false, "shop::Cart::total", "shop::Cart::subtotal"),
-        "#[extract(before::shop::Cart::total, into = after::shop::Cart::subtotal)] fn total_into_subtotal() {}"
-    );
-    assert_eq!(
-        transforms::template(true, "shop::add", "shop::check"),
-        "#[inlined(after::shop::add, from = before::shop::check)] fn add_from_check() {}"
-    );
-}
-
 // rule+ R94.3-2
 // rule- R94.3-2
 #[test]

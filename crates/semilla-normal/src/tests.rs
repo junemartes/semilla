@@ -847,24 +847,6 @@ fn an_opaque_body_is_not_an_input_of_a_proof() {
     let results = compare_with(&before, &after, &no_renames(), &[], &marks(&["k::helper"], &[]), &Marks::default());
     assert!(matches!(status_of(&results, "k::f"), BodyStatus::Different { .. }), "{results:?}");
 
-    // An N3 record with an opaque callee inlined, or with a callee that has no N0 record, is not
-    // used. The N3 record of `k::h` stays.
-    let mut inlined = record("k::f", "n3", "x + 1", &[]);
-    inlined.inlined = vec!["k::add_one".to_string()];
-    let mut unknown = record("k::g", "n3", "x + 1", &[]);
-    unknown.inlined = vec!["k::no_record".to_string()];
-    let mut free = record("k::h", "n3", "x + 1", &[]);
-    free.inlined = vec!["k::f".to_string()];
-    let mut all = levels(vec![
-        record("k::add_one", "n0", "x + 1", &[]),
-        record("k::f", "n0", "call {k::add_one}(x)", &["k::add_one"]),
-        inlined,
-        unknown,
-        free,
-    ]);
-    drop_opaque_inlines(&mut all, &marks(&["k::add_one"], &[]));
-    assert_eq!(all["n3"].iter().map(|record| record.name.as_str()).collect::<Vec<_>>(), vec!["k::h"]);
-
     // A body that gets no proof: equal only with the same N0 text.
     let before = levels(vec![
         record("k::f", "n0", "a", &[]),
