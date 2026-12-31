@@ -27,7 +27,6 @@ mod num;
 pub mod ops;
 pub mod places;
 pub mod report;
-pub mod run;
 pub mod stored;
 pub mod tasks;
 pub mod text;
@@ -46,6 +45,6 @@ pub use anchor::{Anchor, Segment};
 pub use claim::{AgentFacts, BuildCheck, ChangeSet, Claim, Group, GroupKind, IntentFile, Role, Step, Subgroup, TypeCheck, TypeResult};
 pub use ops::{Category, Compare, OpInfo, OpKind, OpLevel};
 pub use report::{
-    AgentFact, AstEntry, AstMap, AstState, BodyCover, ClaimResult, ClaimStatus, CommentState, CoverState, EntryKind, Fact, Gap, IntentResult,
-    LineCounts, PairBodies, Place, Position, RelatedComment, Report, SiteGroup, StepReport, Tag, Uncovered, View,
+    AstEntry, AstMap, AstState, BodyCover, ClaimResult, ClaimStatus, CommentState, CoverState, EntryKind, Fact, Gap, IntentResult, LineCounts,
+    PairBodies, Place, Position, RelatedComment, Report, SiteGroup, StepReport, Tag, Uncovered, View,
 };

@@ -11,7 +11,7 @@ use semilla_syntax::comments::{Attach, FileComments, UnitKind};
 use super::{Found, Group, NEW, OLD, Owner, PairedRanges, Pairs, SidePaths, Tree, UnitKey, place};
 use crate::{StepInput, StepOutcome};
 
-/// The pass. It runs after the positions and the facts of the agent.
+/// The pass. It runs after the positions.
 pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     if !outcome.report.facts.iter().any(|fact| fact.category.changes_item()) {
         return;

@@ -2,16 +2,15 @@
 
 use std::fmt::Write as _;
 
-use semilla_core::report::{AgentFact, StepReport};
+use semilla_core::report::StepReport;
 
-use super::{Model, capitalized, esc, esc_block, fact_groups, fact_items_where, fact_place, html_fact_list, no_fact_lines, sectioned};
+use super::{Model, capitalized, esc, esc_block, fact_group, fact_groups, fact_items_where, html_fact_list, no_fact_lines, sectioned};
 
 /// The facts of the steps in the order of design 54.5, as HTML (see [`super::md_facts`]).
 pub(super) fn html_facts(out: &mut String, model: &Model, steps: &[usize]) {
     let reports: Vec<&StepReport> = model.report().steps.iter().filter(|step| steps.contains(&step.step)).collect();
     let mut facts = HtmlFacts { out, model, steps, reports };
-    let count = facts.agent_facts();
-    facts.gaps(count);
+    facts.gaps();
     facts.tags();
     // Design 55.4: a changed line with no fact is a defect of Semilla.
     for line in no_fact_lines(&facts.reports) {
@@ -30,52 +29,8 @@ struct HtmlFacts<'o, 'm> {
 }
 
 impl HtmlFacts<'_, '_> {
-    /// The list of the facts of the agent. Gives the count of the facts of the agent.
-    fn agent_facts(&mut self) -> usize {
-        let count: usize = self.reports.iter().map(|step| step.agent_facts.len()).sum();
-        if count == 0 {
-            return count;
-        }
-        let _ = writeln!(
-            self.out,
-            "<h4>Facts of the agent ({count})</h4>\n<p class=\"muted\">{}.</p>\n<ul class=\"agent-facts\">",
-            esc(semilla_core::report::AGENT_FACTS_NOTE)
-        );
-        let reports = self.reports.clone();
-        for step in reports {
-            for (index, agent) in step.agent_facts.iter().enumerate() {
-                self.agent_fact(step, index, agent);
-            }
-        }
-        self.out.push_str("</ul>\n");
-        count
-    }
-
-    /// The list item of one fact of the agent, with the derived facts below it.
-    fn agent_fact(&mut self, step: &StepReport, index: usize, agent: &AgentFact) {
-        let out = &mut *self.out;
-        let _ = write!(out, "<li>step {}: {} {}", step.step, agent.mark(), esc(&agent.line()));
-        for line in agent.lines() {
-            let _ = write!(out, "<br>{}", esc(&line));
-        }
-        // [R92.8-1] The entries are in the sections of the one list: the fact names them.
-        if sectioned(&[step]) {
-            if !agent.facts.is_empty() {
-                let _ = write!(out, "<br>entries, in the list below: {}", esc(&agent.facts.join(", ")));
-            }
-            out.push_str("</li>\n");
-            return;
-        }
-        let model = self.model;
-        let below = fact_items_where(model, Some(&[step.step]), true, Some(false), &|view| fact_place(model, view) == Ok(index));
-        if !below.is_empty() {
-            html_fact_list(out, &below);
-        }
-        out.push_str("</li>\n");
-    }
-
     /// The list of the changes that no statement states, or its count line.
-    fn gaps(&mut self, count: usize) {
+    fn gaps(&mut self) {
         let (out, reports) = (&mut *self.out, &self.reports);
         let gaps: usize = reports.iter().filter(|step| !sectioned(&[**step])).map(|step| step.gaps.len()).sum();
         if gaps > 0 {
@@ -122,8 +77,6 @@ impl HtmlFacts<'_, '_> {
         {
             // [R92.5-1] The count line stays; each line of the list is below its entries.
             let _ = writeln!(out, "<p class=\"muted\">{}</p>", esc(&line));
-        } else if count > 0 {
-            let _ = writeln!(out, "<p class=\"muted\">{}</p>", esc(semilla_core::report::NO_GAP_LINE));
         }
     }
 
@@ -151,16 +104,16 @@ impl HtmlFacts<'_, '_> {
         out.push_str("</ul>\n");
     }
 
-    /// The derived facts that no fact of the agent holds, in their groups.
+    /// The derived facts, in their groups.
     fn derived_facts(&mut self) {
         let (model, steps) = (self.model, self.steps);
-        let total = fact_items_where(model, Some(steps), true, Some(false), &|view| fact_place(model, view).is_err()).len();
+        let total = fact_items_where(model, Some(steps), true, Some(false), &|_| true).len();
         let (groups, title) = fact_groups(&self.reports);
         if total > 0 {
             let _ = writeln!(self.out, "<h4>{title} ({total})</h4>");
         }
         for (group, name) in groups.iter().enumerate() {
-            let facts = fact_items_where(model, Some(steps), true, Some(false), &|view| fact_place(model, view) == Err(group));
+            let facts = fact_items_where(model, Some(steps), true, Some(false), &|view| fact_group(view) == group);
             if facts.is_empty() {
                 continue;
             }

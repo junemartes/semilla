@@ -13,7 +13,6 @@
 
 use std::collections::BTreeMap;
 
-pub use semilla_core::run::TestNote;
 use semilla_syntax::Workspace;
 
 mod run;
@@ -37,14 +36,8 @@ pub struct Query {
 pub enum Verdict {
     /// A proof: the method (`equal MIR`, `SMT`, `SMT after inlining …`).
     Equivalent(String),
-    /// An exact input and the two outcomes, and the suggested test that shows it (design 75,
-    /// R75.1-1).
-    Different {
-        input: String,
-        before: String,
-        after: String,
-        test: TestNote,
-    },
+    /// An exact input and the two outcomes.
+    Different { input: String, before: String, after: String },
     /// No proof and no exact input: the cause.
     NotDecided(String),
     /// No check: the cause (the budget of the step, design 61.14, R61.14-6).
@@ -119,13 +112,8 @@ impl Reached {
         for (verdict, configs) in &groups {
             let configs = if one { String::new() } else { format!(" in {}", configs.join(", ")) };
             let (text, key) = match verdict {
-                Verdict::Different { input, before, after, test } => (
-                    format!(
-                        "different through {through}{configs}: {}: {}{}",
-                        for_input(input),
-                        outcomes(before, after),
-                        test_text(test, false)
-                    ),
+                Verdict::Different { input, before, after } => (
+                    format!("different through {through}{configs}: {}: {}", for_input(input), outcomes(before, after)),
                     format!("different through {through}{configs}"),
                 ),
                 // A proof with each changed callee inlined (the check never treats a changed
@@ -189,12 +177,8 @@ impl Verdict {
     fn rest(&self, step: bool) -> String {
         match self {
             Verdict::Equivalent(method) => format!(" (proved by {method})"),
-            Verdict::Different { input, before, after, test } if step => {
-                format!(" ({}: {}{})", for_input(input), outcomes(before, after), test_text(test, true))
-            }
-            Verdict::Different { input, before, after, test } => {
-                format!(": {}: {}{}", for_input(input), outcomes(before, after), test_text(test, false))
-            }
+            Verdict::Different { input, before, after } if step => format!(" ({}: {})", for_input(input), outcomes(before, after)),
+            Verdict::Different { input, before, after } => format!(": {}: {}", for_input(input), outcomes(before, after)),
             Verdict::NotDecided(cause) if step => format!(" ({cause})"),
             // A short text on each line: the step section has the line of the budget.
             Verdict::NotChecked(cause) => format!(" ({cause})"),
@@ -216,46 +200,6 @@ pub(crate) fn outcomes(before: &str, after: &str) -> String {
         return format!("before and after return arrays that differ at {change}");
     }
     format!("before {before}, after {after}")
-}
-
-/// [R75.1-1] The text of the suggested test of a difference after its outcomes: "; suggested
-/// test `NAME`" in the step line, " (suggested test `NAME`)" in a fact line. Empty with no data
-/// of the model.
-fn test_text(test: &TestNote, step: bool) -> String {
-    let rendered = test.text();
-    if rendered.is_empty() {
-        String::new()
-    } else if step {
-        format!("; {rendered}")
-    } else {
-        format!(" ({rendered})")
-    }
-}
-
-/// Adds the suggested test of a result to the list of the step, once for each name.
-fn add_test(tests: &mut Vec<semilla_core::run::SuggestedTest>, verdict: &Verdict) {
-    let Verdict::Different {
-        test: TestNote::Test(found), ..
-    } = verdict
-    else {
-        return;
-    };
-    merge_test(tests, found);
-}
-
-/// [R75.1-1] Adds a test to a list: one entry for each name, with the command of each
-/// configuration whose result has the test.
-pub fn merge_test(tests: &mut Vec<semilla_core::run::SuggestedTest>, found: &semilla_core::run::SuggestedTest) {
-    match tests.iter_mut().find(|known| known.name == found.name) {
-        Some(known) => {
-            for command in std::iter::once(&found.command).chain(&found.also) {
-                if *command != known.command && !known.also.contains(command) {
-                    known.also.push(command.clone());
-                }
-            }
-        }
-        None => tests.push(found.clone()),
-    }
 }
 
 /// The words of an input: `for x = 4`, or `for each input` for a body with no parameter.
@@ -495,8 +439,6 @@ fn reach_lines(input: &crate::StepInput, oracle: &(impl crate::BodyOracle + ?Siz
     };
     let place = |cause: &str| cause_text(cause, before, after);
     for body in &report.bodies {
-        // [R75.1-1] The suggested test of a reached body.
-        body.results.iter().for_each(|(_, verdict)| add_test(&mut flow.tests, verdict));
         let (text, key) = body.text(&place);
         flow.reached.push(semilla_core::report::ReachedBody {
             name: body.name.clone(),
@@ -545,7 +487,6 @@ mod tests {
             input: "x = 4294967295".into(),
             before: "returns 0".into(),
             after: "panics (overflow add)".into(),
-            test: TestNote::None,
         };
         assert_eq!(
             joined(&[("dev".into(), equal.clone()), ("release".into(), equal.clone())], false, false),
@@ -573,7 +514,6 @@ mod tests {
                 input: empty(),
                 before: empty(),
                 after: empty(),
-                test: TestNote::None,
             },
             Verdict::NotDecided(empty()),
             Verdict::NotChecked(empty()),

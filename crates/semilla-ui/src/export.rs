@@ -399,16 +399,10 @@ impl<'a> Model<'a> {
         facts
     }
 
-    /// Design 54.5: the count of the facts of the agent (if the change set has one), and the
-    /// count of the items that are not stated (if the change set has one).
-    fn agent_lines(&self) -> Vec<String> {
-        let count: usize = self.report().steps.iter().map(|step| step.agent_facts.len()).sum();
-        let facts = (count > 0).then(|| format!("facts of the agent: {count}, each one checked against the edit"));
-        facts
-            .into_iter()
-            .chain(self.report().gap_line())
-            .chain(self.report().comment_count_line())
-            .collect()
+    /// The count of the items that are not stated (design 54.5) and the count of the comments
+    /// with no edit (design 58.8), each one if the change set has one.
+    fn count_lines(&self) -> Vec<String> {
+        self.report().gap_line().into_iter().chain(self.report().comment_count_line()).collect()
     }
 
     /// The source of a claim anchor: the same anchor, else the first changed part inside it,
@@ -971,7 +965,7 @@ fn html_summary(out: &mut String, model: &Model) {
         "<p class=\"verdict\">result: <span class=\"chip {class}\">{verdict}</span>{}</p>",
         esc(line.trim_start_matches(&format!("result: {verdict}")))
     );
-    for line in model.agent_lines() {
+    for line in model.count_lines() {
         let _ = writeln!(out, "<p class=\"note\">{}</p>", esc(&line));
     }
     if let Some(notice) = model.phase_notice() {
@@ -1420,21 +1414,10 @@ fn fact_items(model: &Model, steps: Option<&[usize]>, full: bool, code: Option<b
     fact_items_where(model, steps, full, code, &|_| true)
 }
 
-/// The place of a fact in the order of design 54.5: below the fact of the agent that states
-/// it (`Ok`: the index in the step), or in a group of the facts that Semilla filled in (`Err`).
-fn fact_place(model: &Model, view: &crate::summary::FactView) -> Result<usize, usize> {
-    // [R92.8-1] An entry of the map of the diff is in its section of the one list (design 90,
-    // R90.5-1): the fact of the agent names it.
-    if let Some(section) = view.fact.section() {
-        return Err(section);
-    }
-    let agent = model
-        .report()
-        .steps
-        .iter()
-        .find(|step| step.step == view.step)
-        .and_then(|step| step.agent_facts.iter().position(|agent| agent.facts.contains(&view.fact.id)));
-    agent.ok_or(view.fact.filled_group())
+/// The group of a fact in the output (design 54.5). [R92.8-1] An entry of the map of the diff is
+/// in its section of the one list (design 90, R90.5-1).
+fn fact_group(view: &crate::summary::FactView) -> usize {
+    view.fact.section().unwrap_or_else(|| view.fact.filled_group())
 }
 
 /// [R92.8-1] True if the steps have entries of the map of the diff (design 90): the review
@@ -1556,7 +1539,7 @@ fn md_summary(out: &mut String, model: &Model, full: bool) {
         "{}\n",
         md(&result_line(model)).replacen(&format!("result: {verdict}"), &format!("result: **{verdict}**"), 1)
     );
-    for line in model.agent_lines() {
+    for line in model.count_lines() {
         let _ = writeln!(out, "{}\n", md(&line));
     }
     if let Some(notice) = model.phase_notice() {
@@ -1670,14 +1653,7 @@ fn md_groups(out: &mut String, model: &Model, full: bool) {
         fact_items(model, Some(&free), full, Some(true)),
         fact_items(model, Some(&free), full, Some(false)),
     );
-    if !code.is_empty()
-        || !facts.is_empty()
-        || model
-            .report()
-            .steps
-            .iter()
-            .any(|step| free.contains(&step.step) && !step.agent_facts.is_empty())
-    {
+    if !code.is_empty() || !facts.is_empty() {
         out.push_str("### Steps with no group\n\n");
     }
     if !code.is_empty() {

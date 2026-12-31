@@ -142,7 +142,7 @@ pub struct ChangeSetSummary {
     pub lines_text: String,
     /// The derived facts of all steps (design 22.5), with their step.
     pub facts: Vec<FactView>,
-    /// The facts of the agent and the gap list of each step that has one of them (design 54.5).
+    /// The gap list of each step that has one (design 54.5).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agent: Vec<AgentView>,
     /// The line with the count of the items that are not stated (design 54.4).
@@ -157,11 +157,10 @@ pub struct ChangeSetSummary {
     pub groups: Vec<GroupSummary>,
 }
 
-/// The facts of the agent of one step, with the check results, and its gap list (design 54).
+/// The gap list of one step (design 54).
 #[derive(Clone, Debug, Serialize)]
 pub struct AgentView {
     pub step: usize,
-    pub facts: Vec<semilla_core::AgentFact>,
     pub gaps: Vec<semilla_core::Gap>,
 }
 
@@ -354,10 +353,9 @@ pub fn changeset(ctx: &Ctx, review: &ReviewFile) -> ChangeSetSummary {
         agent: report
             .steps
             .iter()
-            .filter(|step| !step.agent_facts.is_empty() || !step.gaps.is_empty())
+            .filter(|step| !step.gaps.is_empty())
             .map(|step| AgentView {
                 step: step.step,
-                facts: step.agent_facts.clone(),
                 gaps: step.gaps.clone(),
             })
             .collect(),

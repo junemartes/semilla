@@ -254,7 +254,7 @@ impl TagRun {
     }
 
     /// The text of a stored tag: the result line, the base notices, the marked lines of the
-    /// build check, and the facts of the agent.
+    /// build check, and the count lines.
     fn tagged_text(&self, app: &mut App, verdict: &CheckResult, line: &str) -> String {
         let (commit, set) = (&self.commit, &self.set);
         let notice: String = app
@@ -277,30 +277,18 @@ impl TagRun {
         format!(
             "{line}\ntagged {commit} with {} steps; the change set is closed{notice}{marks}{}",
             set.steps.len(),
-            verdict.agent_lines()
+            verdict.count_lines()
         )
     }
 }
 
 impl CheckResult {
-    /// Design 54.5: the count of the facts of the agent, and of the items that are not stated.
-    fn agent_lines(&self) -> String {
-        let verdict = self;
-        let agent: usize = verdict.report.steps.iter().map(|step| step.agent_facts.len()).sum();
-        let mut gaps = format!("\n{agent} fact(s) of the agent, each one checked");
-        for step in verdict.report.steps.iter().filter(|step| !step.agent_facts.is_empty()) {
-            let _ = write!(gaps, "\nstep {}  {}", step.step, semilla_core::text::quoted(&step.intent));
-            for fact in &step.agent_facts {
-                let _ = write!(gaps, "\n  {} {}", fact.mark(), fact.line());
-            }
-        }
-        if let Some(line) = verdict.report.gap_line() {
-            let _ = write!(gaps, "\n{line}");
-        }
-        // Design 58.8: the count of the comments of the changed items that have no edit.
-        if let Some(line) = verdict.report.comment_count_line() {
-            let _ = write!(gaps, "\n{line}");
-        }
-        gaps
+    /// The count of the items that are not stated (design 54.5), and the count of the comments
+    /// of the changed items that have no edit (design 58.8), each on its line.
+    fn count_lines(&self) -> String {
+        [self.report.gap_line(), self.report.comment_count_line()]
+            .iter()
+            .flatten()
+            .fold(String::new(), |out, line| format!("{out}\n{line}"))
     }
 }

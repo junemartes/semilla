@@ -84,9 +84,6 @@ pub struct Plan {
     /// [R94.1-3] The notes of the ties, and the templates of each candidate.
     pub notes: Vec<String>,
     pub templates: Vec<String>,
-    /// [R104.6-1] The entries of the maps of code across functions (design 104).
-    #[serde(default)]
-    pub maps: Vec<crate::codemap::MapEntry>,
     /// [R104.7-2] The nodes of a possible move across methods that Semilla is not sure of, with
     /// the cause.
     #[serde(default)]

@@ -18433,4 +18433,20 @@ Date: 2026-12-31. The decision of the user, after the list of the three parts:
 2. [R161-2] **The module `suggest` of the oracle is gone.** It held a doc and an empty `impl`. No step makes a suggested test (design 75).
 3. [R161-3] **`semilla status --wait` has no early end.** Rule R112.2-12 ended the wait when a fact of the agent in phase 1 rejected its step. No code makes such a fact now, so the test was always false. With it goes the work of the test: the wait ran phase 1 again each time the lines of a live build changed. The wait ends when phase 2 is there or the time is over, and `background::wait` is the one wait function. One output can change: when the wait of a session ends with no result of phase 2, the command prints phase 1. Before, the first run of phase 1 inside the wait kept its step results for the process, so that text gave the records from the start of the wait. Now phase 1 runs one time, after the wait, and its text gives the records that are there then, as its head line `phase 1 (computed now)` says.
 
-**What stays, and why.** Three more parts have no writer, but each is a field or a variant of a stored value, so its removal changes a stored format: the field `agent_facts` of the report of a step with its readers, the variant `TestNote::Open` with the model of a test run (`semilla_core::run`), and the field `maps` of the plan of a step with `codemap::MapEntry`. They need a decision of their own.
+**What stays, and why.** Three more parts have no writer, but each is a field or a variant of a stored value, so its removal changes a stored format: the field `agent_facts` of the report of a step with its readers, the variant `TestNote::Open` with the model of a test run (`semilla_core::run`), and the field `maps` of the plan of a step with `codemap::MapEntry`. They need a decision of their own. (Design 162 removes the three.)
+
+## 162. Three parts of the stored values with no writer are removed
+
+Date: 2026-12-31. The decision of the user, after the list at the end of design 161:
+
+> 2026-12-31: "Let's remove those as well".
+
+**The state before.** Pull request 229 removed the typed statements of the agent. Three parts of the stored values stayed, with their readers. Only unit tests wrote them, so each reader read an empty value.
+
+1. [R162-1] **The report of a step has no facts of the agent.** The field `agent_facts` goes, with the type `AgentFact` and each reader: the result of a step, the text report, the short text, the two exports of a review, the summary for the review UI, and `app.js`. The statements of a step are in its tree intent file (design 137), and `TreeForm` holds their results. The struct `AgentFacts` of a stored step stays: it holds the tree intent file.
+2. [R162-2] **A verdict has no suggested test.** The module `semilla_core::run` goes: the model of a test run, the text of a test, `TestNote`, and `SuggestedTest`. With it go the field `test` of `Verdict::Different`, the field `tests` of the control flow report, and the part `suggested tests:` of a report. Design 75 describes the feature as history. The driver still records the data of design 75 (the text of an assert, the mark of a constant body), because its removal changes the records.
+3. [R162-3] **The plan of a step has no maps of code.** The field `maps` goes, with the module `codemap` and its type `MapEntry`.
+
+**One output changes.** `semilla tag` printed the line `0 fact(s) of the agent, each one checked` for each tag. The count was always zero, so the line goes. No JSON output changes: a report left out each of these lists when it was empty, and the review data had no entry in its list `agent`.
+
+**The stored values.** Semilla reads back a report, a step result, and review data only with the same key of the tools, and that key has the path, the size, and the time of the Semilla binary. So a new binary does not read a value of an old binary: it computes the value again. Semilla also writes a report to two places that it never reads: the git note `semilla-report` of a commit, for other tools, and the file `.semilla/report.json`. Their form does not change, because an empty list was not in the JSON. The git note `semilla` holds a change set, and its form does not change.

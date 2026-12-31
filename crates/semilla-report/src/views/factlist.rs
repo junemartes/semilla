@@ -20,9 +20,8 @@ struct Line<'a> {
     lines: Vec<String>,
     /// The full texts (design 38.1): facts with a different content stay apart.
     content: Option<&'a str>,
-    /// The fact of the agent that the facts are below. Facts below two facts stay apart.
-    agent: Option<usize>,
-    place: Result<usize, usize>,
+    /// The group of the facts in the output.
+    group: usize,
     /// The first tag of the facts (design 55.3). Facts of different tags stay apart.
     tag: TagGroup,
     /// The positions of the facts (design 55.2).
@@ -49,15 +48,10 @@ pub(super) struct FactList<'s> {
 }
 
 impl<'s> FactList<'s> {
-    /// The place of a fact: below the fact of the agent that states it, or in a group.
-    /// [R90.5-1] An entry of the map has its section in the one list (design 90), grouped by
-    /// item. A record of an earlier version keeps the groups of today.
-    fn place_of(step: &StepReport, fact: &Fact) -> Result<usize, usize> {
-        match (fact.section(), step.agent_facts.iter().position(|agent| agent.facts.contains(&fact.id))) {
-            (Some(section), _) => Err(section),
-            (None, Some(agent)) => Ok(agent),
-            (None, None) => Err(fact.filled_group()),
-        }
+    /// The group of a fact. [R90.5-1] An entry of the map has its section in the one list
+    /// (design 90), grouped by item. A record of an earlier version keeps the groups of today.
+    fn group_of(fact: &Fact) -> usize {
+        fact.section().unwrap_or_else(|| fact.filled_group())
     }
 
     /// The order of the facts and the runs of equal spotlight lines.
@@ -65,16 +59,10 @@ impl<'s> FactList<'s> {
         // A step with tags has the same order in each tag (property 4 of the case set: a tag
         // changes no fact line).
         let mut order: Vec<&Fact> = step.facts.iter().collect();
-        order.sort_by_key(|fact| {
-            (
-                Self::place_of(step, fact).err().unwrap_or(0),
-                fact.section().map(|_| entry_item(fact)),
-                rank(fact),
-            )
-        });
+        order.sort_by_key(|fact| (Self::group_of(fact), fact.section().map(|_| entry_item(fact)), rank(fact)));
         // Design 38.4: a spotlight line that is equal for a run of facts shows one time, after the
         // last fact of the run, with the fact numbers. The texts of such a run do not share.
-        let runs = spotlight_runs(&order, names, &|fact| Self::place_of(step, fact));
+        let runs = spotlight_runs(&order, names, &Self::group_of);
         FactList {
             step,
             names,
@@ -168,7 +156,6 @@ impl<'s> FactList<'s> {
                 .map(std::string::ToString::to_string)
                 .or_else(|| fact.file.clone())
                 .unwrap_or_else(|| fact.part.clone());
-            let agent = Self::place_of(step, fact).ok();
             // Design 55.3: the group of a fact in a step with tags is its first tag.
             let tag = step.tag_group(fact);
             let own = step_text_command(step.step);
@@ -176,9 +163,11 @@ impl<'s> FactList<'s> {
                 .chain(full_lines.iter())
                 .map(|text| command_key(text, &own))
                 .collect();
-            match self.shown.iter_mut().find(|line| {
-                line.rank == rank(fact) && line.keys == keys && line.content == fact.content.as_deref() && line.agent == agent && line.tag == tag
-            }) {
+            match self
+                .shown
+                .iter_mut()
+                .find(|line| line.rank == rank(fact) && line.keys == keys && line.content == fact.content.as_deref() && line.tag == tag)
+            {
                 Some(line) => {
                     line.ids.push(&fact.id);
                     line.places.push(place);
@@ -191,8 +180,7 @@ impl<'s> FactList<'s> {
                     head,
                     lines,
                     content: fact.content.as_deref(),
-                    agent,
-                    place: Self::place_of(step, fact),
+                    group: Self::group_of(fact),
                     tag,
                     positions: fact.positions.clone(),
                     keys,
@@ -202,17 +190,16 @@ impl<'s> FactList<'s> {
         }
     }
 
-    /// The order of the output: the build code section, the facts below each fact of the agent,
-    /// then the groups (in a step with tags: the tags).
+    /// The order of the output: the build code section, then the groups (in a step with tags: the
+    /// tags).
     pub(super) fn output(&self) -> Vec<usize> {
         let tagged = !self.step.tags.is_empty();
-        let output_key = |line: &Line| match (line.rank, tagged, line.tag, line.place) {
+        let output_key = |line: &Line| match (line.rank, tagged, line.tag) {
             (0, ..) => (0, 0),
-            (_, true, TagGroup::Tag(tag), _) => (1, tag),
-            (_, true, TagGroup::Outside, _) => (2, 0),
-            (_, true, TagGroup::NoPosition, _) => (3, 0),
-            (_, false, _, Ok(agent)) => (1, agent),
-            (_, false, _, Err(group)) => (2, group),
+            (_, true, TagGroup::Tag(tag)) => (1, tag),
+            (_, true, TagGroup::Outside) => (2, 0),
+            (_, true, TagGroup::NoPosition) => (3, 0),
+            (_, false, _) => (2, line.group),
         };
         let mut output: Vec<usize> = (0..self.shown.len()).collect();
         output.sort_by_key(|index| output_key(&self.shown[*index]));
@@ -353,7 +340,7 @@ impl<'s> FactList<'s> {
             if line.rank != 0 {
                 let item = step.facts.iter().find(|fact| fact.id == line.ids[0]).map_or_default(entry_item);
                 rest.push(Block {
-                    place: line.place,
+                    group: line.group,
                     tag: line.tag,
                     text: block,
                     item,

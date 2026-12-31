@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use semilla_core::report::FlowReport;
 
-use super::{Answer, BUDGET_CAUSE, BodyCheck, Query, SAFETY_CAUSE, Verdict, add_test, cause_text, joined, reach_lines};
+use super::{Answer, BUDGET_CAUSE, BodyCheck, Query, SAFETY_CAUSE, Verdict, cause_text, joined, reach_lines};
 
 /// Asks the oracle for the checks of the bodies with a line, and adds the lines of the output.
 pub(crate) fn apply(input: &crate::StepInput, oracle: &(impl crate::BodyOracle + ?Sized), outcome: &mut crate::StepOutcome, checks: &[BodyCheck]) {
@@ -31,7 +31,6 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &(impl crate::BodyOracle +
     run.body_lines(outcome, &mut flow);
     run.nested_lines(&mut flow);
     run.stop_lines(input, oracle, outcome.report.step, &mut flow);
-    run.add_tests(&mut flow);
     outcome.report.flow = Some(flow);
     reach_lines(input, oracle, outcome);
 }
@@ -168,16 +167,6 @@ impl<'c> EquivRun<'c> {
                 Some(found) => format!("{found}; {line}"),
                 None => line,
             });
-        }
-    }
-
-    /// [R75.1-1] The suggested test of each result of a body, in the order of the bodies (one
-    /// test for each name).
-    fn add_tests(&self, flow: &mut FlowReport) {
-        for results in &self.body_results {
-            for (_, verdict, _) in results {
-                add_test(&mut flow.tests, verdict);
-            }
         }
     }
 }

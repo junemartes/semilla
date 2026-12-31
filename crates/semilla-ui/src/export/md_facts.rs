@@ -2,17 +2,16 @@
 
 use std::fmt::Write as _;
 
-use semilla_core::report::{AgentFact, Gap, StepReport, Tag};
+use semilla_core::report::{Gap, StepReport, Tag};
 use semilla_core::text;
 
 use super::{
-    GAP_POSITIONS_MAX, Model, capitalized, code, fact_groups, fact_items_where, fact_place, fence, in_tagged_step, md, md_fact_items, md_fact_list,
+    GAP_POSITIONS_MAX, Model, capitalized, code, fact_group, fact_groups, fact_items_where, fence, in_tagged_step, md, md_fact_items, md_fact_list,
     md_with_code, no_fact_lines, sectioned,
 };
 
-/// The facts of the steps in the order of design 54.5 (48.3): the facts of the agent with
-/// the check results, the places, and the facts that each one states; the items that are not
-/// stated; then the facts that Semilla filled in, in groups. The text is Markdown.
+/// The facts of the steps in the order of design 54.5 (48.3): the items that are not stated;
+/// then the facts that Semilla filled in, in groups. The text is Markdown.
 pub(super) fn md_facts(out: &mut String, model: &Model, steps: &[usize], full: bool) {
     let reports: Vec<&StepReport> = model.report().steps.iter().filter(|step| steps.contains(&step.step)).collect();
     let mut facts = MdFacts {
@@ -22,8 +21,7 @@ pub(super) fn md_facts(out: &mut String, model: &Model, steps: &[usize], full: b
         full,
         reports,
     };
-    let count = facts.agent_facts();
-    facts.gaps(count);
+    facts.gaps();
     facts.tags();
     // Design 55.4: a changed line with no fact is a defect of Semilla. The review shows it.
     for line in no_fact_lines(&facts.reports) {
@@ -47,55 +45,9 @@ struct MdFacts<'o, 'm> {
 }
 
 impl MdFacts<'_, '_> {
-    /// The list of the facts of the agent. Gives the count of the facts of the agent.
-    fn agent_facts(&mut self) -> usize {
-        let count: usize = self.reports.iter().map(|step| step.agent_facts.len()).sum();
-        if count == 0 {
-            return count;
-        }
-        let _ = writeln!(self.out, "#### Facts of the agent ({count})\n");
-        let _ = writeln!(self.out, "{}.\n", md(semilla_core::report::AGENT_FACTS_NOTE));
-        let reports = self.reports.clone();
-        for step in reports {
-            for (index, agent) in step.agent_facts.iter().enumerate() {
-                self.agent_fact(step, index, agent);
-            }
-        }
-        self.out.push('\n');
-        count
-    }
-
-    /// The list item of one fact of the agent, with the derived facts below it.
-    fn agent_fact(&mut self, step: &StepReport, index: usize, agent: &AgentFact) {
-        let out = &mut *self.out;
-        let _ = writeln!(out, "- step {}: {} {}", step.step, agent.mark(), md_with_code(&agent.line()));
-        for line in agent.lines() {
-            let _ = writeln!(out, "  - {}", md_with_code(&line));
-        }
-        // Design 55.3: in a step with tags, each fact shows in the group of its tag.
-        if !step.tags.is_empty() {
-            if !agent.facts.is_empty() {
-                let _ = writeln!(out, "  - facts, in the groups of the tags below: {}", agent.facts.join(", "));
-            }
-            return;
-        }
-        // [R92.8-1] The entries are in the sections of the one list: the fact names them.
-        if sectioned(&[step]) {
-            if !agent.facts.is_empty() {
-                let _ = writeln!(out, "  - entries, in the list below: {}", agent.facts.join(", "));
-            }
-            return;
-        }
-        let model = self.model;
-        let below = fact_items_where(model, Some(&[step.step]), self.full, Some(false), &|view| {
-            fact_place(model, view) == Ok(index)
-        });
-        md_fact_items(out, &below, "  ");
-    }
-
     /// [R92.5-1] The entries have the line "not stated": the separate list is only for a record
     /// of an earlier version.
-    fn gaps(&mut self, count: usize) {
+    fn gaps(&mut self) {
         let (out, reports) = (&mut *self.out, &self.reports);
         let gaps: usize = reports.iter().filter(|step| !sectioned(&[**step])).map(|step| step.gaps.len()).sum();
         if gaps > 0 {
@@ -133,9 +85,6 @@ impl MdFacts<'_, '_> {
         {
             // [R92.5-1] The count line stays; each line of the list is below its entries.
             let _ = writeln!(out, "{}\n", md(&line));
-        } else if count > 0 {
-            // Design 54.14: a change set with a fact of the agent always has the count line.
-            let _ = writeln!(out, "{}\n", md(semilla_core::report::NO_GAP_LINE));
         }
     }
 
@@ -216,10 +165,7 @@ impl MdFacts<'_, '_> {
     /// The facts that Semilla filled in, in groups, with the coverage line of each step.
     fn derived_facts(&mut self) {
         let (model, steps, full) = (self.model, self.steps, self.full);
-        let total = fact_items_where(model, Some(steps), full, Some(false), &|view| {
-            fact_place(model, view).is_err() && !in_tagged_step(model, view)
-        })
-        .len();
+        let total = fact_items_where(model, Some(steps), full, Some(false), &|view| !in_tagged_step(model, view)).len();
         let (groups, title) = fact_groups(&self.reports);
         if total > 0 {
             let _ = writeln!(self.out, "#### {title} ({total})\n");
@@ -236,7 +182,7 @@ impl MdFacts<'_, '_> {
         let out = &mut *self.out;
         for (group, name) in groups.iter().enumerate() {
             let facts = fact_items_where(model, Some(steps), full, Some(false), &|view| {
-                fact_place(model, view) == Err(group) && !in_tagged_step(model, view)
+                fact_group(view) == group && !in_tagged_step(model, view)
             });
             let alone = sectioned(&self.reports) && *name == semilla_core::report::NO_EDIT_SECTION && !no_entry.is_empty();
             if facts.is_empty() && !alone {

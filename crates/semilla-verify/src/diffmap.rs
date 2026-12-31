@@ -6,7 +6,7 @@
 //!   check of a step has no edit list, so no changed node of the map belongs to a fact: each
 //!   fact has the kind of an entry with no node (R90.3-2).
 //! - The one fact (R90.3-1): each entry of the map is a fact of the step with its kind, its
-//!   nodes, its source, and its check. A fact of the agent is the source of its entries.
+//!   nodes, and its check.
 //!
 //! - Design 92: a syntax-only node with no partner is an addition or a removal (R92.3-1), the
 //!   nodes of one change make one entry (R92.6-1), and an entry has one kind (R92.7-1).
@@ -62,14 +62,13 @@ impl<'de> serde::Deserialize<'de> for NodeKind {
 }
 
 /// [R90.3-1] Gives each fact of the step the fields of the one fact (design 90): its nodes, its
-/// kind, its check, its source, and the mark "not stated" (R90.5-2). It runs after the facts of
-/// the agent and the claims of the intent files have their results.
+/// kind, its check, and the mark "not stated" (R90.5-2). It runs after the claims of the intent
+/// files have their results.
 pub(crate) fn entries(outcome: &mut StepOutcome) {
     if outcome.report.ast.is_none() {
         return;
     }
     // The check of a step has no edit list: no node of the map belongs to a fact.
-    let agents = outcome.report.agent_facts.clone();
     let explained = outcome.explained.clone();
     let doc_test_facts = outcome.doc_test_facts.clone();
     for fact in &mut outcome.report.facts {
@@ -94,29 +93,9 @@ pub(crate) fn entries(outcome: &mut StepOutcome) {
         {
             fact.check = format!("{}, {cause}", crate::transforms::RULE_ORDER);
         }
-        // [R90.3-1] The source: the facts of the agent that state the entry, and the claims
-        // whose anchors map its nodes.
-        let mut source: Vec<String> = Vec::new();
-        let item = fact.at.as_ref().map(|at| at.item.clone());
-        // [R122-2] A sentence (`change`) states no move: it is the source of an entry of moved
-        // code only when its scope names the item of a site.
-        for agent in agents
-            .iter()
-            .filter(|agent| agent.holds && (agent.kind != "change" || fact.sentence_explains(&agent.scope_roots)))
-        {
-            let below = agent.facts.contains(&fact.id) || agent.partial.iter().any(|part| part.split([' ', ':']).next() == Some(fact.id.as_str()));
-            let change = agent.kind == "change"
-                && item
-                    .as_ref()
-                    .is_some_and(|item| agent.places.iter().any(|place| place == item || item.starts_with(&format!("{place}::"))));
-            if (below || change) && !source.contains(&agent.id) {
-                source.push(agent.id.clone());
-            }
-        }
-        let proved = item.as_ref().is_some_and(|item| explained.contains(item));
-        fact.source = source;
+        let proved = fact.at.as_ref().is_some_and(|at| explained.contains(&at.item));
         // [R90.5-2] A real edit that no statement names.
-        fact.not_stated = fact.counts_as_real() && fact.source.is_empty() && !proved;
+        fact.not_stated = fact.counts_as_real() && !proved;
     }
 }
 
