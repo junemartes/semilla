@@ -185,13 +185,7 @@ impl FormTree<'_> {
             id,
             label,
             status,
-            category: None,
-            compare: None,
-            build_code: None,
-            claims: Vec::new(),
-            diff: None,
             summary: None,
-            steps: Vec::new(),
             children,
         }
     }

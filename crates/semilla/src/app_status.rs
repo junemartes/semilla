@@ -238,12 +238,6 @@ impl StatusView<'_> {
         }
         text.push_str("phase 2 (computed on this machine):\n");
         text.push_str(&self.scoped(if self.verbose { stored.text } else { self.short(&stored.report) }));
-        // Design 40.2: the counts of the map from the MIR elements to the tree.
-        if self.verbose {
-            for step in stored.report.steps.iter().filter(|step| !step.mir_map.is_empty()) {
-                put_line(text, &format!("step {}: {}", step.step, step.mir_map.line()));
-            }
-        }
     }
 
     /// The result of phase 1, and the state of phase 2. A wait reads the last error of the

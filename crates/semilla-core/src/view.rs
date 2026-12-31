@@ -3,8 +3,6 @@
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 
-use crate::ops::{Category, Compare};
-
 /// The status of a node or an edge in a diff view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -14,10 +12,6 @@ pub enum Status {
     Removed,
     Changed,
     Moved,
-    /// Code that moved to another node (extract) or from another node (inline).
-    Extracted,
-    /// A difference without a claim.
-    Uncovered,
 }
 
 impl Status {
@@ -30,8 +24,6 @@ impl Status {
             Status::Removed => "−",
             Status::Changed => "~",
             Status::Moved => "→",
-            Status::Extracted => "⤴",
-            Status::Uncovered => "✗",
         }
     }
 }
@@ -43,29 +35,10 @@ pub struct TreeNode {
     pub id: String,
     pub label: String,
     pub status: Status,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub category: Option<Category>,
-    /// The compare result of the facts of the node (design 35). With many facts, the node
-    /// shows the result that is first in the order of the review report.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub compare: Option<Compare>,
-    /// The step whose build code change the compare with the result `code equal` used (design
-    /// 28, invariant I6). `None`: the compare used only the build code of the base.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub build_code: Option<usize>,
-    /// The claim IDs on this node.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub claims: Vec<String>,
-    /// The diff of a changed leaf, as `⟦old⟧→⟦new⟧` text.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub diff: Option<String>,
-    /// A summary for changed ancestors, for example `2 code different · 1 code equal`.
+    /// The head line of the judgment of a statement, for example `no code: no pair of the
+    /// statement is in Rust code`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
-    /// The numbers of the steps that made the change of this node. Empty for a change set of one
-    /// step.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub steps: Vec<usize>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<TreeNode>,
 }
@@ -93,29 +66,8 @@ impl TreeNode {
         out.push(' ');
         // A label can hold a file name or a literal text: no hidden character gets out (5k, A2).
         out.push_str(&crate::text::inline(&self.label));
-        if let Some(diff) = &self.diff {
-            out.push_str("   ");
-            out.push_str(&crate::text::inline(diff));
-        }
-        if let Some(category) = self.category {
-            match self.compare {
-                Some(compare) => {
-                    let _ = write!(out, "   [{} · {}]", category.name(), compare.name());
-                }
-                None => {
-                    let _ = write!(out, "   [{}]", category.name());
-                }
-            }
-            if let Some(step) = self.build_code.filter(|_| self.compare == Some(Compare::CodeEqual)) {
-                let _ = write!(out, " {}", crate::report::build_code_mark(step));
-            }
-        }
         if let Some(summary) = &self.summary {
             let _ = write!(out, "   ({})", crate::text::inline(summary));
-        }
-        if !self.steps.is_empty() {
-            let numbers: Vec<String> = self.steps.iter().map(std::string::ToString::to_string).collect();
-            let _ = write!(out, "   step{} {}", if numbers.len() == 1 { "" } else { "s" }, numbers.join(", "));
         }
         out.push('\n');
         let child_prefix = if root {
@@ -204,43 +156,15 @@ mod tests {
 
     #[test]
     fn tree_render() {
-        let tree = TreeNode {
-            id: "a".into(),
-            label: "crate a".into(),
-            status: Status::Changed,
-            category: None,
-            compare: None,
-            build_code: None,
-            claims: vec![],
-            diff: None,
-            steps: Vec::new(),
-            summary: None,
-            children: vec![TreeNode {
-                id: "a::f".into(),
-                label: "fn f".into(),
-                status: Status::Added,
-                category: Some(Category::Semantics),
-                compare: None,
-                build_code: None,
-                claims: vec!["c1".into()],
-                diff: None,
-                steps: Vec::new(),
-                summary: None,
-                children: vec![],
-            }],
+        let node = |label: &str, status, summary: Option<&str>, children| TreeNode {
+            id: label.into(),
+            label: label.into(),
+            status,
+            summary: summary.map(str::to_string),
+            children,
         };
-        let text = tree.render();
-        assert!(text.contains("~ crate a"));
-        assert!(text.contains("└─ + fn f   [semantics]"));
-        // Design 28, I6: a result `code equal` that used changed build code has the mark.
-        let mut tree = tree;
-        tree.children[0].compare = Some(Compare::CodeEqual);
-        tree.children[0].build_code = Some(1);
-        assert!(
-            tree.render()
-                .contains("└─ + fn f   [semantics · code equal] (with the build code of step 1)")
-        );
-        tree.children[0].compare = Some(Compare::CodeDifferent);
-        assert!(tree.render().contains("└─ + fn f   [semantics · code different]\n"), "{}", tree.render());
+        let pairs = vec![node("moved a", Status::Moved, None, vec![]), node("added b", Status::Added, None, vec![])];
+        let tree = node("[1] move fn a", Status::Changed, Some("no body: no pair"), pairs);
+        assert_eq!(tree.render(), "~ [1] move fn a   (no body: no pair)\n├─ → moved a\n└─ + added b\n");
     }
 }

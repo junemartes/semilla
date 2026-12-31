@@ -521,19 +521,6 @@ impl BuildCode {
             .collect()
     }
 
-    /// The paths of the build code that a step can change: the changed parts of its new tree
-    /// and of its old tree. A fact of the step for one of these files is a build code change.
-    #[must_use]
-    pub fn change_paths(&self, step: usize) -> BTreeSet<String> {
-        let position = self.steps.iter().position(|code| code.index == step);
-        let previous = position.and_then(|position| position.checked_sub(1));
-        [position, previous]
-            .into_iter()
-            .flatten()
-            .flat_map(|position| self.steps[position].parts.iter().map(|part| part.path.clone()))
-            .collect()
-    }
-
     /// The note for a result, or `None` if no step uses changed build code. Each run of steps
     /// that use changed build code is one entry: its first step changes the build code. `ran` is
     /// true if the command runs the changed build code.
@@ -1120,14 +1107,6 @@ mod tests {
         assert_eq!(note.changes[0].span(), "from step 1 on");
         assert_eq!(note.not_checked(), [] as [usize; 0]);
         assert_eq!(note.tag_text(), "build code changed from step 1");
-        // The mark is one mark for the step: each step from step 1 on has the mark of step 1.
-        assert_eq!((note.mark_of(0), note.mark_of(1), note.mark_of(2)), (None, Some(1), Some(1)));
-        // A command that does not run the build code gives no mark.
-        assert_eq!(code.note(false).unwrap().mark_of(2), None);
-        // A fact for `build.rs` is a build code change in step 1, and in step 2 if step 2
-        // changes the file again. Step 0 has no build code change.
-        assert!(code.change_paths(0).is_empty());
-        assert!(code.change_paths(1).contains("build.rs") && code.change_paths(2).contains("build.rs"));
         // A clean change set has no note.
         assert_eq!(
             BuildCode {

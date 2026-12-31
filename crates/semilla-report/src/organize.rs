@@ -3,13 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_core::ops::{self, OpLevel};
-use semilla_core::{ChangeSet, ClaimResult, GroupKind, Report, Role, StepReport, Subgroup};
+use semilla_core::{ChangeSet, GroupKind, Report, Role, Subgroup};
 
 use crate::Options;
 
 /// The suggested role of a claim, from the rule table.
-#[must_use]
-pub fn suggested_role(set: &ChangeSet, claim_id: &str, _result: Option<&ClaimResult>, test_items: &BTreeSet<String>) -> Role {
+fn suggested_role(set: &ChangeSet, claim_id: &str, test_items: &BTreeSet<String>) -> Role {
     let Some((_, claim)) = set.claim(claim_id) else { return Role::Core };
     let info = ops::op(&claim.op);
     if claim.at.as_ref().is_some_and(|at| test_items.contains(&at.item)) {
@@ -47,23 +46,18 @@ fn role_title(role: Role) -> &'static str {
     }
 }
 
-pub use semilla_core::report::{derived_kind, merge_kinds};
+pub use semilla_core::report::merge_kinds;
 
 /// Suggests the subgroups of a group, by role.
 #[must_use]
-pub fn suggest(set: &ChangeSet, group_id: &str, steps: &[StepReport], test_items: &BTreeSet<String>) -> Vec<Subgroup> {
+pub fn suggest(set: &ChangeSet, group_id: &str, test_items: &BTreeSet<String>) -> Vec<Subgroup> {
     let Some(group) = set.groups.iter().find(|group| group.id == group_id) else {
         return Vec::new();
     };
-    let results: BTreeMap<&str, &ClaimResult> = steps
-        .iter()
-        .flat_map(|step| step.claims.iter())
-        .map(|result| (result.claim.as_str(), result))
-        .collect();
     let mut by_role: BTreeMap<Role, Vec<String>> = BTreeMap::new();
     for step in set.steps.iter().filter(|step| group.steps.contains(&step.index)) {
         for claim in &step.claims {
-            let role = suggested_role(set, &claim.id, results.get(claim.id.as_str()).copied(), test_items);
+            let role = suggested_role(set, &claim.id, test_items);
             by_role.entry(role).or_default().push(claim.id.clone());
         }
     }
@@ -116,8 +110,7 @@ pub fn chain(set: &ChangeSet, report: &mut Report, options: Options) {
 }
 
 /// Checks the groups and the subgroups. Errors go to `report.organization`.
-pub fn check(set: &ChangeSet, steps: &[StepReport], report: &mut Report, options: Options) {
-    let _ = steps;
+pub fn check(set: &ChangeSet, report: &mut Report, options: Options) {
     let mut check = Organization { set, report };
     check.groups_present(options);
     check.one_group_for_each_step();
@@ -277,23 +270,6 @@ fn role_problem(role: Role, op: &str) -> Option<&'static str> {
     }
 }
 
-/// Checks the test rule of `tests` groups: all claims are on test items.
-pub fn check_test_groups(set: &ChangeSet, test_items: &BTreeSet<String>, report: &mut Report) {
-    for group in set.groups.iter().filter(|g| g.kind == GroupKind::Tests) {
-        for step in set.steps.iter().filter(|s| group.steps.contains(&s.index)) {
-            for claim in &step.claims {
-                let on_test = claim.at.as_ref().is_some_and(|at| test_items.contains(&at.item));
-                if !on_test {
-                    report.organization.push(format!(
-                        "group {}: claim {} is not on test code; a tests group can contain only test code",
-                        group.id, claim.id
-                    ));
-                }
-            }
-        }
-    }
-}
-
 /// Keeps the agent's subgroups of a group, and puts each claim that no subgroup has into the
 /// subgroup of its suggested role. The engine marks these claims as new (design 6.3, rule 5).
 ///
@@ -314,7 +290,7 @@ pub fn place_new_claims(set: &mut ChangeSet, group_id: &str, test_items: &BTreeS
         .filter(|id| !set.subgroups.iter().any(|s| s.group == group_id && s.claims.contains(id)))
         .collect();
     for id in loose {
-        let role = suggested_role(set, &id, None, test_items);
+        let role = suggested_role(set, &id, test_items);
         let position = set.subgroups.iter().position(|s| s.group == group_id && s.role == role);
         let subgroup = if let Some(position) = position {
             &mut set.subgroups[position]

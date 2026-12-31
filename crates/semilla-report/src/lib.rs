@@ -1,6 +1,6 @@
 //! The parts of the result of a check that need no compiled code: the line diff of a step
-//! ([`linediff`]), the organization checks ([`organize`]), the text of a report and the net map
-//! ([`views`]), and the result words of the text ([`words`]). The program uses them for each
+//! ([`linediff`]), the organization checks ([`organize`]), and the text of a report and the net map
+//! ([`views`]). The program uses them for each
 //! language. Three plain types of a command are here too, because the program and the verifier
 //! name them: the options of a check ([`Options`]), the sides of `semilla expand` ([`Sides`]), and
 //! a `cfg` attribute that hides changed code from the build check ([`TargetHidden`]). The crate
@@ -9,7 +9,6 @@
 pub mod linediff;
 pub mod organize;
 pub mod views;
-pub mod words;
 
 /// The options of a change set check.
 #[derive(Clone, Copy, Debug, Default)]

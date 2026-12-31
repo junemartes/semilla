@@ -1,7 +1,7 @@
-use super::{BTreeSet, StepReport, checks, facts, is_identity, is_public, owners, records};
+use super::{BTreeSet, StepFacts, checks, facts, is_identity, is_public, owners, records};
 
 impl owners::Input<'_> {
-    pub(super) fn build_inputs(&self, report: &mut StepReport) {
+    pub(super) fn build_inputs(&self, report: &mut StepFacts) {
         let input = self;
         let step = self.step;
         let body_index = self.body_index;
@@ -40,7 +40,7 @@ impl owners::Input<'_> {
         }
     }
 
-    pub(super) fn carried(&self, report: &mut StepReport) -> BTreeSet<String> {
+    pub(super) fn carried(&self, report: &mut StepFacts) -> BTreeSet<String> {
         let input = self;
         // A file that `include!` reads is Rust code that Semilla does not parse, whatever its name
         // is. Its fact has a spotlight (the file rule). The fact lists the items that
@@ -78,7 +78,7 @@ impl owners::Input<'_> {
         carried
     }
 
-    pub(super) fn file_notes(&self, report: &mut StepReport, carried: &BTreeSet<String>) {
+    pub(super) fn file_notes(&self, report: &mut StepFacts, carried: &BTreeSet<String>) {
         let step = self.step;
         let body_index = self.body_index;
         // A fact whose bodies read a file at build time: the fact needs a reason.
@@ -102,7 +102,7 @@ impl owners::Input<'_> {
         });
     }
 
-    pub(super) fn config_notes(&self, report: &mut StepReport, carried: &BTreeSet<String>) {
+    pub(super) fn config_notes(&self, report: &mut StepFacts, carried: &BTreeSet<String>) {
         let body_index = self.body_index;
         // A fact whose bodies have equal compiled code in only some of the checked configurations. The fact gets a note, and it needs no reason.
         report.facts.iter_mut().for_each(|fact| {
@@ -128,7 +128,7 @@ impl owners::Input<'_> {
         });
     }
 
-    pub(super) fn config_spotlight(&self, report: &mut StepReport, carried: &BTreeSet<String>) {
+    pub(super) fn config_spotlight(&self, report: &mut StepFacts, carried: &BTreeSet<String>) {
         let body_index = self.body_index;
         // Each body that reads a file at build time. A use of the build
         // configuration gives no line.
@@ -187,7 +187,7 @@ impl owners::Input<'_> {
         report.spotlight.sort();
     }
 
-    pub(super) fn claim_spotlight(&self, report: &mut StepReport) {
+    pub(super) fn claim_spotlight(&self, report: &mut StepFacts) {
         let input = self;
         let step = self.step;
         step.claims.iter().filter(|claim| claim.op == "replace-macro-input").for_each(|claim| {

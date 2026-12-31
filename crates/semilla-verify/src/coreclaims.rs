@@ -1,6 +1,6 @@
 use super::{
     BTreeMap, BTreeSet, BodyComparison, BodyOracle, CORE_CLAIMS, CORE_IDENTITY, CORE_MIR_FACTS, Category, ClaimResult, ClaimStatus, ExprOracle,
-    ItemFacts, StepInput, StepReport, Workspace, checks, identitycheck, is_identity, item_facts,
+    ItemFacts, StepFacts, StepInput, Workspace, checks, identitycheck, is_identity, item_facts,
 };
 
 struct Properties {
@@ -25,7 +25,7 @@ pub(super) struct ClaimInputs<'s, 'w, B: BodyOracle, E: ExprOracle> {
 }
 
 impl<B: BodyOracle, E: ExprOracle> ClaimInputs<'_, '_, B, E> {
-    pub(super) fn check(&self, report: &mut StepReport, derived_identity: bool) -> Claims {
+    pub(super) fn check(&self, report: &mut StepFacts, derived_identity: bool) -> Claims {
         let Self {
             input,
             exprs,
@@ -78,7 +78,7 @@ impl<B: BodyOracle, E: ExprOracle> ClaimInputs<'_, '_, B, E> {
         }
     }
 
-    fn properties(&self, report: &mut StepReport) -> Properties {
+    fn properties(&self, report: &mut StepFacts) -> Properties {
         let Self { input, oracle, .. } = *self;
         let step = input.step;
         // The data of the property claims: the local calls (syntax), and the MIR facts.
@@ -89,7 +89,7 @@ impl<B: BodyOracle, E: ExprOracle> ClaimInputs<'_, '_, B, E> {
             .collect();
         let mut calls: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         if !properties.is_empty() {
-            let graph = semilla_syntax::graph::workspace_graph(input.after, &BTreeMap::new(), &BTreeMap::new());
+            let graph = semilla_syntax::graph::workspace_graph(input.after);
             graph
                 .edges
                 .iter()
@@ -113,8 +113,8 @@ impl<B: BodyOracle, E: ExprOracle> ClaimInputs<'_, '_, B, E> {
                     let build_failed = |e: &String| {
                         e.contains("cargo check failed") || e.contains("cargo cannot get a dependency") || e.contains("the body check failed")
                     };
-                    if !(build_failed(&text) && report.errors.iter().any(build_failed)) {
-                        report.errors.push(text);
+                    if !(build_failed(&text) && report.shown.errors.iter().any(build_failed)) {
+                        report.shown.errors.push(text);
                     }
                 }
             }
@@ -127,13 +127,13 @@ impl<B: BodyOracle, E: ExprOracle> ClaimInputs<'_, '_, B, E> {
         &self,
         results: &[(&semilla_core::Claim, checks::Outcome)],
         identity_status: Option<&(ClaimStatus, Option<String>)>,
-        report: &mut StepReport,
+        report: &mut StepFacts,
     ) {
         report
             .claims
             .extend(results.iter().map(|(claim, outcome)| self.claim_result(claim, outcome, identity_status)));
     }
-    pub(super) fn call_facts(&self, facts: Option<&BTreeMap<String, ItemFacts>>, report: &mut StepReport) -> Option<BTreeMap<String, ItemFacts>> {
+    pub(super) fn call_facts(&self, facts: Option<&BTreeMap<String, ItemFacts>>, report: &mut StepFacts) -> Option<BTreeMap<String, ItemFacts>> {
         let Self {
             input, oracle, body_index, ..
         } = *self;
@@ -145,13 +145,13 @@ impl<B: BodyOracle, E: ExprOracle> ClaimInputs<'_, '_, B, E> {
             match semilla_core::timing::phase(CORE_MIR_FACTS, || oracle.facts(step)) {
                 Ok(Some(found)) => call_facts = Some(item_facts(&found, input.after)),
                 Ok(None) => {}
-                Err(error) => report.errors.push(format!("the MIR facts failed: {error:#}")),
+                Err(error) => report.shown.errors.push(format!("the MIR facts failed: {error:#}")),
             }
         }
 
         call_facts
     }
-    pub(super) fn build_code(&self, report: &mut StepReport) {
+    pub(super) fn build_code(&self, report: &mut StepFacts) {
         let Self { input, oracle, .. } = *self;
         let step = input.step;
         // A changed file of a host package. The compiler runs this code during

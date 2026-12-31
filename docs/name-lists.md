@@ -20,8 +20,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-core/src/front.rs` | `fn add_exports "u"` | tool | the marks of the front end record of the driver for a name of an import (`u` a `use` line, `g` a glob import, `e` an `extern crate` line; the own data of Semilla, R114-6) |
 | `crates/semilla-core/src/ops.rs` | `const RETIRED` | tool | the names of the claim operations that Semilla does not accept any more (its own options) |
 | `crates/semilla-core/src/report.rs` | `const CAUSES` | tool | the names of the evidence rules of Semilla (its own data) |
-| `crates/semilla-core/src/report.rs` | `const FILLED_GROUPS` | tool | the names of the groups of the report (its own data) |
-| `crates/semilla-core/src/report.rs` | `const ENTRY_SECTIONS` | tool | the names of the sections of the one list of the entries of design 90 (its own data) |
 | `crates/semilla-graph/src/build/layout.rs` | `const BEFORE_CLOSURE` | language | the Rust tokens before a `|` that starts the parameters of a closure; after each other token the sign is an operator |
 | `crates/semilla-graph/src/build/packages.rs` | `fn module "mod"` | tool | the names of the source files that cargo and rustc give the path of their folder (`mod.rs`, `lib.rs`, `main.rs`) |
 | `crates/semilla-graph/src/build/tokens.rs` | `const OPERATORS` | language | the Rust operators with two or three signs: a line break never splits one |
@@ -111,8 +109,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-verify/src/sites.rs` | `fn use_path "crate"` | language | the path keywords of the Rust language (`crate`, `self`, `super`) |
 | `crates/semilla-verify/src/srcconfig.rs` | `const KEYWORDS` | language | the keywords of the Rust language (each edition) |
 | `crates/semilla-verify/src/srcconfig.rs` | `const LOCAL` | language | the path keywords of the Rust language (`crate`, `self`, `super`) |
-| `crates/semilla-report/src/views.rs` | `fn text_report_lists "partial"` | tool | the names of the proof kinds of Semilla (its own data) |
-| `crates/semilla-report/src/words.rs` | `const RESULT_WORDS` | tool | the result words of a check of Semilla (its own data) |
 | `crates/semilla/src/app_treeform.rs` | `const NO_CODE` | tool | the kinds of statement of the tree intent file that write only comments and docs (`comment`, `text`, `doc`): their pairs are never the place of a compiled difference (design 140, R140-2) |
 | `crates/semilla-repo/src/buildcode.rs` | `fn is_plain_manifest_key "opt-level"` | tool | the keys of a cargo profile |
 | `crates/semilla-repo/src/git.rs` | `const EMPTY_TREES` | tool | the hashes of the empty tree of git (SHA-1 and SHA-256) |

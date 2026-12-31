@@ -1,5 +1,5 @@
 use super::{
-    BTreeMap, BTreeSet, BodyComparison, BodyOracle, BodyStatus, MOST_SELECTIONS, Selection, StepInput, StepReport, cfgcond, checks, followers, joint,
+    BTreeMap, BTreeSet, BodyComparison, BodyOracle, BodyStatus, MOST_SELECTIONS, Selection, StepFacts, StepInput, cfgcond, checks, followers, joint,
     srcconfig,
 };
 
@@ -22,7 +22,7 @@ pub(super) struct CompileInputs<'s, 'w, B: BodyOracle> {
 }
 
 impl<B: BodyOracle> CompileInputs<'_, '_, B> {
-    pub(super) fn compile(&self, report: &mut StepReport) -> Compilation {
+    pub(super) fn compile(&self, report: &mut StepFacts) -> Compilation {
         let Self { input, bodies, shared } = *self;
         let step = input.step;
         let oracle = bodies;
@@ -123,7 +123,7 @@ impl<B: BodyOracle> CompileInputs<'_, '_, B> {
         let mut bodies = match settled {
             Ok(bodies) => bodies,
             Err(error) => {
-                report.errors.push(format!("the body check failed: {error:#}"));
+                report.shown.errors.push(format!("the body check failed: {error:#}"));
                 build_failed = true;
                 Vec::new()
             }

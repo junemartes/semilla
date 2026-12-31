@@ -9,12 +9,6 @@ fn tree(id: &str, label: &str, status: Status) -> TreeNode {
         id: id.to_string(),
         label: label.to_string(),
         status,
-        category: None,
-        compare: None,
-        build_code: None,
-        claims: Vec::new(),
-        diff: None,
-        steps: Vec::new(),
         summary: None,
         children: Vec::new(),
     }

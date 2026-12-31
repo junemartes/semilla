@@ -1,5 +1,5 @@
 use super::{
-    BTreeMap, BTreeSet, BodyOracle, CORE_LINKS, CORE_OWNERS, CORE_RUNS, ExprOracle, StepInput, StepOutcome, StepReport, checks, coreclaims,
+    BTreeMap, BTreeSet, BodyOracle, CORE_LINKS, CORE_OWNERS, CORE_RUNS, ExprOracle, StepFacts, StepInput, StepOutcome, checks, coreclaims,
     corecompile, corefinish, coreunicode, expand, files, hints, is_identity, joint, owners, panic_sites,
 };
 
@@ -14,9 +14,12 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
     let step = input.step;
     // The count of the core checks of a step (a test reads it).
     semilla_core::timing::count(CORE_RUNS, "runs", 1);
-    let mut report = StepReport {
-        step: step.index,
-        intent: step.intent.clone(),
+    let mut report = StepFacts {
+        shown: semilla_core::StepReport {
+            step: step.index,
+            intent: step.intent.clone(),
+            ..Default::default()
+        },
         ..Default::default()
     };
 
@@ -139,7 +142,7 @@ impl<B: BodyOracle, E: ExprOracle> coreclaims::ClaimInputs<'_, '_, B, E> {
 
 impl StepOutcome {
     fn from_core(
-        report: StepReport,
+        report: StepFacts,
         renames: semilla_syntax::Renames,
         bodies: Vec<super::BodyComparison>,
         identity_reason: Option<String>,

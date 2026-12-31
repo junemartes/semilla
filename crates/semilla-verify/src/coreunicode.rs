@@ -1,11 +1,11 @@
-use super::{Step, StepReport, facts};
+use super::{Step, StepFacts, facts};
 
 pub(super) struct UnicodeFacts<'a> {
     pub(super) step: &'a Step,
 }
 
 impl UnicodeFacts<'_> {
-    pub(super) fn apply(&self, report: &mut StepReport) {
+    pub(super) fn apply(&self, report: &mut StepFacts) {
         let mut literals: Vec<Vec<facts::NewLiteral>> = report.facts.iter().map(|_| Vec::new()).collect();
         let mut add_literals = |fact: usize, old: &str, new: &str| {
             for literal in facts::new_literals(old, new) {

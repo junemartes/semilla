@@ -292,7 +292,7 @@ fn expand_on_the_working_tree_with_an_accepted_intent_file_checks_the_tree_step(
     repo.write(".semilla/intent/step.intent", MAPPED);
     let (text, _) = repo.run(&["expand", "--step", "0"], 0);
     assert!(
-        text.starts_with("note: this machine has no record of the output of step 0")
+        text.starts_with("note: the text of step 0 is computed now, and it has no line of the compiled check")
             && text.contains("\nstep 0  \"expand\"\n  intent file `.semilla/intent/step.intent`")
             && text.contains("result: EQUAL: 1 statements, 0 false"),
         "{text}"

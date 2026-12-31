@@ -11,7 +11,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use semilla_core::view::{TreeNode, WorkspaceGraph};
-use semilla_core::{ChangeSet, Claim, ClaimStatus, Compare, Group, GroupKind, Report, Step};
+use semilla_core::{ChangeSet, Claim, Group, GroupKind, Report, Step, StepReport};
 use semilla_report::Options;
 use semilla_syntax::Workspace;
 use serde::{Deserialize, Serialize};
@@ -96,17 +96,6 @@ pub(crate) struct RejectedStep {
     pub step: Option<Step>,
 }
 
-/// The record of the text that a command printed for one step (R76.1-1): the report of the
-/// step and the lines of the step outside the report (the build code, the configurations), each
-/// with no cut. `semilla expand --step S` prints it in full. The
-/// record is in the cache of this machine, not in the repository.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub(crate) struct PrintedStep {
-    pub report: semilla_core::report::StepReport,
-    #[serde(default)]
-    pub lines: Vec<String>,
-}
-
 impl Session {
     /// The fix for an edit that has no step. After a rejected step, the fix is not the same
     /// command again: it is the command with the missing parts, or a change of the code.
@@ -156,97 +145,13 @@ pub(crate) struct App {
     pub(crate) work_tree: Option<String>,
 }
 
-/// Puts the mark on each node of the change tree with the result `code equal` whose step used
-/// changed build code (design 28, invariant I6). The count of a parent node says how many of its
-/// `code equal` nodes have the mark. Returns that count.
-fn mark_tree(node: &mut TreeNode, build_note: &semilla_core::report::BuildCodeNote, single: Option<usize>) -> usize {
-    let marked: usize = node.children.iter_mut().map(|child| mark_tree(child, build_note, single)).sum();
-    let mark = if node.steps.is_empty() {
-        single.and_then(|step| build_note.mark_of(step))
-    } else {
-        node.steps.iter().filter_map(|step| build_note.mark_of(*step)).min()
-    };
-    if node.compare == Some(Compare::CodeEqual) {
-        node.build_code = mark;
-    }
-    if node.children.is_empty() {
-        // The same rule as the count of the tree: an uncovered node has no compare result.
-        let equal = node.compare == Some(Compare::CodeEqual) && node.status != semilla_core::view::Status::Uncovered;
-        return usize::from(equal && mark.is_some());
-    }
-    if let Some(summary) = node.summary.as_mut().filter(|_| marked > 0) {
-        let parts: Vec<String> = summary
-            .split(" · ")
-            .map(|part| {
-                if part.ends_with(" code equal") {
-                    format!("{part}{}", build_note.count_text(marked))
-                } else {
-                    part.to_string()
-                }
-            })
-            .collect();
-        *summary = parts.join(" · ");
-    }
-    marked
-}
-
-/// Makes the report of a step a report with no check (design 28): each fact has the compare
-/// result `not checked`, and no claim is verified. A problem that needs no build stays (a claim with
-/// bad syntax, a spotlight with no reason).
-fn mark_not_checked(step: &mut semilla_core::report::StepReport, reason: &str) {
-    for fact in &mut step.facts {
-        fact.compare = Compare::NotChecked;
-        fact.affected.clear();
-        fact.equal_sites.clear();
-    }
-    for claim in &mut step.claims {
-        if claim.status.is_verified() || claim.status.is_pending() {
-            claim.status = ClaimStatus::NotChecked { reason: reason.to_string() };
-            claim.category = None;
-            claim.effect = None;
-            claim.witness = None;
-            claim.affected.clear();
-            claim.complete_calls.clear();
-        }
-    }
-}
-
-/// True if a step has a problem that is not a missing check: an error, a change with no fact, or
-/// a claim that is wrong.
-pub(crate) fn hard_problem(step: &semilla_core::report::StepReport) -> bool {
-    !step.errors.is_empty()
-        || !step.uncovered.is_empty()
-        || step.claims.iter().any(|claim| !(claim.status.is_verified() || claim.status.is_pending() || matches!(claim.status, ClaimStatus::NotChecked { .. })))
-        // Design 55.3: a tag with a position with no edit.
-        || step.tags.iter().any(|tag| tag.error.is_some())
-}
-
-/// The problems of a rejected step, one text for each: a claim that is not verified, an error, a
-/// change with no fact.
-pub(crate) fn step_problems(step: &semilla_core::report::StepReport) -> Vec<String> {
-    // [R106.4-3] An open spotlight is a proposal, not a cause of a reject: it is not a problem.
-    let mut problems = Vec::new();
-    for claim in step.claims.iter().filter(|c| !c.status.is_verified()) {
-        problems.push(format!(
-            "claim {} is {}{}",
-            claim.claim,
-            claim.status.text(),
-            claim.hint.as_ref().map_or_default(|h| format!("; {h}"))
-        ));
-    }
-    problems.extend(step.tags.iter().filter_map(|tag| tag.error.clone()));
-    problems.extend(step.errors.iter().cloned());
-    problems.extend(step.uncovered.iter().map(|u| format!("uncovered {}", u.description)));
-    problems
-}
-
 /// The exact commands that store a rejected step again (brief 5h, C3). `semilla undo` removes
 /// only the last step, so a step that is not the last step needs one `undo` for each step from
 /// the last step back to it. The files stay. Then each removed step is stored again from its tree.
 ///
 /// `reset` is the base commit when `HEAD` is not the base and the route removes each step: a new
 /// first step starts at `HEAD`, so `HEAD` must go back to the base first.
-pub(crate) fn redo_route(set: &ChangeSet, report: &semilla_core::report::StepReport, reset: Option<&str>, then: &str) -> String {
+pub(crate) fn redo_route(set: &ChangeSet, report: &StepReport, reset: Option<&str>, then: &str) -> String {
     let quote = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
     let Some(first) = set.steps.iter().position(|step| step.index == report.step) else {
         return String::new();
@@ -1158,7 +1063,7 @@ impl App {
         self.no_bodies = saved;
         // An error is not a result: the line says that this machine has no full result.
         let Ok(phase1) = phase1 else { return CommitCheck::DataOnly };
-        let rejected = !phase1.report.organization.is_empty() || phase1.report.steps.iter().any(hard_problem);
+        let rejected = !phase1.report.organization.is_empty() || !phase1.report.steps.iter().all(StepReport::accepted);
         let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
         let _ = std::fs::write(&file, if rejected { "rejected" } else { "data" });
         if rejected { CommitCheck::Rejected } else { CommitCheck::DataOnly }
@@ -1487,67 +1392,27 @@ impl App {
     fn expand_step(&mut self, step: Option<usize>, commit: Option<&str>) -> Result<String> {
         let (one, scope) = self.named_step(step, commit)?;
         let named = one.steps[0].clone();
-        let (report, lines, note) = if let Some(printed) = self.printed(&named)? {
-            (printed.report, printed.lines, None)
-        } else {
-            let code = BuildCode {
-                base: one.base_tree.clone(),
-                ..Default::default()
-            };
-            let saved = self.no_bodies;
-            self.no_bodies = true;
-            let result = self.check_set_with(&one, false, &code);
-            self.no_bodies = saved;
-            let report = result?.report.steps.into_iter().next().context("the check gives no step")?;
-            // A step whose printed record is not on this machine: the text has no line of the
-            // compiled check, and says so.
-            let note = Some(format!(
-                "note: this machine has no record of the output of step {}; the text has the facts of the syntax tree, computed now, and no line of the compiled check",
-                named.index
-            ));
-            (report, Vec::new(), note)
+        let code = BuildCode {
+            base: one.base_tree.clone(),
+            ..Default::default()
         };
+        let saved = self.no_bodies;
+        self.no_bodies = true;
+        let result = self.check_set_with(&one, false, &code);
+        self.no_bodies = saved;
         let mut text = String::new();
-        if let Some(note) = note {
-            put_line(&mut text, &note);
-        }
-        for line in &lines {
-            put_line(&mut text, line);
-        }
-        text.push_str(&semilla_report::views::step_full_text(&report));
+        put_line(
+            &mut text,
+            &format!(
+                "note: the text of step {} is computed now, and it has no line of the compiled check",
+                named.index
+            ),
+        );
+        text.push_str(&semilla_report::views::text_report(&result?.report.steps));
         Ok(match scope {
             Some(commit) => semilla_core::budget::with_commit(&text, &commit),
             None => text,
         })
-    }
-
-    /// The file of the record of the text that a command printed for a step (R76.1-1). The key
-    /// is the step (its trees, its intent, its claims, its reasons, its facts of the agent, its
-    /// tags, its mode) and the tools: a stored step and the step that the command checked have
-    /// one key. The build check record is not a part of the key: a command stores it after the
-    /// check.
-    fn printed_file(&self, step: &Step) -> std::path::PathBuf {
-        let key = step.with_no_check();
-        let text = format!("{}|{}", serde_json::to_string(&key).unwrap_or_default(), self.tools_key());
-        self.repo
-            .store
-            .dir
-            .join("printed")
-            .join(format!("{:016x}.json", semilla_repo::store::stable_hash(text.as_bytes())))
-    }
-
-    /// The record of the text that a command printed for a step, if this machine has it.
-    /// [R138-5] A step with a tree intent file gets its form from a new check of the stored
-    /// trees and the stored text.
-    fn printed(&mut self, step: &Step) -> Result<Option<PrintedStep>> {
-        let read = || -> Option<PrintedStep> { serde_json::from_str(&std::fs::read_to_string(self.printed_file(step)).ok()?).ok() };
-        let Some(mut record) = read() else {
-            return Ok(None);
-        };
-        if self.put_tree_form(step, &mut record.report)? {
-            record.lines.clear();
-        }
-        Ok(Some(record))
     }
 
     pub(crate) fn index(&mut self) -> Result<String> {
@@ -1555,7 +1420,7 @@ impl App {
         let tree = self.repo.write_tree()?;
         self.repo.need_manifest(&tree, "index")?;
         let ws = self.workspace(&tree)?;
-        let graph = semilla_syntax::graph::workspace_graph(&ws, &BTreeMap::new(), &BTreeMap::new());
+        let graph = semilla_syntax::graph::workspace_graph(&ws);
         let hashes = if self.no_bodies {
             BTreeMap::new()
         } else {
@@ -1687,7 +1552,7 @@ impl App {
 
     /// The exact commands that fix a stored step with a rejected result (brief 5h, C3): see
     /// [`redo_route`]. `tag` is true for the rejection of `semilla tag`.
-    pub(crate) fn fix_route(&self, set: &ChangeSet, report: &semilla_core::report::StepReport, tag: bool) -> String {
+    pub(crate) fn fix_route(&self, set: &ChangeSet, report: &StepReport, tag: bool) -> String {
         // The route removes each step, and `HEAD` is not the base: the next first step would
         // start at `HEAD`.
         let moved =
@@ -1976,7 +1841,7 @@ impl App {
         drop(parts_span);
         let graph_span = semilla_core::tasks::span("the graph of the review data");
         let head = self.shared_workspace(&set.head_tree).unwrap_or_default();
-        let mut graph: WorkspaceGraph = semilla_report::views::graph(&head);
+        let mut graph: WorkspaceGraph = semilla_syntax::graph::workspace_graph(&head);
         // The external calls come from the records of the compiled check.
         if !set.steps.is_empty() {
             crate::ActiveLevel::external_calls(self.at(), &code, &set.head_tree, &head, &mut graph);
@@ -2006,85 +1871,17 @@ pub(crate) fn config_lines(report: &Report) -> Vec<String> {
 
 pub(crate) fn short_text(report: &Report) -> String {
     let mut text = String::new();
-    let not_checked = report
-        .build_code
-        .as_ref()
-        .map_or_default(semilla_core::report::BuildCodeNote::not_checked);
     for step in &report.steps {
-        let facts = step.facts.len();
-        let detail = if facts == 0 {
-            String::new()
-        } else if not_checked.contains(&step.step) {
-            // A step with no check has the facts of the syntax only: one fact for each edit.
-            // A check can join the edits of a body in one fact, so this count can be larger
-            // than the count of the checked step (batch 5w, D4). The text says what it counts.
-            format!(" · {facts} fact{} from the syntax only, not checked", if facts == 1 { "" } else { "s" })
-        } else {
-            // Design 35.6: the count of each compare result. Design 28: the count of `code
-            // equal` says how many compares used changed build code.
-            let marked = step
-                .facts
-                .iter()
-                .filter(|fact| fact.compare == Compare::CodeEqual && fact.build_code.is_some())
-                .count();
-            format!(
-                " · {}",
-                semilla_core::report::FactCounts::of(step.facts.iter()).text(&report.marked_text(marked))
-            )
-        };
-        let claims = match step.claims.len() {
-            0 => String::new(),
-            1 => " · 1 claim".to_string(),
-            count => format!(" · {count} claims"),
-        };
-        put_line(
-            &mut text,
-            &format!("step {}  {}{detail}{claims}", step.step, semilla_core::text::quoted(&step.intent)),
-        );
+        put_line(&mut text, &format!("step {}  {}", step.step, semilla_core::text::quoted(&step.intent)));
         // [R138-2] A step with a tree intent file shows its form.
         for line in step.tree.iter().flat_map(semilla_core::treeform::TreeForm::lines) {
             put_line(&mut text, &format!("  {line}"));
-        }
-        for claim in step
-            .claims
-            .iter()
-            .filter(|claim| !claim.status.is_verified() && !claim.status.is_pending() && !matches!(claim.status, ClaimStatus::NotChecked { .. }))
-        {
-            put_line(&mut text, &format!("  ✗ {} {}", claim.claim, claim.status.text()));
-        }
-        // Design 54.5: one line with the count of the items that are not stated.
-        if let Some(line) = step.gap_line() {
-            put_line(&mut text, &format!("  {line}"));
-        }
-        // Design 55.4: a changed line with no fact is a defect of Semilla. The line stays in
-        // the short text.
-        for line in step.no_fact_lines() {
-            put_line(&mut text, &format!("  {line}"));
-        }
-        // Design 58.8: the count of the comments of the changed items that have no edit.
-        if let Some(line) = step.comment_count_line() {
-            put_line(&mut text, &format!("  {line}"));
-        }
-        for fact in step.facts.iter().filter(|fact| fact.open_spotlight()) {
-            put_line(
-                &mut text,
-                &format!(
-                    "  ! {} has a spotlight with no reason (a proposal of Semilla): {}",
-                    fact.id, fact.description
-                ),
-            );
-        }
-        for uncovered in &step.uncovered {
-            put_line(&mut text, &format!("  ✗ uncovered: {}", uncovered.description));
         }
         for error in &step.errors {
             let _ = writeln!(text, "  ✗ error: {}", semilla_core::text::block_indent(error, "      "));
         }
     }
     text.push_str(&summary_line(report));
-    if report.steps.iter().any(|step| !step.facts.is_empty()) {
-        text.push_str("For the facts, run `semilla status --verbose`.\n");
-    }
     text
 }
 

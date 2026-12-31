@@ -53,71 +53,6 @@ pub enum Category {
 }
 
 impl Category {
-    /// Each category, in the order of the summary table.
-    pub const ALL: &'static [Category] = &[
-        Category::Rename,
-        Category::Move,
-        Category::Visibility,
-        Category::Declaration,
-        Category::Added,
-        Category::Removed,
-        Category::Semantics,
-        Category::Attribute,
-        Category::Docs,
-        Category::Layout,
-        Category::Import,
-        Category::Macro,
-        Category::Manifest,
-        Category::File,
-        Category::BuildCode,
-        Category::Indirect,
-        Category::Text,
-    ];
-
-    /// The text of the category in each output.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Category::Rename => "rename",
-            Category::Move => "move",
-            Category::Visibility => "visibility",
-            Category::Declaration => "declaration",
-            Category::Added => "added",
-            Category::Removed => "removed",
-            Category::Semantics => "semantics",
-            Category::Attribute => "attribute",
-            Category::Docs => "docs",
-            Category::Layout => "layout",
-            Category::Import => "import",
-            Category::Macro => "macro",
-            Category::Manifest => "manifest",
-            Category::File => "file",
-            Category::BuildCode => "build code",
-            Category::Indirect => "indirect",
-            Category::Text => "text",
-        }
-    }
-
-    /// The category with this text, or `None`. The old names `value`, `logic`, and
-    /// `control flow` (before design 42) give `semantics`: a saved search can have them.
-    #[must_use]
-    pub fn from_name(name: &str) -> Option<Category> {
-        match name {
-            "value" | "logic" | "control flow" => Some(Category::Semantics),
-            _ => Category::ALL.iter().copied().find(|category| category.name() == name),
-        }
-    }
-
-    /// True if the text of the change gives no cause for different compiled code. Such a fact
-    /// with the result `code different` gets the mismatch mark (design 35.2).
-    #[must_use]
-    pub fn expects_equal(self) -> bool {
-        matches!(
-            self,
-            Category::Rename | Category::Move | Category::Visibility | Category::Import | Category::Docs | Category::Layout | Category::Attribute
-        )
-    }
-
     /// The table of design 58.2: true if a fact with this category makes its item a changed
     /// item, so the output shows the comments of the item. A `rename` fact makes only the
     /// item that declares the name a changed item. The fact of a new item and of a removed
@@ -183,51 +118,6 @@ impl Compare {
     #[must_use]
     pub fn is_off(&self) -> bool {
         *self == Compare::Off
-    }
-
-    /// Each compare result, in the order of the result line. [`Compare::Off`] is not a compare
-    /// result.
-    pub const ALL: &'static [Compare] = &[
-        Compare::CodeDifferent,
-        Compare::CodeEqual,
-        Compare::NoCompare,
-        Compare::Pending,
-        Compare::NotChecked,
-        Compare::NoCode,
-    ];
-
-    /// The text of the compare result in each output.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Compare::CodeEqual => "code equal",
-            Compare::CodeDifferent => "code different",
-            Compare::NoCompare => "no compare",
-            Compare::NoCode => "no code",
-            Compare::Pending => "pending",
-            Compare::NotChecked => "not checked",
-            Compare::Off => "",
-        }
-    }
-
-    /// The compare result with this text, or `None`.
-    #[must_use]
-    pub fn from_name(name: &str) -> Option<Compare> {
-        Compare::ALL.iter().copied().find(|compare| compare.name() == name)
-    }
-
-    /// The place of the compare result in a group of the review report (design 35.7).
-    #[must_use]
-    pub fn order(self) -> u8 {
-        match self {
-            Compare::CodeDifferent => 0,
-            Compare::NoCompare => 1,
-            Compare::Pending | Compare::Off => 2,
-            Compare::NotChecked => 3,
-            Compare::CodeEqual => 4,
-            Compare::NoCode => 5,
-            // Each fact of a step with no compiled check has the same place.
-        }
     }
 }
 
@@ -486,24 +376,8 @@ mod tests {
     }
 
     #[test]
-    fn the_category_list_is_closed_and_each_name_is_unique() {
-        assert!(Category::ALL.len() <= 20);
-        let mut names: Vec<_> = Category::ALL.iter().map(|category| category.name()).collect();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), Category::ALL.len());
-        assert_eq!(Category::from_name("semantics"), Some(Category::Semantics));
-        assert_eq!(Compare::from_name("code equal"), Some(Compare::CodeEqual));
-        assert_eq!(serde_json::to_string(&Compare::NoCompare).unwrap(), "\"no_compare\"");
-        assert_eq!(serde_json::to_string(&Category::BuildCode).unwrap(), "\"build_code\"");
-    }
-
-    #[test]
     fn the_old_names_of_8c_read_as_semantics() {
-        // Design 42: a stored record and a saved search can have the old names.
-        for name in ["value", "logic", "control flow", "semantics"] {
-            assert_eq!(Category::from_name(name), Some(Category::Semantics), "{name}");
-        }
+        // Design 42: a stored record can have the old names.
         for name in ["value", "logic", "control_flow", "semantics"] {
             assert_eq!(
                 serde_json::from_str::<Category>(&format!("\"{name}\"")).unwrap(),
@@ -512,14 +386,6 @@ mod tests {
             );
         }
         assert_eq!(serde_json::to_string(&Category::Semantics).unwrap(), "\"semantics\"");
-        assert_eq!(Category::Semantics.name(), "semantics");
-        assert!(
-            !Category::ALL
-                .iter()
-                .any(|category| ["value", "logic", "control flow"].contains(&category.name()))
-        );
-        // No mismatch mark.
-        assert!(!Category::Semantics.expects_equal());
         // Each op that is not a property has a fixed category.
         for info in OPS {
             assert_eq!(info.category.is_none(), info.kind == OpKind::Property, "{}", info.name);

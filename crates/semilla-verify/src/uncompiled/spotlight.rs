@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_core::{Anchor, Category, ClaimStatus, Compare, Fact, Step, StepReport};
+use semilla_core::{Anchor, Category, ClaimStatus, Compare, Fact, Step, StepFacts};
 use semilla_syntax::{Renames, Workspace};
 
 use super::{Dead, NO_COMPARE, START, span_of, spotlight_text};
@@ -55,7 +55,7 @@ fn no_compare(fact: &mut Fact) {
 /// 2. The fact with the smallest edit range around a dead line gets the spotlight, and it is
 ///    not neutral.
 /// 3. A dead line with no fact gets a new fact.
-pub(crate) fn apply(dead: &[Dead], sides: [&Workspace; 2], step: &Step, renames: &Renames, report: &mut StepReport) {
+pub(crate) fn apply(dead: &[Dead], sides: [&Workspace; 2], step: &Step, renames: &Renames, report: &mut StepFacts) {
     if dead.is_empty() {
         return;
     }
@@ -75,7 +75,7 @@ pub(crate) fn apply(dead: &[Dead], sides: [&Workspace; 2], step: &Step, renames:
 
 /// Part 1 of the rule: the identity claims on an item with a dead edit are refuted. A derived identity (design 38.10) is no claim of the agent: its facts get `no compare`
 /// below, and the rename or the move stays one fact.
-fn refute_identity_claims(dead: &[Dead], sides: [&Workspace; 2], step: &Step, renames: &Renames, report: &mut StepReport) {
+fn refute_identity_claims(dead: &[Dead], sides: [&Workspace; 2], step: &Step, renames: &Renames, report: &mut StepFacts) {
     for claim in step
         .claims
         .iter()
@@ -102,7 +102,7 @@ fn refute_identity_claims(dead: &[Dead], sides: [&Workspace; 2], step: &Step, re
 
 /// Part 2 of the rule, the ranges of each fact: (the fact, the side, the range). A fact has the
 /// ranges of its anchor.
-fn fact_spans(sides: [&Workspace; 2], report: &StepReport) -> Vec<(usize, usize, Span)> {
+fn fact_spans(sides: [&Workspace; 2], report: &StepFacts) -> Vec<(usize, usize, Span)> {
     let mut spans: Vec<(usize, usize, Span)> = Vec::new();
     for (index, fact) in report.facts.iter().enumerate() {
         let Some(at) = &fact.at else { continue };
@@ -128,7 +128,7 @@ struct Marks {
 impl Marks {
     /// The marks of each dead line: the facts with the smallest range around it, else the facts
     /// of its item.
-    fn of(dead: &[Dead], spans: &[(usize, usize, Span)], sides: [&Workspace; 2], report: &StepReport) -> Self {
+    fn of(dead: &[Dead], spans: &[(usize, usize, Span)], sides: [&Workspace; 2], report: &StepFacts) -> Self {
         let mut marks = Self {
             causes: BTreeMap::new(),
             free: BTreeMap::new(),
@@ -184,7 +184,7 @@ impl Marks {
 
 /// The facts of a file that no unit reads, with no dead line of their own: no spotlight of
 /// their own, and `no compare` if no body changes.
-fn quiet_facts(quiet: &BTreeSet<usize>, causes: &BTreeMap<usize, Vec<String>>, report: &mut StepReport) {
+fn quiet_facts(quiet: &BTreeSet<usize>, causes: &BTreeMap<usize, Vec<String>>, report: &mut StepFacts) {
     for index in quiet.iter().copied().filter(|index| !causes.contains_key(index)) {
         let fact = &mut report.facts[index];
         // The spotlight of the file has the cause of this spotlight.
@@ -199,7 +199,7 @@ fn quiet_facts(quiet: &BTreeSet<usize>, causes: &BTreeMap<usize, Vec<String>>, r
 }
 
 /// Puts each fact with a dead line in the spotlight, with the causes.
-fn spotlight_causes(causes: BTreeMap<usize, Vec<String>>, step: &Step, report: &mut StepReport) {
+fn spotlight_causes(causes: BTreeMap<usize, Vec<String>>, step: &Step, report: &mut StepFacts) {
     for (index, list) in causes {
         let fact = &mut report.facts[index];
         let text = spotlight_text(&list);
@@ -222,7 +222,7 @@ fn spotlight_causes(causes: BTreeMap<usize, Vec<String>>, step: &Step, report: &
 }
 
 /// The spotlight list of the report has one line for each file that no unit reads.
-fn whole_file_lines(sides: [&Workspace; 2], whole_files: &BTreeSet<String>, report: &mut StepReport) {
+fn whole_file_lines(sides: [&Workspace; 2], whole_files: &BTreeSet<String>, report: &mut StepFacts) {
     if whole_files.is_empty() {
         return;
     }
@@ -244,7 +244,7 @@ fn whole_file_lines(sides: [&Workspace; 2], whole_files: &BTreeSet<String>, repo
 }
 
 /// Part 3 of the rule, the new facts: one for each item (or file) with dead lines and no fact.
-fn new_facts(free: BTreeMap<(Option<String>, String), Vec<String>>, whole_files: &BTreeSet<String>, step: &Step, report: &mut StepReport) {
+fn new_facts(free: BTreeMap<(Option<String>, String), Vec<String>>, whole_files: &BTreeSet<String>, step: &Step, report: &mut StepFacts) {
     for ((item, file), list) in free {
         let mut fact = Fact {
             id: format!("f{}", report.facts.len() + 1),

@@ -130,7 +130,7 @@ impl<'m> Assign<'m> {
                         "{}, and {} more (`{}` shows each cause)",
                         list[..limit].join(", "),
                         list.len() - limit,
-                        semilla_core::budget::step_text_command(report.step)
+                        semilla_core::budget::step_text_command(report.shown.step)
                     )
                 } else {
                     list.join(", ")
