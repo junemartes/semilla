@@ -18477,3 +18477,16 @@ After the check build of a tree at level N0, Semilla ran `cargo test --doc --uni
 3. [R164-3] **A doc test record of an earlier Semilla is a file of Semilla.** A records folder stays between builds, so it can hold a file `*.doctests.json`. The build does not report such a file as a file that a program of the build made.
 
 **The time.** `semilla verify` on one step of `itertools` 0.14.0 (its dev-dependencies removed), with an empty cache and a debug build of Semilla: rustdoc took 1.9 s to 2.0 s of 18.5 s to 19.5 s in three runs. The output of `verify` is equal with and without the run.
+
+## 165. The states of the entries are removed
+
+Date: 2026-12-31. The decision of the user is the decision of section 163.
+
+Section 102 gave each entry of the map a state: derived by Semilla, follows another entry, stated, or remaining. The typed statements of the agent set these states. The typed statements are gone (section 144), so no rule sets a state.
+
+1. [R165-1] **The module `explain` is gone**, with the state of an entry, the sentences, the remaining hunks, the statements of the method form, and the messages of the typed intent files. Each output read them only for a step with a state. So the coverage line, the block "what it proves", and the section "Remaining diff" of the Markdown review go too. The line `remaining diff: 0 hunk(s)` of a tree step does not use this module, and it stays (R138-3).
+2. [R165-2] **The part "what it causes" of a statement is gone** (R106.22-2), with the hidden and the shown graph changes and the shape of an entry, which only this part and the states read. The class of each compiled difference stays (R106.22-1).
+3. [R165-3] **The mismatches of the map check stay in the text report.** The function that printed the remaining diff printed them too. The report prints them directly now, at the same place.
+4. [R165-4] **The entry kind `waits` is gone.** No rule gives it.
+
+**No output changes.** The unread data of a step result goes too: the gates of the pairs and the templates of the sentences.

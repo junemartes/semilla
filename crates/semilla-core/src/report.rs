@@ -306,10 +306,6 @@ pub struct FlowReport {
     /// [R98.5-1] The counts of the coverage line and the entry of each graph change (design 98).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover: Option<FlowCover>,
-    /// [R102.4-3] The points of each body pair with a graph on the two sides, by the name of the
-    /// body: the points with no pair (added and removed) and the points of the two graphs.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub pairing: std::collections::BTreeMap<String, [usize; 2]>,
 }
 
 /// [R98.2-2] The graph part of one entry of the map (design 98): the words of design 60 for the
@@ -335,24 +331,6 @@ pub struct EntryGraph {
     /// The words of the check that explains them: `the extract of `F``, `the equal MIR at `n2``.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub by: String,
-    /// [R102.3-1] The points of the entry that come (added), that go (removed), and that move
-    /// (a changed point with the mark "moved"): the shape of the control flow.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub added: usize,
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub removed: usize,
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub moved: usize,
-    /// [R102.3-1] The count of the arrow changes of the entry.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub arrows: usize,
-    /// [R106.22-2] The short form of the hidden graph changes of the entry (a change that the
-    /// source does not show: an implicit point, a drop, an unwind path, a new call target),
-    /// and of the other graph changes.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub hidden: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub shown: String,
 }
 
 impl EntryGraph {
@@ -2269,6 +2247,7 @@ impl Report {
 
     /// The line with the count of the items that are not stated, for each step of the change
     /// set together (design 54.4), or `None` for no gap.
+    #[must_use]
     pub fn gap_line(&self) -> Option<String> {
         gap_count_line(
             self.steps.iter().map(|step| step.gap_items().len()).sum(),

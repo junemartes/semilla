@@ -1047,15 +1047,6 @@ pub struct StepOutcome {
     /// (`flowmap::apply`). Data of the check only: the report has the result.
     #[serde(skip)]
     pub flow_changes: Vec<flow::BodyChanges>,
-    /// [R102.7-2] The sentence on each item of an entry after the gate of R87.1-1 (design 102):
-    /// the template, or the cause of the gate. Data of the check only: the report has the
-    /// remaining diff with its statements.
-    #[serde(skip)]
-    pub sentence_templates: BTreeMap<String, Result<String, String>>,
-    /// [R104.1-2] The pairs of items whose `cfg` conditions on the path change: the old path, the
-    /// new path, and the text of the change. Data of the check only.
-    #[serde(skip)]
-    pub pair_gates: Vec<(String, String, String)>,
 }
 
 /// Checks one step with the old protocol: an edit with no claim and no type-level fact is
@@ -1942,8 +1933,6 @@ pub fn verify_changeset_shared(
                     not_mapped: BTreeSet::new(),
                     transforms: crate::transforms::Plan::default(),
                     flow_changes: Vec::new(),
-                    sentence_templates: BTreeMap::new(),
-                    pair_gates: Vec::new(),
                 });
             }
         }

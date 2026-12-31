@@ -100,15 +100,6 @@ const SHARE_MIN: usize = 120;
 /// The words of a line below a fact that another fact shows (R71.1-2).
 pub const SAME_LINE_AS: &str = "the same line as ";
 
-/// [R102.1-1] True for the line of the state of an entry (design 102): each entry shows its own
-/// state in full, so the line is never shared.
-fn is_state_line(line: &str) -> bool {
-    let line = line.trim_start();
-    ["guaranteed by Semilla: ", "proposed by Semilla", "follows ", "stated by ", "remaining: "]
-        .iter()
-        .any(|head| line.starts_with(head))
-}
-
 /// The place of a fact in the list of a step (design 37.18). The fact numbers do not change.
 /// - 0: a build code change that is no manifest fact (design 28.3: read this change first);
 /// - 1: an edit of a body with `code different`;

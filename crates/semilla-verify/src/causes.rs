@@ -1,10 +1,9 @@
-//! The cause of each compiled difference of a step (design 106.22, R106.22-1), and the part
-//! "what it causes" of the block of each statement (R106.22-2).
+//! The cause of each compiled difference of a step (design 106.22, R106.22-1).
 //!
 //! The pass reads only the data that the step has after the map: the compared bodies, the
 //! graph changes of each body, the entries, and the dependence data (the bodies of each entry,
 //! the symbol links, the expansions of the macro calls, the reverse call graph). It searches
-//! for no new cause, and it changes no entry, no owner, and no line of the remaining diff.
+//! for no new cause, and it changes no entry and no owner.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -561,8 +560,7 @@ impl Causes<'_> {
     }
 }
 
-/// [R106.22-1] Gives each compiled difference of the step its class, and [R106.22-2] each
-/// statement its part "what it causes". A step with no compiled code has no classes.
+/// [R106.22-1] Gives each compiled difference of the step its class. A step with no compiled code has no classes.
 pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) {
     let Some(flow) = outcome.report.flow.as_ref() else { return };
     if outcome.bodies.is_empty() {
