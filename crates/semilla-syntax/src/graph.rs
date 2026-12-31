@@ -12,8 +12,7 @@ use semilla_core::view::{GraphEdge, GraphEdgeKind, GraphNode, GraphNodeKind, Sta
 use crate::load::{ItemKind, Workspace};
 use crate::tree::Node;
 
-/// Builds the workspace graph. The check of a step has no edit list, so each
-/// status is `same`.
+/// Builds the workspace graph. The check of a step has no edit list, so each status is `same`.
 pub fn workspace_graph(workspace: &Workspace) -> WorkspaceGraph {
     let mut graph = WorkspaceGraph {
         waits: workspace.names.get().is_none(),

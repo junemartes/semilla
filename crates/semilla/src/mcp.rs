@@ -80,8 +80,8 @@ impl ToolCall<'_> {
             anyhow::bail!("{line}");
         }
         // Each tool runs the build code that the change set changes, in the sandbox (design 28).
-        // Each proof that depends on it has the mark (I6). The result of a tagged commit and
-        // `verify` are reviewer commands: with a limit of the sandbox missing, they do not run it.
+        // The result of a tagged commit and `verify` are reviewer commands: with a limit of the
+        // sandbox missing, they do not run it.
         let (mode, guard) = match self.name {
             "verify" => semilla_repo::buildcode::reviewer_mode(semilla_repo::buildcode::Mode::Run, false),
             "results" if self.text("commit").is_some() => semilla_repo::buildcode::reviewer_mode(semilla_repo::buildcode::Mode::Run, false),

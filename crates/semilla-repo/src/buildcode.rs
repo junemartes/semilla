@@ -364,7 +364,7 @@ fn feature_change(old: &[String], new: &[String]) -> String {
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
     /// The default of each command. The command runs the changed build code in the sandbox and
-    /// in separate folders. Each proof that depends on it gets the mark (invariant I6).
+    /// in separate folders, and the output names the change first.
     #[default]
     #[serde(alias = "agent", alias = "reviewer_trust")]
     Run,

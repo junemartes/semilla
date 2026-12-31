@@ -253,7 +253,7 @@ impl TagRun {
         Ok(())
     }
 
-    /// The text of a stored tag: the result line, the base notices, the marked lines of the
+    /// The text of a stored tag: the result line, the base notices, and the marked lines of the
     /// build check.
     fn tagged_text(&self, app: &mut App, line: &str) -> String {
         let (commit, set) = (&self.commit, &self.set);

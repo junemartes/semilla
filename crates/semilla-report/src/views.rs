@@ -28,3 +28,44 @@ pub fn text_report(steps: &[StepReport]) -> String {
         out
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use semilla_core::{StepReport, report::DiffHunk};
+
+    /// A step with one hunk: line 3 of `src/lib.rs` becomes lines 3 and 4.
+    fn step(own_diff: bool, errors: &[&str]) -> StepReport {
+        StepReport {
+            step: 2,
+            intent: "Add the discount".into(),
+            errors: errors.iter().map(ToString::to_string).collect(),
+            hunks: vec![DiffHunk {
+                file: "src/lib.rs".into(),
+                old_start: 3,
+                old_count: 1,
+                new_start: 3,
+                new_count: 2,
+            }],
+            own_diff,
+            diff_trees: vec!["aaaa".into(), "bbbb".into()],
+            ..StepReport::default()
+        }
+    }
+
+    #[test]
+    fn the_text_of_a_step_has_its_head_its_diff_command_and_its_errors() {
+        let text = super::text_report(&[step(false, &["the build failed\nat src/lib.rs:3"])]);
+        let diff = semilla_core::report::LINE_DIFF_COMMAND;
+        assert_eq!(
+            text,
+            format!("step 2  \"Add the discount\"\n  hunks: `{diff} aaaa bbbb`\n  ✗ error: the build failed\n      at src/lib.rs:3\n\n")
+        );
+    }
+
+    #[test]
+    fn a_step_with_no_diff_of_git_lists_the_hunks_of_semilla() {
+        let text = super::text_report(&[step(true, &[])]);
+        assert!(text.contains("git gave no line diff of this step; the 1 hunk(s)"), "{text}");
+        assert!(text.contains("\n    src/lib.rs @@ -3 +3,2 @@\n"), "{text}");
+    }
+}

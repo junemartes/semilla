@@ -1,10 +1,10 @@
 //! The parts of the result of a check that need no compiled code: the line diff of a step
-//! ([`linediff`]), the organization checks ([`organize`]), and the text of a report and the net map
-//! ([`views`]). The program uses them for each
-//! language. Three plain types of a command are here too, because the program and the verifier
-//! name them: the options of a check ([`Options`]), the sides of `semilla expand` ([`Sides`]), and
-//! a `cfg` attribute that hides changed code from the build check ([`TargetHidden`]). The crate
-//! depends on no crate that reads the records of a compiler.
+//! ([`linediff`]), the organization checks ([`organize`]), and the text of a report and the net
+//! map ([`views`]). The program uses them for each language. Three plain types of a command are
+//! here too, because the program and the verifier name them: the options of a check ([`Options`]),
+//! the sides of `semilla expand` ([`Sides`]), and a `cfg` attribute that hides changed code from
+//! the build check ([`TargetHidden`]). The crate depends on no crate that reads the records of a
+//! compiler.
 
 pub mod linediff;
 pub mod organize;

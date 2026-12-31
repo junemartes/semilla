@@ -2,8 +2,8 @@
 //!
 //! Each MIR body with a different normal form, and each body on one side only, must have an
 //! owner in the report:
-//! 1. an edit of its item (or of an item that contains it) gives the owner of that edit: a claim,
-//!    a fact, or an uncovered entry;
+//! 1. an edit of its item (or of an item that contains it) gives the owner of that edit: a claim
+//!    or a fact;
 //! 2. else a fact or a claim of the step is the cause by evidence: the callee list, a named const,
 //!    an included file, an expanded macro, or a new method;
 //! 3. else each build input fact of the step that can reach the crate of the body owns the body
@@ -921,7 +921,8 @@ fn normalize(path: &str) -> String {
 }
 
 /// The final assertion (invariant I1): each changed body has an owner in the report. An owner is
-/// a fact or a claim that lists the body in its `affected` list, or a rejected claim. Returns the bodies with no owner.
+/// a fact or a claim that lists the body in its `affected` list, or a rejected claim. Returns
+/// the bodies with no owner.
 #[must_use]
 pub fn check(input: &Input, report: &StepFacts) -> Vec<String> {
     let mut missing = Vec::new();

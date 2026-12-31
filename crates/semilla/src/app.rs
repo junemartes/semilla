@@ -801,7 +801,7 @@ impl App {
     }
 
     /// The first line of an output of a reviewer command for a change set that changes build
-    /// code: the line that names the change and the mark, or the result that is not complete
+    /// code: the line that names the change, or the result that is not complete
     /// (`--no-build-code`).
     pub(crate) fn build_code_notice(report: &Report) -> Option<String> {
         let note = report.build_code.as_ref().filter(|note| !note.changes.is_empty())?;
@@ -1383,12 +1383,10 @@ impl App {
         Ok((one, None))
     }
 
-    /// The text of `semilla expand` with no place (R76.1-1): each line of the step, with each text in full, each line
-    /// with no cut, and each list in full. The step is the step of [`App::named_step`]. The
-    /// report is the record of the text that the command of the step printed (`semilla step`,
-    /// `semilla fact`, a tag after the commit), with its compiled lines; with no record, the
-    /// facts come from the syntax tree and from the records in the cache, and the command
-    /// starts no build.
+    /// The text of `semilla expand` with no place (R76.1-1): each line of the step in full. The
+    /// step is the step of [`App::named_step`]. The text is computed now from the syntax tree and
+    /// from the records in the cache. The command starts no build, so the text has no line of the
+    /// compiled check.
     fn expand_step(&mut self, step: Option<usize>, commit: Option<&str>) -> Result<String> {
         let (one, scope) = self.named_step(step, commit)?;
         let named = one.steps[0].clone();
