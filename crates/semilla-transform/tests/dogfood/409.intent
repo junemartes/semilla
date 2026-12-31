@@ -1,0 +1,380 @@
+step "Design 163 removes the code that no command reaches (rules R163-1 to R163-4). The lint of rustc for dead code does not report a public item of a library, so the libraries kept code of features that earlier cuts removed. This step does the first part (rule R163-1): the index of the front end record. The driver of Semilla writes this record for each compiled unit. The index had two uses. It looked up a path as a user writes it, for the typed statements of the agent, and it gives the names that a module of a library exports. Pull request 229 removed the typed statements, so no code looks up a path. Each compiled check still built the tables for the lookup. Now the reader takes only the part `names` of a record, and the index holds only the exported names. The compare of re-exports (`reexport.rs` of `semilla-verify`) reads only these names, so its answers do not change for a record of the driver. The driver still writes the other parts, and the reader skips them." {
+    step "The record in `front.rs` of `semilla-core` loses each part except `names`: the version `v`, the files `f`, the items, the removed definitions `off`, and the names of the source `paths`. The types `RecordItem` and `RecordOff` of these parts go. The parser ignores a field that `Record` does not have. So a record with a wrong form in a removed part now gives its names. Before, the unit of such a record had no front end record. The driver and the reader have the same form, so a normal check has no such record. The doc of the file and the doc of `Record` say what the reader takes." {
+        file "crates/semilla-core/src/front.rs" {
+            doc file "crates/semilla-core/src/front.rs"
+            doc struct Record
+            remove field v in struct Record
+            remove field f in struct Record
+            remove field items in struct Record
+            remove field off in struct Record
+            remove field paths in struct Record
+            remove struct RecordItem
+            remove struct RecordOff
+        }
+    }
+    step "The lookup of a path goes from `front.rs`. These types go: the item `FrontItem` with its method `name`, the removed definition `OffItem`, the head of an impl `Head`, the list `Definitions`, and the answer `Lookup`. `FrontIndex` loses the tables of the items, the names, the impls, the removed definitions, the crate roots, the early names, and the twin definitions. Its methods for these tables go too: `new`, `add`, `add_item`, `is_empty`, `resolve`, `child`, `off_twin`, `off_definitions`, `definitions`, `one_of`, `associated`, `qualified`, `type_form`, `nearest_names`, and `nearest_associated`, with the constant `NEAREST`. Only the unit tests called `new`, `resolve`, `definitions`, and `off_definitions`, and the other methods served these. `FrontIndex::of_units` stays. It reads the records one time and adds the exports of each unit of a library, as before." {
+        file "crates/semilla-core/src/front.rs" {
+            remove struct FrontItem
+            remove impl { FrontItem }
+            remove struct OffItem
+            remove struct Head
+            remove struct Definitions
+            remove enum Lookup
+            remove const NEAREST
+            in struct FrontIndex {
+                remove field items
+                remove field names
+                remove field impls
+                remove field off
+                remove field crates
+                remove field early
+                remove field twins
+            }
+            in fn of_units {
+                remove { let records: Vec<(&str, &Record)> = …; }
+                replace { &records } => { records }
+                remove { index.add(record); }
+                remove { index.early = …; }
+            }
+            in impl { FrontIndex } {
+                remove fn new unlike fn new: "the function new of namerec.rs makes the index of the name records; it stays as it was, and this function made the index of the front end records with no targets"
+                remove fn add
+                remove fn add_item
+                remove fn is_empty
+                remove fn resolve
+                remove fn child
+                remove fn off_twin
+                remove fn off_definitions
+                remove fn definitions
+                remove fn one_of
+                remove fn associated
+                remove fn qualified
+                remove fn type_form
+                remove fn nearest_names
+                remove fn nearest_associated
+            }
+        }
+    }
+    step "The module `frontnames` of `semilla-core` goes. Its type `EarlyNames` held the meaning of each name of the source from the part `paths` of the record. Only its own unit test asked for a meaning. The unit tests of the index in `front_tests.rs` go, because each one checks the lookup of a path or the definitions of a name. The module `frontnames` of the driver `semilla-mir` is a different file, and it stays." {
+        remove file "crates/semilla-core/src/frontnames.rs"
+        remove file "crates/semilla-core/src/front_tests.rs"
+        file "crates/semilla-core/src/front.rs" { remove mod tests }
+        file "crates/semilla-core/src/lib.rs" { remove mod frontnames }
+    }
+    step "The comment at the front end records in `lib.rs` of `semilla-verify` said that pass A looks each name of a statement up in them. No code does this now, so the comment says that the records give the exported names of each library." {
+        file "crates/semilla-verify/src/lib.rs" {
+            comment "[R112.2-1] The front end records of the two trees: pass A looks each name of a statement" => "// [R163-1] The front end records of the two trees: the exported names of each library. No\n// data: the workspaces keep their state."
+        }
+    }
+}
+
+step "This step removes the second part (rule R163-2): the compare of the doc tests of an item. It said if a doc edit adds, changes, or removes a doc test, from the doc test record of rustdoc. A search of `crates/` and `spikes/` finds no call of the compare outside the unit tests of its module, so no fact used its result. Semilla still reads the doc test records and gives them to the two trees of a step, but no rule reads them there now, and the comment in `verify_step_with` does not say that the syntax diff reads them. No output changes." {
+    step "The comment at the doc test records in `lib.rs` of `semilla-verify` said that the syntax diff takes the doc tests of a doc comment from them. It takes none, so the comment only names the records." {
+        file "crates/semilla-verify/src/lib.rs" {
+            comment "[R123-12] The doc test records of the two trees: the syntax diff takes the doc tests of a" => "// [R123-12] The doc test records of the two trees."
+        }
+    }
+    step "The module `doc` of `semilla-syntax` goes whole, with the answer `DocTests` and its kinds of change `What`, the side of a macro call `CallSide`, the reader of the record, and the one unit test of the compare. `lib.rs` does not declare the module, and its doc does not list it." {
+        remove file "crates/semilla-syntax/src/doc.rs"
+        file "crates/semilla-syntax/src/lib.rs" {
+            remove mod doc
+            text "\n- [`doc`]: the code part of a doc text (doc tests)." => ""
+        }
+    }
+    step "Four methods in `doctests.rs` of `semilla-core` go, because only the module `doc` and one unit test called them. `DocTest::item_path` and `DocTest::last_name` read the name that rustdoc gives to a doc test. The unit test of these two goes, and the `impl` of `DocTest` had no other method, so it goes too. `DocTestState::of_call` selected the doc tests of one macro call. `DocTestState::cause` gave the text for a tree with no record." {
+        file "crates/semilla-core/src/doctests.rs" {
+            remove impl { DocTest }
+            in impl { DocTestState } {
+                remove fn of_call
+                remove fn cause
+            }
+            remove fn the_name_of_rustdoc_gives_the_item_path_and_its_last_name
+        }
+    }
+}
+
+step "This step removes the third part (rule R163-3): the helpers of statement forms and claims that Semilla does not have any more. The agent wrote typed statements such as `#[extract]`, and it selected the lines of a tag by their places. Pull request 229 removed the typed statements. The tree intent file has the statements now. A search of `crates/` and `spikes/` finds no use of a helper outside the unit tests and the other helpers. No output changes." {
+    step "The helpers of the statements `#[extract]` and `#[inlined]` go from `transforms.rs` of `semilla-verify`. `template` and `list_text` wrote the text of a statement for a candidate. `disjoint` compared the patterns of two match arms. `source_text` and `line_of` read the text and the line of a place in a tree. `RULE_REFUSED` was the name of a rule. The `use` line of `Workspace` had no other user. The unit tests of `template`, `list_text`, and `disjoint` go: the file `tests104.rs` with its line in `lib.rs`, and two tests of `tests94.rs` with their `use` line. The doc of the file does not promise a template for each candidate of a tie." {
+        file "crates/semilla-verify/src/transforms.rs" {
+            doc file "crates/semilla-verify/src/transforms.rs"
+            remove { use semilla_syntax::Workspace; }
+            remove const RULE_REFUSED
+            remove fn source_text
+            remove fn line_of
+            remove fn template
+            remove fn list_text
+            remove fn disjoint
+        }
+        remove file "crates/semilla-verify/src/tests104.rs"
+        file "crates/semilla-verify/src/lib.rs" { remove mod tests104 }
+        file "crates/semilla-verify/src/tests94.rs" {
+            remove { use crate::transforms; }
+            remove fn two_arm_patterns_are_disjoint_only_for_different_literals_or_different_variants
+            remove fn the_template_of_each_candidate_is_a_statement_with_the_two_paths
+        }
+    }
+    step "The role and the weight of a category go from `ops.rs` of `semilla-core`. `Category::role` gave the subgroup of a fact, and `Category::weight` selected the category that a tree node shows. Two unit tests lose their lines on these methods. They keep their checks of the role of the operation `edit-doc`, of the names of the categories, and of the mismatch mark." {
+        file "crates/semilla-core/src/ops.rs" {
+            in impl { Category } {
+                remove fn role
+                remove fn weight
+            }
+            in fn doc_changes_have_their_own_subgroup {
+                remove { assert_eq!(Category::Docs.role(), Role::Docs); }
+                remove { for category in [Category::Rename, Category::Move, Category::Import, Category::Visibility] { … } }
+            }
+            text "No mismatch mark, the role `Core`, and the highest weight of the three old names." => "No mismatch mark."
+            remove { assert_eq!(Category::Semantics.role(), Role::Core); }
+            remove { assert_eq!(Category::Semantics.weight(), 6); }
+            remove { assert!(Category::Semantics.weight() > …); }
+        }
+    }
+    step "The lines of a step for changed build code go from `BuildCodeNote` in `report.rs` of `semilla-core`. `step_line` and `step_line_with` gave the full line in the step that changes the build code, and a short line in a later step. `ran_line` was the short form of `ran_line_with` for a complete sandbox. The program calls only `ran_line_with`, whose doc now says all of this. The unit tests lose the lines on the three methods. One test gets a name that fits its other checks: `the_build_code_marks_of_a_step`. The text of `ran_line_with` for a complete sandbox stays in the end-to-end tests. A test of `buildcode.rs` in `semilla-repo` loses three assertions on `step_line`." {
+        file "crates/semilla-core/src/report.rs" {
+            remove fn step_line
+            remove fn step_line_with
+            remove fn ran_line
+            doc fn ran_line_with
+            rename fn the_build_code_lines_of_the_step_command => the_build_code_marks_of_a_step
+            comment "Design 28.4: the full line in the step of the change" => "// Design 28.4: the steps with the mark, and the texts of the counts."
+            remove { assert_eq!(note.step_line(2), None); }
+            remove { assert_eq!(note.step_line(3).unwrap(), …); }
+            remove { assert_eq!(note.step_line(5).unwrap(), …); }
+            text "the two lines do not say" => "the line does not say"
+            remove { assert!(note.step_line_with(3, Some(missing)).unwrap().starts_with(…)); }
+            remove { assert_eq!(note.step_line_with(3, None), note.step_line(3)); }
+            remove { assert_eq!(note.ran_line(), …); }
+        }
+        file "crates/semilla-repo/src/buildcode.rs" {
+            remove { assert!(note.step_line(1).unwrap().starts_with(…)); }
+            remove { assert!(note.step_line(2).unwrap().starts_with(…)); }
+            remove { assert_eq!(note.step_line(0), None); }
+        }
+    }
+    step "The places of a tag and the results of an intent claim go from `report.rs` of `semilla-core`. `Place` was a range of lines or a file that a tag named, with its parser, its text, and the test of the lines that it selects. `DiffHunk::place` gave the place that selects one hunk. `IntentResult` was the result of a claim of an old intent file, with a word and a mark for each result. `MethodStatement::rejects` said if the result of a method statement rejects the step. `lib.rs` does not export `IntentResult` and `Place`. The struct `Tag` stays, because a report stores it. The doc of its field `places` does not name `Place::text`." {
+        file "crates/semilla-core/src/report.rs" {
+            remove struct Place
+            remove impl { Place } unlike fn contains: "the function contains of Position stays as it was; this one compared a place of a tag, which can be a full file or have no line, with a position"
+            doc field places in struct Tag
+            remove fn place in impl { DiffHunk }
+            remove enum IntentResult
+            remove impl { IntentResult }
+            remove impl { MethodStatement }
+        }
+        file "crates/semilla-core/src/lib.rs" {
+            in use report {
+                remove { IntentResult }
+                remove { Place }
+            }
+        }
+    }
+}
+
+step "This step removes all other items that no command reaches: single functions, types, and constants. Each one lost its last caller in an earlier cut, or only tests called it. A search of `crates/` and `spikes/` finds no other use. By rule R163-4, a unit test goes when it checks only a removed item. A test with other checks loses only its lines on the removed item. A short entry point that the tests of live code use stays, for example `Files::from_texts` of `semilla-transform`. No output changes." {
+    step "The old texts and tests of the report go from `report.rs` of `semilla-core`. `BodyCover::line` and `coverage_line` gave the lines of the changed bodies and their claims. `AstMap::count`, `AstMap::line`, and `AstEntry::line` gave the lines of the syntax map. No view printed them. `SPOTLIGHT_KINDS`, `BUILD_CODE_KIND`, `spotlight_kind`, and `Fact::kind` gave a name to the kind of a spotlight, which one reason of the agent could cover. `Fact::on_rust_code` said if a fact changes Rust text. The doc of the field `rust_code` does not name it now. `StepReport::open_spotlight`, `FactCounts::count`, and `Position::meets` were short questions to a report with no caller. `Fact::open_spotlight` stays, because the program calls it." {
+        file "crates/semilla-core/src/report.rs" {
+            remove impl { BodyCover }
+            remove fn coverage_line
+            remove impl { AstMap }
+            remove impl { AstEntry }
+            remove const SPOTLIGHT_KINDS
+            remove const BUILD_CODE_KIND
+            remove fn spotlight_kind
+            remove fn kind in impl { Fact }
+            remove fn on_rust_code
+            doc field rust_code in struct Fact
+            remove fn open_spotlight in impl { StepReport }
+            remove fn count in impl { FactCounts }
+            remove fn meets in impl { Position }
+        }
+    }
+    step "Small methods go from the other files of `semilla-core`. In `explain.rs`: the word of a `State`, the test `notes` of a sentence with its one assertion, and `Explained::positions` and `Explained::by` with the helper `Line::position`. In `macros.rs`: the readers of one row of a macro record, `Code::row`, and `MacroRecord::outermost`; the test in `macros_tests.rs` loses its lines on them. In `namerec.rs`: the question `removes` for a name that a false `cfg` removes, with its assertion. In `anchor.rs`: `contains` and `parent`, with their test. In `claim.rs`: the list form of an argument, and `BuildCheck::is_open`. In `tasks.rs`: `Keyed::new` and `Keyed::clear`. In `timing.rs`: the copy of the totals, `snapshot`. In `names.rs`: `NAME_LIST`, the text of a line that a name list decides, with the part of the file doc on it." {
+        file "crates/semilla-core/src/explain.rs" {
+            remove impl { State }
+            remove fn notes
+            remove impl { Line }
+            remove fn positions
+            remove fn by
+            remove { assert!(note.notes(&at(false, 3, 3)) && !note.notes(&at(false, 7, 7))); }
+        }
+        file "crates/semilla-core/src/macros.rs" {
+            remove impl { Row }
+            remove impl { Code }
+            remove fn outermost
+        }
+        file "crates/semilla-core/src/macros_tests.rs" {
+            remove { assert_eq!(record.outermost().map(…).collect::<Vec<_>>(), [0]); }
+            remove { let row = codes[&0].row(1).expect("the row of mark 1"); }
+            remove { assert_eq!((row.relation(), …), …); }
+            remove { assert_eq!(codes[&0].row(2).and_then(super::Row::target), Some(0)); }
+        }
+        file "crates/semilla-core/src/namerec.rs" {
+            remove fn removes
+            remove { assert!(index.removes("h")); }
+        }
+        file "crates/semilla-core/src/anchor.rs" {
+            remove fn contains
+            remove fn parent
+            remove fn contains_and_depth
+        }
+        file "crates/semilla-core/src/claim.rs" {
+            remove fn arg_list
+            remove fn is_open
+        }
+        file "crates/semilla-core/src/tasks.rs" {
+            remove fn new in impl { Keyed<K, T> }
+            remove fn clear
+        }
+        file "crates/semilla-core/src/timing.rs" { remove fn snapshot }
+        file "crates/semilla-core/src/names.rs" {
+            doc file "crates/semilla-core/src/names.rs"
+            remove const NAME_LIST
+        }
+    }
+    step "The helpers of the old syntax diff go from `semilla-syntax`. In `diff.rs`: `unparsed_files`, `in_trait`, and the common subsequence `lcs`, with their imports. In `lib.rs`: `split_path` with its test; the doc of the module `diff` names only the rename map. In `tree.rs`: the own text of a node with its mark `CHILD_MARK`, the size and the label of a node, and `full`, the full text of code for a fact. The mark and the block size in `text.rs` of `semilla-core` stay, and the doc of the block size does not name `full`. The doc of `short` does not name `full`. In `rs.rs`: `display` and `statements`. The test of `display` loses two assertions and gets a name for the compare text that it still checks." {
+        file "crates/semilla-core/src/text.rs" { doc const BLOCK_MIN }
+        file "crates/semilla-syntax/src/diff.rs" {
+            in use std::collections { remove { BTreeSet } }
+            in use crate::load { remove { Workspace } }
+            remove fn unparsed_files
+            remove fn in_trait
+            remove fn lcs
+        }
+        file "crates/semilla-syntax/src/lib.rs" {
+            text "the rename map and helpers for item lists and unparsed files." => "the rename map."
+            remove fn split_path
+            remove fn split_path_keeps_trait_impls_together
+        }
+        file "crates/semilla-syntax/src/tree.rs" {
+            remove const CHILD_MARK
+            remove fn own_text
+            remove fn size
+            remove fn label
+            remove fn full
+            doc fn short
+        }
+        file "crates/semilla-syntax/src/rs.rs" {
+            remove fn display
+            remove fn statements
+            rename fn the_display_text_is_the_source_on_one_line => the_compare_text_has_one_space_between_two_tokens
+            remove { assert_eq!(display(&function.attrs().next().unwrap()), …); }
+            remove { assert_eq!(display(&function), …); }
+        }
+    }
+    step "The questions about marks and token places go from `semilla-syntax`. In `marked.rs`: `marks_in`, `node_text`, and `same_tokens`. The test of the marks keeps its checks of the plain text and of a mark in a string, and gets a shorter name. The test of `same_tokens` goes with it. In `tt.rs`: the end of a `Span`, and the methods `span` of `Ident` and `Literal`. The span of a token tree reads the fields." {
+        file "crates/semilla-syntax/src/marked.rs" {
+            remove fn marks_in
+            remove fn node_text
+            remove fn same_tokens
+            in mod tests {
+                replace { use super::{Marked, same_tokens}; } => { use super::Marked; }
+                rename fn a_mark_is_a_comment_token_and_a_name_starts_at_the_token_before_its_mark => a_mark_is_a_comment_token
+                remove { assert_eq!(marked.node_text(1), Some("f(x)")); }
+                remove { assert_eq!(marked.node_text(2), Some("x")); }
+                remove { assert_eq!(marked.node_text(0), …); }
+                remove { let (start, end) = marked.ranges[&1]; }
+                remove { assert_eq!(marked.marks_in(start, end), [1, 2]); }
+                remove { assert_eq!(marked.marks_in(start + 2, start + 3), [2]); }
+                remove fn two_texts_with_one_token_list_are_the_same_also_with_another_layout
+            }
+        }
+        file "crates/semilla-syntax/src/tt.rs" {
+            remove fn end
+            remove impl { Ident }
+            remove impl { Literal }
+        }
+    }
+    step "The questions about facts, inputs, and attributes go from `semilla-verify`. In `facts.rs`: `new_item_attributes` gave the attributes of a new item that need a reason; it goes with `new_attributes`, `split_attributes`, and `no_spotlight_attribute`. In `inputs.rs`: `holds`, `file_facts`, and `place_facts` found the facts of a changed file or place, the enum `Outside` named the kind of a crate outside the tree, and `extend` joined two owner lists. In `diffmap.rs`: `problems` tested the properties of the map of a step, and only a test in `tests90.rs` called it; the test goes. The imports that only these items used go too." {
+        file "crates/semilla-verify/src/facts.rs" {
+            remove fn no_spotlight_attribute
+            remove fn split_attributes
+            remove fn new_item_attributes
+            remove fn new_attributes
+        }
+        file "crates/semilla-verify/src/inputs.rs" {
+            remove { use semilla_core::report::{Fact, Position}; }
+            remove fn holds
+            remove fn file_facts
+            remove fn place_facts
+            remove enum Outside
+            remove fn extend
+        }
+        file "crates/semilla-verify/src/diffmap.rs" {
+            remove { use std::collections::BTreeSet; }
+            in use semilla_core { remove { AstMap } }
+            remove fn problems
+        }
+        file "crates/semilla-verify/src/tests90.rs" {
+            remove { use super::*; }
+            remove fn the_properties_of_the_map_find_a_node_in_two_entries_and_an_entry_with_no_check
+        }
+    }
+    step "Single functions and constants go from the other files of `semilla-verify`. In `checks.rs`: the iterator `names` of the compared bodies. In `equiv.rs`: the question `equivalent` of a reached body. In `flowmap.rs`: `lines`, the text of each graph change, and the rule name `RULE_ENTRY`. In `identity.rs`: the rule name `RULE_REFUSED`. In `expand.rs`: `NO_PLACE`, the text of a call with no place. In `links.rs`: the flags of a symbol and the depth of a chain. The driver `semilla-mir` has its own copy of the flags in its module `symbols`, and the doc of `Def` in `lib.rs` names that module. In `lib.rs`: an empty `impl StepOutcome`, and `verify_changeset`, a form of `verify_changeset_shared` with no shared workspace. The doc of `verify_changeset_shared` now says what the function does." {
+        file "crates/semilla-verify/src/checks.rs" { remove fn names }
+        file "crates/semilla-verify/src/equiv.rs" { remove fn equivalent }
+        file "crates/semilla-verify/src/flowmap.rs" {
+            remove const RULE_ENTRY
+            remove fn lines
+        }
+        file "crates/semilla-verify/src/identity.rs" { remove const RULE_REFUSED }
+        file "crates/semilla-verify/src/expand.rs" { remove const NO_PLACE }
+        file "crates/semilla-verify/src/links.rs" {
+            remove const EVALUATED
+            remove const BODY
+            remove const SELF_TYPE
+            remove const USE_TARGET
+            remove const USE_NAME
+            remove const MAX_DEPTH
+        }
+        file "crates/semilla-verify/src/lib.rs" {
+            doc struct Def
+            remove impl { StepOutcome }
+            remove fn verify_changeset
+            doc fn verify_changeset_shared
+        }
+    }
+    step "Five items go from three other crates. In `semilla-normal`: `drop_opaque_inlines` removed the N3 records with an opaque callee inlined; no check called it, so the doc of `Marks::opaque` does not name it, and one test loses its part on it. `LazyText::cloned` gave the text as a shared value. In `semilla-report`: `organize::is_open` gave the open or folded state of a subgroup. The doc of `suggested_role` in the same file does not name `Category::role`, which goes in this pull request. In `semilla-transform`: `MapCount::plus` added two counts, and `Verdict::image` gave the fate of an old node. The doc of `Verdict::origin` now gives the rule of the search that the doc of `image` had, and the README does not list `image`." {
+        file "crates/semilla-normal/src/lib.rs" {
+            doc field opaque in struct Marks
+            remove fn drop_opaque_inlines
+        }
+        file "crates/semilla-normal/src/tests.rs" {
+            remove { let mut inlined = record("k::f", "n3", "x + 1", &[]); }
+            remove { inlined.inlined = …; }
+            remove { let mut unknown = …; }
+            remove { unknown.inlined = …; }
+            remove { let mut free = …; }
+            remove { free.inlined = …; }
+            remove { let mut all = …; }
+            remove { drop_opaque_inlines(&mut all, …); }
+            remove { assert_eq!(all["n3"].iter().map(…).collect::<Vec<_>>(), vec!["k::h"]); }
+        }
+        file "crates/semilla-normal/src/lazy.rs" { remove fn cloned }
+        file "crates/semilla-report/src/organize.rs" {
+            doc fn suggested_role
+            remove fn is_open
+        }
+        file "crates/semilla-transform/src/mapcount.rs" { remove fn plus }
+        file "crates/semilla-transform/src/mapping.rs" {
+            in use crate::imagemap { remove { Fate } }
+            remove fn image in impl { Verdict<'_> }
+            doc fn origin in impl { Verdict<'_> }
+        }
+        file "crates/semilla-transform/README.md" changed {
+            replace "`Verdict::node_map`, `Verdict::image`, `Verdict::origin`" => "`Verdict::node_map`, `Verdict::origin`"
+        }
+    }
+}
+
+step "The documents state the removal. In `docs/design.md`, the new section 163, `The code that no command reaches is removed`, goes to the end of the document. It has the date, the decision of the user, the method of the search, the four rules R163-1 to R163-4, and a paragraph about the outputs. In `docs/hand-made.md`, the row L4 for the attribute lists of `names.rs` does not name `facts::no_spotlight_attribute`, because this function is gone. The files `opaque.rs` and `srcconfig.rs` of `semilla-verify` still read the two lists." {
+    file "docs/design.md" changed {
+        insert "\n## 163. The code that no command reaches is removed\n\nDate: 2026-12-31. The decision of the user, after the report of further unused parts:\n\n> 2026-12-31: \"Yes let's chase all the dead code we should remove from semilla\".\n\n**The search.** The lint of rustc for dead code does not report a public item of a library, so the libraries kept functions of features that earlier cuts removed. The search used the reference index of rust-analyzer. A function, a type, or a constant is live when `main`, a trait impl, or a different live item refers to it. A use in a test does not count. The search removed all other items, then the compiler gave the ones that a format string or an attribute names, and those came back. A second search on the result found the next layer.\n\n1. [R163-1] **The index of the front end record has only the exported names.** The lookup of a written path (R112.2-1, R121-2, R126-2) served the typed statements of the agent. It goes with the tables of the items, the impls, the removed definitions, and the early names (R112.2-8). Each compiled check built these tables, and no code read them. The reader skips those parts of a record; the driver still writes them.\n2. [R163-2] **The compare of the doc tests of an item is gone** (R123-13, R123-21, R123-22): the module `doc` of `semilla-syntax`. No fact used its result.\n3. [R163-3] **The helpers of the removed statement forms and the unread helpers of the report are gone**: the templates and the pattern test of `transforms.rs`, the places of a tag, and the results of an intent claim. The roles and the weights of a category and the lines of a step for changed build code had no reader either, and they go too.\n4. [R163-4] **A short entry point that tests of live code use stays**, for example `Files::from_texts` and `compare`. It runs the live code with default values. A function whose only test checks the function itself is dead, and its test goes with it.\n\n**No output changes.** No command used the result of a removed item. One case differs: a front end record with a wrong form in a part that the reader now skips gave no record before, and now it gives its exported names. The driver writes no such record. The doc test records of the two trees have no reader after R163-2, and the build check still makes them. The fields and the variants of the stored values that nothing writes are not in this change.\n" at end
+    }
+    file "docs/hand-made.md" changed {
+        replace "(`facts::no_spotlight_attribute`, the attribute facts)" => "(the attribute facts)"
+    }
+}
+
+step "Add the reviewed intent of pull request 409 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/409.intent"
+}
