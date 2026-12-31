@@ -1,0 +1,163 @@
+step "Design 164 removes the run of rustdoc from a check. After the check build of a tree at the level N0, Semilla ran rustdoc one more time to list the doc tests of each library. A doc test is a code block in a doc comment that `cargo test --doc` runs. Semilla wrote the list to a record file next to the records of the driver. Pull request 409 removed the compare of the doc tests, the only code that read the list. So each check paid the time of the run for a value with no reader. This step removes the run (rule R164-1). The check build itself does not change: it has the same command, the same sandbox, the same environment, and the same errors." {
+    step "The module `cargo/doctests.rs` of `semilla-normal` goes whole. Its type `DocRun` asked `cargo test --doc --unit-graph` for the libraries with doc tests, `cargo metadata` for the package names, and `cargo doc` for the list. If `cargo doc` failed, it ran `cargo test --doc` with the same output form. It wrote one file `*.doctests.json` for each library unit, with the list or with the cause of a gap. The function `doctests_file` gave the name of that file. The two unit tests of the module go with it, because they check only the choice of the features and the split of the output of rustdoc." {
+        remove file "crates/semilla-normal/src/cargo/doctests.rs"
+    }
+    step "`run_cargo_check_delta_config_with` in `cargo.rs` of `semilla-normal` does not start the run after a build at the level N0. It returns the result directly after it saves the names of the known record files. A failed run of rustdoc gave a gap record and no error. Only a failed write of the record file was an error of the build, and that error cannot occur now. The declaration of the module, the export of `doctests_file` in `cargo.rs` and in `lib.rs`, and two imports that only the module used go too." {
+        file "crates/semilla-normal/src/cargo.rs" {
+            in use semilla_host::cargo {
+                remove { cargo_metadata }
+                remove { target_units }
+            }
+            remove mod doctests
+            remove { pub use doctests::doctests_file; }
+            in fn run_cargo_check_delta_config_with {
+                remove { if level == "n0" { … } }
+            }
+        }
+        file "crates/semilla-normal/src/lib.rs" {
+            in use cargo { remove { doctests_file } }
+        }
+    }
+    step "Two functions lose a caller in a different module, so each one becomes private. `Folders::environment` in `check_build.rs` sets the folders and the environment of a cargo command. The run of rustdoc used it to get the same values as the check build. Now only `Folders::command` calls it, and its doc says so. `target_units` in `cargo.rs` of `semilla-host` reads the package names and the build units from the output of `cargo metadata`. Now only its own file calls it. A private function needs no `#[must_use]` for the lint, so the attribute goes. The code of the two functions does not change." {
+        file "crates/semilla-normal/src/cargo/check_build.rs" {
+            doc fn environment
+            in fn environment { remove { pub(super) } }
+        }
+        file "crates/semilla-host/src/cargo.rs" {
+            in fn target_units {
+                remove { #[must_use] }
+                remove { pub }
+            }
+        }
+    }
+    step "`front_unit` in `cargo.rs` of `semilla-normal` keeps its line for the file name `*.doctests.json` (rule R164-3). The function gives the record file that a file of the records folder belongs to. A records folder stays between builds, so it can hold a doc test record that an earlier Semilla wrote. The build must not report such a file as a file that a program of the build made. The doc of the function gives this reason, and the code does not change. A new unit test in `tests.rs` calls the function, so the function is visible in its crate. The test fails when the line for the old file name goes." {
+        file "crates/semilla-normal/src/cargo.rs" {
+            doc fn front_unit
+            in fn front_unit { add { pub(crate) } }
+        }
+        file "crates/semilla-normal/src/tests.rs" { add fn a_doc_test_record_of_an_earlier_semilla_is_a_file_of_its_unit }
+    }
+}
+
+step "This step removes the record of the doc tests and each reader of it (rule R164-1). The record went from the records folder into the store, from the store into the units of a step, and from there into the two trees of the step. No rule read it from a tree." {
+    step "The module `doctests` of `semilla-core` goes whole, with its line in `lib.rs`. `Record` was the parsed output of rustdoc for one library, `DocTest` was one doc test of it, and `DocTestState` was the state of a full tree: a list, a wait, or a gap. Its fourth form `Made`, for the code of one macro call, had no writer. The one unit test of the module goes, because it checks only the parser and the state." {
+        remove file "crates/semilla-core/src/doctests.rs"
+        file "crates/semilla-core/src/lib.rs" { remove mod doctests }
+    }
+    step "The store of `semilla-compiled` does not hold the record. `RecordCopy::copy_unit` in `oracle_records.rs` copies the record file of a unit, its front end record, and the two files of its macro record, as before. It does not copy a file `*.doctests.json`, also when an earlier Semilla left one in the records folder. In `recstore.rs`, the reader `doc_test_record` goes. The two readers of a stored folder there, and the reader of a live build in `live.rs`, do not fill the field `doc_tests` of a unit. A test value in `live.rs` loses the field." {
+        file "crates/semilla-compiled/src/oracle_records.rs" {
+            in fn copy_unit {
+                comment "The doc test record of a library goes with it too." => ""
+                remove { semilla_normal::doctests_file(file) }
+            }
+        }
+        file "crates/semilla-compiled/src/recstore.rs" {
+            remove { doc_tests: doc_test_record(&file) }
+            remove fn doc_test_record
+            remove { doc_tests: doc_test_record(&folder.join(format!("{}.jsonl", unit.target))) }
+        }
+        file "crates/semilla-compiled/src/live.rs" {
+            remove { doc_tests: crate::recstore::doc_test_record(&file) }
+            remove { doc_tests: None }
+        }
+    }
+    step "The units and the oracle of a step do not give the record. An oracle is the interface that gives compiler data to the checks. In `expand.rs` of `semilla-verify`, `ExpansionUnit` loses the field `doc_tests` and the function `doc_test_state`, which made the state of a tree from its library units. The method `doc_tests` goes from the trait `BodyOracle` in `lib.rs`, and from the oracle in `guard.rs` of `semilla-compiled`, which read the store for a step that the command does not build. The methods for the front end record and for the name record stay as they are. `verify_step_with` does not put the record into the two trees of the step." {
+        file "crates/semilla-verify/src/expand.rs" {
+            remove field doc_tests in struct ExpansionUnit
+            remove fn doc_test_state
+            remove { doc_tests: None }
+        }
+        file "crates/semilla-verify/src/lib.rs" {
+            remove fn doc_tests
+            in fn verify_step_with {
+                remove { if let Some([old, new]) = bodies.doc_tests(input.step) { … } }
+            }
+        }
+        file "crates/semilla-compiled/src/guard.rs" { remove fn doc_tests }
+    }
+    step "The tree of `semilla-syntax` does not hold the record. `Workspace` in `load.rs` loses the field `doc_tests`. The field was not in the stored form of a tree, so that form does not change. The loader that the tests use, `load_for_tests_with`, ran `cargo doc` for a tree with doc text, to fill the field. It does not do this now, and it returns the loaded tree directly. The module `testdocs`, which held that run, goes with its line and its `cfg` attribute in `lib.rs`. The test of the stored form in `stored.rs` cleared the field before its compare, so it loses that line. In `diff.rs`, `is_doc_line` and its helper `is_doc_attribute` go: only `testdocs` asked if a line is a doc line." {
+        file "crates/semilla-syntax/src/load.rs" {
+            remove field doc_tests in struct Workspace
+            in fn load_for_tests_with {
+                replace { let workspace = $load?; workspace.set_test_doc_tests(root); Ok(workspace) } => { $load }
+            }
+        }
+        remove file "crates/semilla-syntax/src/testdocs.rs"
+        file "crates/semilla-syntax/src/diff.rs" {
+            remove fn is_doc_line
+            remove fn is_doc_attribute
+        }
+        file "crates/semilla-syntax/src/lib.rs" { remove mod testdocs }
+        file "crates/semilla-syntax/src/stored.rs" {
+            in fn the_stored_form_of_a_workspace_is_the_workspace {
+                remove { workspace.doc_tests.set(None); }
+            }
+        }
+    }
+}
+
+step "This step removes the cases for a fact that is a doc test (rule R164-2). A fact is one entry of the report of a step, and its field `part` names the changed part. No code makes a fact with the part `doc test`, so no condition on this part was true. The result of each other fact does not change." {
+    step "The compare result in `comparefacts.rs` of `semilla-verify` has no case for the part. `set_fact` said that a fact of the category `Docs` has no code, except a doc test. Now each fact of the four categories `Docs`, `Manifest`, `File`, and `BuildCode` has no code, in one `matches!`. The block that gave the result `no compare` to a doc test goes. It had a second condition: a fact whose spotlight text starts with the text of a changed `doc(test(…))` attribute. No code writes that spotlight text, so this condition was never true. The list of the rules in the doc of `set_compare` loses the rule of the doc test, and the later rules get new numbers. The import of `facts` had no other user. The comment in `set_compiled` gives the reason for a doc text in inactive code with no word on the record. The code below that comment does not change." {
+        file "crates/semilla-verify/src/comparefacts.rs" {
+            in use super { remove { facts } }
+            doc fn set_compare
+            in fn set_fact {
+                replace {
+                    match fact.category {
+                        Category::Docs => fact.part != "doc test",
+                        $a => true,
+                        _ => false,
+                    }
+                } => { matches!(fact.category, Category::Docs | $a) }
+                remove { let doc_test = …; }
+                remove { if doc_test { … } }
+            }
+            in fn set_compiled {
+                text "compiles: the" => "compiles, so the"
+                text "has no doc test record, so it has no compare too" => "has no compare too"
+            }
+        }
+    }
+    step "Two constants go from `facts.rs` of `semilla-verify`, because only the removed block read them. `DOC_TEST_COMPARE` was the cause of the result `no compare` of a doc test. `DOC_TEST_SPOTLIGHT` was the spotlight text of a changed `doc(test(…))` attribute. The doc of the file does not name the facts of doc tests." {
+        file "crates/semilla-verify/src/facts.rs" {
+            doc file "crates/semilla-verify/src/facts.rs"
+            remove const DOC_TEST_COMPARE
+            remove const DOC_TEST_SPOTLIGHT
+        }
+    }
+    step "The mark `syntax only` of a fact in `entries` of `diffmap.rs` has no exception for a doc test. The exception had two parts: the part `doc test`, and the ids in the field `doc_test_facts` of `StepOutcome`. Each place that made a `StepOutcome` gave this field an empty set, and no code added an id. So the mark has the same value as before. The field goes from the struct in `lib.rs`, from the two places that make the struct, and from a value in `tests98.rs`. The field was not in the stored form of an outcome." {
+        file "crates/semilla-verify/src/diffmap.rs" {
+            in fn entries {
+                remove { let doc_test_facts = outcome.doc_test_facts.clone(); }
+                comment "[R123-14] A doc test is compiled code of a test target: its entry is never \"syntax only\"." => ""
+                replace { syntax_only && fact.part != "doc test" && !doc_test_facts.contains(&fact.id) } => { syntax_only }
+            }
+        }
+        file "crates/semilla-verify/src/lib.rs" {
+            remove field doc_test_facts in struct StepOutcome
+            remove { doc_test_facts: BTreeSet::new() }
+        }
+        file "crates/semilla-verify/src/corecheck.rs" { remove { doc_test_facts: BTreeSet::new() } }
+        file "crates/semilla-verify/src/tests98.rs" { remove { doc_test_facts: std::collections::BTreeSet::new() } }
+    }
+    step "The text report of `semilla-report` does not print the changed doc lines of a doc test fact. The block goes from the function `content` in `factlines.rs`, with the constant `DOC_TEST_LINES` in `views.rs`, which was the line above the block. The content change of a build code fact prints as before." {
+        file "crates/semilla-report/src/views/factlines.rs" {
+            in use super { remove { DOC_TEST_LINES } }
+            doc fn content
+            in fn content {
+                remove { if let Some(content) = fact.content.as_deref().filter(|_| fact.part == "doc test" && !fact.build_code_change) { … } }
+            }
+        }
+        file "crates/semilla-report/src/views.rs" { remove const DOC_TEST_LINES }
+    }
+}
+
+step "The design document states the removal. The new section 164, `A check does not run rustdoc`, goes to the end of `docs/design.md`. It has the date, the commands that Semilla ran before, the three rules R164-1 to R164-3, and a measurement of the time on one step of `itertools`." {
+    file "docs/design.md" changed {
+        insert "\n## 164. A check does not run rustdoc\n\nDate: 2026-12-31. The decision of the user is the decision of section 163.\n\nAfter the check build of a tree at level N0, Semilla ran `cargo test --doc --unit-graph`, `cargo metadata`, and `cargo doc` with the doc test list of rustdoc (R123-12, R123-16), or `cargo test --doc` when `cargo doc` failed (R123-18). The result went into the store with the other records of the tree. The compare of the doc tests was the only reader, and R163-2 removed it.\n\n1. [R164-1] **The build makes no doc test record.** The run of rustdoc, its record, its state (`DocTestState`), and the readers of the store are gone. A failed run of rustdoc was never an error of the check, so no check becomes weaker: the build check compiles no doc test, as before.\n2. [R164-2] **No fact is a doc test.** No rule made a fact with the part `doc test` any more. Its cases in the compare result, in the map, and in the text report are gone. The case for a changed attribute `doc(test(…))` is gone too: no rule made its spotlight.\n3. [R164-3] **A doc test record of an earlier Semilla is a file of Semilla.** A records folder stays between builds, so it can hold a file `*.doctests.json`. The build does not report such a file as a file that a program of the build made.\n\n**The time.** `semilla verify` on one step of `itertools` 0.14.0 (its dev-dependencies removed), with an empty cache and a debug build of Semilla: rustdoc took 1.9 s to 2.0 s of 18.5 s to 19.5 s in three runs. The output of `verify` is equal with and without the run.\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 410 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/410.intent"
+}
