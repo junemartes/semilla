@@ -3,7 +3,6 @@
 //! check of the file gives `EQUAL` and the build check passes. The step prints no compiled
 //! level: each reader of the stored step gives each statement its judgment (design 138).
 
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use anyhow::{Context, Result, bail};
@@ -159,15 +158,13 @@ impl App {
         let step = semilla_core::Step {
             index: 0,
             intent: String::new(),
-            claims: Vec::new(),
+            claims: semilla_core::claim::NoClaims,
             tree_before: before.to_string(),
             tree_after: after.to_string(),
-            reasons: BTreeMap::new(),
             syntax_only: false,
             build_check: None,
             type_checks: Vec::new(),
             agent: semilla_core::AgentFacts::default(),
-            tags: Vec::new(),
             configurations: Some(configurations.to_vec()),
         };
         crate::ActiveLevel::check_list(self.at(), &semilla_repo::buildcode::BuildCode::default(), &step)
@@ -258,14 +255,11 @@ impl TreeStep<'_> {
         session.open = Some(OpenStep {
             intent: self.request.intent.clone(),
             tree_before: self.before.clone(),
-            claims: Vec::new(),
-            reasons: BTreeMap::new(),
             build_check: compiled.build.record,
             type_checks: compiled.types.records,
             agent: semilla_core::AgentFacts {
                 tree_intent: Some(self.file.clone()),
             },
-            tags: Vec::new(),
             configurations: Some(self.request.configurations.clone()),
         });
         app.save_session(&session)?;

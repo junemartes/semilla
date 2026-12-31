@@ -5,8 +5,7 @@
 //! results, and possible causes of indirect differences. The check assigns compiled
 //! differences to the statements or reports a mismatch in the map.
 //!
-//! [`BodyOracle`] supplies the body comparisons. [`ExprOracle`] supplies the SMT interface.
-//! The change set check also checks the group rules. The result is accepted or rejected,
+//! [`BodyOracle`] supplies the body comparisons. The change set check also checks the group rules. The result is accepted or rejected,
 //! with diagnostics; it has no score.
 
 mod causes;
@@ -14,14 +13,13 @@ pub mod cfgcond;
 pub mod checks;
 mod comments;
 mod comparefacts;
+mod corecalls;
 mod corecheck;
-mod coreclaims;
 mod corecompile;
 mod corefacts;
 mod corefinish;
 mod coreunicode;
 pub mod diffmap;
-pub mod edits;
 pub mod equiv;
 pub mod expand;
 pub mod facts;
@@ -32,7 +30,6 @@ pub mod flowmap;
 mod followers;
 pub mod hints;
 pub mod identity;
-mod identitycheck;
 pub mod inputs;
 pub mod itempairs;
 mod joint;
@@ -45,26 +42,19 @@ mod num;
 mod opaque;
 pub mod owners;
 mod records;
-mod reexport;
-pub mod scope;
-pub mod sites;
 pub mod transforms;
 pub use opaque::{KNOWN_TRAITS, KnownTrait};
 mod srcconfig;
 mod uncompiled;
 pub use uncompiled::{print_cfg_atoms, target_hidden};
-pub mod pattern;
 mod positions;
 mod treespot;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_core::report::Effect;
-use semilla_core::{Anchor, Category, ChangeSet, ClaimResult, ClaimStatus, Compare, Report, Step, StepFacts, StepReport};
+use semilla_core::{Category, ChangeSet, Compare, Report, Step, StepFacts, StepReport};
 use semilla_report::{Options, organize};
 
-/// The start of the reason when the derivation of a rename or a move stops for a second change.
-pub(crate) const OTHER_CHANGE: &str = "the step has a second change: ";
 use semilla_syntax::Workspace;
 
 /// The MIR status of one body (design section 8.2).
@@ -431,160 +421,17 @@ pub struct FeatureTable {
     pub checked: [BTreeMap<String, BTreeSet<String>>; 2],
 }
 
-/// The MIR facts of one body after a step, for the property claims.
+/// The MIR facts of one body after a step: the calls that can carry a change to the body.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BodyFacts {
     pub name: String,
     pub span: Option<(String, usize)>,
     /// The def paths of the local functions that the body calls.
     pub callees: Vec<String>,
-    /// The def paths of the functions of other crates that the body calls.
-    pub externals: Vec<String>,
-    /// The implicit panic sites of the body: one entry for each MIR `Assert` terminator
-    /// (`division by zero`, `bounds check`, `overflow`, …).
-    pub panics: Vec<String>,
-    /// The calls whose target the MIR does not give: through a function pointer, a trait object,
-    /// or a trait method on a type parameter.
-    pub indirect: Vec<String>,
-    /// The enums whose discriminant value the body reads with a cast (`as`).
-    pub casts: Vec<String>,
-    /// The local types whose layout or discriminant values the MIR text of the body shows (see
-    /// `layout_types`).
-    pub layouts: Vec<String>,
-    /// For each call to a function of another crate (by its printed path): the crate that
-    /// defines the function, and the def path in that crate. A re-export does not change them.
-    pub origins: BTreeMap<String, (String, String)>,
-    /// The types and the traits whose trait impls the body can run through the code of another
-    /// crate (the def path and the crate): the types in the generic arguments of the calls and
-    /// in the unsize casts.
-    pub reach_types: Vec<(String, String)>,
-    /// The types with a destructor that the body can drop (the def path and the crate).
-    pub drop_types: Vec<(String, String)>,
-    /// For a type of `drop_types` that the body does not drop itself: the first call that has
-    /// the type in its generic arguments (the def path of the type and the printed function).
-    pub drop_calls: Vec<(String, String)>,
-    /// For a method of a trait impl: the types and the trait of the impl header.
-    pub impl_of: Vec<String>,
-    /// For the `drop` method of a `Drop` impl: the type.
-    pub drop_of: Option<String>,
-    /// The types in the parameters of a function, through the fields of the types that are not
-    /// of the standard library. `dyn` and `fn` are markers (a trait object, a function pointer).
-    pub param_types: Vec<(String, String)>,
-    /// The types in the constants and the statics that the body reads.
-    pub const_types: Vec<(String, String)>,
     /// True if the signature line of the MIR text is different on the two sides of the step
     /// (batch 5n, A1). The MIR signature shows the type behind an `impl Trait` return type, so a
     /// change of that type changes the MIR of each caller.
     pub signature_changed: bool,
-    /// The compiled target of the body. A body name can exist in more than one target.
-    pub target: String,
-    /// The functions that the body can call from a block that its start block reaches after
-    /// the constant conditions fold, through its closures (the def paths). `None` for a closure
-    /// and when the driver does not give the fact.
-    pub live: Option<Vec<String>>,
-    /// The functions that the body calls on each path from its start to a normal return (a
-    /// path that ends with a panic does not count). `None` as for `live`.
-    pub sure: Option<Vec<String>>,
-    /// The facts for the ends of a run that are not a return (batch 5y, A4). The keys: `ends`
-    /// (the calls of the body that end the process and are not panic code), `calls` (the
-    /// functions that the body can call and that can end the process), `before NAME` (the
-    /// entries that can run before the sure callee `NAME`; an end has `end ` first), and
-    /// `first` (the sure callees with no call and no assert before them).
-    pub ends: BTreeMap<String, Vec<String>>,
-}
-
-/// The local types whose member order or layout a printed body depends on, with no name of the
-/// type in the source text: the type of a constant in memory (`layout-of k::Pair: …`), and an
-/// enum whose discriminant values the body reads (`discriminant(_1) of k::Kind values [...]`,
-/// `reads the values of k::Kind [...]`). A change of such a type changes the text of the body.
-#[must_use]
-pub fn layout_types(text: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    let path_end = |rest: &str| rest.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':')).unwrap_or(rest.len());
-    for marker in ["layout-of ", ") of ", ") cast of ", "reads the values of "] {
-        for rest in text.split(marker).skip(1) {
-            let path = &rest[..path_end(rest)];
-            let path = path.trim_end_matches(':');
-            if !path.is_empty() {
-                found.push(path.to_string());
-            }
-        }
-    }
-    found.sort();
-    found.dedup();
-    found
-}
-
-/// The enums whose discriminant a printed body reads with a cast (`as`). The driver prints such a
-/// read as `_3 = discriminant(_2) cast of k::Kind values [...]`.
-#[must_use]
-pub fn discriminant_casts(text: &str) -> Vec<String> {
-    let mut found: Vec<String> = text
-        .split(") cast of ")
-        .skip(1)
-        .filter_map(|rest| rest.split_once(" values [").map(|(path, _)| path.to_string()))
-        .collect();
-    found.sort();
-    found.dedup();
-    found
-}
-
-/// The kinds of the MIR `Assert` terminators in a printed body (one entry for each terminator).
-#[must_use]
-pub fn assert_sites(text: &str) -> Vec<String> {
-    let kinds = [
-        ("bounds_check(", "bounds check"),
-        ("overflow_neg(", "overflow"),
-        ("overflow ", "overflow"),
-        ("division_by_zero(", "division by zero"),
-        ("remainder_by_zero(", "remainder by zero"),
-        ("misaligned_pointer_dereference(", "pointer alignment"),
-        ("null_pointer_dereference", "null pointer"),
-    ];
-    // B3: an assert whose condition compares two different constants never fails, for example
-    // the zero check of `x / 100`: `_7 = Eq(const u64 = 100, const u64 = 0); assert(!_7, …)`.
-    // The overflow check of a signed division by -1 compares a variable, so it stays.
-    let assignments = |local: &str| {
-        text.lines()
-            .map(str::trim)
-            .filter(|line| line.starts_with(&format!("{local} = ")))
-            .collect::<Vec<_>>()
-    };
-    let never_fails = |line: &str| {
-        let Some(local) = line.trim_start().strip_prefix("assert(!").and_then(|rest| rest.split([',', ')']).next()) else {
-            return false;
-        };
-        if !local.starts_with('_') || !local[1..].chars().all(|c| c.is_ascii_digit()) {
-            return false;
-        }
-        let found = assignments(local);
-        let [definition] = found.as_slice() else { return false };
-        let Some(args) = definition
-            .strip_prefix(&format!("{local} = Eq("))
-            .and_then(|rest| rest.strip_suffix(");"))
-        else {
-            return false;
-        };
-        let value = |part: &str| {
-            part.trim()
-                .strip_prefix("const ")
-                .and_then(|c| c.split_once(" = "))
-                .and_then(|(_, v)| v.trim().parse::<i128>().ok())
-        };
-        match args.split_once(", ") {
-            Some((a, b)) => matches!((value(a), value(b)), (Some(a), Some(b)) if a != b),
-            None => false,
-        }
-    };
-    text.lines()
-        .filter(|line| line.trim_start().starts_with("assert(") && !never_fails(line))
-        .map(|line| {
-            kinds
-                .iter()
-                .find(|(key, _)| line.contains(key))
-                .map_or_else(|| "assert".into(), |(_, name)| name.to_string())
-        })
-        .collect()
 }
 
 /// The MIR facts of one item (all its bodies, with its closures).
@@ -592,44 +439,13 @@ pub fn assert_sites(text: &str) -> Vec<String> {
 pub struct ItemFacts {
     /// The items that the bodies call.
     pub callees: Vec<String>,
-    pub externals: Vec<String>,
-    /// The implicit panic sites (MIR `Assert` terminators) of the bodies.
-    pub panics: Vec<String>,
-    /// The calls whose target the MIR does not give (A3).
-    pub indirect: Vec<String>,
-    /// The enums whose discriminant value the bodies read with a cast (`as`).
-    pub casts: Vec<String>,
-    /// The local types whose layout or discriminant values the MIR texts show.
-    pub layouts: Vec<String>,
-    /// See [`BodyFacts`] for the fields below (batch 5f, A1).
-    pub origins: BTreeMap<String, (String, String)>,
-    pub reach_types: BTreeSet<(String, String)>,
-    pub drop_types: BTreeSet<(String, String)>,
-    /// The call for each type that no body of the item drops itself.
-    pub drop_calls: BTreeMap<String, String>,
-    /// The types that a body of the item drops itself.
-    pub drop_real: BTreeSet<String>,
-    pub impl_of: BTreeSet<String>,
-    pub drop_of: BTreeSet<String>,
-    pub param_types: BTreeSet<(String, String)>,
-    pub const_types: BTreeSet<(String, String)>,
     /// True if the MIR signature of the item (not of a closure in it) changed in the step.
     pub signature_changed: bool,
-    /// The bodies of the item that have a list of live callees: the body name, the target, and
-    /// the list (see [`BodyFacts::live`]).
-    pub live: Vec<(String, String, Vec<String>)>,
-    /// The bodies of the item that have a list of sure callees, as `live` (see
-    /// [`BodyFacts::sure`]).
-    pub sure: Vec<(String, String, Vec<String>)>,
-    /// The end facts of the bodies of `sure`, in the same order (see [`BodyFacts::ends`]).
-    pub ends: Vec<BTreeMap<String, Vec<String>>>,
 }
 
 const CORE_LINKS: &str = "the facts of the core check: the links of the changed expansions";
 const CORE_OWNERS: &str = "the facts of the core check: the owners of the bodies";
-const CORE_CLAIMS: &str = "the facts of the core check: the checks of the claims";
 const CORE_MIR_FACTS: &str = "the facts of the core check: the MIR facts of the bodies";
-const CORE_IDENTITY: &str = "the facts of the core check: the identity of the step";
 const CORE_OTHERS: &str = "the facts of the core check: the other configurations";
 
 /// [R89.1-1] The kind of an entry of a [`PhaseStore`] (design 89).
@@ -704,12 +520,12 @@ pub trait BodyOracle {
 
     /// Compares all bodies of the two snapshots of a step.
     ///
-    /// `renames` maps item paths (before to after) from the identity claims. `added` lists the
-    /// new bodies that claims declare, for example the new function of `extract-function`.
+    /// `renames` maps item paths (before to after) of the pairs of the
+    /// tree intent file.
     ///
     /// # Errors
     /// Returns an error when the oracle cannot get the bodies of a snapshot.
-    fn compare(&self, step: &Step, renames: &BTreeMap<String, String>, added: &[String]) -> anyhow::Result<Vec<BodyComparison>>;
+    fn compare(&self, step: &Step, renames: &BTreeMap<String, String>) -> anyhow::Result<Vec<BodyComparison>>;
 
     /// `compare` with the opaque inputs of the source text (batch 5l). An oracle with normal
     /// forms that look into a different body must ask `opaque` first.
@@ -720,10 +536,9 @@ pub trait BodyOracle {
         &self,
         step: &Step,
         renames: &BTreeMap<String, String>,
-        added: &[String],
         _opaque: &(impl OpaqueInputs + ?Sized),
     ) -> anyhow::Result<Vec<BodyComparison>> {
-        self.compare(step, renames, added)
+        self.compare(step, renames)
     }
 
     /// The changed files of the step that are build code by the dependency graph (design 28): a
@@ -974,33 +789,14 @@ pub trait OpaqueInputs {
     fn prepare(&self) {}
 }
 
-/// The result of an SMT check on a condition.
-#[derive(Clone, Debug, PartialEq)]
-pub struct EffectCheck {
-    pub effect: Effect,
-    pub witness: Option<String>,
-}
-
-/// The access to the SMT checks.
-pub trait ExprOracle {
-    /// Classifies the change of a condition. `types` maps variable names to Rust type text.
-    fn classify(&self, before: &str, after: &str, types: &BTreeMap<String, String>) -> Option<EffectCheck>;
-}
-
 /// An oracle that proves nothing. Every check gives "not proved".
 pub struct NoOracle;
 
 impl BodyOracle for NoOracle {
     type Store = NoStore;
 
-    fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
+    fn compare(&self, _: &Step, _: &BTreeMap<String, String>) -> anyhow::Result<Vec<BodyComparison>> {
         Ok(Vec::new())
-    }
-}
-
-impl ExprOracle for NoOracle {
-    fn classify(&self, _: &str, _: &str, _: &BTreeMap<String, String>) -> Option<EffectCheck> {
-        None
     }
 }
 
@@ -1021,12 +817,6 @@ pub struct StepOutcome {
     pub report: StepFacts,
     pub renames: semilla_syntax::Renames,
     pub bodies: Vec<BodyComparison>,
-    /// For a derived identity: the derived bodies of other traits than `Debug` (serde and others).
-    /// They put the identity fact in the spotlight.
-    pub identity_reason: Option<String>,
-    /// The cause for each stated rename or move that is no fact (design 54.11), by the index
-    /// of its `same` option.
-    pub stated_causes: BTreeMap<usize, String>,
     /// The feature selections that the check added for a proof (batch 5u, part C).
     pub selections: Vec<Selection>,
     /// [R77.1-2] The results of the equivalence check of each body of the section "control
@@ -1049,15 +839,8 @@ pub struct StepOutcome {
     pub flow_changes: Vec<flow::BodyChanges>,
 }
 
-/// Checks one step with the old protocol: an edit with no claim and no type-level fact is
-/// uncovered.
-pub fn verify_step(input: &StepInput, bodies: &impl BodyOracle, exprs: &impl ExprOracle) -> StepOutcome {
-    verify_step_with(input, bodies, exprs, false)
-}
-
-/// Checks one step. With `derive_edits` (design 24.2), each edit with no claim gets a derived fact,
-/// so no edit is uncovered, and a step with no identity claim can get a derived identity.
-pub fn verify_step_with(input: &StepInput, bodies: &impl BodyOracle, exprs: &impl ExprOracle, derive_edits: bool) -> StepOutcome {
+/// Checks one step.
+pub fn verify_step(input: &StepInput, bodies: &impl BodyOracle) -> StepOutcome {
     // [R96.3-1] While the builds of the step run, the opaque inputs are made with a guess of the
     // configurations (design 96): the construction reads the two workspaces and the answers of
     // the rule, not the records. A run of the check uses a guessed construction only if each
@@ -1104,19 +887,13 @@ pub fn verify_step_with(input: &StepInput, bodies: &impl BodyOracle, exprs: &imp
         input.before.front.set(Some(std::sync::Arc::new(old)));
         input.after.front.set(Some(std::sync::Arc::new(new)));
     }
-    let mut outcome = verify_step_records(input, bodies, exprs, derive_edits, &guessed);
+    let mut outcome = verify_step_records(input, bodies, &guessed);
     outcome.report.shown.names_gap = names_gap;
     outcome
 }
 
-/// [`verify_step_with`] after the name records are in the two workspaces.
-fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
-    input: &StepInput<'_, 'a>,
-    bodies: &B,
-    exprs: &E,
-    derive_edits: bool,
-    guessed: &joint::OpaqueBases<'a, B::Store>,
-) -> StepOutcome {
+/// [`verify_step`] after the name records are in the two workspaces.
+fn verify_step_records<'a, B: BodyOracle>(input: &StepInput<'_, 'a>, bodies: &B, guessed: &joint::OpaqueBases<'a, B::Store>) -> StepOutcome {
     // The opaque inputs of each check of this step, also of the rename search (R61.15-2).
     let bases = joint::OpaqueBases::new(input.before, input.after).with_store(bodies.phase_store(input.step));
     // [R96.3-1] The guessed constructions are for these two workspaces only.
@@ -1125,10 +902,7 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
     }
     // [R140-1] The pairs of a tree intent file pair the items of its step: no search for an
     // identity runs.
-    let mut plain = semilla_core::timing::phase(CORE_PHASE, || verify_core(input, bodies, exprs, derive_edits, false, &bases));
-    if derive_edits {
-        identity_api_facts(input, &mut plain);
-    }
+    let mut plain = semilla_core::timing::phase(CORE_PHASE, || verify_core(input, bodies, &bases));
     no_compare_result(input.step, &mut plain.report);
     semilla_core::timing::phase("the positions of the facts", || positions::assign(input, &mut plain));
     semilla_core::timing::phase("the flow graphs and the equal-MIR checks", || flow::apply(input, bodies, &mut plain));
@@ -1139,7 +913,6 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
         }
         .spotlights();
     }
-    macro_module_spotlight(input, &mut plain.report);
     macro_compare(input, bodies, &mut plain);
     diffmap::entries(&mut plain);
     diffmap::inner::OwnCompare {
@@ -1182,37 +955,6 @@ fn macro_compare<B: BodyOracle>(input: &StepInput, bodies: &B, outcome: &mut Ste
     outcome.report.ast.get_or_insert_with(semilla_core::AstMap::default);
 }
 
-/// Design 59, A-d: a module whose `mod` line is in the input of a macro call. Semilla does
-/// not expand the macro, so it does not know if the build has the module. Each such module
-/// with a fact (an item of the module, or a line of its file) gets one spotlight line. The
-/// line is not a reject: it needs no reason.
-fn macro_module_spotlight(input: &StepInput, report: &mut StepFacts) {
-    let mut modules: BTreeMap<&String, &semilla_syntax::MacroModule> = BTreeMap::new();
-    for workspace in [input.before, input.after] {
-        for (path, module) in &workspace.macro_modules {
-            modules.entry(path).or_insert(module);
-        }
-    }
-    for (path, module) in modules {
-        let inside = format!("{path}::");
-        let has_fact = report.facts.iter().any(|fact| {
-            fact.at.as_ref().is_some_and(|at| at.item == *path || at.item.starts_with(&inside))
-                || fact.positions.iter().any(|position| position.file == module.file)
-                || fact.file.as_ref() == Some(&module.file)
-        });
-        if !has_fact {
-            continue;
-        }
-        let line = format!(
-            "module of a macro input: `{path}` (`{}`) has its line `{}` in the input of the macro call `{}` (`{}:{}`); Semilla does not expand the macro, so it does not know if the build has this module",
-            module.file, module.text, module.call, module.at.0, module.at.1
-        );
-        if !report.spotlight.contains(&line) {
-            report.spotlight.push(line);
-        }
-    }
-}
-
 /// A syntax-only check (the virtual crate of an expansion compare, R83.1-3): no fact has a
 /// compare result. This is the last pass, so a fact that a later rule made (a derived rename, a
 /// folded fact) has none too.
@@ -1228,210 +970,9 @@ fn no_compare_result(step: &Step, report: &mut StepFacts) {
     }
 }
 
-/// The parts of the name of an item of a trait impl (`m::<Type as Trait<A>>::method#0`,
-/// `m::impl <Type as Trait>`): the text before `<`, the type, the trait path, the generic
-/// arguments of the trait, and the text after `>`.
-fn impl_name_parts(name: &str) -> Option<(&str, &str, &str, Option<&str>, &str)> {
-    for (start, _) in name.match_indices('<') {
-        if !(start == 0 || name[..start].ends_with("::") || name[..start].ends_with("impl ")) {
-            continue;
-        }
-        let (mut depth, mut end, mut split) = (0usize, None, None);
-        for (index, c) in name[start..].char_indices() {
-            match c {
-                '<' => depth += 1,
-                '>' if name[..start + index].ends_with('-') => {}
-                '>' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        end = Some(start + index);
-                        break;
-                    }
-                }
-                ' ' if depth == 1 && split.is_none() && name[start + index..].starts_with(" as ") => split = Some(start + index),
-                _ => {}
-            }
-        }
-        let (Some(end), Some(split)) = (end, split) else { continue };
-        let trait_text = &name[split + 4..end];
-        let (path, arguments) = match trait_text.find('<') {
-            Some(at) if trait_text.ends_with('>') => (&trait_text[..at], Some(&trait_text[at + 1..trait_text.len() - 1])),
-            _ => (trait_text, None),
-        };
-        return Some((&name[..start], &name[start + 1..split], path, arguments, &name[end + 1..]));
-    }
-    None
-}
-
-/// The generic arguments of the trait in the header of a trait impl (`DecodeError` for
-/// `impl From<DecodeError> for std::io::Error`), with no space.
-pub(crate) fn trait_arguments(item: &semilla_syntax::Item) -> Option<String> {
-    let (_, _, path, _, _) = impl_name_parts(&item.path)?;
-    let last = path.rsplit("::").next()?;
-    let header = item.signature.split(" for ").next()?.trim_end();
-    // The last full word `last` of the header that has `<` after it.
-    let word = |c: char| c.is_alphanumeric() || c == '_';
-    let start = header
-        .rmatch_indices(last)
-        .map(|(at, _)| at)
-        .find(|at| !header[..*at].ends_with(word) && header[at + last.len()..].trim_start().starts_with('<'))?;
-    let arguments = header[start + last.len()..].trim_start().strip_prefix('<')?.strip_suffix('>')?;
-    Some(arguments.chars().filter(|c| !c.is_whitespace()).collect())
-}
-
-/// A type text with no lifetime (design 37.2): `&'a mut Node` gives `&mut Node`, and
-/// `dyn Parse + 'a` gives `dyn Parse`. The owner of an impl in an item path has no lifetime.
-fn no_lifetimes(text: &str) -> String {
-    let word = |c: char| c.is_alphanumeric() || c == '_';
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find('\'') {
-        let name = rest[at + 1..].find(|c: char| !word(c)).unwrap_or(rest.len() - at - 1);
-        let after = &rest[at + 1 + name..];
-        if name == 0 || after.starts_with('\'') {
-            // A character literal, not a lifetime.
-            out.push_str(&rest[..=at]);
-            rest = &rest[at + 1..];
-            continue;
-        }
-        // A bound (`+ 'a`) goes away with its `+`.
-        let before = rest[..at].trim_end();
-        out.push_str(before.strip_suffix('+').map_or(&rest[..at], str::trim_end));
-        rest = after.strip_prefix(' ').unwrap_or(after);
-        // An argument of a list goes away with its comma. An empty list goes away.
-        if let Some(next) = rest.strip_prefix(',') {
-            rest = next.trim_start();
-        } else if rest.starts_with('>') {
-            let kept = out.trim_end().strip_suffix(',').map(str::len);
-            out.truncate(kept.unwrap_or(out.len()));
-            if let Some(kept) = out.strip_suffix("::<").or_else(|| out.strip_suffix('<')).map(str::len) {
-                out.truncate(kept);
-                rest = &rest[1..];
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-/// Batch 5y, B1 (trial 8): the items of a trait impl that the name `name` can mean. An agent
-/// writes the name from the source: a full trait path (`core::convert::From`) and the generic
-/// arguments of the trait (`From<DecodeError>`). The item name has the trait path of the source
-/// and no arguments, and a twin has `#0`, `#1`. The arguments of `name` select between twins.
-pub(crate) fn impl_name_matches(name: &str, workspace: &Workspace) -> Vec<String> {
-    let plain = |text: &str| -> String {
-        let mut depth = 0usize;
-        text.chars()
-            .filter(|c| match c {
-                '<' => {
-                    depth += 1;
-                    false
-                }
-                '>' => {
-                    depth = depth.saturating_sub(1);
-                    false
-                }
-                c => depth == 0 && !c.is_whitespace(),
-            })
-            .collect()
-    };
-    let key = |name: &str, short: bool| -> Option<String> {
-        let (before, self_type, path, _, after) = impl_name_parts(name)?;
-        let after = after
-            .rsplit_once('#')
-            .filter(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
-            .map_or(after, |(start, _)| start);
-        let self_type = plain(&no_lifetimes(self_type));
-        let self_type = if short {
-            self_type.rsplit("::").next().unwrap_or_default().to_string()
-        } else {
-            self_type
-        };
-        // A name with no `impl ` word and no text after `>` means the impl block: the text of
-        // the fact shows the block as `<Type as Trait<A>>`.
-        let before = before.strip_suffix("impl ").unwrap_or(before);
-        Some(format!("{before}<{self_type} as {}>{after}", path.rsplit("::").next().unwrap_or(path)))
-    };
-    let Some((_, _, _, arguments, _)) = impl_name_parts(name) else {
-        return Vec::new();
-    };
-    let mut found: Vec<&semilla_syntax::Item> = Vec::new();
-    for short in [false, true] {
-        let wanted = key(name, short);
-        found = workspace
-            .items
-            .values()
-            .filter(|item| item.path.contains(" as ") && key(&item.path, short) == wanted)
-            .collect();
-        if !found.is_empty() {
-            break;
-        }
-    }
-    if let (true, Some(arguments)) = (found.len() > 1, arguments) {
-        let arguments: String = arguments.chars().filter(|c| !c.is_whitespace()).collect();
-        // The impl block of an item: the nearest impl that has the lines of the item.
-        let block = |item: &semilla_syntax::Item| -> Option<String> {
-            if item.kind == semilla_syntax::ItemKind::Impl {
-                return trait_arguments(item);
-            }
-            workspace
-                .items
-                .values()
-                .filter(|other| {
-                    other.kind == semilla_syntax::ItemKind::Impl
-                        && other.file == item.file
-                        && other.line_start <= item.line_start
-                        && item.line_end <= other.line_end
-                })
-                .max_by_key(|other| other.line_start)
-                .and_then(trait_arguments)
-        };
-        let selected: Vec<&semilla_syntax::Item> = found
-            .iter()
-            .copied()
-            .filter(|item| block(item).as_deref() == Some(arguments.as_str()))
-            .collect();
-        if !selected.is_empty() {
-            found = selected;
-        }
-    }
-    found.into_iter().map(|item| item.path.clone()).collect()
-}
-
-/// A list of names for a message: each name in backticks.
-fn ticks(names: &[String]) -> String {
-    names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
-}
-
-/// The text after "no item `NAME` …": the names that `name` can mean (batch 5y, B1).
-pub(crate) fn name_hint(name: &str, workspace: &Workspace) -> String {
-    let matches = impl_name_matches(name, workspace);
-    if matches.len() > 1 {
-        return format!(
-            ". More than one item matches: {}. Use one of these names, or give the generic arguments of the trait (`<Type as From<Source>>`)",
-            ticks(&matches)
-        );
-    }
-    let last = |path: &str| path.rsplit("::").next().unwrap_or(path).split('#').next().unwrap_or_default().to_string();
-    let wanted = last(name);
-    let near: Vec<String> = workspace
-        .items
-        .keys()
-        .filter(|path| !wanted.is_empty() && last(path) == wanted)
-        .take(5)
-        .cloned()
-        .collect();
-    if near.is_empty() {
-        return String::new();
-    }
-    format!(". The nearest names: {}", ticks(&near))
-}
-
-/// The check of one step. `derived_identity` is true when the identity claims of the step come
-/// from the candidate search (design 24.2, rule 4), not from the agent.
 /// The phase name of a core check in the timing lines (R86.5-1).
 pub const CORE_PHASE: &str = "the core check of a step";
-/// The name of the count of all core checks (also those of the search for an identity).
+/// The name of the count of all core checks.
 pub const CORE_RUNS: &str = "the core checks of all searches";
 
 pub(crate) use corecheck::verify_core;
@@ -1458,94 +999,6 @@ fn twin_compiled(before: &Workspace, after: &Workspace, truths: &[Vec<ConfigTrut
     })
 }
 
-/// A derived body of a claimed type: the MIR name is `<TYPE as TRAIT>::method`, the type derives
-/// the trait, and no hand-written impl of the trait for the type exists. Returns (trait, type).
-fn derived_body(name: &str, types: &[String], before: &Workspace, after: &Workspace) -> Option<(String, String)> {
-    let inner = name.strip_prefix('<')?.split_once(">::")?.0;
-    let (ty, trait_path) = inner.split_once(" as ")?;
-    let ty = ty.split('<').next()?;
-    let trait_name = trait_path.rsplit("::").next()?.split('<').next()?.to_string();
-    let ty_name = ty.rsplit("::").next()?;
-    let ty_path = types
-        .iter()
-        .find(|path| path.as_str() == ty || path.rsplit("::").next() == Some(ty_name))?;
-    let derives = |ws: &Workspace| ws.items.get(ty_path).is_some_and(|item| facts::derives_trait(&item.attrs, &trait_name));
-    let hand_written = |ws: &Workspace| {
-        ws.items.values().any(|item| {
-            item.kind == semilla_syntax::ItemKind::Impl
-                && item.path.contains(&format!("<{ty_name} as "))
-                && item
-                    .path
-                    .split(" as ")
-                    .nth(1)
-                    .is_some_and(|tr| tr.trim_end_matches('>').rsplit("::").next() == Some(trait_name.as_str()))
-        })
-    };
-    (derives(before) && derives(after) && !hand_written(before) && !hand_written(after)).then(|| (trait_name, ty_path.clone()))
-}
-
-/// True for an identity claim: `rename` or `move-item`.
-fn is_identity(claim: &semilla_core::Claim) -> bool {
-    matches!(claim.op.as_str(), "rename" | "move-item")
-}
-
-/// True if a token text has one of the names in a string literal or in the tokens of a macro
-/// call (batch 5x, part C). A text that does not parse gives true.
-fn names_in_text(text: &str, names: &BTreeSet<String>) -> bool {
-    use semilla_syntax::tt::{TokenStream, TokenTree};
-    fn walk(stream: TokenStream, names: &BTreeSet<String>, in_macro: bool) -> bool {
-        let trees: Vec<TokenTree> = stream.into_iter().collect();
-        trees.iter().enumerate().any(|(index, tree)| match tree {
-            TokenTree::Literal(literal) => {
-                let text = literal.to_string();
-                text.contains('"') && names.iter().any(|name| text.contains(name.as_str()))
-            }
-            TokenTree::Ident(ident) => in_macro && names.contains(&ident.to_string()),
-            TokenTree::Group(group) => {
-                let call = index > 0 && matches!(&trees[index - 1], TokenTree::Punct(punct) if punct.as_char() == '!');
-                walk(group.stream(), names, in_macro || call)
-            }
-            TokenTree::Punct(_) => false,
-        })
-    }
-    if names.is_empty() {
-        return false;
-    }
-    text.parse::<TokenStream>().map_or(true, |stream| walk(stream, names, false))
-}
-
-/// The `cfg` conditions on the path of an item: the `cfg` and `cfg_attr` attributes of each
-/// module above the item, and the inner ones of each module file (batch 5x, part B).
-pub(crate) fn path_conditions(workspace: &Workspace, path: &str) -> BTreeSet<String> {
-    let condition = |attr: &String| -> Option<String> {
-        let text: String = attr.chars().filter(|c| !c.is_whitespace()).collect();
-        let inner = text.trim_start_matches('#').trim_start_matches('!').trim_start_matches('[');
-        (inner.starts_with("cfg(") || inner.starts_with("cfg_attr(")).then(|| format!("#[{inner}"))
-    };
-    let mut found = BTreeSet::new();
-    let mut current = path;
-    while let Some((parent, _)) = current.rsplit_once("::") {
-        current = parent;
-        found.extend(
-            workspace
-                .items
-                .get(current)
-                .into_iter()
-                .flat_map(|item| item.attrs.iter())
-                .filter_map(condition),
-        );
-        found.extend(
-            workspace
-                .inner_attrs
-                .get(current)
-                .into_iter()
-                .flat_map(|(_, attrs)| attrs.iter())
-                .filter_map(condition),
-        );
-    }
-    found
-}
-
 /// Maps the MIR facts of the bodies to the items (a closure belongs to its function).
 fn item_facts(found: &[BodyFacts], after: &Workspace) -> BTreeMap<String, ItemFacts> {
     let names: BTreeMap<&str, String> = found
@@ -1555,50 +1008,12 @@ fn item_facts(found: &[BodyFacts], after: &Workspace) -> BTreeMap<String, ItemFa
     let mut facts: BTreeMap<String, ItemFacts> = BTreeMap::new();
     let bodies: BTreeSet<&str> = found.iter().map(|f| f.name.as_str()).collect();
     for body in found {
-        // A body with no syntax item (a derived impl, generated code) keeps its own name, so a
-        // property claim still examines it (A3).
+        // A body with no syntax item (a derived impl, generated code) keeps its own name.
         let item = names.get(body.name.as_str()).cloned().unwrap_or_else(|| body.name.clone());
         let item = &item;
         let entry = facts.entry(item.clone()).or_default();
-        entry.externals.extend(body.externals.iter().cloned());
-        entry.panics.extend(body.panics.iter().cloned());
-        entry
-            .origins
-            .extend(body.origins.iter().map(|(path, origin)| (path.clone(), origin.clone())));
-        entry.reach_types.extend(body.reach_types.iter().cloned());
-        entry.drop_types.extend(body.drop_types.iter().cloned());
-        for (path, _) in &body.drop_types {
-            match body.drop_calls.iter().find(|(ty, _)| ty == path) {
-                Some((_, call)) => drop(entry.drop_calls.entry(path.clone()).or_insert_with(|| call.clone())),
-                None => drop(entry.drop_real.insert(path.clone())),
-            }
-        }
-        entry.impl_of.extend(body.impl_of.iter().cloned());
-        entry.drop_of.extend(body.drop_of.iter().cloned());
-        entry.param_types.extend(body.param_types.iter().cloned());
-        entry.const_types.extend(body.const_types.iter().cloned());
         // The signature of a closure is not a signature of the item: no caller names it.
         entry.signature_changed |= body.signature_changed && !body.name.contains("::{");
-        if let Some(live) = &body.live {
-            entry.live.push((body.name.clone(), body.target.clone(), live.clone()));
-        }
-        if let Some(sure) = &body.sure {
-            entry.sure.push((body.name.clone(), body.target.clone(), sure.clone()));
-            entry.ends.push(body.ends.clone());
-        }
-        entry
-            .casts
-            .extend(body.casts.iter().filter(|c| !entry.casts.contains(c)).cloned().collect::<Vec<_>>());
-        entry
-            .layouts
-            .extend(body.layouts.iter().filter(|c| !entry.layouts.contains(c)).cloned().collect::<Vec<_>>());
-        // The same body in two targets (the lib and its test build) counts once.
-        for (index, call) in body.indirect.iter().enumerate() {
-            let key = format!("{call} (in `{}`, #{index})", body.name);
-            if !entry.indirect.contains(&key) {
-                entry.indirect.push(key);
-            }
-        }
         for callee in &body.callees {
             let target = names
                 .get(callee.as_str())
@@ -1627,185 +1042,12 @@ pub fn is_test_harness_main(name: &str) -> bool {
     name.strip_suffix(TEST_HARNESS_MAIN).is_some_and(|start| start.ends_with("::"))
 }
 
-/// Counts the explicit panic sites in the non-test functions of a workspace (design 5.5):
-/// `unwrap` and `expect` calls, each panic macro of the standard prelude (the shared list,
-/// R65.4-1: `panic!`, `unreachable!`, `todo!`, `unimplemented!`, the `assert!` macros), and
-/// indexing. The implicit checks (arithmetic overflow) do not count.
-pub fn panic_sites(workspace: &Workspace) -> i64 {
-    let mut count = 0;
-    for item in workspace
-        .items
-        .values()
-        .filter(|item| records::test_code(workspace, &item.path) == Ok(false))
-    {
-        let Some(body) = &item.body else { continue };
-        let mut path = Vec::new();
-        body.walk(&mut path, &mut |_, node| {
-            let attr = node.attr.as_deref().unwrap_or("");
-            let site = match node.kind {
-                "method_call" => matches!(attr, "unwrap" | "expect"),
-                "macro" => semilla_core::names::panics(attr),
-                "index" => true,
-                _ => false,
-            };
-            if site {
-                count += 1;
-            }
-        });
-    }
-    count
-}
-
-/// True if a different crate can name an item, by the compiler (`api_reach`).
-fn is_public(workspace: &Workspace, path: &str) -> bool {
-    api_reach(workspace, path) == Reach::Yes
-}
-
-/// The answer to "can a different crate name this item?".
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Reach {
-    /// No path from a different crate goes to the item.
-    No,
-    /// A different crate can use the item.
-    Yes,
-    /// The step has no record of the compiler: the answer waits for the build, and no note
-    /// says a thing about the item.
-    Waits,
-    /// The record has no such code: no checked unit builds the item. The text is the cause.
-    Unseen(String),
-}
-
-impl Reach {
-    /// The answer of the compiler for a definition: its effective visibility in a unit of a
-    /// library.
-    fn of(compiled: Result<bool, records::Missing>) -> Reach {
-        match compiled {
-            Ok(true) => Reach::Yes,
-            Ok(false) => Reach::No,
-            Err(records::Missing::NoRecord) => Reach::Waits,
-            Err(records::Missing::Unseen(cause)) => Reach::Unseen(cause),
-        }
-    }
-}
-
-/// [R114-3] Decides if a different crate can name an item: the effective visibility of the
-/// compiler (`effective_visibilities`) in a unit of a library. A variant, a field, a method of
-/// a trait, and an item of a trait impl have their own effective visibility. With no
-/// definition of the compiler the answer is the cause: no text rule decides.
-pub(crate) fn api_reach(workspace: &Workspace, path: &str) -> Reach {
-    let Some(item) = workspace.items.get(path) else { return Reach::No };
-    // [R114-6] A `use` line has no definition: the names of its import decide.
-    if item.kind == semilla_syntax::ItemKind::Use {
-        return reexport::Exports::of(workspace).line_reach(item);
-    }
-    // [R114-3] A compiled place with no definition of its name (an `extern` block, an
-    // `extern crate` line) gives no name to a different crate.
-    Reach::of(records::compiled(workspace, path).map(|def| def.public).or_else(|missing| {
-        // An `extern` block or an `extern crate` line has no definition of its own: the
-        // units that compile its place give the answer.
-        let other = item.kind == semilla_syntax::ItemKind::Other && records::place_units(workspace, item).is_ok();
-        if other || records::built(workspace, item) {
-            Ok(false)
-        } else {
-            Err(missing)
-        }
-    }))
-}
-
-/// The effect of a proved rename or move on the public API (batch 5x, round 3): the words for
-/// one fact, or `None` if no different crate can use the old path or the new path.
-pub(crate) fn identity_api_change(old: &str, new: &str, before: &Workspace, after: &Workspace) -> Option<String> {
-    // [R110.6-1] One item by its path, with equal visibility and an equal signature.
-    if identity::one_item(old, new, before, after) {
-        return None;
-    }
-    if let Some(words) = identity::head_change(old, new, before, after) {
-        return Some(words);
-    }
-    match (api_reach(before, old), api_reach(after, new)) {
-        (Reach::No, Reach::No) | (Reach::Waits, _) | (_, Reach::Waits) => None,
-        // [R114-6] The export table of the new version gives the items of the old path.
-        (Reach::Yes, Reach::Yes) => match reexport::Exports::of(after).kept(old) {
-            Err(Reach::Unseen(cause)) => Some(format!("public API is not known: {cause} (`{old}` is now `{new}`)")),
-            Err(_) => None,
-            Ok(kept) if kept.contains(new) => Some(format!("public API: `{old}` is now `{new}` (a `pub use` line keeps the old path)")),
-            Ok(kept) if kept.is_empty() => Some(format!(
-                "public API: `{old}` is now `{new}` (a different crate can no longer use the old path)"
-            )),
-            Ok(kept) => Some(format!(
-                "public API: `{old}` is now `{new}` (the old path now names {})",
-                kept.iter().map(|path| format!("`{path}`")).collect::<Vec<_>>().join(", ")
-            )),
-        },
-        (_, Reach::Yes) => Some(format!("public API: a different crate can now use `{new}`")),
-        (Reach::Yes, Reach::No) => Some(format!("public API: a different crate can no longer use `{old}`")),
-        (Reach::Unseen(cause), _) | (_, Reach::Unseen(cause)) => Some(format!("public API is not known: {cause} (`{old}` is now `{new}`)")),
-    }
-}
-
-/// Adds one fact for each proved rename or move that changes the public API (batch 5x, round
-/// 3; design 31.8). The pair is the top item of a derived identity fact or of a verified
-/// identity claim. The fact has the category of its identity fact and the result `no code`.
-fn identity_api_facts(input: &StepInput, outcome: &mut StepOutcome) {
-    let report = &mut outcome.report;
-    let mut olds: Vec<String> = report
-        .facts
-        .iter()
-        .filter(|fact| fact.part == "identity")
-        .filter_map(|fact| fact.at.as_ref())
-        .map(|at| at.item.clone())
-        .collect();
-    for claim in input.step.claims.iter().filter(|claim| is_identity(claim)) {
-        let verified = report.claims.iter().any(|result| result.claim == claim.id && result.status.is_verified());
-        olds.extend(claim.at.iter().filter(|_| verified).map(|at| at.item.clone()));
-    }
-    for old in olds {
-        let Some(new) = outcome.renames.items.get(&old) else { continue };
-        let Some(description) = identity_api_change(&old, new, input.before, input.after) else {
-            continue;
-        };
-        // A visibility fact with an API text for the same item says the same thing.
-        let said = |fact: &semilla_core::Fact| {
-            fact.part == "visibility"
-                && fact.description.contains("public API")
-                && fact.at.as_ref().is_some_and(|at| at.item == *new || at.item == old)
-        };
-        if report.facts.iter().any(said) {
-            continue;
-        }
-        report.facts.push(semilla_core::Fact {
-            id: format!("f{}", report.facts.len() + 1),
-            at: Some(Anchor::item(new)),
-            file: input.after.items.get(new).map(|item| item.file.clone()),
-            part: "public api".into(),
-            description,
-            status: "derived".into(),
-            // The category of the identity fact of the item, if one exists (batch 9b2, F2: a
-            // renamed variant of a renamed enum has a new parent, and it is a rename).
-            category: match report
-                .facts
-                .iter()
-                .find(|fact| fact.part == "identity" && fact.at.as_ref().is_some_and(|at| at.item == old))
-            {
-                Some(fact) => fact.category,
-                None if old.rsplit_once("::").map(|(parent, _)| parent) == new.rsplit_once("::").map(|(parent, _)| parent) => Category::Rename,
-                None => Category::Move,
-            },
-            compare: Compare::NoCode,
-            ..Default::default()
-        });
-    }
-}
-
-/// The oracles of the check of a change set (R7): the body oracle, the SMT checks, and the
-/// results of the step checks that the process did before (design 37.21).
+/// The body oracle of the check of a change set (R7), and the results of the step checks that the
+/// process did before (design 37.21).
 pub trait Oracles {
     type Bodies: BodyOracle;
-    type Exprs: ExprOracle;
 
     fn bodies(&self) -> &Self::Bodies;
-
-    fn exprs(&self) -> &Self::Exprs;
 
     /// The result of an equal check of this step, if the process has it.
     fn stored(&mut self, _step: &Step) -> Option<StepOutcome> {
@@ -1816,39 +1058,29 @@ pub trait Oracles {
     fn keep(&mut self, _step: &Step, _outcome: &StepOutcome) {}
 }
 
-/// The two oracles with no cache: each step runs its check.
-impl<B: BodyOracle, E: ExprOracle> Oracles for (&B, &E) {
+/// The oracle with no cache: each step runs its check.
+impl<B: BodyOracle> Oracles for &B {
     type Bodies = B;
-    type Exprs = E;
 
     fn bodies(&self) -> &B {
-        self.0
-    }
-
-    fn exprs(&self) -> &E {
-        self.1
+        self
     }
 }
 
-/// The two oracles with a cache: a step with a result in the cache does not run its check again.
-impl<B: BodyOracle, E: ExprOracle, C: StepCache> Oracles for (&B, &E, &mut C) {
+/// The oracle with a cache: a step with a result in the cache does not run its check again.
+impl<B: BodyOracle, C: StepCache> Oracles for (&B, &mut C) {
     type Bodies = B;
-    type Exprs = E;
 
     fn bodies(&self) -> &B {
         self.0
     }
 
-    fn exprs(&self) -> &E {
-        self.1
-    }
-
     fn stored(&mut self, step: &Step) -> Option<StepOutcome> {
-        self.2.get(step)
+        self.1.get(step)
     }
 
     fn keep(&mut self, step: &Step, outcome: &StepOutcome) {
-        self.2.put(step, outcome);
+        self.1.put(step, outcome);
     }
 }
 
@@ -1901,12 +1133,7 @@ pub fn verify_changeset_shared(
                 let outcome = if let Some(outcome) = found {
                     outcome
                 } else {
-                    let outcome = verify_step_with(
-                        &StepInput { step, before, after },
-                        oracles.bodies(),
-                        oracles.exprs(),
-                        options.derive_edits,
-                    );
+                    let outcome = verify_step(&StepInput { step, before, after }, oracles.bodies());
                     let _put_span = semilla_core::tasks::span("the write of a step result");
                     oracles.keep(step, &outcome);
                     outcome
@@ -1929,8 +1156,6 @@ pub fn verify_changeset_shared(
                     renames: semilla_syntax::Renames::default(),
                     bodies: Vec::new(),
                     selections: Vec::new(),
-                    identity_reason: None,
-                    stated_causes: BTreeMap::new(),
                     verdicts: BTreeMap::new(),
                     explained: BTreeSet::new(),
                     not_mapped: BTreeSet::new(),

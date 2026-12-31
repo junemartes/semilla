@@ -47,7 +47,6 @@ impl App {
             tools: self.tools_key(),
             options: Options {
                 require_groups,
-                derive_edits: true,
                 head_formatting_only,
             },
         };

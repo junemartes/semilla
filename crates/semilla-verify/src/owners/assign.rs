@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_core::StepFacts;
 
-use super::{Input, Owner, assoc_const, changed, is_harness, names_pair, record};
+use super::{Input, assoc_const, changed, is_harness};
 use crate::mirmap::MirMap;
 use crate::{BodyComparison, BodyStatus};
 
@@ -27,7 +27,7 @@ struct Assign<'m> {
     report: &'m mut StepFacts,
     map: MirMap<'m>,
     /// The items whose MIR changed, with the owner, for the evidence of the named consts.
-    owner_map: BTreeMap<String, Owner>,
+    owner_map: BTreeMap<String, usize>,
     /// The changed bodies that are associated constants: the name, the parent item, and the text
     /// of the constant (batch 5n, A2).
     assoc: BTreeMap<String, (String, String)>,
@@ -67,7 +67,7 @@ pub(super) fn run(input: &Input, report: &mut StepFacts) {
 }
 
 impl Assign<'_> {
-    /// The owner of a changed body by the identity claims and the facts that it uses. Gives the
+    /// The owner of a changed body by the facts that it uses. Gives the
     /// name of the item of a body with no owner yet.
     fn text_owner(&mut self, body: &BodyComparison) -> Option<String> {
         let input = self.input;
@@ -76,21 +76,13 @@ impl Assign<'_> {
             return None;
         }
         let name = item.clone().unwrap_or_else(|| body.name.clone());
-        // A derived body that shows the name of a renamed type (design 35): the identity owns
-        // it. The identity fact lists it, so the fact has the result `code different`.
-        if input.identity_owned.contains(&body.name) {
-            if let Some(claim) = input.identity_claim {
-                record(self.report, Owner::Claim(claim), &name);
-            }
-            return None;
-        }
         // A body with no edit of its text keeps the rules of the evidence below (a changed macro
         // needs its reason). The cause counts of its elements go to the counts of the map.
         let symbols = matches!((&body.status, &body.elements), (BodyStatus::Different { .. }, Some(diff)) if !diff.no_symbols);
         if symbols && let Some(diff) = &body.elements {
             self.count_causes(diff);
         }
-        self.claim_owner(body, name, symbols)
+        self.fact_owner(name, symbols)
     }
 
     /// The cause counts of the elements of a body (design 45) go to the counts of the map.
@@ -101,24 +93,8 @@ impl Assign<'_> {
         }
     }
 
-    /// The owner of a body with no owner by its text: an identity claim, or a fact whose entity
-    /// the body uses. Gives the name back if the body has no owner yet.
-    fn claim_owner(&mut self, body: &BodyComparison, name: String, symbols: bool) -> Option<String> {
-        let input = self.input;
-        // A body of a renamed or moved item with no edit fact goes to its identity claim
-        // (design 36.1). The identity fact then has `code different` and the mismatch mark.
-        let target = input
-            .identity_pairs
-            .iter()
-            .find(|(_, _, new)| name == *new || name.strip_prefix(new.as_str()).is_some_and(|rest| rest.starts_with("::")))
-            .map(|(claim, _, _)| *claim);
-        if (target.is_some() || input.rename_targets.contains(&name) || input.identity_derived.contains(&body.name))
-            && let Some(claim) = target.or(input.identity_claim)
-        {
-            record(self.report, Owner::Claim(claim), &name);
-            self.owner_map.insert(name, Owner::Claim(claim));
-            return None;
-        }
+    /// The owner of a body with no owner by its text: a fact whose entity the body uses. Gives the name back if the body has no owner yet.
+    fn fact_owner(&mut self, name: String, symbols: bool) -> Option<String> {
         // F5: a fact whose entity the body uses (computed in `facts::derive`). Since design 44,
         // only for a body with no symbol data: else the links decide.
         if let Some(index) = self
@@ -128,14 +104,7 @@ impl Assign<'_> {
             .position(|fact| fact.affected.contains(&name))
             .filter(|_| !symbols)
         {
-            self.owner_map.insert(name, Owner::Fact(index));
-            return None;
-        }
-        // A body with no text edit that has the old name or the new name of a pair in its text
-        // (a string, a macro call): the identity claim owns it (design 36.1).
-        if let Some(claim) = names_pair(input, &name) {
-            record(self.report, Owner::Claim(claim), &name);
-            self.owner_map.insert(name, Owner::Claim(claim));
+            self.owner_map.insert(name, index);
             return None;
         }
         Some(name)

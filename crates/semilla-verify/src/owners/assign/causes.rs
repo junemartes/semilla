@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use semilla_core::{Anchor, Category, Fact};
 
-use super::super::{CRATE_BODIES, NoEdit, Owner, body_fact, build_inputs, changed_callee, evidence, is_derived, note_signature, record};
+use super::super::{CRATE_BODIES, NoEdit, body_fact, build_inputs, changed_callee, evidence, is_derived, note_signature, record};
 use super::{Assign, Pending};
 use crate::{BodyComparison, BodyStatus};
 
@@ -37,7 +37,7 @@ impl<'m> Assign<'m> {
                         // A manifest key that owns a changed body is a build input (brief 5h, B3):
                         // it has the same spotlight as each other build input, and it needs a reason
                         // (`package.description` that `env!` reads, as `package.version`).
-                        if let Owner::Fact(index) = owner
+                        if let index = owner
                             && self
                                 .report
                                 .facts
@@ -91,13 +91,13 @@ impl<'m> Assign<'m> {
                 continue;
             }
             for cause in &causes {
-                record(self.report, Owner::Fact(*cause), &name);
+                record(self.report, *cause, &name);
                 let entry = self.cause_count.entry(*cause).or_default();
                 entry.0 += 1;
                 entry.1 += usize::from(causes.len() > 1);
                 entry.2.extend(causes.iter().copied());
             }
-            self.owner_map.insert(name, Owner::Fact(causes[0]));
+            self.owner_map.insert(name, causes[0]);
         }
         rest
     }
@@ -157,7 +157,6 @@ impl<'m> Assign<'m> {
             // The cause needs a reason, also when its key is on the allow list (`package.version`).
             if !fact.spotlight {
                 fact.spotlight = true;
-                fact.reason = self.input.step.reasons.get(&fact.part).cloned();
             }
         }
     }
@@ -197,7 +196,6 @@ impl<'m> Assign<'m> {
     fn unknown_fact(&self, body: &BodyComparison, name: &str) -> Fact {
         let input = self.input;
         let anchor = Anchor::item(name);
-        let place = anchor.to_string();
         // A known origin: a syntax item, or a derive of a type of the workspace.
         let known = input.after.items.contains_key(name)
             || input.before.items.contains_key(name)
@@ -242,13 +240,10 @@ impl<'m> Assign<'m> {
             build_code: None,
             build_code_change: false,
             causes: Vec::new(),
-            reason_covers: 0,
             branches: None,
             test: false,
             unsafe_code: false,
             other_edits: 0,
-            reason_key: None,
-            reason_item: None,
             id: format!("f{}", self.report.facts.len() + 1),
             at: Some(anchor),
             file: body.span.as_ref().map(|(file, _)| file.clone()),
@@ -263,7 +258,6 @@ impl<'m> Assign<'m> {
             rust_code: false,
             file_cause: false,
             spotlight_why: Some(why),
-            reason: input.step.reasons.get(&place).cloned(),
             sites: Vec::new(),
             content: None,
             equal_sites: Vec::new(),
@@ -274,11 +268,10 @@ impl<'m> Assign<'m> {
     /// The bodies with no edit and with nodes: one fact for each body, at most `CRATE_BODIES`
     /// in a crate; else one fact for the crate (design 40.3).
     pub(super) fn crate_facts(&mut self, no_edit: NoEdit) {
-        let input = self.input;
         for (krate, bodies) in no_edit {
             if bodies.len() <= CRATE_BODIES {
                 for (name, nodes) in &bodies {
-                    body_fact(input, self.report, name, nodes, true);
+                    body_fact(self.report, name, nodes, true);
                 }
                 continue;
             }
@@ -300,7 +293,6 @@ impl<'m> Assign<'m> {
                 affected: names,
                 spotlight: true,
                 spotlight_why: Some("an indirect change that Semilla cannot explain: give the cause as the reason".to_string()),
-                reason: input.step.reasons.get(&anchor.to_string()).cloned(),
                 ..Default::default()
             });
         }

@@ -643,7 +643,6 @@ fn placed_entries(facts: &mut [Fact], compiled: CompiledCauses) -> CompiledCause
         .collect();
     let explained = |fact: &&mut Fact| {
         fact.spotlight
-            && fact.reason.is_none()
             && fact.category == semilla_core::Category::Indirect
             && !fact.affected.is_empty()
             && fact.affected.iter().all(|body| placed.contains(body.as_str()))

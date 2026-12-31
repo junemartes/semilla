@@ -718,8 +718,8 @@ fn index_problems(cache: &Path) -> Vec<String> {
                 let suggested: BTreeMap<String, String> = semilla_normal::suggest_renames(&old_full_levels, &new_full_levels).into_iter().collect();
                 INDEX_PAIRS.fetch_add(1, Ordering::SeqCst);
                 for renames in [BTreeMap::new(), suggested] {
-                    let full = semilla_normal::compare(&old_full_levels, &new_full_levels, &renames, &[]);
-                    let by_index = semilla_normal::compare(&levels(old_index), &levels(new_index), &renames, &[]);
+                    let full = semilla_normal::compare(&old_full_levels, &new_full_levels, &renames);
+                    let by_index = semilla_normal::compare(&levels(old_index), &levels(new_index), &renames);
                     if full != by_index {
                         problems.push(format!(
                             "{name}: the compare with the index is not the compare of the full read ({} renames)",

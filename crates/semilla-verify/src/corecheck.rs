@@ -1,16 +1,9 @@
 use super::{
-    BTreeMap, BTreeSet, BodyOracle, CORE_LINKS, CORE_OWNERS, CORE_RUNS, ExprOracle, StepFacts, StepInput, StepOutcome, checks, coreclaims,
-    corecompile, corefinish, coreunicode, expand, files, hints, is_identity, joint, owners, panic_sites,
+    BTreeMap, BTreeSet, BodyOracle, CORE_LINKS, CORE_OWNERS, CORE_RUNS, StepFacts, StepInput, StepOutcome, checks, corecalls, corecompile,
+    corefinish, coreunicode, expand, files, joint, owners,
 };
 
-pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
-    input: &StepInput<'_, 'a>,
-    oracle: &B,
-    exprs: &E,
-    derive_edits: bool,
-    derived_identity: bool,
-    shared: &joint::OpaqueBases<'a, B::Store>,
-) -> StepOutcome {
+pub(crate) fn verify_core<'a, B: BodyOracle>(input: &StepInput<'_, 'a>, oracle: &B, shared: &joint::OpaqueBases<'a, B::Store>) -> StepOutcome {
     let step = input.step;
     // The count of the core checks of a step (a test reads it).
     semilla_core::timing::count(CORE_RUNS, "runs", 1);
@@ -41,30 +34,15 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
     .compile(&mut report);
     let body_index = checks::BodyIndex::new(&bodies, input.after, input.before);
 
-    let claim_input = coreclaims::ClaimInputs {
+    let calls = corecalls::Calls {
         input,
         oracle,
-        exprs,
-        bodies: &bodies,
         body_index: &body_index,
-        renames: &renames,
     };
-    let coreclaims::Claims {
-        facts,
-        identity_derived,
-        identity_reason,
-        identity_status,
-    } = claim_input.check(&mut report, derived_identity);
-    let call_facts = claim_input.call_facts(facts.as_ref(), &mut report);
-    claim_input.build_code(&mut report);
-    // 5. The owner of each changed body. An edit of the item gives the
-    // owner of that edit. Else the evidence gives a fact or a claim. Else a new fact with the
+    let call_facts = calls.call_facts(&mut report);
+    calls.build_code(&mut report);
+    // The owner of each changed body: the evidence gives a fact. Else a new fact with the
     // spotlight owns the body: "indirect change, cause not known".
-    let identity_verified = identity_status.as_ref().is_some_and(|(status, _)| status.is_verified());
-    let identity_owned: BTreeSet<String> = if identity_verified { identity_derived.clone() } else { BTreeSet::new() };
-    let rename_targets: BTreeSet<String> = renames.items.values().cloned().collect();
-    let identity_claim = step.claims.iter().position(is_identity);
-    let identity_pairs = claim_input.identity_pairs(identity_claim);
     // The definitions of the two sides, for the symbol links.
     let defs = if body_index.available {
         oracle.defs(step).unwrap_or_default()
@@ -82,11 +60,6 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
         body_index: &body_index,
         before: input.before,
         after: input.after,
-        identity_owned: &identity_owned,
-        identity_derived: &identity_derived,
-        rename_targets: &rename_targets,
-        identity_claim,
-        identity_pairs: &identity_pairs,
         callees: call_facts.as_ref(),
     };
     semilla_core::timing::phase(CORE_OWNERS, || owners::assign(&owner_input, &mut report));
@@ -96,9 +69,7 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
     let carried = owner_input.carried(&mut report);
     owner_input.file_notes(&mut report, &carried);
     owner_input.config_notes(&mut report, &carried);
-    coreunicode::UnicodeFacts { step }.apply(&mut report);
-    report.panic_delta = panic_sites(input.after) - panic_sites(input.before);
-    owner_input.config_spotlight(&mut report, &carried);
+    coreunicode::UnicodeFacts::apply(&mut report);
     corefinish::Finish {
         input,
         oracle,
@@ -106,55 +77,19 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
         owner_input: &owner_input,
         full_list,
         build_failed,
-        derive_edits,
         followers: &followers,
     }
     .apply(&mut report);
-    StepOutcome::from_core(report, renames, bodies, identity_reason, selections)
-}
-
-impl<B: BodyOracle, E: ExprOracle> coreclaims::ClaimInputs<'_, '_, B, E> {
-    fn identity_pairs(&self, identity_claim: Option<usize>) -> Vec<(usize, String, String)> {
-        let step = self.input.step;
-        let renames = self.renames;
-        // Each entry of the rename map with its identity claim. An `impl` block and
-        // its methods follow the move of their type (`checks::moved_impls`).
-        renames
-            .items
-            .iter()
-            .filter_map(|(old, new)| {
-                let owns = |claim: &semilla_core::Claim| {
-                    let Some(at) = claim.at.as_ref().filter(|_| is_identity(claim)) else {
-                        return false;
-                    };
-                    let (module, name) = at.item.rsplit_once("::").unwrap_or(("", at.item.as_str()));
-                    let with_type = old
-                        .strip_prefix(module)
-                        .and_then(|rest| rest.strip_prefix("::"))
-                        .is_some_and(|rest| (rest.starts_with("impl ") || rest.starts_with('<')) && hints::words(rest).contains(&name));
-                    at.item == *old || checks::is_child(old, &at.item) || with_type
-                };
-                Some((step.claims.iter().position(owns).or(identity_claim)?, old.clone(), new.clone()))
-            })
-            .collect()
-    }
+    StepOutcome::from_core(report, renames, bodies, selections)
 }
 
 impl StepOutcome {
-    fn from_core(
-        report: StepFacts,
-        renames: semilla_syntax::Renames,
-        bodies: Vec<super::BodyComparison>,
-        identity_reason: Option<String>,
-        selections: Vec<super::Selection>,
-    ) -> Self {
+    fn from_core(report: StepFacts, renames: semilla_syntax::Renames, bodies: Vec<super::BodyComparison>, selections: Vec<super::Selection>) -> Self {
         Self {
             macros: None,
             report,
             renames,
             bodies,
-            identity_reason,
-            stated_causes: BTreeMap::new(),
             selections,
             verdicts: BTreeMap::new(),
             explained: BTreeSet::new(),

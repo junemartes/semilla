@@ -124,7 +124,7 @@ impl TagRun {
         {
             // B4: a commit between the steps. The fix is one commit on the base.
             return Err(anyhow::anyhow!(
-                "the change set starts at tree {}, but the parent of {} has tree {parent}; the changes between them have no claim{}",
+                "the change set starts at tree {}, but the parent of {} has tree {parent}; the changes between them are in no step{}",
                 self.set.base_tree,
                 self.commit,
                 app.squash_route(&self.set.base_tree)

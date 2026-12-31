@@ -97,7 +97,7 @@ type ExpansionMemo = BTreeMap<Vec<Option<crate::recstore::FolderKey>>, Option<st
 type ConfigMemo = Vec<((String, String), Vec<Features>, Vec<Configuration>, StepConfigs)>;
 
 /// The moved bodies of each pair of sides.
-type MovedMemo = Vec<(SidesKey, BTreeMap<String, String>, Vec<String>, BTreeMap<String, String>)>;
+type NestedMemo = Vec<(SidesKey, BTreeMap<String, String>, BTreeMap<String, String>)>;
 
 /// The added feature selections of the steps of one oracle (batch 5u, part C).
 #[derive(Debug, Default)]
@@ -111,14 +111,14 @@ pub struct Added {
     hinted: std::collections::BTreeSet<(String, String)>,
     /// The comparison of one configuration of a step, by its inputs (batch 5x, part F). The
     /// verifier asks for the same comparison more than one time. The comparison is a function
-    /// of the records of the two trees, the rename map, the added items, and the marks.
+    /// of the records of the two trees, the rename map, and the marks.
     compared: BTreeMap<CompareKey, Compared>,
     /// The records of the two trees of a step in one configuration (design 37.20), by the two
     /// trees and the configuration.
     sides: BTreeMap<SidesKey, std::sync::Arc<Sides>>,
-    /// The rename map with the moved closures, by the record set, the rename map, and the
-    /// added items (design 37.20).
-    moved: MovedMemo,
+    /// The rename map with the pairs of the nested bodies, by the record set and the rename map
+    /// (design 37.20).
+    nested: NestedMemo,
     /// The variant trees of the equivalence check of one fact (design 61, part D): each has the
     /// build code of the base, because the two trees of its step have it.
     variants: std::collections::BTreeSet<String>,
@@ -248,13 +248,12 @@ impl Sides {
 }
 
 /// The inputs of the comparison of one configuration: the two trees, the configuration, the
-/// rename map, the added items, and the marks of the two sides (opaque, then stop).
+/// rename map, and the marks of the two sides (opaque, then stop).
 type CompareKey = (
     String,
     String,
     Configuration,
     BTreeMap<String, String>,
-    Vec<String>,
     [std::collections::BTreeSet<String>; 4],
 );
 
@@ -1261,7 +1260,7 @@ impl NormalOracle {
         let mut added = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if added.sides.len() >= MOST_SIDES {
             added.sides.clear();
-            added.moved.clear();
+            added.nested.clear();
         }
         added.sides.insert(key, sides.clone());
         Ok(sides)
@@ -1376,40 +1375,27 @@ impl NormalOracle {
         });
     }
 
-    /// [`with_moved_closures`] for a record set, from memory if the rename map and the added
-    /// items are those of an earlier call (design 37.20).
-    fn moved_closures(
-        &self,
-        step: &Step,
-        features: &Configuration,
-        renames: &BTreeMap<String, String>,
-        added: &[String],
-        sides: &Sides,
-    ) -> BTreeMap<String, String> {
+    /// [`with_nested_pairs`] for a record set, from memory if the rename map is that of an earlier
+    /// call (design 37.20).
+    fn nested_pairs(&self, step: &Step, features: &Configuration, renames: &BTreeMap<String, String>, sides: &Sides) -> BTreeMap<String, String> {
         let key: SidesKey = (step.tree_before.clone(), step.tree_after.clone(), features.clone());
-        let fits = |entry: &&(SidesKey, BTreeMap<String, String>, Vec<String>, BTreeMap<String, String>)| {
-            entry.0 == key && entry.1 == *renames && entry.2 == added
-        };
+        let fits = |entry: &&(SidesKey, BTreeMap<String, String>, BTreeMap<String, String>)| entry.0 == key && entry.1 == *renames;
         if let Some(entry) = self
             .added
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .moved
+            .nested
             .iter()
             .find(fits)
         {
-            return entry.3.clone();
+            return entry.2.clone();
         }
-        let made = with_nested_pairs(
-            &with_moved_closures(renames, added, &sides.before, &sides.after),
-            &sides.before,
-            &sides.after,
-        );
+        let made = with_nested_pairs(renames, &sides.before, &sides.after);
         self.added
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .moved
-            .push((key, renames.clone(), added.to_vec(), made.clone()));
+            .nested
+            .push((key, renames.clone(), made.clone()));
         made
     }
 
@@ -1418,7 +1404,6 @@ impl NormalOracle {
         &self,
         step: &Step,
         renames: &BTreeMap<String, String>,
-        added: &[String],
         features: &Configuration,
         index: usize,
         opaque: &(impl semilla_verify::OpaqueInputs + ?Sized),
@@ -1434,7 +1419,7 @@ impl NormalOracle {
                 map.extend(sides.tree_renames(&pairs, (&images, &origins), &defs));
                 map
             }
-            None => self.moved_closures(step, features, renames, added, &sides),
+            None => self.nested_pairs(step, features, renames, &sides),
         };
         let renames = &renames;
         let started = std::time::Instant::now();
@@ -1469,7 +1454,6 @@ impl NormalOracle {
             step.tree_after.clone(),
             features.clone(),
             renames.clone(),
-            added.to_vec(),
             [
                 before_marks.opaque.clone(),
                 before_marks.stop.clone(),
@@ -1805,45 +1789,6 @@ fn changed_target_spans(old: &[semilla_normal::BodyRecord], new: &[semilla_norma
                 .map(|span| (record.name.clone(), (span.file.clone(), span.line_start)))
         })
         .collect()
-}
-
-/// Adds a rename for each closure that moved into a new function (for example with
-/// `extract-function`): a closure that exists only before, and a closure of a declared new function
-/// that exists only after, with the same N0 text and the same target. The same text means the
-/// same body, with the same captured types, so the rename is sound.
-fn with_moved_closures(
-    renames: &BTreeMap<String, String>,
-    added: &[String],
-    before: &semilla_normal::Levels,
-    after: &semilla_normal::Levels,
-) -> BTreeMap<String, String> {
-    let original = renames;
-    let mut renames = original.clone();
-    let (Some(old), Some(new)) = (before.get("n0"), after.get("n0")) else {
-        return renames;
-    };
-    let is_closure = |name: &str| name.contains("::{closure#");
-    let old_names: std::collections::BTreeSet<&str> = old.iter().map(|r| r.name.as_str()).collect();
-    let new_names: std::collections::BTreeSet<&str> = new.iter().map(|r| r.name.as_str()).collect();
-    let mut taken = std::collections::BTreeSet::new();
-    for record in old
-        .iter()
-        .filter(|r| is_closure(&r.name) && !new_names.contains(r.name.as_str()) && !original.contains_key(&r.name))
-    {
-        let moved = new.iter().find(|candidate| {
-            is_closure(&candidate.name)
-                && !old_names.contains(candidate.name.as_str())
-                && !taken.contains(&candidate.name)
-                && added.iter().any(|item| candidate.name.starts_with(&format!("{item}::{{closure")))
-                && candidate.target == record.target
-                && semilla_normal::same_text(candidate, record)
-        });
-        if let Some(moved) = moved {
-            taken.insert(moved.name.clone());
-            renames.insert(record.name.clone(), moved.name.clone());
-        }
-    }
-    renames
 }
 
 /// R72.1-1 (part f): the nested bodies of one body (closures, coroutines, constant blocks) pair by
@@ -2413,8 +2358,8 @@ impl BodyOracle for NormalOracle {
         crate::recstore::PhaseDb::of(&self.repo.cache_dir(), &step.tree_before, &step.tree_after)
     }
 
-    fn compare(&self, step: &Step, renames: &BTreeMap<String, String>, added: &[String]) -> Result<Vec<BodyComparison>> {
-        self.compare_with(step, renames, added, &AllOpaque)
+    fn compare(&self, step: &Step, renames: &BTreeMap<String, String>) -> Result<Vec<BodyComparison>> {
+        self.compare_with(step, renames, &AllOpaque)
     }
 
     fn tree_renames(&self, step: &Step) -> Option<BTreeMap<String, String>> {
@@ -2463,8 +2408,7 @@ impl BodyOracle for NormalOracle {
         use semilla_verify::equiv::{Answer, Verdict};
         // [R84.1-1] The equal-MIR check of each changed body (design 84): the compare of the MIR
         // texts of the two versions after the normal forms that need no solver. It starts no
-        // solver process and has no budget in solver steps. Only a claim of an intent file runs
-        // the full compare (the tries with the solver, design 78).
+        // solver process and has no budget in solver steps.
         let Ok(checked) = self.checked(step) else {
             return vec![None; queries.len()];
         };
@@ -2559,8 +2503,7 @@ impl BodyOracle for NormalOracle {
     }
 
     // [R84.1-3] No walk of the reverse call graph for the step section: the walk checks each
-    // caller with the solver (design 61.10). A claim runs the walk inside its proof (the bodies
-    // to inline), and the trait method of the oracle gives no report.
+    // caller with the solver (design 61.10), and the trait method of the oracle gives no report.
 
     fn defs(&self, step: &Step) -> Result<[semilla_verify::DefMap; 2]> {
         let checked = self.checked(step)?;
@@ -2600,7 +2543,6 @@ impl BodyOracle for NormalOracle {
         &self,
         step: &Step,
         renames: &BTreeMap<String, String>,
-        added: &[String],
         opaque: &(impl semilla_verify::OpaqueInputs + ?Sized),
     ) -> Result<Vec<BodyComparison>> {
         let checked = self.checked(step)?;
@@ -2629,7 +2571,7 @@ impl BodyOracle for NormalOracle {
         // compare of a fact. The levels N2 and N3 do not run.
         let mut states = Vec::new();
         for (index, config) in checked.iter().enumerate() {
-            states.push(self.compare_n0(step, renames, added, config, index, opaque)?);
+            states.push(self.compare_n0(step, renames, config, index, opaque)?);
         }
         // [R86.1-4] The compare of each configuration with no result in memory runs in its own
         // thread. The compare is a function of its inputs only, and the results join in the
@@ -2643,7 +2585,6 @@ impl BodyOracle for NormalOracle {
                     &state.sides.before,
                     &state.sides.after,
                     &state.renames,
-                    added,
                     &state.before_marks,
                     &state.after_marks,
                 );
@@ -2680,7 +2621,6 @@ impl BodyOracle for NormalOracle {
                     step.tree_after.clone(),
                     state.config.clone(),
                     state.renames.clone(),
-                    added.to_vec(),
                     [
                         state.before_marks.opaque.clone(),
                         state.before_marks.stop.clone(),
@@ -2838,7 +2778,7 @@ impl BodyOracle for NormalOracle {
 
     fn facts(&self, step: &Step) -> Result<Option<Vec<semilla_verify::BodyFacts>>> {
         // The facts of each checked configuration (batch 5s, A5). The verifier joins the facts
-        // of the bodies of an item, so a property claim must hold in each configuration.
+        // of the bodies of an item.
         // Each configuration has its own thread (design 37.20). The facts join in the order of
         // the configurations.
         let checked = self.checked(step)?;
@@ -2987,14 +2927,6 @@ impl NormalOracle {
 
     /// The MIR facts of the bodies after a step in one configuration.
     fn facts_of(&self, step: &Step, config: &Configuration) -> Result<Vec<semilla_verify::BodyFacts>> {
-        // A target name is the name of one build: the walk over the live callees stays in it.
-        let tag = |target: String| {
-            if *config == Configuration::DEV {
-                target
-            } else {
-                format!("{target} [{}]", config.name())
-            }
-        };
         let sides = self.sides(step, config)?;
         // R86.3-2: only the fields of the facts are copied, not the records.
         let records = sides.after.get("n0").cloned().unwrap_or_default();
@@ -3016,28 +2948,6 @@ impl NormalOracle {
                     .is_some_and(|before| *before != signature(&record.text)),
                 span: record.span.as_ref().map(|span| (span.file.clone(), span.line_start)),
                 callees: record.callees.clone(),
-                panics: semilla_verify::assert_sites(&record.text),
-                origins: record
-                    .externals
-                    .iter()
-                    .filter(|call| !call.krate.is_empty())
-                    .map(|call| (call.path.clone(), (call.krate.clone(), call.def.clone())))
-                    .collect(),
-                externals: record.externals.iter().map(|call| call.path.clone()).collect(),
-                indirect: record.indirect.clone(),
-                reach_types: record.reach_types.iter().map(|t| (t.path.clone(), t.krate.clone())).collect(),
-                drop_types: record.drop_types.iter().map(|t| (t.path.clone(), t.krate.clone())).collect(),
-                drop_calls: record.drop_calls.iter().map(|t| (t.path.clone(), t.call.clone())).collect(),
-                impl_of: record.impl_of.clone(),
-                drop_of: record.drop_of.clone(),
-                target: tag(record.target.clone()),
-                live: record.live_callees.clone(),
-                sure: record.sure_callees.clone(),
-                ends: record.sure_ends.clone().unwrap_or_default(),
-                param_types: record.param_types.iter().map(|t| (t.path.clone(), t.krate.clone())).collect(),
-                const_types: record.const_types.iter().map(|t| (t.path.clone(), t.krate.clone())).collect(),
-                casts: semilla_verify::discriminant_casts(&record.text),
-                layouts: semilla_verify::layout_types(&record.text),
                 name: record.name.clone(),
             })
             .collect())

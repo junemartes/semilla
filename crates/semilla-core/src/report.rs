@@ -5,82 +5,6 @@ use serde::{Deserialize, Serialize};
 use crate::anchor::Anchor;
 use crate::ops::{Category, Compare};
 
-/// The result of one claim.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
-pub enum ClaimStatus {
-    /// The check passed. `proof` names the proof type, for example `N1` or `shape` or `smt`.
-    Verified { proof: String },
-    /// Evidence of a false claim.
-    Refuted { reason: String },
-    /// The claim explains no difference.
-    Empty,
-    /// Bad syntax, or the anchor does not resolve.
-    Malformed { reason: String },
-    /// The body proof waits for the background check (phase 2, design section 19).
-    Pending { reason: String },
-    /// No check ran: the step uses build code that the change set changes, and the command had
-    /// `--no-build-code` (design 28).
-    NotChecked { reason: String },
-}
-
-impl ClaimStatus {
-    #[must_use]
-    pub fn is_verified(&self) -> bool {
-        matches!(self, ClaimStatus::Verified { .. })
-    }
-}
-
-/// The condition effect labels (design section 8.8).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Effect {
-    Narrow,
-    Widen,
-    Negate,
-    Equivalent,
-    Unrelated,
-}
-
-/// The result of one claim, with the data for the reviewer.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct ClaimResult {
-    pub claim: String,
-    pub step: usize,
-    #[serde(flatten)]
-    pub status: ClaimStatus,
-    /// The category of the change of the claim. A property claim has none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub category: Option<Category>,
-    /// The computed effect, for condition changes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effect: Option<Effect>,
-    /// An example input for the effect, for example `i = 5, n = 5`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub witness: Option<String>,
-    /// A hint for the agent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hint: Option<String>,
-    /// The source text before and after, for the reviewer.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub before: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub after: Option<String>,
-    /// The bodies with a changed MIR that the claim owns: the bodies of its edits, and the bodies
-    /// that it changes with no text edit (an expanded macro, a new method).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub affected: Vec<String>,
-    /// For a refuted `calls-only` claim: the complete list of `calls` that makes the claim true
-    /// (the entries of the agent, and the shortest module paths that cover the other external
-    /// calls). The command to run again uses it. It is empty when Semilla has no such list.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub complete_calls: Vec<String>,
-    /// The mark of design 28 (invariant I6): the check of this claim ran the build code that
-    /// step N changes. Each output shows [`build_code_mark`] with a verified claim.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub build_code: Option<usize>,
-}
-
 /// The cause of a group of changed lines with no fact (design 56.4).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NoFactCause {
@@ -131,23 +55,8 @@ pub struct StepReport {
 pub struct StepFacts {
     /// The shown result of the step.
     pub shown: StepReport,
-    pub claims: Vec<ClaimResult>,
-    /// The change in the number of explicit panic sites (design 5.5).
-    #[serde(default)]
-    pub panic_delta: i64,
-    /// The estimated semver level of the public API change: `major`, `minor`, or `patch`.
-    /// It comes from the syntax view, not from `cargo-semver-checks`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub api_level: Option<String>,
-    /// The public API changes that give the level.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub api_changes: Vec<String>,
-    /// Changes that always need the reviewer's attention: `unsafe` code, `#[cfg]` attributes,
-    /// features, and build scripts (design 5.5).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub spotlight: Vec<String>,
     /// The facts: the type-level changes that the diff determines (design 22.5). The verifier
-    /// derives them; the agent writes no claim for them.
+    /// derives them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub facts: Vec<Fact>,
     /// The notes for the agent. A note does not reject the step.
@@ -638,17 +547,6 @@ pub struct Fact {
     /// changed line of Rust text is off Rust code, and its reason stays valid (R130-2).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub file_cause: bool,
-    /// The reason of the agent (`semilla reason`), free text for the reviewer. It is not verified.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-    /// The key that the agent gave for the reason, when it is the path of the item and not the
-    /// exact key of this fact (batch 5x, part D).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason_key: Option<String>,
-    /// The path of the item of the fact, when a reason with this path as its key covers the
-    /// fact (design 36.5). The command to run again gives this key one time for the item.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason_item: Option<String>,
     /// The forced edits at other sites, grouped by the inserted or removed text (design 22.6).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sites: Vec<SiteGroup>,
@@ -685,10 +583,6 @@ pub struct Fact {
     /// text shows at most [`CAUSE_LIMIT`] causes. `semilla status --verbose` shows each cause.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub causes: Vec<String>,
-    /// The count of the spotlights that the kind reason of this fact covers (design 37.19), or
-    /// 0 for a fact with no kind reason. The key of the reason is `kind:KIND`.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub reason_covers: usize,
     /// The branch mark (design 40.4): the MIR elements that the edits of the fact own change
     /// the branch structure of the compiled code. Each output shows `branches: TEXT`. The mark
     /// is not a mismatch mark, and it asks for no reason.
@@ -870,12 +764,6 @@ pub struct RelatedComment {
 }
 
 impl Fact {
-    /// The exact key of the reason of this fact: its anchor, or its part.
-    #[must_use]
-    pub fn reason_place(&self) -> String {
-        self.at.as_ref().map_or_else(|| self.part.clone(), std::string::ToString::to_string)
-    }
-
     /// True if the description names each place of a site group (a fold of equal type changes:
     /// "type `u32` → `u64` in 8 places: …"). A view does not show the sites of the group again.
     /// True for a fact of a doc comment change with no doc test. A doc comment has no MIR.
@@ -1032,8 +920,8 @@ pub struct ConfigSame {
     pub steps: Vec<usize>,
 }
 
-/// A checked configuration that Semilla added for a joint state: a compare or a claim of a step needs a feature
-/// state that no configuration of the default list has.
+/// A checked configuration that Semilla added for a joint state: a compare of a step needs a
+/// feature state that no configuration of the default list has.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ConfigAdded {
     /// The name of the configuration.

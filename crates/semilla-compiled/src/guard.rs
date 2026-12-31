@@ -53,19 +53,17 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         self.on(step).unwrap_or(self.stored).phase_store(step)
     }
 
-    fn compare(&self, step: &Step, renames: &BTreeMap<String, String>, added: &[String]) -> Result<Vec<semilla_verify::BodyComparison>> {
-        self.on(step).map_or(Ok(Vec::new()), |inner| inner.compare(step, renames, added))
+    fn compare(&self, step: &Step, renames: &BTreeMap<String, String>) -> Result<Vec<semilla_verify::BodyComparison>> {
+        self.on(step).map_or(Ok(Vec::new()), |inner| inner.compare(step, renames))
     }
 
     fn compare_with(
         &self,
         step: &Step,
         renames: &BTreeMap<String, String>,
-        added: &[String],
         opaque: &(impl semilla_verify::OpaqueInputs + ?Sized),
     ) -> Result<Vec<semilla_verify::BodyComparison>> {
-        self.on(step)
-            .map_or(Ok(Vec::new()), |inner| inner.compare_with(step, renames, added, opaque))
+        self.on(step).map_or(Ok(Vec::new()), |inner| inner.compare_with(step, renames, opaque))
     }
 
     fn facts(&self, step: &Step) -> Result<Option<Vec<semilla_verify::BodyFacts>>> {

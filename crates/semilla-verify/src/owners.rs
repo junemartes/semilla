@@ -2,9 +2,8 @@
 //!
 //! Each MIR body with a different normal form, and each body on one side only, must have an
 //! owner in the report:
-//! 1. an edit of its item (or of an item that contains it) gives the owner of that edit: a claim
-//!    or a fact;
-//! 2. else a fact or a claim of the step is the cause by evidence: the callee list, a named const,
+//! 1. an edit of its item (or of an item that contains it) gives the owner of that edit, a fact;
+//! 2. else a fact of the step is the cause by evidence: the callee list, a named const,
 //!    an included file, an expanded macro, or a new method;
 //! 3. else each build input fact of the step that can reach the crate of the body owns the body
 //!    (a build script, a manifest key, a cargo or toolchain configuration file, a file that a
@@ -18,7 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use semilla_core::{Anchor, Category, ClaimStatus, Fact, Step, StepFacts};
+use semilla_core::{Anchor, Category, Fact, Step, StepFacts};
 use semilla_syntax::{ItemKind, Workspace};
 
 use crate::checks::BodyIndex;
@@ -33,18 +32,6 @@ pub struct Input<'a> {
     pub body_index: &'a BodyIndex,
     pub before: &'a Workspace,
     pub after: &'a Workspace,
-    /// The MIR names of the derived bodies that a verified identity claim owns (design 22.4).
-    pub identity_owned: &'a BTreeSet<String>,
-    /// The MIR names of the derived bodies of the identity claims, also when a claim is not
-    /// verified. The unverified claim then owns them (it rejects the step).
-    pub identity_derived: &'a BTreeSet<String>,
-    /// The items that a rename claim names as targets.
-    pub rename_targets: &'a BTreeSet<String>,
-    /// The index of the first identity claim.
-    pub identity_claim: Option<usize>,
-    /// Each entry of the item rename map with the identity claim that gives it: the claim, the
-    /// old path, the new path (design 36.1).
-    pub identity_pairs: &'a [(usize, String, String)],
     pub callees: Option<&'a BTreeMap<String, ItemFacts>>,
     /// The definitions of the two sides (design 44), for the symbol links.
     pub defs: &'a [crate::DefMap; 2],
@@ -52,13 +39,6 @@ pub struct Input<'a> {
     pub renames: &'a BTreeMap<String, String>,
     /// The changed expansions of the macro calls (the compiled mode, R73.2-1).
     pub expansions: &'a [crate::expand::Link],
-}
-
-/// The owner of one changed body.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Owner {
-    Claim(usize),
-    Fact(usize),
 }
 
 /// True if the body is the `main` function of the test harness (see
@@ -83,8 +63,8 @@ fn changed(bodies: &[BodyComparison]) -> impl Iterator<Item = &BodyComparison> {
 /// The changed bodies with no edit for each item.
 type NoEdit = BTreeMap<String, Vec<(String, BTreeSet<(usize, crate::mirmap::Mapped)>)>>;
 
-/// Assigns an owner to each changed body. It adds the body to the `affected` list of its fact or
-/// claim, and adds the facts for the bodies with no known cause.
+/// Assigns an owner to each changed body. It adds the body to the `affected` list of its fact,
+/// and adds the facts for the bodies with no known cause.
 pub fn assign(input: &Input, report: &mut StepFacts) {
     assign::run(input, report);
 }
@@ -98,9 +78,8 @@ const BODY_TEXTS: usize = 3;
 /// The fact of the nodes of the MIR elements with no owner in one body (design 40.3): the
 /// outermost nodes, at most `BODY_TEXTS` display texts, and the lines in a note. With
 /// `spotlight`, the fact needs a reason (a body with no edit).
-fn body_fact(input: &Input, report: &mut StepFacts, name: &str, nodes: &BTreeSet<(usize, crate::mirmap::Mapped)>, spotlight: bool) {
+fn body_fact(report: &mut StepFacts, name: &str, nodes: &BTreeSet<(usize, crate::mirmap::Mapped)>, spotlight: bool) {
     let anchor = Anchor::item(name);
-    let place = anchor.to_string();
     // The outermost nodes of each side, and a node with the same text on the two sides one time
     // (the new side).
     let inside = |(side, node): &(usize, crate::mirmap::Mapped), (other_side, other): &(usize, crate::mirmap::Mapped)| {
@@ -151,7 +130,6 @@ fn body_fact(input: &Input, report: &mut StepFacts, name: &str, nodes: &BTreeSet
         affected: vec![name.to_string()],
         spotlight,
         spotlight_why: why,
-        reason: if spotlight { input.step.reasons.get(&place).cloned() } else { None },
         note: Some(note.join("; ")).filter(|note| !note.is_empty()),
         ..Default::default()
     });
@@ -239,7 +217,7 @@ fn macro_bodies<'a>(
     input: &Input,
     report: &mut StepFacts,
     pending: Vec<(&'a BodyComparison, String)>,
-    owned: &mut BTreeMap<String, Owner>,
+    owned: &mut BTreeMap<String, usize>,
 ) -> Vec<(&'a BodyComparison, String)> {
     let mut rest = Vec::new();
     let mut made: BTreeMap<usize, (BTreeSet<String>, bool)> = BTreeMap::new();
@@ -247,16 +225,16 @@ fn macro_bodies<'a>(
     for (body, name) in pending {
         match macro_cause(input, report, body, &name) {
             Some(MacroCause::Call(index, function)) => {
-                record(report, Owner::Fact(index), &name);
+                record(report, index, &name);
                 let entry = made.entry(index).or_default();
                 entry.0.insert(function);
                 entry.1 |= body.status == BodyStatus::BeforeOnly;
-                owned.insert(name, Owner::Fact(index));
+                owned.insert(name, index);
             }
             Some(MacroCause::Definition(index)) => {
-                record(report, Owner::Fact(index), &name);
+                record(report, index, &name);
                 *definitions.entry(index).or_default() += 1;
-                owned.insert(name, Owner::Fact(index));
+                owned.insert(name, index);
             }
             None => rest.push((body, name)),
         }
@@ -310,7 +288,6 @@ fn macro_bodies<'a>(
         });
         if !fact.spotlight {
             fact.spotlight = true;
-            fact.reason = input.step.reasons.get(&fact.reason_place()).cloned();
         }
     }
     rest
@@ -341,7 +318,6 @@ pub fn source_files(input: &Input, report: &mut StepFacts) {
             continue;
         };
         let anchor = Anchor::item(&name);
-        let place = anchor.to_string();
         report.facts.push(Fact {
             expanded: Vec::new(),
             kind: None,
@@ -358,13 +334,10 @@ pub fn source_files(input: &Input, report: &mut StepFacts) {
             build_code: None,
             build_code_change: false,
             causes: Vec::new(),
-            reason_covers: 0,
             branches: None,
             test: false,
             unsafe_code: false,
             other_edits: 0,
-            reason_key: None,
-            reason_item: None,
             id: format!("f{}", report.facts.len() + 1),
             at: Some(anchor),
             file: Some(file.clone()),
@@ -379,7 +352,6 @@ pub fn source_files(input: &Input, report: &mut StepFacts) {
             rust_code: false,
             file_cause: false,
             spotlight_why: Some(why),
-            reason: input.step.reasons.get(&place).cloned(),
             sites: Vec::new(),
             content: None,
             equal_sites: Vec::new(),
@@ -403,55 +375,24 @@ fn is_derived(name: &str, ws: &Workspace) -> bool {
 }
 
 /// Adds a body to the `affected` list of its owner.
-fn record(report: &mut StepFacts, owner: Owner, name: &str) {
-    let list = match owner {
-        Owner::Claim(index) => match report.claims.get_mut(index) {
-            Some(claim) => &mut claim.affected,
-            None => return,
-        },
-        Owner::Fact(index) => match report.facts.get_mut(index) {
-            Some(fact) => &mut fact.affected,
-            None => return,
-        },
-    };
-    if !list.iter().any(|known| known == name) {
-        list.push(name.to_string());
-        list.sort();
+fn record(report: &mut StepFacts, index: usize, name: &str) {
+    let Some(fact) = report.facts.get_mut(index) else { return };
+    if !fact.affected.iter().any(|known| known == name) {
+        fact.affected.push(name.to_string());
+        fact.affected.sort();
     }
 }
 
-/// The identity claim of a pair whose old name is in the old text of an item, or whose new name
-/// is in its new text, or whose type has the derive that makes the body. Only a rename counts: a
-/// move keeps the name.
-fn names_pair(input: &Input, name: &str) -> Option<usize> {
-    let last = |path: &str| path.rsplit("::").next().unwrap_or(path).rsplit('.').next().unwrap_or(path).to_string();
-    let has = |ws: &Workspace, word: &str| ws.items.get(name).is_some_and(|item| crate::hints::words(&item.text).contains(&word));
-    // A body of a derive on the type of the pair (design 37.12): the derive puts the name of the
-    // type in the code (`Debug` prints it), and the body has no item of its own in the source.
-    let derived = |new: &str| {
-        let ty = name
-            .strip_prefix('<')
-            .and_then(|rest| rest.split_once(" as "))
-            .map(|(ty, _)| ty.split('<').next().unwrap_or(ty));
-        ty == Some(new) && is_derived(name, input.after)
-    };
-    input
-        .identity_pairs
-        .iter()
-        .find(|(_, old, new)| last(old) != last(new) && (has(input.before, &last(old)) || has(input.after, &last(new)) || derived(new)))
-        .map(|(claim, _, _)| *claim)
-}
-
-/// A fact or a claim that causes the change of a body with no text edit, by evidence.
+/// The fact that causes the change of a body with no text edit, by evidence.
 fn evidence(
     input: &Input,
     report: &StepFacts,
     body: &BodyComparison,
     name: &str,
-    owned: &BTreeMap<String, Owner>,
+    owned: &BTreeMap<String, usize>,
     assoc: &BTreeMap<String, (String, String)>,
     symbols: bool,
-) -> Option<Owner> {
+) -> Option<usize> {
     Evidence {
         input,
         report,
@@ -471,14 +412,14 @@ struct Evidence<'a> {
     report: &'a StepFacts,
     body: &'a BodyComparison,
     name: &'a str,
-    owned: &'a BTreeMap<String, Owner>,
+    owned: &'a BTreeMap<String, usize>,
     assoc: &'a BTreeMap<String, (String, String)>,
     symbols: bool,
 }
 
 impl Evidence<'_> {
     /// The first rule that gives an owner, in the order of the rules.
-    fn find(&self) -> Option<Owner> {
+    fn find(&self) -> Option<usize> {
         let Evidence {
             input,
             report,
@@ -503,7 +444,7 @@ impl Evidence<'_> {
                 fact.file.as_deref() == Some(file.as_str()) && fact.at.is_none() && !crate::files::is_mode_fact(input.before, input.after, fact)
             })
         {
-            return Some(Owner::Fact(index));
+            return Some(index);
         }
 
         // 1. A named const or static whose MIR changed: its value is inside this body. Since design
@@ -537,20 +478,19 @@ impl Evidence<'_> {
         // 2. A package key fact owns the bodies that read the package data with `env!`. The other
         //    build inputs come after the evidence, with their reach (`build_inputs`).
         let reads_package = text.contains("CARGO_PKG_");
-        let manifest = report.facts.iter().position(|fact| {
+        report.facts.iter().position(|fact| {
             fact.file.as_deref().is_some_and(semilla_syntax::datafiles::is_manifest)
                 && !fact.description.ends_with(": format only")
                 && reads_package
                 && fact.description.contains("package.")
-        });
-        manifest.map(Owner::Fact)
+        })
     }
 
     /// Rule 1b: a constant or a static whose initializer runs a `const fn` that has an owner
     /// in this step. The compiler evaluates the initializer, so the MIR of the constant holds
     /// the value, and not the call. The path is: the text of the constant names a `const fn`,
     /// and the MIR callee lists go from that function to the changed function.
-    fn const_fn_owner(&self, item: Option<&semilla_syntax::Item>, words: &[&str]) -> Option<Owner> {
+    fn const_fn_owner(&self, item: Option<&semilla_syntax::Item>, words: &[&str]) -> Option<usize> {
         let Evidence {
             input,
             name,
@@ -594,7 +534,7 @@ impl Evidence<'_> {
     }
 
     /// Rule 2: an included file that changed: `include_str!`, `include_bytes!`, `include!`.
-    fn included_owner(&self, item: &semilla_syntax::Item) -> Option<Owner> {
+    fn included_owner(&self, item: &semilla_syntax::Item) -> Option<usize> {
         let Evidence { input, report, .. } = *self;
         for file in included_files(&item.text, &item.file) {
             if let Some(index) = report.facts.iter().position(|fact| {
@@ -602,7 +542,7 @@ impl Evidence<'_> {
                     && fact.part != "indirect change"
                     && !crate::files::is_mode_fact(input.before, input.after, fact)
             }) {
-                return Some(Owner::Fact(index));
+                return Some(index);
             }
         }
         // A computed path (`concat!(env!("CARGO_MANIFEST_DIR"), "/notes.md")`) that has the name of
@@ -616,7 +556,7 @@ impl Evidence<'_> {
                     .as_deref()
                     .is_some_and(|file| !file.as_bytes().ends_with(b".rs") && reads_file(&item.text, &item.file, file))
         }) {
-            return Some(Owner::Fact(index));
+            return Some(index);
         }
         None
     }
@@ -626,7 +566,7 @@ impl Evidence<'_> {
     /// macro of the call, a macro that its code calls at each depth, also a call in its input)
     /// by its place in the tree, or a changed file that its code reads (R63.9-6). The expansion
     /// line of the fact shows the change of the code, so the body needs no reason of its own.
-    fn expansion_owner(&self) -> Option<Owner> {
+    fn expansion_owner(&self) -> Option<usize> {
         let Evidence { input, report, name, .. } = *self;
         // The body of the item that holds the call, or of an item or a closure inside it (a
         // constant of the code of the call: `shop::size::DATA`).
@@ -656,7 +596,7 @@ impl Evidence<'_> {
                             && fact.part != "indirect change"
                             && !crate::files::is_mode_fact(input.before, input.after, fact)
                     }) {
-                        return Some(Owner::Fact(index));
+                        return Some(index);
                     }
                 }
             }
@@ -667,7 +607,7 @@ impl Evidence<'_> {
                         && fact.part != "indirect change"
                         && !crate::files::is_mode_fact(input.before, input.after, fact)
                 }) {
-                    return Some(Owner::Fact(index));
+                    return Some(index);
                 }
             }
         }
@@ -717,7 +657,7 @@ fn assoc_const(input: &Input, body: &BodyComparison) -> Option<(String, String)>
 ///
 /// A callee with the same MIR signature is not a cause: its body is not a part of the MIR of
 /// the caller, so the body gets the fact "indirect change, cause not known".
-fn changed_callee(input: &Input, name: &str, owner_map: &BTreeMap<String, Owner>) -> Option<(Owner, String)> {
+fn changed_callee(input: &Input, name: &str, owner_map: &BTreeMap<String, usize>) -> Option<(usize, String)> {
     let map = input.callees?;
     map.get(name)?.callees.iter().find_map(|callee| {
         let owner = owner_map.get(callee)?;
@@ -726,8 +666,7 @@ fn changed_callee(input: &Input, name: &str, owner_map: &BTreeMap<String, Owner>
 }
 
 /// Adds the cause of the callers to the fact of a callee with a changed MIR signature.
-fn note_signature(report: &mut StepFacts, owner: Owner, callee: &str) {
-    let Owner::Fact(index) = owner else { return };
+fn note_signature(report: &mut StepFacts, index: usize, callee: &str) {
     let Some(fact) = report.facts.get_mut(index) else { return };
     let note = format!("the MIR signature of `{callee}` changed (the type behind `impl Trait`), so the MIR of each caller changed");
     if !fact.description.contains(&note) {
@@ -921,25 +860,17 @@ fn normalize(path: &str) -> String {
 }
 
 /// The final assertion (invariant I1): each changed body has an owner in the report. An owner is
-/// a fact or a claim that lists the body in its `affected` list, or a rejected claim. Returns
-/// the bodies with no owner.
+/// a fact that lists the body in its `affected` list. Returns the bodies with no owner.
 #[must_use]
 pub fn check(input: &Input, report: &StepFacts) -> Vec<String> {
     let mut missing = Vec::new();
     for body in changed(input.bodies) {
         let item = input.body_index.item_of(body);
-        if is_harness(body) || input.identity_owned.contains(&body.name) {
+        if is_harness(body) {
             continue;
         }
         let name = item.unwrap_or_else(|| body.name.clone());
-        let by_fact = report.facts.iter().any(|fact| fact.affected.contains(&name));
-        let by_claim = report.claims.iter().any(|claim| claim.affected.contains(&name));
-        // A claim that is wrong rejects the step.
-        let rejected = report
-            .claims
-            .iter()
-            .any(|claim| matches!(claim.status, ClaimStatus::Refuted { .. } | ClaimStatus::Malformed { .. }));
-        if !(by_fact || by_claim || rejected) {
+        if !report.facts.iter().any(|fact| fact.affected.contains(&name)) {
             missing.push(name);
         }
     }

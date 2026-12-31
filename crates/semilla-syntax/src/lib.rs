@@ -21,7 +21,6 @@ pub mod marked;
 pub mod metadata;
 mod num;
 pub mod rs;
-pub mod sites;
 pub mod stored;
 pub mod tree;
 pub mod tt;
@@ -60,14 +59,6 @@ pub fn resolve<'a>(workspace: &'a Workspace, anchor: &Anchor) -> Option<Resolved
         node = node.child(&segment_role(segment))?;
     }
     Some(Resolved::Node(item, node))
-}
-
-/// Finds the node of an anchor.
-pub fn resolve_node<'a>(workspace: &'a Workspace, anchor: &Anchor) -> Option<&'a Node> {
-    match resolve(workspace, anchor)? {
-        Resolved::Node(_, node) => Some(node),
-        Resolved::Item(item) => item.body.as_ref(),
-    }
 }
 
 /// Returns the anchor of the lowest node at a file position.
@@ -264,7 +255,9 @@ mod tests {
         let src = "pub fn total(v: &[u32], max: u32) -> u32 {\n    let mut s = 0;\n    for x in v {\n        if *x < max {\n            s += x;\n        }\n    }\n    s\n}\n";
         let (_dir, ws) = workspace(&[("Cargo.toml", MANIFEST), ("src/lib.rs", src)]);
         let anchor: Anchor = "demo::total/S1/body/S0/cond".parse().unwrap();
-        let node = resolve_node(&ws, &anchor).unwrap();
+        let Some(Resolved::Node(_, node)) = resolve(&ws, &anchor) else {
+            panic!("no node at {anchor}")
+        };
         assert_eq!(node.text, "* x < max");
 
         let at_line = anchor_at(&ws, "src/lib.rs", 5, None).unwrap();

@@ -7,11 +7,8 @@
 use semilla_core::namerec::Def;
 use semilla_syntax::{ItemKind, Workspace};
 
-use super::name;
-
 /// [R122-1] The head of an impl block by the name record of the compiler.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Head {
+struct Head {
     /// The def path of the method as the compiler prints it: the name of its compiled body.
     compiled: String,
     /// The self type with its generic arguments (`k::w::W<T>`).
@@ -19,14 +16,11 @@ pub(crate) struct Head {
     /// The trait of a trait impl with its generic arguments (`k::Roots<u8>`); `None` for an
     /// inherent impl.
     of_trait: Option<String>,
-    /// The bounds of the head of the impl block.
-    bounds: String,
 }
 
 impl Head {
     /// The head of the impl block `block` of the name record, with the compiled name `compiled`.
-    /// `None` for a record of a driver with no bounds of an impl, and for a block with no self
-    /// type.
+    /// `None` for a block with no self type.
     fn of_block(block: &Def, compiled: String) -> Option<Head> {
         let inner = block.trait_ref.as_deref()?.strip_prefix('<')?.strip_suffix('>')?;
         let (self_type, of_trait) = match inner.split_once(" as ") {
@@ -37,25 +31,12 @@ impl Head {
             compiled,
             self_type: self_type.to_string(),
             of_trait,
-            bounds: block.bounds.clone()?,
         })
     }
 
     /// The def path of the self type, with no generic arguments.
     fn type_path(&self) -> &str {
         self.self_type.split('<').next().unwrap_or(&self.self_type)
-    }
-
-    /// The text of the head: `impl TYPE`, with ` where BOUNDS` when the head has bounds.
-    fn text(&self) -> String {
-        let head = match &self.of_trait {
-            Some(of_trait) => format!("impl {of_trait} for {}", self.self_type),
-            None => format!("impl {}", self.self_type),
-        };
-        match self.bounds.as_str() {
-            "" => head,
-            bounds => format!("{head} where {bounds}"),
-        }
     }
 }
 
@@ -73,14 +54,6 @@ pub(crate) struct OwnPaths<'a> {
 impl<'a> OwnPaths<'a> {
     pub(crate) fn new(tree: &'a Workspace) -> OwnPaths<'a> {
         OwnPaths { tree }
-    }
-
-    /// The path of the item `path` by its definition. [R122-1] An inherent method gets the path
-    /// of its self type by the record of the compiler and its name; each other item keeps its
-    /// path. With no record of the tree, each item keeps its path: the answer waits for the
-    /// build.
-    pub(crate) fn of(&self, path: &str) -> String {
-        self.method_path(path).unwrap_or_else(|| path.to_string())
     }
 
     /// [R110.6-2] The name of the compiled body of the item `path`. [R122-1] The compiler names
@@ -113,41 +86,4 @@ impl<'a> OwnPaths<'a> {
             .all(|c| c.is_alphanumeric() || c == '_' || c == ':')
             .then_some(head)
     }
-
-    fn method_path(&self, path: &str) -> Option<String> {
-        let head = self.head(path).filter(|head| head.of_trait.is_none())?;
-        Some(format!("{}::{}", head.type_path(), name(path)))
-    }
-}
-
-/// [R110.6-1] True when a pair is one item by its path, with equal visibility, an equal
-/// signature, and (R122-1) an equal head of its impl block: the pair is no change of the public
-/// API.
-pub(crate) fn one_item(old: &str, new: &str, before: &Workspace, after: &Workspace) -> bool {
-    same_path(old, new, before, after) && head_change(old, new, before, after).is_none()
-}
-
-/// True when a pair has one path by its definition, an equal visibility, and an equal signature.
-fn same_path(old: &str, new: &str, before: &Workspace, after: &Workspace) -> bool {
-    let (Some(a), Some(b)) = (before.items.get(old), after.items.get(new)) else {
-        return false;
-    };
-    // [R136-1] The value of a constant is no part of its signature: its type by the compiler is.
-    let same_type =
-        a.kind == ItemKind::Const && b.kind == ItemKind::Const && before.value_type(old).is_some_and(|ty| after.value_type(new) == Some(ty));
-    OwnPaths::new(before).of(old) == OwnPaths::new(after).of(new) && a.vis == b.vis && (a.signature == b.signature || same_type)
-}
-
-/// [R122-1] The public API words of a pair with one path whose impl blocks have different heads
-/// by the record of the compiler: a different crate names the method by the same path, under the
-/// bounds of the new head. `None` for each other pair.
-pub(crate) fn head_change(old: &str, new: &str, before: &Workspace, after: &Workspace) -> Option<String> {
-    same_path(old, new, before, after).then_some(())?;
-    let (old_head, new_head) = (OwnPaths::new(before).head(old)?.text(), OwnPaths::new(after).head(new)?.text());
-    (old_head != new_head).then(|| {
-        format!(
-            "public API: `{}` keeps its path; the head of its impl block changes (R122-1): `{old_head}` → `{new_head}`",
-            OwnPaths::new(before).of(old)
-        )
-    })
 }

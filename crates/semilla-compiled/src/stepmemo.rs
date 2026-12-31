@@ -169,15 +169,13 @@ mod store_tests {
         semilla_core::Step {
             index: 0,
             intent: "the step".into(),
-            claims: Vec::new(),
+            claims: semilla_core::NoClaims,
             tree_before: "a".into(),
             tree_after: "b".into(),
-            reasons: super::BTreeMap::default(),
             syntax_only: false,
             build_check: None,
             type_checks: Vec::new(),
             agent: semilla_core::AgentFacts::default(),
-            tags: Vec::new(),
             configurations: None,
         }
     }
@@ -195,7 +193,7 @@ mod store_tests {
     }
 
     // [R93.1-2] The negative case: a change of each input gives another key (the pair of trees,
-    // the intent files, the configuration list, the claims, the syntax state, and the inputs
+    // the intent file, the configuration list, the syntax state, and the inputs
     // outside the step: the options, the tools, the build code state).
     // rule- R93.1-4
     #[test]

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use semilla_core::{Category, ChangeSet, Claim, Compare, Fact, Group, GroupKind, Role, Step, Subgroup};
+use semilla_core::{Category, Compare, Step};
 use semilla_syntax::Workspace;
 
 use super::*;
@@ -26,32 +26,18 @@ fn load_with(manifest: &str, src: &str) -> (tempfile::TempDir, Workspace) {
     (dir, ws)
 }
 
-fn claim(id: &str, op: &str, at: Option<&str>, args: serde_json::Value) -> Claim {
-    Claim {
-        id: id.into(),
-        op: op.into(),
-        at: at.map(|a| a.parse().unwrap()),
-        args: match args {
-            serde_json::Value::Object(map) => map,
-            _ => serde_json::Map::default(),
-        },
-    }
-}
-
-pub(crate) fn step(claims: Vec<Claim>) -> Step {
+pub(crate) fn step() -> Step {
     // The tests of the compare results need a step with the compiled check (design 50).
     Step {
         index: 0,
         intent: "test".into(),
-        claims,
+        claims: semilla_core::NoClaims,
         tree_before: "a".into(),
         tree_after: "b".into(),
-        reasons: BTreeMap::default(),
         syntax_only: false,
         build_check: None,
         type_checks: Vec::new(),
         agent: semilla_core::AgentFacts::default(),
-        tags: Vec::new(),
         configurations: None,
     }
 }
@@ -67,75 +53,6 @@ fn different(cfg: bool) -> BodyStatus {
     BodyStatus::Different { cfg_changed: cfg }
 }
 
-#[test]
-fn new_claims_go_to_their_suggested_subgroup() {
-    let mut set = ChangeSet {
-        steps: vec![step(vec![
-            claim("c1", "add-if", Some("demo::f/S0"), serde_json::json!({})),
-            claim("c2", "rename", Some("demo::g"), serde_json::json!({"to": "h"})),
-        ])],
-        groups: vec![Group {
-            id: "G1".into(),
-            title: "t".into(),
-            kind: GroupKind::Fix,
-            why: String::new(),
-            steps: vec![0],
-        }],
-        subgroups: vec![Subgroup {
-            id: "G1:x".into(),
-            group: "G1".into(),
-            role: Role::Custom,
-            title: "Mine".into(),
-            why: String::new(),
-            claims: vec!["c1".into()],
-            edited: true,
-            new_claims: Vec::new(),
-        }],
-        ..Default::default()
-    };
-    organize::place_new_claims(&mut set, "G1", &BTreeSet::default());
-    assert_eq!(set.subgroups.len(), 2);
-    assert_eq!(set.subgroups[0].claims, ["c1"], "the agent's subgroup stays the same");
-    assert_eq!(set.subgroups[1].role, Role::Mechanical);
-    assert_eq!(set.subgroups[1].new_claims, ["c2"]);
-}
-
-#[test]
-fn no_io_decides_by_the_crate_that_defines_the_function() {
-    use crate::scope::{Io, io_class};
-    // `core` and `alloc`: no I/O. The printed path of a re-export does not count.
-    assert_eq!(io_class("core", "core::iter::traits::iterator::Iterator::sum"), Io::No);
-    assert_eq!(io_class("alloc", "alloc::fmt::format"), Io::No);
-    // `std`: an allow list of modules. Each `std` path of the name must be in the list.
-    assert_eq!(io_class("std", "std::collections::hash::map::HashMap::<K, V>::new"), Io::No);
-    assert_eq!(io_class("std", "std::fs::write"), Io::Yes);
-    assert_eq!(io_class("std", "std::io::stdio::_print"), Io::Yes);
-    assert_eq!(io_class("std", "std::time::Instant::now"), Io::Yes);
-    assert_eq!(io_class("std", "std::collectionsx::f"), Io::Yes, "a full segment");
-    assert_eq!(io_class("std", "<std::fs::File as core::fmt::Debug>::fmt"), Io::Yes);
-    assert_eq!(
-        io_class("std", "<std::collections::hash::map::HashMap<K, V> as std::io::Write>::write"),
-        Io::Yes,
-        "each path counts"
-    );
-    // Each other crate: not examined.
-    assert_eq!(io_class("serde_json", "serde_json::ser::to_string"), Io::NotExamined);
-}
-
-#[test]
-fn the_mir_asserts_are_panic_sites() {
-    let text = "fn _(_1: u64, _2: u64) -> u64 {\n    bb0: {\n        assert(!move _3, division_by_zero(_1)) -> [success: bb1, unwind continue];\n    }\n    bb1: {\n        assert(move _4, bounds_check(len: _5, index: _6)) -> [success: bb2, unwind continue];\n        assert(!move _7, overflow Add(_1, _2)) -> [success: bb3, unwind continue];\n    }\n}";
-    assert_eq!(assert_sites(text), ["division by zero", "bounds check", "overflow"]);
-    // B3 (trial 3, D6): the zero check of a division by a constant that is not zero never fails.
-    let by_100 = "fn _(_1: u64) -> u64 {\n    let _7: bool;\n    bb1: {\n        _7 = Eq(const u64 = 100, const u64 = 0);\n        assert(!_7, division_by_zero(_1)) -> [success: bb2, unwind continue];\n    }\n}";
-    assert_eq!(assert_sites(by_100), [] as [std::string::String; 0]);
-    let by_zero = by_100.replace("const u64 = 100", "const u64 = 0");
-    assert_eq!(assert_sites(&by_zero), ["division by zero"]);
-    // `x / -1` on `i64`: the zero check never fails, the overflow check stays.
-    let by_minus_one = "fn _(_1: i64) -> i64 {\n    bb1: {\n        _3 = Eq(const i64 = -1, const i64 = 0);\n        assert(!_3, division_by_zero(_1)) -> [success: bb2, unwind continue];\n    }\n    bb2: {\n        _4 = Eq(const i64 = -1, const i64 = -1);\n        _5 = Eq(_1, const i64 = -9223372036854775808);\n        _6 = BitAnd(move _4, move _5);\n        assert(!move _6, overflow Div(_1, const i64 = -1)) -> [success: bb3, unwind continue];\n    }\n}";
-    assert_eq!(assert_sites(by_minus_one), ["overflow"]);
-}
-
 fn load_files(files: &[(&str, &str)]) -> (tempfile::TempDir, Workspace) {
     let dir = tempfile::tempdir().unwrap();
     for (path, text) in files {
@@ -145,17 +62,6 @@ fn load_files(files: &[(&str, &str)]) -> (tempfile::TempDir, Workspace) {
     }
     let ws = Workspace::load_for_tests(dir.path()).unwrap();
     (dir, ws)
-}
-
-#[test]
-fn a_const_is_not_a_free_variable_of_a_condition() {
-    let src = "pub const LIMIT: u64 = 50_000;\npub fn over(a: u64) -> bool {\n    if a > LIMIT {\n        return true;\n    }\n    false\n}\n";
-    let (_d, ws) = load(src);
-    assert_eq!(checks_const(&ws, "a > LIMIT"), "a > 50_000");
-}
-
-fn checks_const(ws: &Workspace, text: &str) -> String {
-    checks::const_values_for_tests(ws, text)
 }
 
 #[test]
@@ -182,7 +88,7 @@ fn each_twin_under_cfg_has_its_own_item_and_its_own_status() {
 fn the_final_assertion_finds_a_changed_body_with_no_owner() {
     // Invariant I1, checked on a result that a defect in the verifier could make.
     let (_d, ws) = load("pub fn g() -> u32 {\n    1\n}\n");
-    let step = step(vec![]);
+    let step = step();
     let bodies = vec![BodyComparison {
         calls: Vec::new(),
         graphs: Vec::new(),
@@ -199,18 +105,12 @@ fn the_final_assertion_finds_a_changed_body_with_no_owner() {
         elements: None,
     }];
     let index = checks::BodyIndex::new(&bodies, &ws, &ws);
-    let none = BTreeSet::new();
     let input = owners::Input {
         step: &step,
         bodies: &bodies,
         body_index: &index,
         before: &ws,
         after: &ws,
-        identity_owned: &none,
-        identity_derived: &none,
-        rename_targets: &none,
-        identity_claim: None,
-        identity_pairs: &[],
         callees: None,
         defs: &Default::default(),
         renames: &BTreeMap::new(),
@@ -251,14 +151,6 @@ fn body(name: &str, file: &str, line: usize, status: BodyStatus) -> BodyComparis
         names: Vec::new(),
         elements: None,
     }
-}
-
-#[test]
-fn the_mir_text_gives_the_casts_and_the_layouts() {
-    let text = "    _3 = discriminant(_2) cast of k::Kind values [k::Kind::Large = 1, k::Kind::Small = 0];\n    _4 = discriminant((*_1)) of k::Other values [k::Other::A = 0];\n    _5 = const k::Pair = [01] align 8 Not layout {layout-of k::Pair: k::Pair (a, b) LayoutShape { .. }; layout-of k::Wrap<u32>: k::Wrap (0) LayoutShape { .. }};\n    _6 = f(_1) reads the values of k::Third [k::Third::X = 0] -> [return: bb1, unwind continue];\n";
-    assert_eq!(crate::discriminant_casts(text), ["k::Kind"]);
-    assert_eq!(crate::layout_types(text), ["k::Kind", "k::Other", "k::Pair", "k::Third", "k::Wrap"]);
-    assert!(crate::discriminant_casts("_3 = discriminant(_2);").is_empty() && crate::layout_types("_3 = discriminant(_2);").is_empty());
 }
 
 /// The source of the opaque input tests (batch 5l).
@@ -1332,70 +1224,6 @@ fn the_content_of_a_cfg_attr_decides_its_kind() {
     assert!(kind("inline").is_none() && kind("derive(Clone)").is_none());
 }
 
-#[test]
-fn the_name_of_a_trait_impl_item_accepts_the_forms_of_the_source() {
-    // Batch 5y, B1 (trial 8): the agent wrote the full trait path and the generic arguments.
-    let (_dir, ws) = load(
-        "pub struct A;\npub struct B;\npub struct Label(pub u8);\nimpl From<A> for Label {\n    fn from(_: A) -> Label { Label(1) }\n}\nimpl core::convert::From<B> for Label {\n    fn from(_: B) -> Label { Label(2) }\n}\nimpl std::fmt::Display for Label {\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, \"l\") }\n}\n",
-    );
-    let names: Vec<&String> = ws.items.keys().filter(|path| path.contains(" as ")).collect();
-    let one = |name: &str| crate::impl_name_matches(name, &ws);
-    // A full trait path, and a short one: the lookup removes the path.
-    assert_eq!(
-        one("demo::<Label as core::fmt::Display>::fmt"),
-        ["demo::<Label as std::fmt::Display>::fmt"],
-        "{names:?}"
-    );
-    assert_eq!(
-        one("demo::impl <Label as Display>"),
-        ["demo::impl <Label as std::fmt::Display>"],
-        "{names:?}"
-    );
-    // The generic arguments select between the twins.
-    assert_eq!(
-        one("demo::<Label as core::convert::From<A>>::from"),
-        ["demo::<Label as From>::from"],
-        "{names:?}"
-    );
-    assert_eq!(
-        one("demo::<Label as From<B>>::from"),
-        ["demo::<Label as core::convert::From>::from"],
-        "{names:?}"
-    );
-    assert_eq!(one("demo::impl <demo::Label as From< A >>"), ["demo::impl <Label as From>"], "{names:?}");
-    assert_eq!(one("demo::<Label as Into<A>>::from"), [] as [std::string::String; 0]);
-    // A name with no `impl ` word is the impl block.
-    assert_eq!(
-        one("demo::<Label as From<B>>"),
-        ["demo::impl <Label as core::convert::From>"],
-        "{names:?}"
-    );
-    assert_eq!(
-        one("demo::<Label as core::fmt::Display>"),
-        ["demo::impl <Label as std::fmt::Display>"],
-        "{names:?}"
-    );
-    // No arguments: each match.
-    assert_eq!(one("demo::<Label as From>::from").len(), 2);
-    // The text of the fact shows the arguments.
-    let block = &ws.items["demo::impl <Label as From>"];
-    assert_eq!(crate::trait_arguments(block).as_deref(), Some("A"));
-    assert_eq!(crate::trait_arguments(&ws.items["demo::impl <Label as std::fmt::Display>"]), None);
-    // No match: the message lists the names with the same last segment.
-    assert_eq!(
-        crate::name_hint("demo::Label::from", &ws),
-        ". The nearest names: `demo::<Label as From>::from`, `demo::<Label as core::convert::From>::from`"
-    );
-}
-
-// Batch 7c, part 1.1 (design 37.1).
-
-// Batch 7c, part 1.2 (design 37.2).
-
-// Batch 7c, part 1.3 (design 37.3).
-
-// Batch 7c, part 3.3 (design 37.5).
-
 // Batch 7c, part 2 (design 37.4).
 
 #[test]
@@ -1672,53 +1500,6 @@ fn a_body_range_finds_its_item_on_a_line_with_two_items() {
     assert_eq!(checks::find_item_by_range("src/other.rs", (0, 23), &ws), None);
 }
 
-// Batch 8c (design 41): the statement mapper, the refactoring facts, and their compare results.
-
-#[test]
-fn the_fold_key_has_no_compiled_data_and_the_folded_fact_joins_the_compiled_labels() {
-    // [R123-5] Two facts with the same text fold also when their compare results, their notes,
-    // or their branch marks differ: the folded fact has the worst result, each note, and the
-    // branch mark. A fact with a different text stays apart.
-    let branches = "the compiled code of this edit changes its branches (1 → 1 branch point(s), 2 → 3 targets)";
-    let fact = |item: &str, compare: Compare, branch: bool| Fact {
-        at: Some(format!("{item}/S0/cond").parse().unwrap()),
-        part: "edit".into(),
-        description: format!("changed operator `a > b` → `a >= b` at `{item}/S0/cond`"),
-        status: "derived".into(),
-        category: Category::Semantics,
-        compare,
-        branches: branch.then(|| branches.to_string()),
-        note: branch.then(|| "a note of g".to_string()),
-        ..Default::default()
-    };
-    let mut other = fact("demo::k", Compare::CodeEqual, false);
-    other.description = "changed operator `a < b` → `a <= b` at `demo::k/S0/cond`".into();
-    let mut facts = vec![
-        fact("demo::f", Compare::CodeEqual, false),
-        fact("demo::g", Compare::CodeDifferent, true),
-        fact("demo::h", Compare::CodeEqual, false),
-        other,
-    ];
-    edits::fold(&mut facts, |_| None);
-    let texts: Vec<(&str, Compare, Option<&str>, Option<&str>)> = facts
-        .iter()
-        .map(|fact| (fact.description.as_str(), fact.compare, fact.branches.as_deref(), fact.note.as_deref()))
-        .collect();
-    assert_eq!(
-        texts,
-        [
-            (
-                "3 site(s): changed operator `a > b` → `a >= b`",
-                Compare::CodeDifferent,
-                Some(branches),
-                Some("at `demo::g`: a note of g")
-            ),
-            ("changed operator `a < b` → `a <= b` at `demo::k/S0/cond`", Compare::CodeEqual, None, None),
-        ],
-        "{texts:#?}"
-    );
-}
-
 // Batch 8f (design 44): the symbol links.
 
 #[test]
@@ -1741,39 +1522,6 @@ fn the_mir_map_parses_a_file_with_the_edition_of_its_package() {
         node(semilla_syntax::rs::Edition::Edition2021)
     );
 }
-
-#[test]
-fn the_claims_of_an_extracted_or_an_inlined_variable_or_function_are_move() {
-    // Design 44, FIX 4: one form gets one category. The derived facts of these forms are
-    // `move` (design 41.7), so the claim ops are `move` too.
-    for name in ["extract-variable", "inline-variable", "extract-function", "inline-function"] {
-        assert_eq!(semilla_core::ops::op(name).and_then(|op| op.category), Some(Category::Move), "{name}");
-    }
-}
-
-// Batch 8f fix round 1 (design 44).
-
-// Batch 8g (design 45): the dependence in a body.
-
-// ---- Batch 9a (design 50): the syntax tree model is the default ----
-
-// ---- Batch 9a2 (design 51): the map of a rename is a map of the references to the item ----
-
-// ---- Batch 9a3 (design 52): the own tokens of a node, a sure binding, a `use` line in a block ----
-
-// Batch 9b (design 54): the facts of the agent, the gap list.
-
-// Batch 9b4b, part P3 (design 56.1): the identity of an item has its target.
-
-// Batch 9b4b, P1 and P2: the line diff of a step, and the membership rule of a tag.
-
-// Batch 9b4b, P4 (design 56.2): each member of a block is an item.
-
-// Batch 9b4b, part P5 (design 56.3): a module with a new source place.
-
-// ---- Batch 9t2 (design 57.6): the tests of the decisions of 51.4 that had no test ----
-
-// ----- Design 58: the comments of a changed item -----
 
 // rule+ R86.1-6
 #[test]

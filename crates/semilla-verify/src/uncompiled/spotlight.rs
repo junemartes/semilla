@@ -1,34 +1,20 @@
-//! The spotlight of the dead edits: the identity claims, the facts around a dead line, and the
+//! The spotlight of the dead edits: the facts around a dead line, and the
 //! new facts for the dead lines with no fact.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_core::{Anchor, Category, ClaimStatus, Compare, Fact, Step, StepFacts};
-use semilla_syntax::{Renames, Workspace};
+use semilla_core::{Anchor, Category, Compare, Fact, StepFacts};
+use semilla_syntax::Workspace;
 
-use super::{Dead, NO_COMPARE, START, span_of, spotlight_text};
+use super::{Dead, NO_COMPARE, span_of, spotlight_text};
 
 /// A range of lines: the file, the first line, and the last line.
 type Span = (String, usize, usize);
-
-/// The dead line of `dead` on the side `side` in the range `span`.
-fn hit<'d>(dead: &'d [Dead], side: usize, span: &Span) -> Option<&'d Dead> {
-    dead.iter()
-        .find(|entry| entry.side == side && entry.file == span.0 && span.1 <= entry.line && entry.line <= span.2)
-}
 
 /// Adds `cause` to the list if the list does not have it.
 fn add_cause(list: &mut Vec<String>, cause: &str) {
     if !list.iter().any(|known| known == cause) {
         list.push(cause.to_string());
-    }
-}
-
-/// The reason of the step for a fact.
-fn reason_of(step: &Step, fact: &Fact) -> Option<String> {
-    match &fact.at {
-        Some(at) => step.reasons.get(&at.to_string()).or_else(|| step.reasons.get(&at.item)).cloned(),
-        None => step.reasons.get(&fact.part).cloned(),
     }
 }
 
@@ -51,15 +37,13 @@ fn no_compare(fact: &mut Fact) {
 
 /// Puts each dead edit in the spotlight (the rule of this module).
 ///
-/// 1. An identity claim on an item with a dead edit has no proof.
-/// 2. The fact with the smallest edit range around a dead line gets the spotlight, and it is
+/// 1. The fact with the smallest edit range around a dead line gets the spotlight, and it is
 ///    not neutral.
-/// 3. A dead line with no fact gets a new fact.
-pub(crate) fn apply(dead: &[Dead], sides: [&Workspace; 2], step: &Step, renames: &Renames, report: &mut StepFacts) {
+/// 2. A dead line with no fact gets a new fact.
+pub(crate) fn apply(dead: &[Dead], sides: [&Workspace; 2], report: &mut StepFacts) {
     if dead.is_empty() {
         return;
     }
-    refute_identity_claims(dead, sides, step, renames, report);
     let spans = fact_spans(sides, report);
     let Marks {
         causes,
@@ -68,39 +52,11 @@ pub(crate) fn apply(dead: &[Dead], sides: [&Workspace; 2], step: &Step, renames:
         whole_files,
     } = Marks::of(dead, &spans, sides, report);
     quiet_facts(&quiet, &causes, report);
-    spotlight_causes(causes, step, report);
-    whole_file_lines(sides, &whole_files, report);
-    new_facts(free, &whole_files, step, report);
+    spotlight_causes(causes, report);
+    new_facts(free, &whole_files, report);
 }
 
-/// Part 1 of the rule: the identity claims on an item with a dead edit are refuted. A derived identity (design 38.10) is no claim of the agent: its facts get `no compare`
-/// below, and the rename or the move stays one fact.
-fn refute_identity_claims(dead: &[Dead], sides: [&Workspace; 2], step: &Step, renames: &Renames, report: &mut StepFacts) {
-    for claim in step
-        .claims
-        .iter()
-        .filter(|claim| matches!(claim.op.as_str(), "rename" | "move-item") && !claim.id.starts_with("derived-identity-"))
-    {
-        let Some(at) = &claim.at else { continue };
-        let new = renames.items.get(&at.item).cloned().unwrap_or_else(|| at.item.clone());
-        let found = span_of(sides[0], &Anchor::item(&at.item))
-            .and_then(|span| hit(dead, 0, &span))
-            .or_else(|| span_of(sides[1], &Anchor::item(&new)).and_then(|span| hit(dead, 1, &span)));
-        let Some(found) = found else { continue };
-        for result in report
-            .claims
-            .iter_mut()
-            .filter(|result| result.claim == claim.id && result.status.is_verified())
-        {
-            result.status = ClaimStatus::Refuted {
-                reason: format!("{}, so Semilla cannot compare the code of `{}`", found.cause, at.item),
-            };
-            result.hint = Some("Remove the claim. Semilla derives the facts of the edit. They need a reason.".into());
-        }
-    }
-}
-
-/// Part 2 of the rule, the ranges of each fact: (the fact, the side, the range). A fact has the
+/// Part 1 of the rule, the ranges of each fact: (the fact, the side, the range). A fact has the
 /// ranges of its anchor.
 fn fact_spans(sides: [&Workspace; 2], report: &StepFacts) -> Vec<(usize, usize, Span)> {
     let mut spans: Vec<(usize, usize, Span)> = Vec::new();
@@ -199,7 +155,7 @@ fn quiet_facts(quiet: &BTreeSet<usize>, causes: &BTreeMap<usize, Vec<String>>, r
 }
 
 /// Puts each fact with a dead line in the spotlight, with the causes.
-fn spotlight_causes(causes: BTreeMap<usize, Vec<String>>, step: &Step, report: &mut StepFacts) {
+fn spotlight_causes(causes: BTreeMap<usize, Vec<String>>, report: &mut StepFacts) {
     for (index, list) in causes {
         let fact = &mut report.facts[index];
         let text = spotlight_text(&list);
@@ -215,38 +171,13 @@ fn spotlight_causes(causes: BTreeMap<usize, Vec<String>>, step: &Step, report: &
         if fact.affected.is_empty() {
             no_compare(fact);
         }
-        if fact.reason.is_none() {
-            fact.reason = reason_of(step, fact);
-        }
     }
 }
 
-/// The spotlight list of the report has one line for each file that no unit reads.
-fn whole_file_lines(sides: [&Workspace; 2], whole_files: &BTreeSet<String>, report: &mut StepFacts) {
-    if whole_files.is_empty() {
-        return;
-    }
-    let in_whole = |line: &str| {
-        let item = line
-            .strip_prefix(START)
-            .and_then(|rest| rest.rsplit_once("(no checked configuration compiles `"))
-            .and_then(|(_, rest)| rest.strip_suffix("`)"));
-        item.is_some_and(|item| {
-            sides
-                .iter()
-                .any(|side| side.items.get(item).is_some_and(|found| whole_files.contains(&found.file)))
-        })
-    };
-    report.spotlight.retain(|line| !in_whole(line));
-    report
-        .spotlight
-        .extend(whole_files.iter().map(|file| format!("{START}{file} (no checked unit reads the file)")));
-}
-
-/// Part 3 of the rule, the new facts: one for each item (or file) with dead lines and no fact.
-fn new_facts(free: BTreeMap<(Option<String>, String), Vec<String>>, whole_files: &BTreeSet<String>, step: &Step, report: &mut StepFacts) {
+/// Part 2 of the rule, the new facts: one for each item (or file) with dead lines and no fact.
+fn new_facts(free: BTreeMap<(Option<String>, String), Vec<String>>, whole_files: &BTreeSet<String>, report: &mut StepFacts) {
     for ((item, file), list) in free {
-        let mut fact = Fact {
+        report.facts.push(Fact {
             id: format!("f{}", report.facts.len() + 1),
             at: item.as_ref().map(Anchor::item),
             file: Some(file.clone()),
@@ -269,8 +200,6 @@ fn new_facts(free: BTreeMap<(Option<String>, String), Vec<String>>, whole_files:
             spotlight: true,
             spotlight_why: Some(spotlight_text(&list)),
             ..Default::default()
-        };
-        fact.reason = reason_of(step, &fact);
-        report.facts.push(fact);
+        });
     }
 }

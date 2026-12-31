@@ -42,10 +42,9 @@ pub enum Verdict {
     NotDecided(String),
     /// No check: the cause (the budget of the step, design 61.14, R61.14-6).
     NotChecked(String),
-    /// [R84.1-1] The equal-MIR check of a body with no claim finds a change (design 84): the
+    /// [R84.1-1] The equal-MIR check of a body finds a change (design 84): the
     /// cause when the MIR text is equal (a changed callee, a changed constant), else empty. The
-    /// check starts no solver, so it states no difference: a claim of the intent file asks for
-    /// the full compare.
+    /// check starts no solver, so it states no difference.
     MirChanges(String),
 }
 

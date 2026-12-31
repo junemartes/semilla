@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    BodyComparison, BodyStatus, Levels, Marks, Only, Side, element_diff, generic_renames, graph_pairs, is_child, ladder, lifetime_names, param_names,
+    BodyComparison, BodyStatus, Levels, Marks, Only, Side, element_diff, generic_renames, graph_pairs, ladder, lifetime_names, param_names,
     source_bodies, usable_renames,
 };
 
@@ -46,17 +46,10 @@ pub(crate) struct Compare<'a> {
     pub(crate) before: &'a Side,
     pub(crate) after: &'a Side,
     pub(crate) use_targets: bool,
-    /// The names that the step declares as added.
-    pub(crate) added: &'a [String],
     pub(crate) results: Vec<BodyComparison>,
 }
 
 impl Compare<'_> {
-    /// True when the step declares the name, or a parent of the name, as added.
-    pub(crate) fn declared(&self, name: &str) -> bool {
-        self.added.iter().any(|new| name == new || is_child(name, new))
-    }
-
     /// A body that gets no proof: equal only with the same N0 text, raw or after the rename map.
     fn stopped(&self, name: &str, status: BodyStatus) -> BodyStatus {
         match &status {
@@ -94,7 +87,6 @@ impl Compare<'_> {
         } else {
             Vec::new()
         };
-        let declared = self.declared(name);
         for (file, targets) in &bodies {
             let (old, new) = (Only::new(before, name, targets), Only::new(after, name, targets));
             let place = Some(file.clone());
@@ -130,7 +122,7 @@ impl Compare<'_> {
                         place,
                     });
                 }
-                (false, true) if !declared => {
+                (false, true) => {
                     let graphs = graph_pairs(None, new_group, [name, name]);
                     let config = self.config(name);
                     self.results.push(BodyComparison {

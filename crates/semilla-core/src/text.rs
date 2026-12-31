@@ -1,7 +1,7 @@
 //! The escape of text that comes from the agent or from the repository (batch 5k, A2).
 //!
-//! An intent, a group title, a reason, a claim argument, a path, an identifier, the literal
-//! text in a fact, and each diff line are data. A terminal, a Markdown viewer, or a browser
+//! An intent, a group title, a path, an identifier, the literal text in a fact, and each diff
+//! line are data. A terminal, a Markdown viewer, or a browser
 //! must not read them as commands or as layout. Each output uses the functions of this module:
 //! a hidden character shows as an escape (`\n`, `\r`, `\t`, `\u{1b}`).
 

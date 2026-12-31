@@ -18520,3 +18520,15 @@ The type `StepReport` was the result that Semilla shows and also the working dat
 5. [R167-5] **The line about changed build code promises no mark.** It said that each result `code equal` has the mark `(with the build code of step N)`. That mark was a part of a fact line, and the judgment of a statement does not have it. So invariant I6 (section 28.3) does not hold for a statement. The line still comes first in each reviewer output and names the steps that the change can affect.
 
 **The outputs that change.** A change set with no step shows `0 statements`. With `--no-build-code`, the result line gives the number of the statements of the checked steps (it gave `0 facts · 0 claims`). `semilla expand --step N` always computes the text, and its note says so: no command stored the text any more.
+
+## 168. The claims are gone
+
+Date: 2027-01-01. The decision of the user of 2026-12-31 (section 166) removed the review of the facts. The claims were a part of it: a step with a tree intent file has no claim, and each step has such a file (R144-1).
+
+1. [R168-1] **A step has no claim, no reason, and no tag.** A new step writes the key `claims` with an empty list, so that a Semilla binary of an earlier version can read the step from a git note. A step of an earlier version can have these keys: Semilla does not read them.
+2. [R168-2] **The checks of the claims are gone**: the operation table, the renames and the moves that an agent stated, the shape checks of a statement, the property claims (`no-io`, `no-new-panics`, `calls-only`, `test-calls`), and the scope walk of `no-io`. The change set has no subgroup, because a subgroup listed claims.
+3. [R168-3] **The derived identity is gone.** Semilla searched a rename or a move in a step with no claim, and it checked the public API of each pair. The pairs of the tree intent file give the renames of a step now (R140-1).
+4. [R168-4] **Each changed body has a fact as its owner** (invariant I1). A claim was the other owner.
+5. [R168-5] **The facts of a body are its callees and the change of its signature.** The verifier reads only these two. The records of the driver keep their format, so they still hold the data of the property claims.
+
+**The outputs that change.** The error about a commit between the steps says `the changes between them are in no step`, in place of `have no claim`. No other output changes.

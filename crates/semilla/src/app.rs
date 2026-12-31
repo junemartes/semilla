@@ -11,7 +11,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use semilla_core::view::{TreeNode, WorkspaceGraph};
-use semilla_core::{ChangeSet, Claim, Group, GroupKind, Report, Step, StepReport};
+use semilla_core::{ChangeSet, Group, GroupKind, NoClaims, Report, Step, StepReport};
 use semilla_report::Options;
 use semilla_syntax::Workspace;
 use serde::{Deserialize, Serialize};
@@ -43,10 +43,6 @@ mod tag;
 pub(crate) struct OpenStep {
     pub intent: String,
     pub tree_before: String,
-    pub claims: Vec<Claim>,
-    /// The reasons for the spotlight facts, by the anchor of the fact (`semilla reason`).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub reasons: BTreeMap<String, String>,
     // Design 83: a step has no mode. An open step of an earlier version can have the field
     // `compiled`; the reader ignores it.
     /// The result of the build check of the step (design 53), when the command has it.
@@ -58,9 +54,6 @@ pub(crate) struct OpenStep {
     /// The facts of the agent of the step (design 54).
     #[serde(default, skip_serializing_if = "semilla_core::AgentFacts::is_empty")]
     pub agent: semilla_core::AgentFacts,
-    /// The tags of the agent of the step (design 55.3).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub tags: Vec<String>,
     /// [R85.3-1] The list of the build configurations of the step (design 85), as for a stored
     /// step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -185,20 +178,6 @@ pub(crate) fn redo_route(set: &ChangeSet, report: &StepReport, reset: Option<&st
             .filter(|group| group.title != step.intent)
         {
             parts.push(format!("--group {}", quote(&group.title)));
-        }
-        for claim in &step.claims {
-            let mut words = vec![claim.op.clone()];
-            words.extend(claim.at.as_ref().map(std::string::ToString::to_string));
-            words.extend(
-                claim
-                    .args
-                    .iter()
-                    .map(|(key, value)| format!("{key}={}", value.as_str().map_or_else(|| value.to_string(), str::to_string))),
-            );
-            parts.push(format!("--claim {}", quote(&words.join(" "))));
-        }
-        for (key, reason) in &step.reasons {
-            parts.push(format!("--reason {}", quote(&format!("{key}={reason}"))));
         }
         put_line(
             &mut text,
@@ -831,15 +810,13 @@ impl App {
         session.changeset.steps.push(Step {
             index,
             intent: open.intent,
-            claims: open.claims,
+            claims: NoClaims,
             tree_before: open.tree_before,
             tree_after: tree.clone(),
-            reasons: open.reasons,
             syntax_only: false,
             build_check: open.build_check,
             type_checks: open.type_checks,
             agent: open.agent,
-            tags: open.tags,
             configurations: open.configurations,
         });
         session.changeset.head_tree.clone_from(&tree);
@@ -921,7 +898,7 @@ impl App {
                     self.squash_route(&set.base_tree)
                 )),
                 _ => problems.push(format!(
-                    "the change set starts at tree {}, but the parent of HEAD has a different tree; the changes between them have no claim",
+                    "the change set starts at tree {}, but the parent of HEAD has a different tree; the changes between them are in no step",
                     set.base_tree
                 )),
             }
@@ -1275,15 +1252,13 @@ impl App {
         let step = Step {
             index: 0,
             intent: "expand".into(),
-            claims: Vec::new(),
+            claims: NoClaims,
             tree_before: before.to_string(),
             tree_after: after.to_string(),
-            reasons: BTreeMap::default(),
             syntax_only: false,
             build_check: None,
             type_checks: Vec::new(),
             agent: semilla_core::AgentFacts::default(),
-            tags: Vec::new(),
             configurations: Some(self.request_list()),
         };
         let set = ChangeSet {
@@ -1355,15 +1330,13 @@ impl App {
             let step = Step {
                 index: set.steps.len(),
                 intent: "expand".into(),
-                claims: Vec::new(),
+                claims: NoClaims,
                 tree_before: before.clone(),
                 tree_after: tree.clone(),
-                reasons: BTreeMap::default(),
                 syntax_only: false,
                 build_check: None,
                 type_checks: Vec::new(),
                 agent: semilla_core::AgentFacts { tree_intent: Some(file) },
-                tags: Vec::new(),
                 configurations: Some(self.request_list()),
             };
             Ok(ChangeSet {
@@ -1472,15 +1445,13 @@ impl App {
             set.steps.push(Step {
                 index,
                 intent: open.intent,
-                claims: open.claims,
+                claims: NoClaims,
                 tree_before: open.tree_before,
                 tree_after: tree.clone(),
-                reasons: open.reasons,
                 syntax_only: false,
                 build_check: open.build_check,
                 type_checks: open.type_checks,
                 agent: open.agent,
-                tags: open.tags,
                 configurations: open.configurations,
             });
             set.head_tree = tree;
@@ -1504,7 +1475,7 @@ impl App {
         };
         Ok((expected != set.base_tree).then(|| {
             format!(
-                "the change set starts at tree {}, but the commit before the work has tree {expected}; the changes between them have no claim{}",
+                "the change set starts at tree {}, but the commit before the work has tree {expected}; the changes between them are in no step{}",
                 set.base_tree,
                 self.squash_route(&set.base_tree)
             )
@@ -1691,9 +1662,7 @@ impl App {
         self.check_set_with(set, require_groups, &code)
     }
 
-    // ----- pair warnings -----
-
-    // ----- groups and subgroups -----
+    // ----- groups -----
 
     pub(crate) fn group_set(&mut self, id: &str, kind: GroupKind, title: &str, why: &str, steps: Vec<usize>) -> Result<()> {
         let mut session = self.load_session()?;
@@ -1706,21 +1675,7 @@ impl App {
             steps,
         });
         session.changeset.groups.sort_by(|a, b| a.id.cmp(&b.id));
-        let test_items = self.test_items(&session.changeset)?;
-        semilla_report::organize::place_new_claims(&mut session.changeset, id, &test_items);
         self.save_session(&session)
-    }
-
-    /// The paths of the test items in all trees of a change set.
-    fn test_items(&mut self, set: &ChangeSet) -> Result<BTreeSet<String>> {
-        let mut items = BTreeSet::new();
-        for step in &set.steps {
-            for tree in [&step.tree_before, &step.tree_after] {
-                let ws = self.workspace(tree)?;
-                items.extend(ws.items.values().filter(|i| ws.test_code(&i.path) == Some(true)).map(|i| i.path.clone()));
-            }
-        }
-        Ok(items)
     }
 
     // ----- storage -----

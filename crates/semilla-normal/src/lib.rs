@@ -456,7 +456,7 @@ pub enum BodyStatus {
     Different { cfg_changed: bool },
     /// The body exists only before (after the rename map).
     BeforeOnly,
-    /// The body exists only after, and no claim declares it.
+    /// The body exists only after.
     AfterOnly,
 }
 
@@ -845,16 +845,14 @@ pub fn body_hashes(records: &[BodyRecord]) -> BTreeMap<String, String> {
 
 /// Compares two versions. See the crate documentation for the levels.
 ///
-/// - `renames` maps full def paths from "before" to "after" (rename and move claims). A key
-///   also renames the child paths (methods of a renamed type, closures of a renamed function).
-/// - `added` lists new bodies that the claims declare. Such a body (and its child bodies) can
-///   exist only after. It is not in the result, because the claim explains it.
+/// `renames` maps full def paths from "before" to "after". A key also renames
+/// the child paths (methods of a renamed type, closures of a renamed function).
 ///
 /// The work is lazy: a level is only computed for the bodies that are not equal at a lower
 /// level, and the content hashes of a level are only computed when a body needs them.
 #[must_use]
-pub fn compare(before: &Levels, after: &Levels, renames: &BTreeMap<String, String>, added: &[String]) -> Vec<BodyComparison> {
-    compare_with(before, after, renames, added, &Marks::default(), &Marks::default())
+pub fn compare(before: &Levels, after: &Levels, renames: &BTreeMap<String, String>) -> Vec<BodyComparison> {
+    compare_with(before, after, renames, &Marks::default(), &Marks::default())
 }
 
 /// The bodies of one version that are opaque inputs of a proof (batch 5l). The names are the
@@ -872,7 +870,6 @@ pub fn compare_with(
     before: &Levels,
     after: &Levels,
     renames: &BTreeMap<String, String>,
-    added: &[String],
     before_marks: &Marks,
     after_marks: &Marks,
 ) -> Vec<BodyComparison> {
@@ -881,7 +878,6 @@ pub fn compare_with(
         before: &before,
         after: &after,
         use_targets,
-        added,
         results: Vec::new(),
     };
     let mut matched = BTreeSet::new();
@@ -895,8 +891,7 @@ pub fn compare_with(
         run.old_body(name, original);
     }
     for name in after.names.keys() {
-        let declared = run.declared(name);
-        if !matched.contains(name) && !declared {
+        if !matched.contains(name) {
             if run.split(name, name) {
                 continue;
             }
@@ -1077,7 +1072,7 @@ fn replace_words(text: &str, map: &BTreeMap<String, String>) -> String {
 
 /// Returns the rename pairs that are safe to apply. A rename whose target path already exists on
 /// the "before" side (as a body name or in a body text) would make two different items look the
-/// same, so it is not applied. Such a claim is malformed. An exception: the target is itself
+/// same, so it is not applied. An exception: the target is itself
 /// renamed away (a swap or a chain of renames).
 fn usable_renames(before: &Levels, renames: &BTreeMap<String, String>) -> Vec<(String, String)> {
     renames
@@ -1217,8 +1212,8 @@ fn erase_lifetimes(path: &str) -> String {
 }
 
 /// Returns rename hints: pairs of a "before" body and an "after" body with the same N1 content
-/// hash, where the "before" name is missing after and the "after" name is missing before. Use
-/// these only as hints; a claim must still declare the rename.
+/// hash, where the "before" name is missing after and the "after" name is missing before. They
+/// are only hints.
 #[must_use]
 pub fn suggest_renames(before: &Levels, after: &Levels) -> Vec<(String, String)> {
     let level = ["n0", "n2", "n3"]
@@ -1247,11 +1242,6 @@ pub fn suggest_renames(before: &Levels, after: &Levels) -> Vec<(String, String)>
         }
     }
     pairs
-}
-
-/// Returns true if `name` is a child path of `parent` (for example a closure or a method).
-fn is_child(name: &str, parent: &str) -> bool {
-    name.strip_prefix(parent).is_some_and(|rest| rest.starts_with("::"))
 }
 
 /// The distinct records of one name at one level. The rename map is applied already. Each map
@@ -1302,8 +1292,8 @@ pub const TEST_TYPES: &str = "test::types";
 /// Normalizes the `TestDesc` const of a `#[test]` function `name`:
 /// - It removes the source position. The position is for the test report only (like a panic
 ///   location, design 18), so it is not behavior.
-/// - It prints the test name (a string) as the def path of the test, so that the rename map of
-///   a `rename` claim applies to it.
+/// - It prints the test name (a string) as the def path of the test, so that the rename map
+///   applies to it.
 fn without_test_positions<'a>(text: &'a str, name: &str) -> std::borrow::Cow<'a, str> {
     let desc = format!("adt {TEST_TYPES}::TestDesc fields {{");
     let test_name = format!("adt {TEST_TYPES}::TestName ");

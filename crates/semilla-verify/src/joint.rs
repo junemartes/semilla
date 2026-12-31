@@ -585,13 +585,9 @@ impl Joint<'_> {
     /// condition. `atoms`: each atom of a covered condition. `run`: the result with a part of
     /// the rule on again.
     ///
-    /// `property`: the step has a property claim. A body that is not equal in the plain run
-    /// has no proof: each fact of the body has a class that is not `neutral`, and the reviewer
-    /// reads it. So the plain result stands for it, as in batch 5s (batch 5u, part B): a
-    /// condition that the checked units cover alone asks for no reason. This cannot make a
-    /// result "proved": the status of the body stays not equal. A property claim is a result
-    /// "proved" that does not come from an equal body, so a step with a property claim keeps
-    /// the joint check for each body.
+    /// A body that is not equal in the plain run has no proof, and the reviewer reads it. So the
+    /// plain result stands for it (batch 5u, part B): a condition that the checked units cover
+    /// alone asks for no reason.
     ///
     /// `added`: the feature selections that Semilla added for this step. The second part of
     /// the result is each other selection that gives a state of a gap (batch 5u, part C), in
@@ -600,7 +596,6 @@ impl Joint<'_> {
         &self,
         plain: Vec<BodyComparison>,
         atoms: &BTreeSet<String>,
-        property: bool,
         added: &[Selection],
         run: &impl Fn(&Mode) -> anyhow::Result<Vec<BodyComparison>>,
     ) -> anyhow::Result<(Vec<BodyComparison>, Vec<Selection>)> {
@@ -637,7 +632,7 @@ impl Joint<'_> {
             run(mode)
         };
         let strict = by_name(run(&Mode::Strict)?);
-        let proved = |body: &BodyComparison| property || matches!(body.status, BodyStatus::Equal { .. });
+        let proved = |body: &BodyComparison| matches!(body.status, BodyStatus::Equal { .. });
         let open: Vec<usize> = plain
             .iter()
             .enumerate()
@@ -1079,7 +1074,7 @@ mod tests {
                 renames: &BTreeMap::new(),
                 options,
             };
-            joint.settle(plain.clone(), &set(&["fa", "fb"]), false, &[], &run).unwrap().0
+            joint.settle(plain.clone(), &set(&["fa", "fb"]), &[], &run).unwrap().0
         };
         let settle = |list: &[&[&str]]| settle_with(list, false);
         // R85.5-1: a list that is not the full list (design 85) names the options of the state;
@@ -1114,9 +1109,9 @@ mod tests {
             options: false,
         };
         runs.borrow_mut().clear();
-        assert_eq!(joint.settle(plain.clone(), &BTreeSet::new(), false, &[], &run).unwrap().0, plain);
+        assert_eq!(joint.settle(plain.clone(), &BTreeSet::new(), &[], &run).unwrap().0, plain);
         assert!(runs.borrow().is_empty());
-        assert_eq!(joint.settle(stopped.clone(), &set(&["fa"]), false, &[], &run).unwrap().0, stopped);
+        assert_eq!(joint.settle(stopped.clone(), &set(&["fa"]), &[], &run).unwrap().0, stopped);
         assert_eq!(*runs.borrow(), [Mode::Strict]);
     }
 
@@ -1163,7 +1158,7 @@ mod tests {
                 *runs.borrow_mut() += 1;
                 Ok(plain.clone())
             };
-            let out = joint.settle(plain.clone(), &set(&["fa", "fb"]), false, &[], &run).unwrap().0;
+            let out = joint.settle(plain.clone(), &set(&["fa", "fb"]), &[], &run).unwrap().0;
             (out, runs.into_inner())
         };
         let (out, _) = settle(vec![body(4, (1, 2)), body(4, (3, 4))]);
@@ -1264,15 +1259,10 @@ mod tests {
                     strict.clone()
                 })
             };
-            // No property claim: the plain result stands, with no gap and no selection.
-            let (out, wanted) = joint.settle(plain.clone(), &set(&["fa", "fb"]), false, &[], &run).unwrap();
+            // The plain result stands, with no gap and no selection.
+            let (out, wanted) = joint.settle(plain.clone(), &set(&["fa", "fb"]), &[], &run).unwrap();
             assert_eq!((out, wanted), (plain.clone(), Vec::new()), "{status:?}");
             assert_eq!(*runs.borrow(), [Mode::Strict]);
-            // A property claim can make the body "proved": the joint check stays.
-            let (out, wanted) = joint.settle(plain.clone(), &set(&["fa", "fb"]), true, &[], &run).unwrap();
-            assert_eq!(out[0].status, BodyStatus::Different { cfg_changed: true }, "{status:?}");
-            assert!(out[0].config[0].starts_with(GAP), "{:?}", out[0].config);
-            assert!(!wanted.is_empty(), "{status:?}");
         }
     }
 
@@ -1380,12 +1370,12 @@ mod tests {
             no_default: false,
             features: vec![name.to_string()],
         };
-        let (out, wanted) = joint.settle(plain.clone(), &set(&["fa", "fb"]), false, &[], &run).unwrap();
+        let (out, wanted) = joint.settle(plain.clone(), &set(&["fa", "fb"]), &[], &run).unwrap();
         assert_eq!(wanted, [pick("fa"), pick("fb")]);
         assert!(out[0].config[0].contains("Add `feature-sets = [[\"fa\"]]`"), "{:?}", out[0].config);
         // The caller added the first selection, and the units did not change: the selection
         // is not in the list again, and the text gives the cause. The body has no proof.
-        let (out, wanted) = joint.settle(plain.clone(), &set(&["fa", "fb"]), false, &[pick("fa")], &run).unwrap();
+        let (out, wanted) = joint.settle(plain.clone(), &set(&["fa", "fb"]), &[pick("fa")], &run).unwrap();
         assert_eq!(wanted, [pick("fb")]);
         assert_eq!(out[0].status, BodyStatus::Different { cfg_changed: false });
         assert_eq!(

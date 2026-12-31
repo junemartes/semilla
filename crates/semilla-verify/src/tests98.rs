@@ -281,8 +281,6 @@ fn verify_empty() -> StepOutcome {
         report: StepFacts::default(),
         renames: semilla_syntax::Renames::default(),
         bodies: Vec::new(),
-        identity_reason: None,
-        stated_causes: BTreeMap::default(),
         selections: Vec::new(),
         verdicts: BTreeMap::default(),
         explained: BTreeSet::default(),
