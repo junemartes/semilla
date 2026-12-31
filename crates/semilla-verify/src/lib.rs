@@ -189,7 +189,7 @@ pub struct Sym {
 pub type DefMap = BTreeMap<String, Def>;
 
 /// A definition of a record (design 44): its place, and the symbols that it names with the
-/// flags of the driver ([`links::EVALUATED`], [`links::BODY`], [`links::SELF_TYPE`]).
+/// flags of the driver (its module `symbols`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Def {
     pub place: Option<MirPlace>,
@@ -1070,8 +1070,6 @@ pub struct StepOutcome {
     pub doc_test_facts: BTreeSet<String>,
 }
 
-impl StepOutcome {}
-
 /// Checks one step with the old protocol: an edit with no claim and no type-level fact is
 /// uncovered.
 pub fn verify_step(input: &StepInput, bodies: &impl BodyOracle, exprs: &impl ExprOracle) -> StepOutcome {
@@ -1826,16 +1824,6 @@ fn identity_api_facts(input: &StepInput, outcome: &mut StepOutcome) {
     }
 }
 
-/// Checks a full change set. `load` gives the workspace of a git tree.
-pub fn verify_changeset(
-    set: &ChangeSet,
-    load: &mut impl FnMut(&str) -> anyhow::Result<Workspace>,
-    oracles: &mut impl Oracles,
-    options: Options,
-) -> (Report, Vec<StepOutcome>) {
-    verify_changeset_shared(set, &mut |tree| load(tree).map(std::sync::Arc::new), oracles, options)
-}
-
 /// The oracles of the check of a change set (R7): the body oracle, the SMT checks, and the
 /// results of the step checks that the process did before (design 37.21).
 pub trait Oracles {
@@ -1911,7 +1899,7 @@ impl StepCache for NoStepCache {
     fn put(&mut self, _: &Step, _: &StepOutcome) {}
 }
 
-/// [R99.6-1] [`verify_changeset`] with shared workspaces (design 99). The check of a step
+/// [R99.6-1] The check of each step of a change set, with shared workspaces (design 99). The check of a step
 /// gets its own copy of its two workspaces (it puts the name records into the copy, design 70),
 /// and the rest of the work of that step reads the copy, as before. A step with a result in the
 /// cache reads the shared workspaces: their name cell is empty, as in a new copy.
@@ -2003,8 +1991,6 @@ pub fn verify_changeset_shared(
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod tests104;
 #[cfg(test)]
 mod tests68;
 #[cfg(test)]

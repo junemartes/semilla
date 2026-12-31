@@ -25,21 +25,6 @@ impl Claim {
     pub fn arg_str(&self, name: &str) -> Option<&str> {
         self.args.get(name).and_then(|value| value.as_str())
     }
-
-    /// Returns a list of strings argument (for example `affects`).
-    #[must_use]
-    pub fn arg_list(&self, name: &str) -> Vec<String> {
-        match self.args.get(name) {
-            Some(serde_json::Value::Array(values)) => values.iter().filter_map(|value| value.as_str().map(str::to_string)).collect(),
-            // The comma form `a,b,c` is the same list as `["a", "b", "c"]`.
-            Some(serde_json::Value::String(value)) => value
-                .split(',')
-                .map(|part| part.trim().to_string())
-                .filter(|part| !part.is_empty())
-                .collect(),
-            _ => Vec::new(),
-        }
-    }
 }
 
 /// The verification unit: a set of simultaneous claims between two tree snapshots.
@@ -247,13 +232,6 @@ impl BuildCheck {
                 "the check cannot run on the machine of the tag ({cause}), so Semilla did not check that this code builds"
             )],
         }
-    }
-
-    /// True for a result that is an open item of a tag after the commit (design 62): the
-    /// code after the commit does not build, or the check cannot run.
-    #[must_use]
-    pub fn is_open(&self) -> bool {
-        matches!(self, BuildCheck::Fails { .. } | BuildCheck::CannotRun { .. })
     }
 
     /// True for a result that a reviewer must see with a mark: Semilla did not see that each

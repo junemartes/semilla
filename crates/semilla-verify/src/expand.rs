@@ -742,9 +742,6 @@ fn not_known(expansion: &Expansion) -> Vec<String> {
     semilla_core::text::unknown_causes(&expansion.text)
 }
 
-/// The place text of a call with no place in a file of the workspace (R63.9-3).
-pub const NO_PLACE: &str = "no place: the tokens of the call are not in a file of the workspace";
-
 /// The start of the text of a call whose expansion changes only by its context (R65.1-4).
 pub const CONTEXT: &str = "only the context of the call changes";
 

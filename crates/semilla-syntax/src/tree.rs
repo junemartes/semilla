@@ -43,11 +43,6 @@ pub struct Node {
     pub parts: Vec<(usize, usize)>,
 }
 
-/// The mark of a child in the own text of a node. It is not a token of Rust. Each edit in the
-/// child has its own fact, so the mark hides no difference. It is different from a cut mark
-/// (design 54.7): a fact text has no cut.
-pub const CHILD_MARK: &str = semilla_core::text::CHILD_MARK;
-
 /// The node kinds that contain statements. A free edit must not contain them (design 5.6).
 pub const BLOCK_LIKE: &[&str] = &[
     "block",
@@ -72,43 +67,6 @@ impl Node {
     /// True if the node or a descendant contains statements.
     pub fn has_block(&self) -> bool {
         BLOCK_LIKE.contains(&self.kind) || self.children.iter().any(Node::has_block)
-    }
-
-    /// The own text of a node (design 52.1): its compare text with [`CHILD_MARK`] in place of
-    /// each child. `changes` are parts of the text with a new text (the map of a rename), in
-    /// order. A change inside a child is not in the own text.
-    #[must_use]
-    pub fn own_text(&self, changes: &[(usize, usize, String)]) -> String {
-        let mut out = String::with_capacity(self.text.len());
-        let mut change = changes.iter().peekable();
-        // Copies the text from `from` to `to`, with the changes of this range.
-        let mut copy = |out: &mut String, mut from: usize, to: usize| {
-            while let Some((start, end, new)) = change.peek() {
-                if *start >= to {
-                    break;
-                }
-                if *start >= from && *end <= to {
-                    out.push_str(&self.text[from..*start]);
-                    out.push_str(new);
-                    from = *end;
-                }
-                change.next();
-            }
-            out.push_str(&self.text[from.min(to)..to]);
-        };
-        let mut at = 0;
-        if self.parts.len() == self.children.len() {
-            for (start, end) in &self.parts {
-                let (start, end) = ((*start).clamp(at, self.text.len()), (*end).clamp(at, self.text.len()));
-                copy(&mut out, at, start);
-                // A change inside the child: skip it.
-                copy(&mut String::new(), start, end);
-                out.push_str(CHILD_MARK);
-                at = end;
-            }
-        }
-        copy(&mut out, at, self.text.len());
-        out
     }
 
     /// The first fault of the parts of a tree, if one exists (design 52.1). With no fault, the
@@ -162,17 +120,6 @@ impl Node {
     #[must_use]
     pub fn contains_pos(&self, pos: Pos) -> bool {
         self.start <= pos && pos <= self.end
-    }
-
-    /// The number of nodes in the subtree.
-    pub fn size(&self) -> usize {
-        1 + self.children.iter().map(Node::size).sum::<usize>()
-    }
-
-    /// A short label for views: the first line of the text, at most 60 characters.
-    #[must_use]
-    pub fn label(&self) -> String {
-        short(&self.text, 60)
     }
 
     /// Visits the node and all its descendants, with the role path from this node.
@@ -270,47 +217,8 @@ pub fn one_line(text: &str) -> String {
     line
 }
 
-/// The full text of code for a fact (design 54.7): no cut. A text that goes in the fact line
-/// (at most [`semilla_core::text::BLOCK_MIN`] characters) is on one line. A longer text is a
-/// block text: it starts and ends with the mark [`semilla_core::text::LINE_MARK`], and the view
-/// shows it in a block. A block text with more than one line in the source keeps its lines:
-/// each line end is the mark, and the spaces after the mark are the indent of the line. A
-/// token with more than one line (a string, a block comment) gives the form with one line.
-#[must_use]
-pub fn full(text: &str) -> String {
-    let mark = semilla_core::text::LINE_MARK;
-    let line = one_line(text);
-    let source = text.trim();
-    if line.chars().count() <= semilla_core::text::BLOCK_MIN {
-        return line;
-    }
-    let rows: Vec<&str> = source.lines().filter(|row| !one_line(row).is_empty()).collect();
-    let flat: Vec<String> = rows.iter().map(|row| one_line(row)).collect();
-    if rows.len() < 2 || one_line(&flat.join(" ")) != line {
-        return format!("{mark}{line}{mark}");
-    }
-    // The first row starts at the node, so its indent is not in the text. The last row (the
-    // closing bracket) usually has the indent of the first row.
-    let indent =
-        |row: &str| row.chars().take_while(|c| *c == ' ').count() + 4 * row.chars().take_while(|c| c.is_whitespace()).filter(|c| *c == '\t').count();
-    let base = rows[1..]
-        .iter()
-        .map(|row| indent(row))
-        .min()
-        .unwrap_or(0)
-        .min(indent(rows[rows.len() - 1]));
-    let mut out = format!("{mark}{}", flat[0]);
-    for (row, text) in rows.iter().zip(&flat).skip(1) {
-        out.push(mark);
-        out.push_str(&" ".repeat(indent(row) - base));
-        out.push_str(text);
-    }
-    out.push(mark);
-    out
-}
-
 /// Shortens a label of a view to `max` characters on one line. A fact text does not use this
-/// function (design 54.7): see [`full`].
+/// function (design 54.7).
 #[must_use]
 pub fn short(text: &str, max: usize) -> String {
     let line = one_line(text);

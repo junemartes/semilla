@@ -325,15 +325,6 @@ pub struct MethodStatement {
     pub construct: String,
 }
 
-impl MethodStatement {
-    /// True for a result that rejects the step: a false statement, and a statement that the item
-    /// tree cannot place (R110.2-2).
-    #[must_use]
-    pub fn rejects(&self) -> bool {
-        matches!(self.result.as_str(), "false" | "not placed")
-    }
-}
-
 /// The control flow graph diff of a step (design 60, part C).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlowReport {
@@ -664,17 +655,6 @@ impl DiffHunk {
             part(self.new_start, self.new_count)
         )
     }
-
-    /// The place of the tag that selects the hunk (design 55.3): the new side, or the old
-    /// side for a hunk with no line in the new tree.
-    #[must_use]
-    pub fn place(&self) -> String {
-        if self.new_count > 0 {
-            format!("{}:+{},{}", self.file, self.new_start, self.new_count)
-        } else {
-            format!("{}:-{},{}", self.file, self.old_start, self.old_count)
-        }
-    }
 }
 
 /// A range of lines of one file (design 55.2): the place of an edit in the line diff.
@@ -720,12 +700,6 @@ impl Position {
         self.file == other.file && self.old == other.old && self.start <= other.start && other.end <= self.end
     }
 
-    /// True if the two positions have a line in common.
-    #[must_use]
-    pub fn meets(&self, other: &Position) -> bool {
-        self.file == other.file && self.old == other.old && self.start <= other.end && other.start <= self.end
-    }
-
     /// The positions in order, with no line twice: ranges that touch are one range.
     #[must_use]
     pub fn normal(mut positions: Vec<Position>) -> Vec<Position> {
@@ -743,153 +717,12 @@ impl Position {
     }
 }
 
-/// One place of a tag (design 55.3): a range of lines, or a full file.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Place {
-    pub file: String,
-    /// `None`: the full file, the two trees. Else: (old tree, first line, last line).
-    pub lines: Option<(bool, usize, usize)>,
-    /// True for the side of a hunk header with the count 0 (`FILE:-START,0` or
-    /// `FILE:+START,0`): the place has no line. It names the hunk with this header side.
-    /// `lines` has the side and the start number of the header.
-    pub empty: bool,
-}
-
-impl Place {
-    /// Reads `FILE`, `FILE:LINE`, `FILE:START-END`, `FILE:-LINE`, `FILE:-START-END`, and the two
-    /// forms of a hunk header of `git diff`: `FILE:-START,COUNT` and `FILE:+START,COUNT`.
-    ///
-    /// # Errors
-    /// Returns an error text when `text` has none of these forms.
-    pub fn parse(text: &str) -> Result<Place, String> {
-        let text = text.trim();
-        if text.is_empty() {
-            return Err("a position has no text".to_string());
-        }
-        // The lines come after the last `:`, if the text after it starts like a line range.
-        let split = text
-            .rsplit_once(':')
-            .filter(|(file, lines)| !file.is_empty() && lines.starts_with(|first: char| first.is_ascii_digit() || first == '-' || first == '+'));
-        let Some((file, lines)) = split else {
-            return Ok(Place {
-                file: text.to_string(),
-                lines: None,
-                empty: false,
-            });
-        };
-        let error = || format!("`{text}` is not a position: write FILE, FILE:LINE, FILE:START-END, or FILE:-START-END for lines of the old tree");
-        let (old, rest) = match lines.strip_prefix('-') {
-            Some(rest) => (true, rest),
-            None => (false, lines.strip_prefix('+').unwrap_or(lines)),
-        };
-        let number = |part: &str| part.parse::<usize>().ok().filter(|_| part.bytes().all(|byte| byte.is_ascii_digit()));
-        let (start, end) = if let Some((start, count)) = rest.split_once(',') {
-            // The form of a hunk header: the first line and the count of the lines.
-            let (start, count) = (number(start).ok_or_else(error)?, number(count).ok_or_else(error)?);
-            if count == 0 {
-                // Design 55.3: the side of a hunk with no line in this tree, as git prints
-                // it. The number is the line before the hunk: 0 is a valid number.
-                return Ok(Place {
-                    file: file.to_string(),
-                    lines: Some((old, start, start)),
-                    empty: true,
-                });
-            }
-            (start, start + count - 1)
-        } else if let Some((start, end)) = rest.split_once('-') {
-            (number(start).ok_or_else(error)?, number(end).ok_or_else(error)?)
-        } else {
-            let line = number(rest).ok_or_else(error)?;
-            (line, line)
-        };
-        if start == 0 || end < start {
-            return Err(format!(
-                "`{text}` is not a line range: the first line is 1 or more, and the last line is not before the first line"
-            ));
-        }
-        Ok(Place {
-            file: file.to_string(),
-            lines: Some((old, start, end)),
-            empty: false,
-        })
-    }
-
-    /// The text of the place, in the form of [`Position::text`].
-    #[must_use]
-    pub fn text(&self) -> String {
-        match self.lines {
-            None => self.file.clone(),
-            Some((old, start, _)) if self.empty => format!("{}:{}{start},0", self.file, if old { '-' } else { '+' }),
-            Some((old, start, end)) => Position {
-                file: self.file.clone(),
-                old,
-                start,
-                end,
-            }
-            .text(),
-        }
-    }
-
-    /// True if each line of the position is in the place.
-    #[must_use]
-    pub fn contains(&self, position: &Position) -> bool {
-        !self.empty
-            && self.file == position.file
-            && self
-                .lines
-                .is_none_or(|(old, start, end)| old == position.old && start <= position.start && position.end <= end)
-    }
-
-    /// True if a line of the position is in the place.
-    #[must_use]
-    pub fn meets(&self, position: &Position) -> bool {
-        !self.empty
-            && self.file == position.file
-            && self
-                .lines
-                .is_none_or(|(old, start, end)| old == position.old && start <= position.end && position.start <= end)
-    }
-
-    /// The lines that the place selects in a hunk of the line diff (design 55.3, rule 2):
-    /// (old tree, first line, the line after the last line) for each side with a line.
-    /// - A place `FILE` selects the two sides of each hunk of the file.
-    /// - A place that has the full new side of a hunk, or the full old side, selects the two
-    ///   sides of that hunk. A side with the count 0 is a full side: it names the hunk.
-    /// - Each other place selects the changed lines of the hunk that are in its lines.
-    #[must_use]
-    pub fn selects(&self, hunk: &DiffHunk) -> Vec<(bool, usize, usize)> {
-        if self.file != hunk.file {
-            return Vec::new();
-        }
-        let both = || {
-            [false, true]
-                .into_iter()
-                .map(|old| (old, hunk.range(old).0, hunk.range(old).1))
-                .filter(|(_, start, end)| start < end)
-                .collect()
-        };
-        let Some((old, start, end)) = self.lines else { return both() };
-        let (first, after) = hunk.range(old);
-        if self.empty {
-            return if hunk.side(old) == (start, 0) { both() } else { Vec::new() };
-        }
-        if first == after {
-            return Vec::new();
-        }
-        if start <= first && after <= end + 1 {
-            return both();
-        }
-        let (from, to) = (start.max(first), (end + 1).min(after));
-        if from < to { vec![(old, from, to)] } else { Vec::new() }
-    }
-}
-
 /// One tag of the agent with the facts in its lines (design 55.3). A tag makes no claim about
 /// the behavior: it groups the facts for the reader.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Tag {
     pub name: String,
-    /// The places, as [`Place::text`] prints them.
+    /// The places, as the agent wrote them.
     pub places: Vec<String>,
     /// The numbers of the facts of Semilla whose edit is fully in the lines of the tag.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -923,60 +756,6 @@ pub enum TagGroup {
     Outside,
     /// A fact with no position, in a step with tags.
     NoPosition,
-}
-
-/// The result of a claim of an intent file (design 67, part D).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum IntentResult {
-    /// Semilla checked the claim for each input in each checked configuration.
-    Proved,
-    /// Semilla found an input where the claim is false (an input that the check verified on
-    /// the two versions).
-    False,
-    /// Semilla cannot check the claim: the cause.
-    Claimed,
-    /// The text of `intent!("…")`: shown, not checked.
-    Shown,
-    /// A reference error or a type error of the claim.
-    Error,
-    /// The check runs in the background (phase 2).
-    Pending,
-    /// [R77.4-1] A hint for the pairing of the old and the new code (`#[rename]`, `#[moved]`,
-    /// `#[rewrite]`): its check holds. A hint describes the text, not the behavior: it is not a
-    /// claim, and it explains no body.
-    Hint,
-    /// [R102.6-1] A sentence on a scope (`#[change(SCOPE, reason = "…")]` with no body): stated,
-    /// not checked (design 102). It explains the changed lines of its scope that nothing else
-    /// explains.
-    Stated,
-}
-
-impl IntentResult {
-    #[must_use]
-    pub fn word(self) -> &'static str {
-        match self {
-            IntentResult::Proved => "proved",
-            IntentResult::False => "false",
-            IntentResult::Claimed => "claimed",
-            IntentResult::Shown => "shown",
-            IntentResult::Error => "error",
-            IntentResult::Pending => "pending",
-            IntentResult::Hint => "hint",
-            IntentResult::Stated => "stated, not checked",
-        }
-    }
-
-    /// The mark of a result line.
-    #[must_use]
-    pub fn mark(self) -> &'static str {
-        match self {
-            IntentResult::Proved => "✓",
-            IntentResult::False | IntentResult::Error => "✗",
-            IntentResult::Shown | IntentResult::Hint | IntentResult::Stated => "·",
-            IntentResult::Claimed | IntentResult::Pending => "?",
-        }
-    }
 }
 
 /// [R77.1-2] The state of one changed body in the coverage of the claims (design 77).
@@ -1021,63 +800,6 @@ pub struct BodyCover {
     /// item of the body that are not mapped. The map never changes the state.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub map: String,
-}
-
-impl BodyCover {
-    /// The line of the body in the section "semantic changes".
-    #[must_use]
-    pub fn line(&self) -> String {
-        let name = format!("`{}` ({})", self.name, self.place);
-        let detail = if self.detail.is_empty() {
-            String::new()
-        } else {
-            format!(": {}", self.detail)
-        };
-        let line = match self.state {
-            CoverState::Claim => format!("explained by claim {}: {name}", self.claims.join(", ")),
-            CoverState::Equivalent => format!("equal MIR: {name}{detail}"),
-            CoverState::NotExplained => format!("not explained by its claims: {name}{detail}"),
-            CoverState::NoClaim => format!("MIR changes with no claim: {name}{detail}"),
-            CoverState::Disagree => format!(
-                "the result of Semilla and claim {} disagree: a defect of Semilla: {name}{detail}",
-                self.claims.join(", ")
-            ),
-            CoverState::Later => format!("with a claim that is checked later: {name}{detail}"),
-        };
-        // [R79.7-1] The fact of the map, next to the result of the proof.
-        if self.map.is_empty() {
-            line
-        } else {
-            format!("{line} [the AST map: {}]", self.map)
-        }
-    }
-}
-
-/// [R84.6-1] The coverage line of a step (design 84, R77.1-2 before): "changed bodies: N equal
-/// MIR, M explained by claims, K MIR changes with no claim", the count of the bodies whose
-/// claims do not explain them, and the count of the disagreements (each one only if it is not 0).
-#[must_use]
-pub fn coverage_line(bodies: &[BodyCover]) -> String {
-    let count = |state: CoverState| bodies.iter().filter(|body| body.state == state).count();
-    let (open, disagree) = (count(CoverState::NotExplained), count(CoverState::Disagree));
-    let mut tail = String::new();
-    if open > 0 {
-        let _ = write!(tail, ", {open} MIR changes that the claims on the item do not explain");
-    }
-    if disagree > 0 {
-        let _ = write!(tail, ", {disagree} with a disagreement of Semilla and a claim (a defect of Semilla)");
-    }
-    // [R87.4-1] The bodies with a claim that the model checks later.
-    let later = count(CoverState::Later);
-    if later > 0 {
-        let _ = write!(tail, ", {later} with a claim that is checked later");
-    }
-    format!(
-        "changed bodies: {} equal MIR, {} explained by claims, {} MIR changes with no claim{tail}",
-        count(CoverState::Equivalent),
-        count(CoverState::Claim),
-        count(CoverState::NoClaim)
-    )
 }
 
 /// [R79.1-1] The state of one changed node in the map of the AST pass (design 79).
@@ -1152,52 +874,6 @@ pub struct AstMap {
     /// Why the claims give no anchor (the step has intent files, and no compiled claims).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gap: Option<String>,
-}
-
-impl AstMap {
-    /// The count of the entries in one state.
-    #[must_use]
-    pub fn count(&self, state: AstState) -> usize {
-        self.entries.iter().filter(|entry| entry.state == state).count()
-    }
-
-    /// [R79.6-1] The coverage line of the AST pass: "AST changes: N mapped by claims, M mapped
-    /// by Semilla, K not mapped".
-    #[must_use]
-    pub fn line(&self) -> String {
-        format!(
-            "AST changes: {} mapped by claims, {} mapped by Semilla, {} not mapped",
-            self.count(AstState::Claim),
-            self.count(AstState::Semilla),
-            self.count(AstState::NotMapped)
-        )
-    }
-}
-
-impl AstEntry {
-    /// The line of the entry: the state, what maps it, the rule, the node, and the place.
-    /// [R90.5-1] With a kind: the kind and the entry first.
-    #[must_use]
-    pub fn line(&self) -> String {
-        let node = format!("{} {} `{}` ({})", self.change, self.node, self.at, self.place);
-        let node = match self.kind {
-            Some(kind) => {
-                let syntax = if self.syntax_only { ", syntax only" } else { "" };
-                let entry = if self.entry.is_empty() {
-                    String::new()
-                } else {
-                    format!(" in {}", self.entry)
-                };
-                format!("{node}: {}{syntax}{entry}", kind.name())
-            }
-            None => node,
-        };
-        match self.state {
-            AstState::Claim => format!("mapped by claim {} [{}]: {node}", self.by, self.rule),
-            AstState::Semilla => format!("mapped by Semilla ({}) [{}]: {node}", self.by, self.rule),
-            AstState::NotMapped => format!("not mapped [{}]: {node}", self.rule),
-        }
-    }
 }
 
 /// One line of the gap list (design 54.4): the places with one equal edit that no agent fact
@@ -1375,8 +1051,8 @@ pub struct Fact {
     /// True if the fact is in the spotlight. Then it needs a reason from the agent.
     #[serde(default)]
     pub spotlight: bool,
-    /// [R130-18] The spotlight is on Rust code (see [`Fact::on_rust_code`]). A reason (a text)
-    /// confirms nothing here: the fact keeps no reason.
+    /// [R130-18] The spotlight is on Rust code. A reason (a text) confirms
+    /// nothing here: the fact keeps no reason.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rust_code: bool,
     /// [R130-18] Each cause of the spotlight is not about the text of the file: a mode, a
@@ -1959,54 +1635,10 @@ impl RelatedComment {
     }
 }
 
-/// The kinds of spotlight that one reason can cover (design 37.19): the name for a reason
-/// with the key `kind:NAME`, and the start of the spotlight text. The kind of a spotlight is the
-/// kind of the first part of its text.
-pub const SPOTLIGHT_KINDS: &[(&str, &str)] = &[
-    ("cfg-attribute", "a changed `cfg` attribute"),
-    ("new-attribute", "a new item with an attribute that can change the behavior"),
-    ("changed-attribute", "a changed attribute that can change the behavior"),
-    ("inactive-code", "inactive code"),
-    ("indirect-change", "an indirect change that Semilla cannot explain"),
-    ("changed-macro", "a changed macro"),
-    ("build-input", "a build input"),
-    ("build-setting", "a build setting"),
-    ("manifest-key", "a manifest key that is not in the allow list"),
-    ("package-setting", "a package setting that changes the build"),
-    ("new-dependency", "a new dependency"),
-    ("dependency-features", "the features of a dependency"),
-    ("dependency-setting", "a dependency setting other than the version"),
-    ("other-file", "a file that is not on the allow list"),
-    (BUILD_CODE_KIND, "build code"),
-];
-
-/// The kind of a changed file of build code. Each such file needs its own reason: no kind
-/// reason covers it (design 37.19).
-pub const BUILD_CODE_KIND: &str = "build-code";
-
 /// The start of the key of a kind reason: `kind:NAME`.
 pub const KIND_KEY: &str = "kind:";
 
-/// The kind of a spotlight text, or `None` for a text with no kind name.
-#[must_use]
-pub fn spotlight_kind(why: &str) -> Option<&'static str> {
-    SPOTLIGHT_KINDS.iter().find(|(_, start)| why.starts_with(start)).map(|(name, _)| *name)
-}
-
 impl Fact {
-    /// [R130-18] True when the change of the fact is Rust text (`is_rust` tells a Rust file): a
-    /// changed line of a Rust file, or with no changed line an item, a compiled body, or a Rust
-    /// file. Only a fact with no changed line of Rust text and a cause that is not about the
-    /// text (see [`Fact::file_cause`]) is off Rust code.
-    #[must_use]
-    pub fn on_rust_code(&self, is_rust: impl Fn(&str) -> bool) -> bool {
-        if self.positions.is_empty() {
-            !self.file_cause && (self.at.is_some() || !self.affected.is_empty() || self.file.as_deref().is_some_and(&is_rust))
-        } else {
-            self.positions.iter().any(|position| is_rust(&position.file))
-        }
-    }
-
     /// [R106.4-3] [R130-18] True for an open item: a spotlight off Rust code with no reason. A
     /// spotlight of Rust code takes no reason (a text confirms nothing on Rust code): it is a
     /// proposal of Semilla on its entry, and the form of its edit confirms it.
@@ -2029,11 +1661,6 @@ impl Fact {
             Some(key) => format!("reason (key `{key}`)"),
             None => "reason".to_string(),
         }
-    }
-
-    /// The kind of the spotlight of this fact (design 37.19), if its text has a kind name.
-    pub fn kind(&self) -> Option<&'static str> {
-        self.spotlight_why.as_deref().and_then(spotlight_kind)
     }
 
     /// The exact key of the reason of this fact: its anchor, or its part.
@@ -2447,13 +2074,6 @@ impl StepReport {
             .zip(comments_shown(&order))
             .flat_map(|(fact, comments)| comments.into_iter().map(|comment| (*fact, comment)))
             .collect()
-    }
-
-    /// [R106.4-3] True if a spotlight of the step has no reason: a proposal of Semilla that the
-    /// agent did not confirm (design 106). It does not reject the step.
-    #[must_use]
-    pub fn open_spotlight(&self) -> bool {
-        self.facts.iter().any(Fact::open_spotlight)
     }
 
     #[must_use]
@@ -3334,40 +2954,6 @@ impl BuildCodeNote {
         self.changes.iter().find(|change| change.steps.contains(&step)).map(|change| change.step)
     }
 
-    /// The line of `step` for a step: the full line in the step that changes the build code, a
-    /// short form in a later step. `None` if the step uses no changed build code.
-    #[must_use]
-    pub fn step_line(&self, step: usize) -> Option<String> {
-        self.step_line_with(step, None)
-    }
-
-    /// [`Self::step_line`] for a process whose builds have a missing limit of the sandbox
-    /// (batch 5w, D5). `missing` is the state, for example "the network limit is missing
-    /// (the cause)". The line then does not say that the code runs in the sandbox.
-    #[must_use]
-    pub fn step_line_with(&self, step: usize, missing: Option<&str>) -> Option<String> {
-        let change = self.changes.iter().find(|change| change.steps.contains(&step))?;
-        let runs = match missing {
-            None => "It runs in the sandbox during each check".to_string(),
-            Some(missing) => format!("This check ran it with a sandbox that is not complete: {missing}. It runs during each check"),
-        };
-        Some(if change.step == step {
-            format!(
-                "! build code changed in step {step}: {}. {runs}, and it can change each result {}. Each result `code equal` and each verified claim that depends on it has the mark {}.",
-                change.parts,
-                change.span(),
-                build_code_mark(step)
-            )
-        } else {
-            format!(
-                "! build code changed in step {} ({}): each result `code equal` and each verified claim of this step has the mark {}.",
-                change.step,
-                change.parts,
-                build_code_mark(change.step)
-            )
-        })
-    }
-
     /// The part of the result line, with no separator.
     #[must_use]
     pub fn tag_text(&self) -> String {
@@ -3385,14 +2971,9 @@ impl BuildCodeNote {
         format!("build code changed {}", spans.join(", "))
     }
 
-    /// The line at the top of a result that ran the changed build code.
-    #[must_use]
-    pub fn ran_line(&self) -> String {
-        self.ran_line_with(None)
-    }
-
-    /// [`Self::ran_line`] for a process whose builds have a missing limit of the sandbox
-    /// (batch 5w, D5). The line then does not say "in the sandbox": it names the missing limits.
+    /// The line of a result whose check ran changed build code (design 28.4). With a missing
+    /// limit of the sandbox (batch 5w, D5), the line does not say "in the sandbox": it names the
+    /// missing limits.
     pub fn ran_line_with(&self, missing: Option<&str>) -> String {
         let ran = match missing {
             None => "The check ran it in the sandbox.".to_string(),
@@ -3590,12 +3171,6 @@ impl FactCounts {
     /// The count of the facts that pass the test.
     fn matching(facts: &[&Fact], test: impl Fn(&Fact) -> bool) -> usize {
         facts.iter().filter(|fact| test(fact)).count()
-    }
-
-    /// The count of one compare result.
-    #[must_use]
-    pub fn count(&self, compare: Compare) -> usize {
-        self.compare.iter().find(|(found, _)| *found == compare).map_or(0, |(_, count)| *count)
     }
 
     /// The facts part of the result line. `marked` is the text of the build code mark for the
@@ -3956,21 +3531,12 @@ mod tests {
     }
 
     #[test]
-    fn the_build_code_lines_of_the_step_command() {
-        // Design 28.4: the full line in the step of the change, a short form later.
+    fn the_build_code_marks_of_a_step() {
+        // Design 28.4: the steps with the mark, and the texts of the counts.
         let note = BuildCodeNote {
             changes: vec![change(3, &[3, 4, 5, 6], true)],
             ran: true,
         };
-        assert_eq!(note.step_line(2), None);
-        assert_eq!(
-            note.step_line(3).unwrap(),
-            "! build code changed in step 3: crates/core/build.rs. It runs in the sandbox during each check, and it can change each result from step 3 on. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 3)."
-        );
-        assert_eq!(
-            note.step_line(5).unwrap(),
-            "! build code changed in step 3 (crates/core/build.rs): each result `code equal` and each verified claim of this step has the mark (with the build code of step 3)."
-        );
         assert_eq!(note.tag_text(), "build code changed from step 3");
         assert_eq!(note.not_checked(), [] as [usize; 0]);
         assert_eq!((note.mark_of(2), note.mark_of(3), note.mark_of(6)), (None, Some(3), Some(3)));
@@ -4001,17 +3567,11 @@ mod tests {
             "steps 3–6 not checked: build code changed in step 3 (crates/core/build.rs). The command does not run it (the option --no-build-code, or a build sandbox that is not complete)."
         );
         note.ran = true;
-        // Batch 5w, D5: with a missing limit, the two lines do not say "in the sandbox".
+        // Batch 5w, D5: with a missing limit, the line does not say "in the sandbox".
         let missing = "the network limit is missing (a test)";
         assert_eq!(
             note.ran_line_with(Some(missing)),
             "! build code changed in step 3 (crates/core/build.rs). The check ran it with a sandbox that is not complete: the network limit is missing (a test). It can change each result from step 3 on. Read that change first. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 3)."
-        );
-        assert!(note.step_line_with(3, Some(missing)).unwrap().starts_with("! build code changed in step 3: crates/core/build.rs. This check ran it with a sandbox that is not complete: the network limit is missing (a test). It runs during each check, and it can change each result from step 3 on."));
-        assert_eq!(note.step_line_with(3, None), note.step_line(3));
-        assert_eq!(
-            note.ran_line(),
-            "! build code changed in step 3 (crates/core/build.rs). The check ran it in the sandbox. It can change each result from step 3 on. Read that change first. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 3)."
         );
         // Case 7: the build code goes back to the base in step 3.
         let note = BuildCodeNote {

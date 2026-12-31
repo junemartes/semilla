@@ -13,20 +13,6 @@ use semilla_syntax::{ItemKind, Workspace};
 
 use crate::Sym;
 
-/// A symbol of the value of a constant or a static: rustc evaluates it at compile time.
-pub const EVALUATED: u8 = 1;
-/// A symbol of the body of a `const fn`: it counts only when a constant evaluates the function.
-pub const BODY: u8 = 2;
-/// The self type of an `impl`.
-pub const SELF_TYPE: u8 = 4;
-/// A target of a `use` item.
-pub const USE_TARGET: u8 = 8;
-/// The name that a `use` item imports (a symbol with no place).
-pub const USE_NAME: u8 = 16;
-
-/// The most steps of a chain of definitions (Decided by Claude, design 44).
-pub const MAX_DEPTH: usize = 4;
-
 /// The places of the items of each side: the start, the end, and the path.
 type ItemPlaces = [BTreeMap<String, Vec<(Pos, Pos, String)>>; 2];
 

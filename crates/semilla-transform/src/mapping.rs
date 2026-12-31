@@ -9,7 +9,7 @@ use semilla_syntax::lang::{Lang, marks};
 
 use crate::coarse::{Checked, Checker};
 use crate::files::{Files, Outcome};
-use crate::imagemap::{Fate, Node, NodeMap, Origin};
+use crate::imagemap::{Node, NodeMap, Origin};
 use crate::intent::Parser;
 use crate::inventory::Inventory;
 use crate::narrow::Narrow;
@@ -500,18 +500,9 @@ impl Verdict<'_> {
             .as_ref()
     }
 
-    /// The fate of an old node, found by its file, its bytes, and its kind (its lines are not
-    /// read). A node of a file that the check does not read is its own image when the new
-    /// tree has the file with an equal text.
-    #[must_use]
-    pub fn image(&self, old: &Node) -> Option<Fate> {
-        let found = self.node_map()?.old.iter().find(|(node, _)| Verdict::same_node(node, old));
-        found
-            .map(|(_, fate)| fate.clone())
-            .or_else(|| self.unread(old).then(|| Fate::Image(old.clone())))
-    }
-
-    /// The origin of a new node, found as in [`Verdict::image`].
+    /// The origin of a new node, found by its file, its bytes, and its kind (its lines are not
+    /// read). A node of a file that the check does not read is its own origin when the old tree
+    /// has the file with an equal text.
     #[must_use]
     pub fn origin(&self, new: &Node) -> Option<Origin> {
         let found = self.node_map()?.new.iter().find(|(node, _)| Verdict::same_node(node, new));

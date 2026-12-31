@@ -88,13 +88,6 @@ impl<K: Ord + Clone, T: Clone> Default for Keyed<K, T> {
 }
 
 impl<K: Ord + Clone, T: Clone> Keyed<K, T> {
-    #[must_use]
-    pub const fn new() -> Self {
-        Keyed {
-            slots: Mutex::new(BTreeMap::new()),
-        }
-    }
-
     /// Runs `run` while no other reader of the key runs a task of the key. A reader that comes
     /// later waits for the end of `run`. The value of `run` is not kept.
     pub fn alone<R>(&self, key: &K, run: impl FnOnce() -> R) -> R {
@@ -107,11 +100,6 @@ impl<K: Ord + Clone, T: Clone> Keyed<K, T> {
             .clone();
         let _kept = slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         run()
-    }
-
-    /// Removes each kept result (for a test).
-    pub fn clear(&self) {
-        self.slots.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     }
 }
 

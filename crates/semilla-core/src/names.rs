@@ -10,13 +10,7 @@
 //!
 //! Each list of the source (`&[&str]`, `[&str; N]`, and each `matches!` of three or more
 //! names) has an entry in the registry `docs/name-lists.md` with its reason; the test
-//! `crates/semilla/tests/names.rs` fails for a list with no entry (R65.5-1). A line that a list
-//! of this file decides says so, and it names the rule of the compiled mode
-//! ([`NAME_LIST`]).
-
-/// The start of the text that a line gets when a name list of this file decides it
-/// (R65.4-2). The rest of the text names the rule of the compiled mode.
-pub const NAME_LIST: &str = "a name list of the language decided it";
+//! `crates/semilla/tests/names.rs` fails for a list with no entry (R65.5-1).
 
 /// The crates of the standard library (a fact of the tool chain). The MIR driver does not use
 /// this list: it asks the compiler for the crates of the sysroot (R65.3-1).

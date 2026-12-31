@@ -7,9 +7,6 @@ use semilla_syntax::{ItemKind, Workspace};
 mod paths;
 pub(crate) use paths::{OwnPaths, head_change, one_item};
 
-/// [R104.3-4] The rule of a refusal of the agent.
-pub const RULE_REFUSED: &str = "R104.3-4";
-
 /// The owner of an entity: the struct of a field, else the parent path.
 pub(crate) fn owner(path: &str) -> &str {
     if let Some((owner, field)) = path.rsplit_once('.').filter(|(_, field)| !field.contains("::")) {

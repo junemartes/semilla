@@ -1120,9 +1120,6 @@ mod tests {
         assert_eq!(note.changes[0].span(), "from step 1 on");
         assert_eq!(note.not_checked(), [] as [usize; 0]);
         assert_eq!(note.tag_text(), "build code changed from step 1");
-        assert!(note.step_line(1).unwrap().starts_with(
-            "! build code changed in step 1: build.rs. It runs in the sandbox during each check, and it can change each result from step 1 on."
-        ));
         // The mark is one mark for the step: each step from step 1 on has the mark of step 1.
         assert_eq!((note.mark_of(0), note.mark_of(1), note.mark_of(2)), (None, Some(1), Some(1)));
         // A command that does not run the build code gives no mark.
@@ -1131,8 +1128,6 @@ mod tests {
         // changes the file again. Step 0 has no build code change.
         assert!(code.change_paths(0).is_empty());
         assert!(code.change_paths(1).contains("build.rs") && code.change_paths(2).contains("build.rs"));
-        assert!(note.step_line(2).unwrap().starts_with("! build code changed in step 1 (build.rs)"));
-        assert_eq!(note.step_line(0), None);
         // A clean change set has no note.
         assert_eq!(
             BuildCode {

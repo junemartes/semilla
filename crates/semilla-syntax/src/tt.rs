@@ -44,11 +44,6 @@ impl Span {
     pub fn start(&self) -> LineColumn {
         self.start
     }
-
-    #[must_use]
-    pub fn end(&self) -> LineColumn {
-        self.end
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,13 +114,6 @@ pub struct Ident {
     span: Span,
 }
 
-impl Ident {
-    #[must_use]
-    pub fn span(&self) -> Span {
-        self.span
-    }
-}
-
 impl<T: AsRef<str> + ?Sized> PartialEq<T> for Ident {
     fn eq(&self, other: &T) -> bool {
         self.text == other.as_ref()
@@ -160,13 +148,6 @@ impl Punct {
 pub struct Literal {
     text: String,
     span: Span,
-}
-
-impl Literal {
-    #[must_use]
-    pub fn span(&self) -> Span {
-        self.span
-    }
 }
 
 #[derive(Clone, Debug)]

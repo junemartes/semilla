@@ -238,11 +238,6 @@ impl BodyIndex {
         self.config.keys()
     }
 
-    /// The MIR names of the compared bodies.
-    pub fn names(&self) -> impl Iterator<Item = &String> {
-        self.statuses.keys()
-    }
-
     /// True if the body of an item (or a MIR name) differs in the step.
     #[must_use]
     pub fn changed(&self, name: &str) -> bool {

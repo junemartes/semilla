@@ -278,14 +278,6 @@ fn role_problem(role: Role, op: &str) -> Option<&'static str> {
     }
 }
 
-/// The open or folded state of a subgroup: its contents decide, not its label.
-#[must_use]
-pub fn is_open(subgroup: &Subgroup, steps: &[StepReport]) -> bool {
-    // No result folds a subgroup (design 35): a subgroup with a claim is open.
-    let _ = steps;
-    !subgroup.claims.is_empty()
-}
-
 /// Checks the test rule of `tests` groups: all claims are on test items.
 pub fn check_test_groups(set: &ChangeSet, test_items: &BTreeSet<String>, report: &mut Report) {
     for group in set.groups.iter().filter(|g| g.kind == GroupKind::Tests) {

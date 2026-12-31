@@ -66,12 +66,6 @@ pub fn phase<R>(name: &'static str, work: impl FnOnce() -> R) -> R {
     result
 }
 
-/// A copy of the totals of this process (for a test).
-#[must_use]
-pub fn snapshot() -> BTreeMap<&'static str, Total> {
-    totals().clone()
-}
-
 /// The total of one phase now (for a test). A phase with no run is the default.
 #[must_use]
 pub fn total(phase: &str) -> Total {

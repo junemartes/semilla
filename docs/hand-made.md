@@ -251,7 +251,7 @@ tree step has a claim.
 | L1 | `tt::lex`, `TokenStream::from_str`, `joins` (the token streams of `cfgcond.rs`, `srcconfig.rs`, `opaque.rs`, and `records.rs`) |
 | L2 | `sites::places`, `block_uses`, `lex` of `semilla-syntax` (`sites::Scope`, `sure_binding`): claims only |
 | L3 | `srcconfig::KEYWORDS`, `opaque::WORDS` (the opaque inputs of `verify_core`), `checks::declares` (`body_renames_read`) |
-| L4 | `names::attribute_no_mir`, `attribute_no_cfg` (`facts::no_spotlight_attribute`, the attribute facts) |
+| L4 | `names::attribute_no_mir`, `attribute_no_cfg` (the attribute facts) |
 | L5 | `names::STD_CRATES` (`opaque::own_cfg`) |
 
 The rows by class, before and after the removal of the rows whose code is gone (N13, X2, X5,

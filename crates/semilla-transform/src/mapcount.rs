@@ -65,21 +65,6 @@ impl MapCount {
             if self.full() { "full" } else { "not full" }
         )
     }
-
-    /// The sum of two counts.
-    #[must_use]
-    pub fn plus(self, other: MapCount) -> MapCount {
-        MapCount {
-            kept: self.kept + other.kept,
-            removed: self.removed + other.removed,
-            added: self.added + other.added,
-            moved: self.moved + other.moved,
-            context: self.context + other.context,
-            middle: self.middle + other.middle,
-            none: self.none + other.none,
-            over: self.over + other.over,
-        }
-    }
 }
 
 /// The tokens that each statement makes and removes, in the order of the files, and the counts

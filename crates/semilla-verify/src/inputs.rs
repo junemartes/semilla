@@ -19,7 +19,6 @@
 
 use std::collections::BTreeSet;
 
-use semilla_core::report::{Fact, Position};
 use semilla_syntax::{Item, Workspace};
 
 /// The state of one input of a derived line in the step (R73.1-1).
@@ -80,53 +79,6 @@ pub fn item_at<'a>(ws: &'a Workspace, file: &str, line: usize) -> Option<&'a Ite
         .min_by_key(|item| (item.line_end - item.line_start, item.path.len()))
 }
 
-/// True if a position of the list is on the side and in the line range of the file.
-#[must_use]
-pub fn holds(positions: &[Position], old: bool, file: &str, start: usize, end: usize) -> bool {
-    positions
-        .iter()
-        .any(|position| position.file == file && position.old == old && position.start <= end && start <= position.end)
-}
-
-/// R73.2-1: the facts of a changed file: the facts of the whole file (a fact with no item, as a
-/// file that Semilla does not parse), else each fact with a line in the file. An indirect fact
-/// is a derived fact, never the fact of an input.
-#[must_use]
-pub fn file_facts(facts: &[Fact], file: &str) -> Vec<usize> {
-    let input = |fact: &&Fact| fact.part != "indirect change";
-    let whole: Vec<usize> = facts
-        .iter()
-        .enumerate()
-        .filter(|(_, fact)| input(fact) && fact.at.is_none() && fact.file.as_deref() == Some(file))
-        .map(|(index, _)| index)
-        .collect();
-    if !whole.is_empty() {
-        return whole;
-    }
-    facts
-        .iter()
-        .enumerate()
-        .filter(|(_, fact)| input(fact) && fact.positions.iter().any(|position| position.file == file))
-        .map(|(index, _)| index)
-        .collect()
-}
-
-/// R73.2-1: the nearest facts of a changed place of one side (the definition of a macro): the
-/// facts with a line in the item that holds the place. With no item at the place (a file that
-/// Semilla does not parse), the facts of the file. An item with no fact at its lines did not
-/// change: no fact.
-pub fn place_facts(facts: &[Fact], ws: &Workspace, old: bool, file: &str, line: usize) -> Vec<usize> {
-    match item_at(ws, file, line) {
-        Some(item) => facts
-            .iter()
-            .enumerate()
-            .filter(|(_, fact)| fact.part != "indirect change" && holds(&fact.positions, old, file, item.line_start, item.line_end))
-            .map(|(index, _)| index)
-            .collect(),
-        None => file_facts(facts, file),
-    }
-}
-
 /// The folder of the package of a file of the tree: the nearest folder above it with a
 /// `Cargo.toml` in one of the trees (`""` for the root).
 pub fn package_dir(trees: [&Workspace; 2], file: &str) -> Option<String> {
@@ -150,24 +102,4 @@ pub fn changed_files(trees: [&Workspace; 2], dir: &str) -> Vec<String> {
         .filter(|path| file_state(trees, path) == State::Changed)
         .cloned()
         .collect()
-}
-
-/// The kind of a crate outside the tree for the rule R73.1-1, from the `Cargo.lock` of the two
-/// trees: a package of a registry or of a repository (its entry has a source), a path package
-/// outside the tree (its entry has no source), or a crate with no entry (a crate of the tool
-/// chain). `None`: a tree has no `Cargo.lock`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Outside {
-    Registry,
-    Path,
-    ToolChain,
-}
-
-/// Adds the indices of a list to an owner list, with no repeat.
-pub fn extend(owners: &mut Vec<usize>, more: impl IntoIterator<Item = usize>) {
-    for index in more {
-        if !owners.contains(&index) {
-            owners.push(index);
-        }
-    }
 }

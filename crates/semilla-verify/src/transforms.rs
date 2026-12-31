@@ -18,14 +18,11 @@
 
 use std::collections::BTreeMap;
 
-use semilla_syntax::Workspace;
-
 use crate::MirPlace;
 use crate::diffmap::NodeKind;
 
 pub const RULE_SAME_ORDER: &str = "R94.4-1";
 pub const RULE_ORDER: &str = "R94.4-3";
-pub const RULE_REFUSED: &str = "R94.5-1";
 pub const RULE_IMPL: &str = "R95.4-1";
 
 /// One entry of the code that a transformation does not explain (R94.1-2).
@@ -96,118 +93,4 @@ pub struct Plan {
     /// [R110.1-5] The result of each stated extract, inline, and map of code by the syntax.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moved: Vec<MovedSite>,
-}
-
-/// The source text of a place, on one line.
-pub fn source_text(tree: &Workspace, place: &MirPlace) -> Option<String> {
-    let text = tree.rust_files.get(&place.0)?;
-    let part = text.get(place.1..place.2)?;
-    Some(semilla_core::text::flat_text(part))
-}
-
-/// The line of a byte offset in a file of a tree (1 for the first line).
-pub fn line_of(tree: &Workspace, file: &str, offset: usize) -> Option<usize> {
-    let text = tree.rust_files.get(file)?;
-    Some(text.get(..offset.min(text.len()))?.matches('\n').count() + 1)
-}
-
-/// [R94.6-1] [R94.1-3] The template of the statement of a candidate. [R104.5-1] A side with a
-/// list `A,B` has the list form `[before::A, before::B]`.
-#[must_use]
-pub fn template(inline: bool, body: &str, callee: &str) -> String {
-    let short = |path: &str| path.split(',').next().unwrap_or(path).rsplit("::").next().unwrap_or(path).to_string();
-    if inline {
-        format!(
-            "#[inlined({}, from = {})] fn {}_from_{}() {{}}",
-            list_text("after", body),
-            list_text("before", callee),
-            short(body),
-            short(callee)
-        )
-    } else {
-        format!(
-            "#[extract({}, into = {})] fn {}_into_{}() {{}}",
-            list_text("before", body),
-            list_text("after", callee),
-            short(body),
-            short(callee)
-        )
-    }
-}
-
-/// [R104.5-1] The text of one side of a statement of a map of code: `before::A`, or the list
-/// `[before::A, before::B]` for the short form `A,B`.
-#[must_use]
-pub fn list_text(version: &str, paths: &str) -> String {
-    let list: Vec<String> = paths
-        .split(',')
-        .filter(|path| !path.is_empty())
-        .map(|path| format!("{version}::{path}"))
-        .collect();
-    if list.len() == 1 {
-        list[0].clone()
-    } else {
-        format!("[{}]", list.join(", "))
-    }
-}
-
-/// [R94.4-3] True if two arm patterns are disjoint by their text (Decided by Claude, a
-/// conservative rule): two different literals, or two paths of variants with different last
-/// segments, for each pair of their alternatives (`|`). A binding, a wildcard, a range, and
-/// each other form can match each value.
-#[must_use]
-pub fn disjoint(first_text: &str, second_text: &str) -> bool {
-    fn alternatives(text: &str) -> Vec<String> {
-        let mut parts = Vec::new();
-        let (mut depth, mut start) = (0i32, 0);
-        for (at, c) in text.char_indices() {
-            match c {
-                '(' | '[' | '{' => depth += 1,
-                ')' | ']' | '}' => depth -= 1,
-                '|' if depth == 0 => {
-                    parts.push(text[start..at].trim().to_string());
-                    start = at + 1;
-                }
-                _ => {}
-            }
-        }
-        parts.push(text[start..].trim().to_string());
-        parts.into_iter().filter(|part| !part.is_empty()).collect()
-    }
-    enum Form {
-        Literal(String),
-        Variant(String, String),
-        Other,
-    }
-    fn form(text: &str) -> Form {
-        let text = text.trim();
-        let literal = text.strip_prefix('-').unwrap_or(text);
-        let number =
-            literal.chars().next().is_some_and(|c| c.is_ascii_digit()) && literal.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
-        if number
-            || (text.starts_with('"') && text.ends_with('"') && text.len() >= 2)
-            || (text.starts_with('\'') && text.ends_with('\'') && text.len() >= 3)
-            || text == "true"
-            || text == "false"
-        {
-            return Form::Literal(text.to_string());
-        }
-        let head = text.split(['(', '{']).next().unwrap_or(text).trim();
-        let path_like = head.contains("::") && head.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':');
-        if path_like && !text.contains("..=") && !text.contains(" @ ") {
-            let (prefix, last) = head.rsplit_once("::").unwrap_or(("", head));
-            return Form::Variant(prefix.to_string(), last.to_string());
-        }
-        Form::Other
-    }
-    let (left, right) = (alternatives(first_text), alternatives(second_text));
-    !left.is_empty()
-        && !right.is_empty()
-        && left.iter().all(|x| {
-            right.iter().all(|y| match (form(x), form(y)) {
-                (Form::Literal(p), Form::Literal(q)) => p != q,
-                (Form::Variant(p, x), Form::Variant(q, y)) => p == q && x != y,
-                _ => false,
-            })
-        })
 }

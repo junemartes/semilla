@@ -143,12 +143,6 @@ impl Reached {
         }
         (texts.join("; "), keys.join("; "))
     }
-
-    /// True if the body is equivalent in each configuration: the walk stops at it.
-    #[must_use]
-    pub fn equivalent(&self) -> bool {
-        !self.results.is_empty() && self.results.iter().all(|(_, verdict)| matches!(verdict, Verdict::Equivalent(_)))
-    }
 }
 
 impl Verdict {
