@@ -174,4 +174,10 @@ step "The design document has the new section 178 with the four rules." {
     file "docs/design.md" changed { insert "\n## 178. The unit record has only data that Semilla reads\n\nDate: 2027-01-01. This section does for the record of a unit what sections 176 and 177 do for the other records of the driver.\n\n1. [R178-1] **The unit record has no definitions with the symbols that they name (`defs`, design 44) and no identity of the crate** (R78.1-2). The symbols of the elements of a body (`el`) stay.\n2. [R178-2] **The name record (R70.1-1) has no state of a definition that no fact reads**: the `cfg` state (`c`), the trait or the trait item that it is of (`r`), the default (`o`), the attributes with no meaning for the compiler (`h`, R70.2-1 (f)), and the bounds of the head of an impl (`b`, R122-1). It has no places of the lint level attributes (`l`, R123-7), and a false `cfg` has no name of the item that it removes (`s`). A definition of another crate is in the record only when a name of the source resolves to it.\n3. [R178-3] **The record of a macro call has no last column, no kind of its code, and no header of the block that has the code** (`end_col`, `form`, `container`; R63.1-1).\n4. [R178-4] **The graph of a body has no counts** (`n`, R60.2-4). Section 173 removed their reader.\n\n**No result of a check changes.** As with section 176, the first run of this version builds its records one time more.\n" at end }
 }
 
+step "Register the reviewed intent of pull request 424, which merged as `4777ca0f98a8af92cb2b126b8b0c1449c554acaa`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "424\t.\t30ba31dd6267fc90c7e34f535cb5dd20abd382c5\t4777ca0f98a8af92cb2b126b8b0c1449c554acaa\t424.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 425 to the pull request." { add file "crates/semilla-transform/tests/dogfood/425.intent" }
