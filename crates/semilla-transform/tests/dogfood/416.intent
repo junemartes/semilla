@@ -1,0 +1,1019 @@
+step "An element that differs keeps its two places, its symbols, and two flags: `glue` (a jump or a drop) and `jump`. Its branch targets, its held types, and its sources go. Only the map from a compiled change to a fact read them, and that map is gone since section 169 (design section 170, R170-1)." {
+    step "`Element` and its copy in the verifier, `MirElement`, lose `targets` (the count of the targets of a `switchInt`) and `exit` (a `return`, or a call that does not return). The function `branch`, which read the two values from the text of a terminator, had no other caller. The test of the swapped targets keeps its check that the swap differs, and it loses the part that read the two fields." {
+        file "crates/semilla-normal/src/elements.rs" {
+            in struct Element {
+                remove field targets
+                remove field exit
+            }
+            remove fn branch
+            in mod tests {
+                rename fn a_swap_of_two_targets_differs_and_a_switch_has_its_targets => a_swap_of_two_targets_differs
+                in fn a_swap_of_two_targets_differs_and_a_switch_has_its_targets {
+                    remove { let old = text(&["_0 = _1", "return"]); }
+                    remove { let new = text(&["switchInt(_1) -> [0: bb1, otherwise: bb2]", "_0 = _1", "return"]); }
+                    remove { let diff = super::diff((&old, &record(2)), (&new, &record(3))).unwrap(); }
+                    remove { assert_eq!(diff.new[0].targets, Some(2)); }
+                    remove { assert!(diff.new.iter().all(|element| !element.exit)); }
+                }
+            }
+        }
+        file "crates/semilla-normal/src/elements/pairing.rs" {
+            in use super { remove { branch } }
+            in fn element {
+                remove { let (targets, exit) = branch(parsed.elements[index].0); }
+                remove { targets, }
+                remove { exit, }
+            }
+        }
+        file "crates/semilla-verify/src/lib.rs" {
+            in struct MirElement {
+                remove field targets
+                remove field exit
+            }
+        }
+        file "crates/semilla-compiled/src/oracle.rs" {
+            in fn mir_diff {
+                remove { targets: element.targets }
+                remove { exit: element.exit }
+            }
+        }
+    }
+    step "The held types go from the element, from the record that Semilla reads (`h`), and from the verifier, with the function `holds` and the version number `HELD_VERSION`. The driver still writes the list `h` into its records and sets the version 2. Serde ignores an unknown key, so a record of each driver still reads. The version has one reader, which asks only if it is 0. The test with the real driver loses its file `held.rs` and the two checks of the list." {
+        file "crates/semilla-normal/src/elements.rs" {
+            in struct Element { remove field holds }
+            remove const HELD_VERSION
+            in struct RecordElements {
+                remove field h
+                doc field v
+            }
+            remove fn holds in impl { RecordElements }
+        }
+        file "crates/semilla-normal/src/elements/pairing.rs" {
+            in fn diff_body { remove { let holds = [old.1.holds(), new.1.holds()]; } }
+            remove type Named
+            in fn element {
+                remove { let holds = …; }
+                remove { holds, }
+            }
+        }
+        file "crates/semilla-verify/src/lib.rs" { in struct MirElement { remove field holds } }
+        file "crates/semilla-compiled/src/oracle.rs" {
+            in fn mir_diff { remove { holds: … } }
+        }
+        file "crates/semilla-normal/tests/element_ranges.rs" {
+            text "mod crlf;\\r\\nmod held;\\r\\nmod promoted;" => "mod crlf;\\r\\nmod promoted;"
+            remove { write(&root.join("src/held.rs"), …); }
+            remove { let held = …; }
+            remove { assert!(held("ranges::held::take").contains(&"ranges::held::Bag".to_string())); }
+            remove { assert_eq!(held("ranges::held::look"), Vec::<String>::new()); }
+        }
+    }
+    step "The file `elements/dependence.rs` goes. It held the dependence rule of section 45: for each element that differs, it searched the changed locals and the changed cleanup blocks of the same body that explain the difference. The result was the field `sources`. The alignment ran before this search and did not read its result, so each element still differs or is equal as before." {
+        remove file "crates/semilla-normal/src/elements/dependence.rs"
+        file "crates/semilla-normal/src/elements.rs" {
+            remove mod dependence
+            remove { use dependence::dependence; }
+            in struct Element { remove field sources }
+            remove struct Group
+            remove enum Source
+            remove const LOCAL_USER
+            remove const LOCAL_TEMPORARY
+        }
+        file "crates/semilla-normal/src/elements/pairing.rs" {
+            doc file "crates/semilla-normal/src/elements/pairing.rs"
+            in use super {
+                remove { Group }
+                remove { dependence }
+            }
+            in fn diff_body {
+                comment "Design 45: the changed locals and cleanup blocks" => ""
+                remove { let sources = dependence(…); }
+            }
+            in fn element {
+                remove { let sources = …; }
+                remove { sources, }
+            }
+        }
+        file "crates/semilla-verify/src/lib.rs" {
+            in struct MirElement { remove field sources }
+            remove struct MirGroup
+            remove enum MirSource
+        }
+        file "crates/semilla-compiled/src/oracle.rs" {
+            in fn mir_diff {
+                remove { let source = …; }
+                remove { sources: … }
+            }
+        }
+    }
+    step "The helpers of this search go from `elements.rs`: the text of an element with no projection or no type of a changed local (`unprojected`, `projected`, `shape`), the new order of two operands after such a change (`symmetric_order`), the unwind action of a terminator, and the methods of `Side`. `align` gave `align_weighted` with no source node, and only this search called it. `written` stays: the pairs of a region read it." {
+        file "crates/semilla-normal/src/elements.rs" {
+            doc file "crates/semilla-normal/src/elements.rs"
+            remove type Projection
+            remove fn unprojected
+            remove fn symmetric_order
+            remove fn align
+            remove type Users
+            remove type Stripped
+            doc struct Side
+            in struct Side {
+                remove field keys
+                remove field heads
+            }
+            remove impl { Side<'_> }
+            remove enum Unwind
+            remove fn unwind_of
+            remove fn projected
+            remove fn shape
+            move { use std::fmt::Write as _; } to mod tests in file "crates/semilla-normal/src/elements.rs"
+        }
+        file "crates/semilla-normal/src/elements/pairing.rs" {
+            in struct Aligned {
+                remove field heads
+                remove field pairs
+            }
+            in impl { Aligned } {
+                remove { heads, }
+                remove { pairs, }
+            }
+        }
+    }
+    step "`diff_body` makes the data of each side with fewer arguments: the closure `side` takes the number of the side and reads the blocks of that side itself. `differing` and `element` take the list of the symbols only, and `element` reads the texts and the ranges from the side directly. The value of each field that stays is the same." {
+        file "crates/semilla-normal/src/elements/pairing.rs" {
+            in fn diff_body {
+                replace { |parsed, keys, same, blocks, ranges, heads, record| Side { parsed, keys, same, blocks, ranges, heads, record, } } => { |parsed, same, side: usize, ranges, record| Side { parsed, same, blocks: &aligned.blocks[side], ranges, record, } }
+                replace { side(&old, &aligned.keys[0], &same, &aligned.blocks[0], &old_ranges, &aligned.heads[0], old_record) } => { side(&old, &same, 0, &old_ranges, old_record) }
+                replace { side(&new, &aligned.keys[1], &same_new, &aligned.blocks[1], &new_ranges, &aligned.heads[1], new_record) } => { side(&new, &same_new, 1, &new_ranges, new_record) }
+                replace { (&symbols[0], holds[0].as_deref()), &sources[0] } => { &symbols[0] }
+                replace { (&symbols[1], holds[1].as_deref()), &sources[1] } => { &symbols[1] }
+            }
+            doc fn differing
+            in fn differing {
+                replace { named: Named } => { symbols: &[Vec<Symbol>] }
+                remove { sources: &[Vec<Group>] }
+                replace { named, sources } => { symbols }
+            }
+            doc fn element
+            in fn element {
+                replace { named: Named } => { symbols: &[Vec<Symbol>] }
+                remove { sources: &[Vec<Group>] }
+                remove { let (parsed, blocks, ranges) = (data.parsed, data.blocks, data.ranges); }
+                replace { ranges[near(blocks, ranges, index)].clone() } => { data.ranges[near(data.blocks, data.ranges, index)].clone() } unlike { data.ranges[near(…)] }: "`source_key` of the removed search read the range of an element in the same way; the code here only loses a local name"
+                replace { let text = parsed.elements[index].0; } => { let text = data.parsed.elements[index].0; } unlike { let text = data.parsed }: "the removed search read the text of its elements with the same words; the code here only loses a local name"
+                inline let glue
+                inline let symbols
+                replace { named.0.get(index) } => { symbols.get(index) }
+            }
+        }
+    }
+    step "`unique` sorts the list and removes the equal elements. Before, it also joined the sources and the held types of two elements that were equal in all other fields. So two elements of one place with equal symbols are one element now, also when only their branch targets differed. The readers of the list ask for the places, the symbols, and the flags, and they collect them into sets. One reader counts the elements: the choice of the target pairs of a body with two targets of one name (R103.7-4) takes the pairs with the fewest elements that differ. Its count can be smaller than before, and the design states the new list in R170-1. The test of a negated condition shows the change: the new `Not` and its `switchInt` have one place, so the list has one element there, not two." {
+        file "crates/semilla-normal/src/elements.rs" {
+            doc fn unique
+            in fn unique {
+                remove { let mut out: Vec<Element> = …; }
+                remove { let same = …; }
+                remove { for element in list.drain(..) { … } }
+                add { list.dedup(); }
+                remove { *list = out; }
+            }
+            in mod tests {
+                in fn the_order_of_the_source_aligns_blocks_in_a_new_order {
+                    replace { vec![0, 0] } => { vec![0] }
+                }
+            }
+        }
+    }
+    step "The tests of the sources and of the removed text helpers go, with the two fixtures that only they used. The test of the shape of an element also checked the local that an element writes. This part stays as a test with its own name. The test of the declarations writes the kind of a temporary local as the number 3, because the constant is gone." {
+        file "crates/semilla-normal/src/elements.rs" {
+            in mod tests {
+                in fn the_key_keeps_the_order_of_the_operands_that_the_printer_gives {
+                    remove { assert_eq!(symmetric_order("_101 = CheckedAdd(_100, _99)"), …); }
+                    remove { assert_eq!(symmetric_order("assert(!(_101.1: bool), overflow Add(_100, _99)) -> [success: bb72]"), …); }
+                    remove { assert_eq!(symmetric_order("_3 = Sub(_10, _9)"), …); }
+                    remove { assert_eq!(symmetric_order("_3 = Add(_10, const u32 = 1)"), …); }
+                }
+                remove fn typed_body
+                remove fn record_with
+                remove fn a_changed_type_of_a_local_explains_the_elements_that_read_it
+                remove fn a_read_of_a_different_value_is_no_dependence
+                remove fn a_projection_of_a_changed_local_goes_away_only_for_a_field_or_a_downcast
+                remove fn a_use_that_reads_a_forwarded_place_on_one_side_takes_the_causes_of_the_changed_locals
+                remove fn a_temporary_for_a_changed_reader_and_a_cleanup_block_are_sources
+                rename fn the_shape_of_an_element_replaces_the_types_of_its_changed_locals => an_element_writes_the_local_of_its_place
+                in fn the_shape_of_an_element_replaces_the_types_of_its_changed_locals {
+                    remove { assert_eq!(shape("_ = <u8 as Into<u32>>::into(copy _, const 3_u32)", &["u32"]), …); }
+                    remove { assert_eq!(shape("_ = <Wrapping<u32> as PartialEq>::eq(_, _) -> [return: bb, unwind: bb]", …), …); }
+                    remove { assert_eq!(shape("_ = u320(_)", &["u32"]), …); }
+                    remove { assert_eq!(shape("_ = std::vec::Vec::<u8>::new() -> [return: bb, unwind continue]", …), …); }
+                    remove { assert_eq!(projected(…), …); }
+                }
+                in fn the_record_gives_the_kind_and_the_declaration_ranges_of_each_local {
+                    replace { LOCAL_TEMPORARY } => { 3 }
+                }
+            }
+        }
+    }
+}
+step "The table of a body pair is the only list of its pairs (R170-2). The diff of a body also had separate lists for the review of the facts. The control flow reads only the table." {
+    step "`ElementDiff` and `MirDiff` lose four fields. `pairs` had the places of the equal pairs, and `changed` the places of the pairs that differ: the table has both, by the numbers of the elements. `own` was the symbol of the function of the body, and `evaluated` was the mark of a constant body. Only the map from a compiled change to a fact read the four. The record that Semilla reads loses `o` and `c`, the sources of `own` and `evaluated`. The driver still writes the two keys, and serde ignores them." {
+        file "crates/semilla-normal/src/elements.rs" {
+            in struct ElementDiff {
+                remove field pairs
+                remove field own
+                remove field evaluated
+                remove field changed
+                doc field table
+            }
+            in fn merge in impl { ElementDiff } {
+                remove { self.evaluated |= other.evaluated; }
+                remove { for own in other.own { … } }
+                remove { self.pairs.extend(other.pairs); }
+                remove { self.pairs.sort(); }
+                remove { self.pairs.dedup(); }
+                remove { self.changed.extend(other.changed); }
+                remove { self.changed.sort(); }
+                remove { self.changed.dedup(); }
+            }
+            in struct RecordElements {
+                remove field o
+                remove field c
+            }
+        }
+        file "crates/semilla-normal/src/elements/pairing.rs" {
+            in use super { remove { record_symbol } }
+            in fn diff_body {
+                remove { let changed: Vec<(Place, Place)> = …; }
+                remove { changed, }
+                remove { evaluated: old_record.c || new_record.c }
+                remove { own: … }
+                remove { pairs: … }
+                remove { out.pairs.sort(); }
+                remove { out.pairs.dedup(); }
+                remove { out.changed.sort(); }
+                remove { out.changed.dedup(); }
+            }
+        }
+        file "crates/semilla-normal/src/transforms.rs" { in fn align_again { remove { diff.changed = again.changed; } } }
+        file "crates/semilla-normal/src/transform.rs" {
+            in fn record in impl { Text } {
+                remove { own: Option<u32> }
+                remove { evaluated: bool }
+                remove { o: own }
+                remove { c: evaluated }
+            }
+        }
+        file "crates/semilla-normal/src/transform/target.rs" {
+            in fn measure {
+                remove { sides[at].record.o }
+                remove { sides[at].record.c }
+            }
+        }
+        file "crates/semilla-verify/src/lib.rs" {
+            in struct MirDiff {
+                remove field pairs
+                remove field own
+                remove field evaluated
+                remove field changed
+            }
+        }
+        file "crates/semilla-compiled/src/oracle.rs" {
+            in fn mir_diff {
+                remove { let pairs = …; }
+                remove { let changed = …; }
+                remove { changed, }
+                remove { pairs, }
+                remove { evaluated: diff.evaluated }
+                remove { own: … }
+            }
+        }
+    }
+    step "`Table` and `MirTable` lose `locals`, the map of the locals of the alignment. No code read it. The merge of two diffs keeps a table only if the two tables are equal. The map follows from the texts and the ranges, which the compare still reads, so the same tables are equal as before." {
+        file "crates/semilla-normal/src/elements.rs" { in struct Table { remove field locals } }
+        file "crates/semilla-normal/src/elements/pairing.rs" { in fn body_table { remove { locals: … } } }
+        file "crates/semilla-verify/src/lib.rs" { in struct MirTable { remove field locals } }
+        file "crates/semilla-compiled/src/oracle.rs" { in fn mir_table { remove { locals: table.locals.clone() } } }
+        file "crates/semilla-verify/src/tests98.rs" { rewrite { locals: Vec::new(), } => { } }
+        file "crates/semilla-normal/src/transform/tests.rs" {
+            in fn a_plain_diff_has_a_table_and_a_keyed_diff_has_none {
+                remove { assert!(table.locals.contains(&(1, 1)) && …, …); } keep comment
+                comment "The arguments and the return local map to themselves" => "// The last element (the return) is an equal pair."
+            }
+        }
+    }
+    step "The tests of the pairs of a region read the table. The new helper `changed` gives the starts of the places of each pair that differs, from `pairs` and `ranges` of the table, sorted and each one time. The removed list was sorted in the same way, so each expected value stays." {
+        file "crates/semilla-normal/src/elements.rs" {
+            in mod tests {
+                add fn changed
+                in fn a_changed_element_pairs_with_the_old_element_of_its_region {
+                    replace { assert_eq!(diff.changed.len(), 1, "{diff:?}"); assert_eq!((diff.changed[0].0.start, diff.changed[0].1.start), $wanted); } => { assert_eq!(changed(&diff), vec![$wanted], "{diff:?}"); }
+                }
+                in fn a_new_element_with_no_old_element_in_its_region_has_no_partner {
+                    replace { diff.changed.is_empty() } => { changed(&diff).is_empty() }
+                }
+                in fn a_large_body_with_many_equal_elements_aligns_in_polynomial_time_and_the_same_each_time {
+                    replace { first.changed.len() } => { changed(&first).len() }
+                }
+                in fn the_rest_of_a_region_pairs_by_order_with_the_elements_of_its_own_kind {
+                    rewrite { let starts: Vec<(usize, usize)> = diff.changed.iter().map(|(a, b)| (a.start, b.start)).collect(); } => { }
+                    rewrite { assert_eq!(starts, $wanted, "{diff:?}") } => { assert_eq!(changed(&diff), $wanted, "{diff:?}") }
+                    replace { diff.changed.iter().any(|(_, b)| b.start == 8) } => { changed(&diff).iter().any(|(_, b)| *b == 8) }
+                }
+                in fn the_last_rest_of_a_region_pairs_by_order_with_its_own_kind {
+                    remove { let starts: Vec<(usize, usize)> = …; }
+                    replace { assert_eq!(starts, $wanted, "{diff:?}") } => { assert_eq!(changed(&diff), $wanted, "{diff:?}") }
+                    replace { !diff.changed.iter().any(|(a, b)| a.start == 10 && b.start == 10) } => { !changed(&diff).contains(&(10, 10)) }
+                }
+                in fn an_element_that_a_check_explains_leaves_the_rest_of_its_region {
+                    replace { diff.changed.iter().any(|(a, _)| a.start == 10) } => { changed(&diff).iter().any(|(a, _)| *a == 10) }
+                    replace { diff.changed.iter().any(|(a, b)| a.start == 10 && b.start == 10) } => { changed(&diff).contains(&(10, 10)) }
+                }
+            }
+        }
+    }
+}
+step "The check of an extract and of an inline gives only the places that it explains (R170-3). The alignment of the rest of the body reads them (R100.3-1), so the check stays: it changes the pairs that the control flow shows. The diff of a body does not keep the checks any more." {
+    step "A candidate is a `Result`: a `Transform`, or the cause of the refusal. Before, a refusal was a `Transform` with a text in `refused` and empty fields. A refusal never held, so the alignment did not read it, and it still counts for the limit of 8 candidates." {
+        file "crates/semilla-normal/src/transform.rs" {
+            add type Candidate after { pub struct Transform { … } }
+            in struct Transform { remove field refused }
+        }
+        file "crates/semilla-normal/src/transform/target.rs" {
+            in use super { add { Candidate } before { Elem } }
+            in fn check_target {
+                replace { Vec<Transform> } => { Vec<Candidate> }
+                replace { vec![refusal(kind, callee, cause, None)] } => { vec![Err(cause)] }
+            }
+            remove fn refusal
+            remove fn refused
+            in fn candidate {
+                replace { Option<Transform> } => { Option<Candidate> }
+                remove { let call_place = element.tokens.clone(); }
+                replace { { return Some(self.refused(cause, call_place)); } } => { { return Some(Err(cause)); } }
+                replace { cause.map(|cause| self.refused(cause, call_place)) } => { cause.map(Err) }
+                replace {
+                    match self.inline_at(prepared.as_ref(), block, index) {
+                        Ok(inlined) => Some(self.measure(&inlined, prepared.as_ref().map(|(_, body)| body), call_place)),
+                        Err(cause) => Some(self.refused(cause, call_place)),
+                    }
+                } => {
+                    let inlined = self.inline_at(prepared.as_ref(), block, index);
+                    Some(inlined.and_then(|inlined| self.measure(&inlined, element.tokens.clone())))
+                }
+            }
+            in fn measure {
+                replace { call_place: Option<Place> } => { call: Option<Place> }
+                replace { -> Transform } => { -> Candidate }
+                replace { self.refused($cause, call_place) } => { Err($cause) }
+                replace { call: call_place } => { call }
+                remove { refused: None }
+                wrap { Transform { … } } => { Ok(…) }
+            }
+        }
+        file "crates/semilla-normal/src/transforms.rs" {
+            rewrite { transform::Transform } => { transform::Candidate }
+            in fn align_again { replace { found.iter().filter($holds) } => { found.iter().flatten().filter($holds) } }
+        }
+    }
+    step "`Transform` keeps its kind, the place of the call, `holds`, `tie`, and the region that it explains. The name of the callee, the counts, the places of the callee, the elements that differ after the check, and `equal` go: only the text of the review of the facts showed them. The condition of `holds` is the same, and it still reads the two counts of the places of the callee." {
+        file "crates/semilla-normal/src/transform.rs" {
+            in struct Transform {
+                remove field callee
+                doc field tie
+                remove field explained
+                remove field callee_places
+                remove field callee_equal
+                remove field callee_at
+                remove field left
+                remove field equal
+            }
+        }
+        file "crates/semilla-normal/src/transform/target.rs" {
+            in fn measure {
+                remove { callee: self.callee.name.to_string() }
+                remove { explained: explained.len() }
+                remove { callee_places: callee_places.len() }
+                remove { callee_equal, }
+                remove { callee_at: … }
+                remove { left: … }
+                remove { equal: … }
+            }
+        }
+    }
+    step "The names of the rules that a check used go: `via`, the function that made their texts, and the data of it. `Inlined` loses the written parameters, the count of the folded values, and the count of the removed writes of `()`. The normal form does the same changes to the text and gives no counts." {
+        file "crates/semilla-normal/src/transform.rs" {
+            in struct Transform { remove field via }
+            remove fn via
+            in fn normal_form {
+                remove { -> (usize, usize) }
+                remove { let before = text.elements().count(); }
+                remove { let units_removed = before - text.elements().count(); }
+                remove { let mut folded = 0; } keep comment
+                replace { while $fold { folded += 1; } } => { while $fold {} }
+                remove { (folded, units_removed) }
+            }
+        }
+        file "crates/semilla-normal/src/transform/inline.rs" {
+            in struct Inlined {
+                remove field written
+                remove field folded
+                remove field units
+            }
+            replace { let (folded, units) = normal_form($..args); } => { normal_form($..args); }
+            in fn inline {
+                replace { Ok(Inlined { written: args.written, folded, units, $..rest }) } => { Ok(Inlined { $..rest }) }
+            }
+            in struct Args { remove field written }
+            in impl { Args } {
+                remove { let mut written: Vec<(usize, usize)> = Vec::new(); }
+                remove { written.push((param, dead.unwrap_or_default())); }
+                remove { written, }
+            }
+        }
+        file "crates/semilla-normal/src/transform/target.rs" {
+            in use super { remove { via } }
+            in fn measure {
+                remove { closure: Option<&Text> }
+                remove { via: … }
+            }
+        }
+    }
+    step "`mark_ties` counts for each place the candidates that hold and explain it. A candidate is a tie when one of its places has more than one owner. This is the rule R94.1-3 of before: two candidates that hold and have one place in common are both a tie. A place that one candidate has two times counts one time." {
+        file "crates/semilla-normal/src/transform.rs" {
+            in fn mark_ties {
+                replace { list: &mut [Transform] } => { list: &mut [Candidate] }
+                replace {
+                    let holding: Vec<usize> = (0..list.len()).filter(|at| list[*at].holds).collect();
+                    let mut tied = BTreeSet::new();
+                    for (i, a) in holding.iter().enumerate() {
+                        for b in &holding[i + 1..] {
+                            let region: BTreeSet<&Place> = list[*a].region.iter().collect();
+                            if list[*b].region.iter().any(|place| region.contains(place)) { tied.insert(*a); tied.insert(*b); }
+                        }
+                    }
+                    for at in tied { list[at].tie = true; }
+                } => {
+                    let mut holding: Vec<&mut Transform> = list.iter_mut().flatten().filter(|found| found.holds).collect();
+                    let mut owners: BTreeMap<Place, usize> = BTreeMap::new();
+                    for place in holding.iter().flat_map(|found| found.region.iter().collect::<BTreeSet<_>>()) { *owners.entry(place.clone()).or_default() += 1; }
+                    for found in &mut holding { found.tie = found.region.iter().any(|place| owners[place] > 1); }
+                }
+            }
+        }
+    }
+    step "The fields `transforms` and `reorder` of the diff of a body go, with the rules that joined them when two configurations have a diff. `is_empty` does not ask for them any more. The checks run only for a body with an element that differs, so a diff with a check was never empty." {
+        file "crates/semilla-normal/src/elements.rs" {
+            in struct ElementDiff {
+                remove field transforms
+                remove field reorder
+            }
+            doc fn is_empty in impl { ElementDiff }
+            in fn is_empty in impl { ElementDiff } { replace { $keep1 && self.transforms.is_empty() && self.reorder.is_none() } => { $keep1 } }
+            doc fn merge in impl { ElementDiff }
+            in fn merge in impl { ElementDiff } { remove { if self.is_empty() { … } else if !other.is_empty() { … } } }
+        }
+        file "crates/semilla-normal/src/elements/pairing.rs" {
+            in fn diff_body {
+                remove { transforms: Vec::new() }
+                remove { reorder: None }
+            }
+        }
+        file "crates/semilla-normal/src/transforms.rs" { in fn transforms { remove { diff.transforms = found; } } }
+        file "crates/semilla-verify/src/lib.rs" {
+            in struct MirDiff {
+                remove field transforms
+                remove field reorder
+            }
+            remove struct MirTransform
+            remove struct MirReorder
+        }
+        file "crates/semilla-compiled/src/oracle.rs" {
+            in fn mir_diff {
+                remove { let at = …; }
+                remove { let transforms = …; }
+                remove { let reorder = …; }
+                remove { transforms, }
+                remove { reorder, }
+            }
+        }
+    }
+    step "The module `transform` is private to its crate, and its items are `pub(crate)`. Only the conversion to the types of the verifier read them from outside. The types lose the serde forms, because no store and no output has them. The plain `check`, for a callee whose call text is its name, had only tests as callers, so it is a helper of the tests now." {
+        file "crates/semilla-normal/src/lib.rs" { replace { pub mod transform; } => { mod transform; } }
+        file "crates/semilla-normal/src/transform.rs" {
+            remove { use serde::{Deserialize, Serialize}; }
+            in use crate::elements { remove { ElementDiff } }
+            replace { pub use target::check_target; } => { pub(crate) use target::check_target; }
+            in enum Kind {
+                replace { #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)] } => { #[derive(Clone, Copy, Debug, PartialEq, Eq)] }
+                remove { #[serde(rename_all = "snake_case")] }
+                remove { #[default] }
+            }
+            in struct Transform {
+                replace { #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)] } => { #[derive(Clone, Debug)] }
+                rewrite { #[serde(default, skip_serializing_if = $empty)] } => { }
+            }
+            in const MOST_CANDIDATES { replace { pub } => { pub(crate) } }
+            in const MOST_ELEMENTS { replace { pub } => { pub(crate) } }
+            in enum Kind { replace { pub } => { pub(crate) } }
+            in struct Transform { replace { pub } => { pub(crate) } }
+            in struct Target { replace { pub } => { pub(crate) } }
+            in struct Side { replace { pub } => { pub(crate) } }
+            in fn skeleton { replace { pub } => { pub(crate) } }
+            in fn bind_args { replace { pub } => { pub(crate) } }
+            in fn called_paths { replace { pub } => { pub(crate) } }
+            in fn closure_bodies { replace { pub } => { pub(crate) } }
+            in fn generic_names { replace { pub } => { pub(crate) } }
+            in fn mark_ties { replace { pub } => { pub(crate) } }
+            move { pub fn check … } to file "crates/semilla-normal/src/transform/tests.rs" after { const PART_EL: &str = …; } {
+                doc fn check
+                remove { #[must_use] }
+                remove { pub }
+                replace { Vec<Transform> } => { Vec<Candidate> }
+                move { Target { … } } => { target } to let target
+            }
+        }
+        file "crates/semilla-normal/src/transform/target.rs" { in fn check_target { replace { pub } => { pub(crate) } } }
+        file "crates/semilla-normal/src/transform/tests.rs" { add { use crate::elements::ElementDiff; } }
+    }
+    step "The tests of the check ask for the values that a candidate has now. Three helpers read a candidate: `holds`, `explained` (the count of the places that it explains), and `refused` (the text of the cause). A test that asked for an equal body after the check (`equal`) compares the count of the explained places: a callee with one other operand explains fewer places than the equal callee. The inputs of the tests stay." {
+        file "crates/semilla-normal/src/transform/tests.rs" {
+            add fn holds
+            add fn explained
+            add fn refused
+            in fn extract { replace { Vec<Transform> } => { Vec<Candidate> } }
+            in fn the_callee_put_in_at_the_call_aligns_with_the_old_region {
+                replace { assert!(found[0].holds && found[0].equal && found[0].explained >= 3 && found[0].refused.is_none(), "{found:#?}"); } => { let region = explained(&found[0]); assert!(holds(&found[0]) && region >= 3, "{found:#?}"); }
+                replace { found[0].holds && !found[0].equal && !found[0].left[0].is_empty() && !found[0].left[1].is_empty() } => { holds(&found[0]) && explained(&found[0]) < region }
+                replace { assert!(!found[0].holds, $text) } => { assert!(!holds(&found[0]), $text) }
+            }
+            in fn a_call_that_is_not_its_inlined_body_gives_no_check {
+                replace { !found[0].holds && found[0].refused.as_deref().is_some_and(|cause| cause.contains("not the signature")) } => { refused(&found[0], "not the signature") }
+                replace { found[0].refused.as_deref() == Some("a recursive callee") } => { refused(&found[0], "a recursive callee") }
+                replace { found[0].refused.as_deref().is_some_and(|cause| cause.contains("unwind unreachable")) } => { refused(&found[0], "unwind unreachable") }
+                replace { $first.refused.is_none() } => { $first.is_ok() }
+            }
+            in fn two_candidates_of_one_region_are_a_tie {
+                replace { extract(PART).remove(0) } => { extract(PART).remove(0).expect("a candidate") }
+                remove { let mut two = Transform { callee: "depot::piece".into(), ..one.clone() }; }
+                remove { two.call = None; }
+                replace { vec![one.clone(), two] } => { vec![Ok(one.clone()), Ok(Transform { call: None, ..one.clone() })] }
+                replace { list.iter().all(|found| found.tie) } => { list.iter().flatten().all(|found| found.tie) }
+                replace { vec![one] } => { vec![Ok(one)] }
+                replace { assert!(!list[0].tie) } => { assert!(list.iter().flatten().all(|found| !found.tie), "{list:#?}") }
+            }
+            in fn the_old_callee_put_in_at_the_old_call_aligns_with_the_new_code {
+                replace { found.len() == 1 && found[0].kind == Kind::Inline && found[0].holds && found[0].equal } => { found.len() == 1 && holds(&found[0]) && found[0].as_ref().is_ok_and(|found| found.kind == Kind::Inline) }
+                add { let region = explained(&found[0]); }
+                comment "Negative: an old callee with one other operand" => "// Negative: an old callee with one other operand explains the code only in part."
+                replace { !found[0].equal } => { explained(&found[0]) < region }
+            }
+            in fn a_callee_with_new_code_is_no_extract {
+                rewrite { found.iter().all(|found| !found.holds) } => { !found.iter().any(holds) }
+                replace { $one && found[0].holds && found[0].equal } => { $one && holds(&found[0]) }
+            }
+            in fn a_trait_call_that_the_records_do_not_resolve_gives_no_check {
+                replace { found.iter().all(|found| !found.holds && found.refused.as_deref().is_some_and(|cause| cause.contains("do not resolve"))) } => { found.iter().all(|found| refused(found, "do not resolve")) }
+                replace { found.iter().all(|found| !found.holds) } => { !found.iter().any(holds) }
+            }
+        }
+    }
+}
+step "The check of a new order of the same parts goes (R170-4). It said if the change of a body is only a new order of its parts, and if a moved part depends on a different part. Only the review of the facts showed the answer. The check changed no pair and no other field of the diff." {
+    step "Two files go. `transform/permutation.rs` paired the elements of the two texts by their keys and found the pairs with a new order and their dependences. `transform/items.rs` made the list of the elements for it, with the chains of the straight blocks. `transforms` does not call the check any more." {
+        remove file "crates/semilla-normal/src/transform/permutation.rs"
+        remove file "crates/semilla-normal/src/transform/items.rs"
+        file "crates/semilla-normal/src/transform.rs" {
+            doc file "crates/semilla-normal/src/transform.rs"
+            remove mod items
+            remove mod permutation
+            remove { use items::items; }
+            remove { pub use permutation::{permutation, permutation_with}; }
+        }
+        file "crates/semilla-normal/src/transforms.rs" {
+            doc file "crates/semilla-normal/src/transforms.rs"
+            doc fn transforms
+            in fn transforms { remove { diff.reorder = transform::permutation_with(…); } }
+        }
+    }
+    step "The types and the helpers of the check go from `transform.rs`: `Reorder` with its two serde helpers, the limit of the pairs, the class of an element, the key of a `switchInt` with sorted values, the operands of a symmetric operation, and the rules of a dependence. No other code called them. `docs/name-lists.md` loses the row of `class`, because a row with no list in the source is an error of the test of the names." {
+        file "crates/semilla-normal/src/transform.rs" {
+            remove struct Reorder
+            remove fn residue_empty
+            remove fn is_zero unlike fn is_zero: "the report has its own `is_zero` for its serde forms, and it had it before this change"
+            remove const MOST_PAIRS
+            remove fn writes_memory
+            remove fn reads_memory
+            remove enum Class
+            remove fn class
+            remove fn source_key
+            remove fn sorted_switch
+            remove struct Item
+            remove fn symmetric_pairs
+            remove fn effect_facts
+            remove fn depends
+        }
+        file "docs/name-lists.md" changed {
+            delete "| `crates/semilla-normal/src/transform.rs` | `fn class \"return\"` | language | the MIR terminators that jump with no value (`return`, `resume`, `unreachable`, `abort`): a part of a new order that is a jump depends on each other part (R94.4-3) |\n"
+        }
+    }
+    step "Four tests go, with the two texts and the helper that only they used. They tested the dependence of two swapped statements, a `switchInt` with its values in a new order, and the elements that stay outside a new order. Each other test of this file stays." {
+        file "crates/semilla-normal/src/transform/tests.rs" {
+            remove const SWAP_OLD
+            remove const SWAP_EL
+            remove fn swapped
+            remove fn two_statements_that_each_can_panic_depend_on_each_other
+            remove fn two_statements_with_no_effect_and_no_panic_are_independent
+            remove fn a_switch_on_values_in_another_order_is_a_new_order
+            remove fn a_residue_element_must_differ_in_the_map_of_the_body
+        }
+    }
+}
+step "The calls of a body keep only the name of the body that each call runs. The effect summary of a call served the check of a new order. The check of a trait call still needs the name: a call of a trait method goes to an impl method only if the driver resolves the call to it (R95.4-1)." {
+    step "`CallFacts` is now `ResolvedCalls`, a map from the place of a call to a name or `None`, and `call_facts` is `resolved_calls`. It reads the key `w` of each call of the stored form, as before, and it still gives `None` for a body with no form. It does not read the summary `e`. `CallFact` and `summary_at` go." {
+        file "crates/semilla-normal/src/transform.rs", "crates/semilla-normal/src/transform/target.rs", "crates/semilla-normal/src/transform/tests.rs", "crates/semilla-normal/src/transforms.rs" {
+            rename type CallFacts => ResolvedCalls
+            rename fn call_facts => resolved_calls
+        }
+        file "crates/semilla-normal/src/transform.rs" {
+            text "[R95.2-1] The effect summary of a call, from" => "[R95.4-1] The body that a call runs, from"
+            remove struct CallFact
+            remove impl { CallFact }
+            doc type CallFacts
+            in type CallFacts {
+                replace { pub } => { pub(crate) }
+                replace { Vec<CallFact> } => { Vec<Option<String>> }
+            }
+            doc fn call_facts
+            in fn call_facts {
+                replace { pub } => { pub(crate) }
+                remove { let summary = …; }
+                replace {
+                    let fact = CallFact {
+                        summary: summary.is_some(),
+                        world: summary.and_then(|summary| summary.get("w")).and_then(|cause| cause.as_str()).map(str::to_string),
+                        panics: summary.is_none_or(|summary| summary.get("p").and_then(serde_json::Value::as_bool).unwrap_or(false)),
+                        resolved: $name,
+                    };
+                } => { let resolved = $name; }
+                replace { $list.push(fact) } => { $list.push(resolved) }
+            }
+            remove fn summary_at
+        }
+    }
+    step "The check of a candidate takes these calls in place of the facts. `unresolved_trait_call` compares each name at the place of the call with the name of the impl method. No name, or a different name, still gives the same refusal." {
+        file "crates/semilla-normal/src/transform/target.rs" {
+            in use super {
+                remove { CallFact }
+                move { CallFacts } to after { OTHER_CLOSURE }
+            }
+            in fn check_target { rename local facts => calls }
+            in fn candidate { rename local facts => calls }
+            in fn unresolved_trait_call {
+                rename local facts => calls
+                replace { Vec<&CallFact> } => { Vec<Option<&str>> }
+                replace { list.iter().collect() } => { list.iter().map(Option::as_deref).collect() }
+                replace { |fact| fact.resolved.as_deref() != $name } => { |name| *name != $name }
+            }
+        }
+        file "crates/semilla-normal/src/transforms.rs" {
+            in fn transforms {
+                comment "[R95.2-1] The effect summary of each call" => "// [R95.4-1] The body that each call of the two versions runs."
+                rename local facts => calls
+            }
+            doc struct Pair
+            rename field facts => calls
+        }
+    }
+    step "The test of the effect summary becomes the test of the names: with the same form, the call at a place gives its name, a call that the record does not resolve gives `None`, a place with no call gives nothing, and a form with a cause gives no calls. The checks of the summary go. The test of a trait call gives the name of a different impl method directly." {
+        file "crates/semilla-normal/src/transform/tests.rs" {
+            rename fn a_call_whose_summary_has_no_effect_is_no_effect_part => a_form_gives_the_body_that_each_call_runs
+            comment "rule+ R95.2-1" => "// rule+ R95.4-1"
+            in fn a_call_whose_summary_has_no_effect_is_no_effect_part {
+                rename local facts => calls
+                replace { "the facts" } => { "the calls" }
+                remove { assert_eq!(summary_at(Some(&facts), Some(&at(10, 14))), …); }
+                remove { assert_eq!(summary_at(Some(&facts), Some(&at(20, 24))), …); }
+                replace { assert_eq!($calls[0].resolved.as_deref(), Some($name)) } => { assert_eq!($calls, [Some($name.to_string())]) }
+                comment "Negative: an effect on the world, no summary" => "// Negative: a call that the record does not resolve, no call at the place, and a body with no\n// form."
+                replace { assert_eq!(summary_at(Some(&facts), Some(&at(30, 34))), Some((false, true))); } => { assert_eq!([&calls[&at(30, 34)], &calls[&at(40, 44)]], [&vec![None], &vec![None]]); }
+                remove { assert_eq!(summary_at(Some(&facts), Some(&at(40, 44))), …); }
+                replace { assert_eq!(summary_at(Some(&facts), Some($place)), None) } => { assert!(!calls.contains_key($place)) }
+                
+                remove { let text = parse_text(…).expect("a text"); }
+                remove { let element = &text.blocks[0].1[0]; }
+                remove { assert_eq!(effect_facts(…), …); }
+            }
+            in fn a_trait_call_that_the_records_do_not_resolve_gives_no_check {
+                rename local facts => calls
+                replace { CallFact { summary: true, resolved: $name, ..Default::default() } } => { $name }
+            }
+        }
+    }
+}
+step "The equal-MIR check has two results: equal, or a change with its cause (R170-5). The results `different`, `not decided`, and `not checked` came from the solver and from the builds of one fact. The check of the oracle gave only the two others for a body of the step." {
+    step "`Verdict` keeps `MirChanges` and `Equivalent`. `Equivalent` has no method text, because the method was always `equal MIR`; the output writes the same words as before. The new function `changes` is true for `MirChanges`, and it replaces the rank of the results. A stored step result has this type in it, and its key has the identity of the Semilla binary, so no command reads a result of an earlier version. The constants of the two causes of a stop go too." {
+        file "crates/semilla-verify/src/equiv.rs" {
+            in enum Verdict {
+                move { Equivalent(String) } to after { MirChanges(String) } {
+                    replace { Equivalent(String) } => { Equivalent }
+                }
+                remove variant Different
+                remove variant NotDecided
+                remove variant NotChecked
+                doc variant MirChanges
+                doc variant Equivalent
+            }
+            remove const BUDGET_CAUSE
+            remove const SAFETY_CAUSE
+            in fn word {
+                move { Verdict::Equivalent(_) => "equivalent" } to after { Verdict::MirChanges(_) => "MIR changes" } { replace { Verdict::Equivalent(_) } => { Verdict::Equivalent } }
+                remove { Verdict::Different { .. } => "different" }
+                remove { Verdict::NotDecided(_) => "not decided" }
+                remove { Verdict::NotChecked(_) => "not checked" }
+            }
+            remove fn rank
+            doc fn rest
+            in fn rest {
+                replace { Verdict::Equivalent(method) => format!(" (proved by {method})") } => { Verdict::Equivalent => " (proved by equal MIR)".into() }
+                remove { Verdict::Different { input, before, after } if step => … }
+                remove { Verdict::Different { input, before, after } => … }
+                remove { Verdict::NotDecided(cause) if step => … }
+                remove { Verdict::NotChecked(cause) => … }
+                replace { Verdict::NotDecided(cause) | Verdict::MirChanges(cause) } => { Verdict::MirChanges(cause) }
+            }
+            add fn changes in impl { Verdict }
+        }
+        file "crates/semilla-verify/src/causes.rs" { replace { matches!(verdict, crate::equiv::Verdict::MirChanges(_)) } => { verdict.changes() } }
+        file "crates/semilla-compiled/src/oracle_refs.rs", "crates/semilla-compiled/src/oracle_refs_tests.rs", "crates/semilla-verify/src/tests120.rs" {
+            rewrite { Verdict::Equivalent("equal MIR".into()) } => { Verdict::Equivalent }
+        }
+    }
+    step "The struct `Answer` held only a verdict, so the oracle gives the verdict itself. `equal_mir` returns it, and the guard and the trait of the oracle have the new type." {
+        file "crates/semilla-verify/src/equiv.rs" { remove struct Answer }
+        file "crates/semilla-verify/src/lib.rs" { in fn equivalence { replace { equiv::Answer } => { equiv::Verdict } } }
+        file "crates/semilla-compiled/src/guard.rs" { in fn equivalence { replace { semilla_verify::equiv::Answer } => { semilla_verify::equiv::Verdict } } }
+        file "crates/semilla-compiled/src/oracle.rs" {
+            in fn equal_mir {
+                replace { Option<semilla_verify::equiv::Answer> } => { Option<semilla_verify::equiv::Verdict> }
+                remove { use semilla_verify::equiv::{Answer, Verdict}; }
+                replace { let verdict = if $same { $equal } else { Verdict::MirChanges(String::new()) }; Some(Answer { verdict }) } => { Some(if $same { $equal } else { semilla_verify::equiv::Verdict::MirChanges(String::new()) }) }
+            }
+            in fn equivalence {
+                replace { Vec<Option<semilla_verify::equiv::Answer>> } => { Vec<Option<semilla_verify::equiv::Verdict>> }
+                remove { use semilla_verify::equiv::{Answer, Verdict}; }
+                replace { Vec<Option<Answer>> } => { Vec<Option<semilla_verify::equiv::Verdict>> }
+            }
+        }
+    }
+    step "The text of a result loses its two flags. `joined` always got `step` as true, and `alone` was true only for the check of one fact. It sorts a change before an equal result, as the rank did, and it is private to the crate. The texts of an exact input and of two outcomes go: only the result `different` had them. The compare of two arrays stays in `semilla_core::budget`, and its two tests call it there." {
+        file "crates/semilla-verify/src/equiv.rs" {
+            remove fn outcomes
+            remove fn for_input
+            doc fn joined
+            in fn joined {
+                remove { #[must_use] }
+                replace { pub } => { pub(crate) }
+                remove { step: bool }
+                remove { alone: bool }
+                replace { verdict.rank() } => { !verdict.changes() }
+                remove { let suffix = …; }
+                replace { "{}{suffix}{}" } => { "{}{}" }
+                replace { "{}{suffix} in {}{}" } => { "{} in {}{}" }
+                rewrite { verdict.rest(step) } => { verdict.rest(true) }
+            }
+            in mod tests { replace fn the_results_of_the_configurations_join_into_one_text_when_they_agree }
+        }
+        file "crates/semilla-verify/src/causes.rs" { replace { crate::equiv::joined(list, true, false) } => { crate::equiv::joined(list) } }
+        file "crates/semilla-verify/src/facts.rs" { remove { pub(crate) use semilla_core::budget::array_change; } }
+        file "crates/semilla-verify/src/tests68.rs" {
+            rewrite { use crate::facts::array_change; } => { use semilla_core::budget::array_change; }
+            remove { assert_eq!(crate::equiv::outcomes("returns [1, 2, 3]", "returns [1, 5, 3]"), …); }
+            remove { assert_eq!(crate::equiv::outcomes("returns 7", "returns 6"), …); }
+            remove { assert_eq!(crate::equiv::outcomes("returns [1, 2]", "panics (index)"), …); }
+        }
+    }
+    step "The place of a cause goes. `cause_text` put the source text and the line in place of the mark `@@` in the cause of a result `not decided`. The equal-MIR check writes no such mark." {
+        file "crates/semilla-verify/src/equiv.rs" {
+            remove { use semilla_syntax::Workspace; }
+            remove const CAUSE_TEXT
+            remove fn cause_text
+            remove fn place_mark
+            in mod tests { remove fn a_cause_names_the_source_text_and_the_line_of_its_place }
+        }
+        file "crates/semilla-verify/src/equiv/run.rs" {
+            in use super { remove { cause_text } }
+            in fn apply {
+                remove { let (before, after) = (input.before, input.after); }
+                replace { let mut answers = $ask; } => { let answers = $ask; }
+                remove { for answer in answers.iter_mut().flatten() { … } }
+            }
+        }
+    }
+    step "The result of one configuration of a body is the configuration and the verdict. Before, it also held the answer with the same verdict. `nested_lines` names the nested bodies that change on the line of a body with no change, and `answer_details` gives each text of a configuration one time. With two results, the rank of before gives the same bodies, the same words, and the same order." {
+        file "crates/semilla-verify/src/equiv/run.rs" {
+            in use super { remove { Answer } }
+            doc type BodyResult
+            in type BodyResult { remove { Option<Answer> } }
+            in fn take_answers {
+                replace { Vec<Option<Answer>> } => { Vec<Option<Verdict>> }
+                replace {
+                    let Some(answer) = answer else { continue };
+                    self.body_results[*index].push((query.config.clone(), answer.verdict.clone(), Some(answer)));
+                } => { self.body_results[*index].extend(answer.map(|verdict| (query.config.clone(), verdict))); }
+            }
+            in fn body_lines {
+                remove { let plain: Vec<(String, Verdict)> = …; }
+                replace { plain.iter().cloned() } => { results.iter().cloned() }
+                replace { joined(&plain, true, false) } => { joined(results) }
+            }
+            doc fn nested_lines
+            in fn nested_lines {
+                remove { let checks = self.checks; }
+                remove { let body_results = &self.body_results; }
+                replace { let worst = |results: &[BodyResult]| results.iter().map(|(_, verdict, _)| verdict.rank()).min(); } => { let changes = |results: &[BodyResult]| results.iter().any(|(_, verdict)| verdict.changes()); }
+                replace { for (index, check) in checks.iter().enumerate() { $..body } } => { for (check, results) in self.checks.iter().zip(&self.body_results) { $..body } }
+                replace { let Some(own) = worst(&body_results[index]) else { continue }; } => { if results.is_empty() || changes(results) { continue; } }
+                replace {
+                    let nested: Vec<(u8, &str, &'static str)> = checks
+                        .iter()
+                        .enumerate()
+                        .filter(|(other, found)| *other != index && $item && $same && $prefix)
+                        .filter_map(|(other, found)| {
+                            let rank = worst(&body_results[other])?;
+                            let word = body_results[other].iter().find(|(_, verdict, _)| verdict.rank() == rank).map(|(_, verdict, _)| verdict.word())?;
+                            Some((rank, found.name.as_str(), word))
+                        })
+                        .collect();
+                } => {
+                    let names: Vec<String> = self
+                        .checks
+                        .iter()
+                        .zip(&self.body_results)
+                        .filter(|(found, results)| $item && $same && $prefix && changes(results))
+                        .map(|(found, _)| format!("`{}`", found.name))
+                        .collect();
+                }
+                remove { let Some(best) = nested.iter().map(|(rank, _, _)| *rank).min().filter(|rank| *rank < own) else { continue; }; }
+                remove { let names: Vec<String> = nested.iter().filter(|(rank, _, _)| *rank == best).map(|(_, name, _)| format!("`{name}`")).collect(); }
+                remove { let word = nested.iter().find(|(rank, _, _)| *rank == best).map_or_default(|(_, _, word)| *word); }
+                replace { let _ = write!(flow.bodies[check.index].line, "; with its nested bodies: {word} in {}", names.join(", ")); } => { if !names.is_empty() { let _ = write!(flow.bodies[check.index].line, "; with its nested bodies: MIR changes in {}", names.join(", ")); } }
+            }
+            doc fn answer_details
+            in fn answer_details {
+                remove { let mut details = Vec::new(); }
+                replace { let mut seen: BTreeSet<(String, String)> = BTreeSet::new(); } => { let mut seen = BTreeSet::new(); }
+                replace {
+                    for (config, verdict, answer) in results {
+                        if answer.is_none() { continue; }
+                        let text = format!("{}{}", $word, $rest);
+                        if !seen.insert((config.clone(), text.clone())) { continue; }
+                        details.push(format!("equivalence (in {config}): {text}"));
+                    }
+                    details
+                } => {
+                    results
+                        .iter()
+                        .map(|(config, verdict)| format!("equivalence (in {config}): {}{}", $word, $rest))
+                        .filter(|line| seen.insert(line.clone()))
+                        .collect()
+                }
+            }
+        }
+    }
+    step "A line of a changed instance loses `names`, the names of the types that only one side has. The review of the facts searched the cause of the line with them. `type_names` made them. A text that is in the list already is still not added again, and this rule never read the names." {
+        file "crates/semilla-verify/src/equiv.rs" {
+            in struct InstanceLine { remove field names }
+            remove fn type_names
+        }
+        file "crates/semilla-compiled/src/oracle_instances.rs" {
+            in use semilla_verify::equiv { remove { type_names } }
+            in fn instance_changes {
+                remove { names: [type_names(&before.iter().map(|(_, b)| b.as_str()).collect::<Vec<_>>().join(" ")), type_names(target),] }
+                remove { let names = …; }
+                rewrite { names: names.clone(), } => { }
+                remove { names: [type_names(text), Vec::new()] }
+                remove { names: [Vec::new(), type_names(text)] }
+            }
+            in fn cast_changes {
+                remove { let names = …; }
+                remove { names, }
+            }
+        }
+    }
+}
+step "No check builds a tree with the edit of one fact (R170-6). Such a tree, a variant, was the old tree with the edits of one fact only. The one place that makes the queries always gave no variant since the review of the facts went, so no build ran." {
+    step "`Query` loses `variant`, and the oracle loses the second half of `equivalence`: the order of the variants, their builds, and their compares. The check of the bodies of the step stays as it was, for all queries. `equal_mir` always used the rename map for these bodies, so the flag `with_renames` goes." {
+        file "crates/semilla-verify/src/equiv.rs" {
+            doc file "crates/semilla-verify/src/equiv.rs"
+            in struct Query { remove field variant }
+        }
+        file "crates/semilla-verify/src/equiv/run.rs" { in fn queries { remove { variant: None } } }
+        file "crates/semilla-compiled/src/oracle.rs" {
+            remove fn query_key
+            remove fn variant_order
+            in fn equal_mir {
+                remove { with_renames: bool }
+                replace { |text: &str| { if with_renames { $rename } else { text.to_string() } } } => { |text: &str| $rename }
+                replace { if with_renames { renames } else { &[] } } => { renames }
+            }
+            in fn equivalence {
+                remove { let answer = …; }
+                remove { let plain: Vec<usize> = …; } keep comment
+                replace { plain.iter().copied().filter($config) } => { (0..queries.len()).filter($config) } unlike { (0..queries.len()) }: "the loop reads the range of the queries directly; the removed lists were filters of the same range"
+                replace { equal_mir($..args, true, &closure) } => { equal_mir($..args, &closure) }
+                replace { plain.len() } => { queries.len() }
+                remove { let rank = …; }
+                remove { let keys = …; }
+                remove { let clean = …; }
+                remove { for (at, (_, config_name, files)) in keys.iter().enumerate() { … } }
+                remove { semilla_repo::timing::timing(&format!("the builds and the equal-MIR checks of {} variants", keys.len()), started); }
+            }
+            in mod tests { remove fn the_variant_builds_give_each_fact_its_first_configuration_first }
+        }
+    }
+    step "The limits of these builds go: the count of 8 builds with the variable `SEMILLA_VARIANT_BUILDS`, the time limit of 20 minutes, and the text of the budget that the oracle gave. No code read this text." {
+        file "crates/semilla-compiled/src/oracle.rs" {
+            remove const VARIANT_BUILDS
+            remove fn variant_builds
+            remove const SAFETY_STEP
+            in fn equivalence { remove { let safety = started + SAFETY_STEP; } }
+            remove fn equivalence_budget
+        }
+        file "crates/semilla-compiled/src/guard.rs" { remove fn equivalence_budget }
+        file "crates/semilla-verify/src/lib.rs" { remove fn equivalence_budget }
+    }
+    step "The oracle does not keep the list of the variant trees. `root` used it to build a variant in the folders of the base tree. The list was always empty, so each tree gets the same folder as before. `Repo::tree_with` made the tree of a variant, and it had no other caller." {
+        file "crates/semilla-compiled/src/oracle.rs" {
+            in struct Added { remove field variants }
+            in fn root { replace { $clean || self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner).variants.contains(tree) } => { $clean } }
+        }
+        file "crates/semilla-repo/src/git.rs" { remove fn tree_with }
+    }
+}
+step "The walk of the callers of a changed body goes (R170-7). It checked each caller with the solver. Since section 84 no oracle gave its report, so it added no line and no cause." {
+    step "The trait of the oracle and the guard lose `reach`, and `equiv.rs` loses the types of the report and the function that wrote its lines. The closure of the changed bodies in `reach.rs` of the compiled level stays: the equal-MIR check reads it." {
+        file "crates/semilla-verify/src/lib.rs" { remove fn reach }
+        file "crates/semilla-compiled/src/guard.rs" { remove fn reach }
+        file "crates/semilla-compiled/src/oracle.rs" { comment "[R84.1-3] No walk of the reverse" => "" }
+        file "crates/semilla-verify/src/equiv.rs" {
+            remove { use std::collections::BTreeMap; }
+            remove struct Reached
+            remove struct ReachReport
+            remove impl { Reached }
+            remove fn reach_lines
+        }
+        file "crates/semilla-verify/src/equiv/run.rs" {
+            in use super { remove { reach_lines } }
+            in fn apply { rewrite { reach_lines(input, oracle, outcome); } => { } }
+        }
+    }
+    step "`FlowReport` loses `reached`, and the type `ReachedBody` goes. The list was always empty, and serde wrote no key for an empty list. The causes of a compiled difference took the changed callees from this list and from the verdict of the body. Now they take them from the verdict only, sorted and each one time, as before." {
+        file "crates/semilla-core/src/report.rs" {
+            in struct FlowReport { remove field reached }
+            remove struct ReachedBody
+        }
+        file "crates/semilla-core/src/treejudge.rs" { remove { ..crate::report::FlowReport::default() } }
+        file "crates/semilla-verify/src/causes.rs" {
+            in struct Causes { remove field flow }
+            remove fn callees
+            rewrite { self.callees(name) } => { self.verdict_names(name, crate::equiv::CHANGED_CALLEE) } unlike { self.verdict_names(name, …) }: "the two callers of `callees` call the part of it that stays"
+            replace { Causes { facts, flow, $..rest } } => { Causes { facts, $..rest } }
+        }
+        file "crates/semilla-verify/src/tests120.rs" {
+            in fn run {
+                remove { let flow = FlowReport::default(); }
+                remove { flow: &flow }
+            }
+        }
+    }
+}
+step "Comments that name a removed result follow the code. No code changes in this step." {
+    step "In `semilla-normal`, the comments on the checks of design 94 do not name the check of a new order or the effect summary, and the head of the file part for that check goes. The comment of the alignment does not link to the removed `align`, and the comment of `check_target` does not link to `check`, which only the tests have now. The head of the test of the element ranges does not describe the held types." {
+        file "crates/semilla-normal/src/transform.rs" {
+            comment "A new order of the same parts (R94.4-2, R94.4-3)" => ""
+        }
+        file "crates/semilla-normal/src/transform/target.rs" {
+            text "[`check`](super::check) for a callee" => "The check of an extract or of an inline for a callee"
+        }
+        file "crates/semilla-normal/src/elements.rs" {
+            text "[`align`] with the source node" => "The alignment with the source node"
+        }
+        file "crates/semilla-normal/src/lib.rs" {
+            text "[R94.2-1] [R94.4-2] The checks" => "[R94.2-1] The checks"
+            text "the form of the equivalence check of the same record (R95.2-1)." => "the form of the same record (R95.4-1)."
+            text "[R95.2-1] The form of the equivalence check of each record, by target (at N0): the\n    /// effect summary of each call (R64.3-1) and the body that rustc resolves it to." => "[R95.4-1] The form of each record, by target (at N0): the body that rustc resolves each\n    /// call to."
+        }
+        file "crates/semilla-normal/tests/element_ranges.rs" {
+            text " The symbol data of each element has the structs whose values the\n//! element holds (R120.8-1): a move, a copy, a drop, or the value of a call; a reference holds no\n//! value of its target. A promoted" => " A promoted"
+        }
+    }
+    step "In `semilla-verify`, the comments of the element table name its real reader, the compare of the control flow, and do not name the map of the locals." {
+        file "crates/semilla-verify/src/lib.rs" {
+            text "the two texts, the ranges, the\n    /// pairs of the alignment, and the map of the locals." => "the two texts, the ranges, and\n    /// the pairs of the alignment."
+            text "The checks of `#[rewrite]` (the sites) and of the repeated edits read it." => "The compare of the control flow reads it."
+        }
+    }
+}
+step "The design document gets section 170 at its end, with the rules of this change and the data that the driver still writes." {
+    file "docs/design.md" changed { insert "\n## 170. The compiled compare keeps only what a view reads\n\nDate: 2027-01-01. The user asked to remove each part of the code with no use. The solver (section 61) and the review of the facts (section 166) are gone. Some results of the compiled compare had no other reader.\n\n1. [R170-1] **An element that differs has its places, its symbols, and two flags** (a drop or a jump; a jump). Its branch targets, its held types (R120.8-1), and its sources (section 45) are gone, with the search for the sources. Two elements of one place with equal symbols are one element in the list now, also when their branch targets differ. The count of the elements that differ also selects the pairs of the targets of a body with two or three targets of one name (R103.7-4), so such a body can get a different pairing in a rare case.\n2. [R170-2] **The table of a body pair is the only list of its pairs** (R97.2-1). The separate lists of the equal pairs and of the changed pairs came from the same alignment, and nothing read them.\n3. [R170-3] **The check of an extract and of an inline (sections 94 and 95) gives only the places that it explains.** The alignment of the rest of the body reads them (R100.3-1), and the control flow shows the result. The counts, the rest of the elements, and the names of the rules that the check used are gone. A refusal is an error with its cause.\n4. [R170-4] **The check of a new order of the same parts is gone** (R94.4-1 to R94.4-3, R95.1-1, R95.2-1). Only the review of the facts showed it.\n5. [R170-5] **The equal-MIR check has two results**: equal, or a change with its cause. The results `different`, `not decided`, and `not checked` came from the solver, from its budget, and from the builds of R170-6.\n6. [R170-6] **No check builds a tree with the edit of one fact** (R66.11-3, R84.5-1). No query asked for it since the solver went. The variable `SEMILLA_VARIANT_BUILDS` has no effect.\n7. [R170-7] **The walk of the callers of a changed body (section 61.10) is gone.** It gave no report since section 84. The key `reached` of the control flow data was always empty.\n\nThe driver still writes the held types and the mark of a constant body into its records. Semilla does not read them.\n\n**No output changes**, except for the rare pairing of R170-1.\n" at end }
+}
+step "Add the reviewed intent of pull request 416 to the pull request." { add file "crates/semilla-transform/tests/dogfood/416.intent" }
