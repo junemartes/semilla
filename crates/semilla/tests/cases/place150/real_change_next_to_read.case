@@ -72,7 +72,7 @@ step "The size of the root adds 2, and the build script runs again when PLACE_FL
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
-! build code changed in step 0 (build.rs). The check ran it in the sandbox. It can change each result from step 0 on. Read that change first. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0).
+! build code changed in step 0 (build.rs). The check ran it in the sandbox. It can change each result from step 0 on. Read that change first.
 checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 Each compare result holds for the checked configurations.
 step 0  "the change"

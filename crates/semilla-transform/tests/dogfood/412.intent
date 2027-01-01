@@ -1,0 +1,1222 @@
+step "The web page keeps no review state. A reviewer marked claims as reviewed, and the server wrote the marks to the file `review.json` in the user cache. A change set with tree intent files has no claim, so there is nothing to mark. The module, the routes, the file path, and the hash of the file go (design section 166, R166-3)." {
+    step "The module `review` of `semilla-ui` goes whole. It read and wrote `review.json`, computed the review hash of each claim, and gave the state of a claim, a subgroup, and a group. `router` and `serve` in `lib.rs` lose the parameter `review_file`, and the document of the crate names three parts, not four. The crate no longer needs `sha2`, because only the review hash used it: the dependency goes from `Cargo.toml` and from the entry of the crate in `Cargo.lock`. The example `demo.rs` makes no path of a review file and prints none." {
+        remove file "crates/semilla-ui/src/review.rs"
+        file "crates/semilla-ui/src/lib.rs" {
+            doc file "crates/semilla-ui/src/lib.rs"
+            remove mod review
+            remove { use std::path::PathBuf; }
+            doc fn router
+            in fn router {
+                remove { review_file: PathBuf }
+                replace { Ctx::new(data), review_file } => { Ctx::new(data) }
+            }
+            in fn serve {
+                remove { review_file: PathBuf }
+                replace { router(data, review_file) } => { router(data) }
+            }
+        }
+        file "crates/semilla-ui/Cargo.toml" removed key "dependencies.sha2"
+        file "Cargo.lock" changed { delete " \"sha2\",\n" after "name = \"semilla-ui\"\nversion = \"0.1.0\"\ndependencies = [\n \"anyhow\",\n \"axum\",\n \"base64\",\n \"flate2\",\n \"http-body-util\",\n \"semilla-core\",\n \"semilla-view\",\n \"serde\",\n \"serde_json\",\n" }
+        file "crates/semilla-ui/examples/demo.rs" {
+            remove { let review_file = …; }
+            remove { eprintln!("review state: {}", …); }
+            replace { semilla_ui::serve($data, review_file, $..rest) } => { semilla_ui::serve($data, $..rest) }
+        }
+    }
+    step "The API has no route for the marks. The routes `/api/review` and `/api/review/{target}` go, with the functions that read, set, and remove a mark. The state of the server was the data, the marks behind a lock, and the path of the file. Now it is the data only: `Shared` is an `Arc<Ctx>`, the struct `AppState` goes, and `router` takes only the data. Each handler names the state `ctx` and reads the data from it directly. The route `/api/group/{id}` goes too: no page called it, and the groups are in `/api/changeset`. A request to one of these paths now gets the answer for an unknown path of the API." {
+        file "crates/semilla-ui/src/api.rs" {
+            remove { use std::path::PathBuf; }
+            in use std::sync { remove { Mutex } }
+            in use axum::routing { remove { post } }
+            remove { use crate::review::{self, ReviewFile}; }
+            remove struct AppState
+            replace { Arc<AppState> } => { Arc<Ctx> }
+            in fn router {
+                remove { review_file: PathBuf }
+                remove { let review = …; }
+                remove { let state = …; }
+                replace { $r.route("/api/group/{id}", get(group)) } => { $r }
+                replace { $r.route("/api/review", get(review_state)) } => { $r }
+                replace { $r.route("/api/review/{*target}", post(review_mark).delete(review_unmark)) } => { $r }
+                replace { with_state(state) } => { with_state(Arc::new(ctx)) }
+            }
+            remove fn review_of
+            remove fn group
+            remove fn review_state
+            remove fn target_claims
+            remove fn review_mark
+            remove fn review_unmark
+            remove fn review_change
+            rewrite { State(state): $type } => { State(ctx): $type } except in fn group, in fn review_state, in fn review_mark, in fn review_unmark
+            in fn changeset { remove { let review = review_of(&state); } }
+            in fn search_handler { replace { &state.ctx } => { &ctx } }
+            in fn node {
+                remove { let review = review_of(&state); }
+                rewrite { &state.ctx } => { &ctx }
+                remove { &review }
+            }
+            in fn path { replace { &state.ctx } => { &*ctx } }
+            in fn source { remove { let ctx = &state.ctx; } }
+            in fn tree { replace { state.ctx.data.tree } => { ctx.data.tree } }
+        }
+    }
+    step "The command `semilla review` gives no path of a review file to the server. `App::review_file` goes. A stored result of the review data had the hash of the review file, because the data had the marks in it. The field `review`, the function `review_hash`, and the compare in `stored_review` go. So a stored result stays valid when only `review.json` changes. The identity of the Semilla binary stays part of the key, so a result of an earlier version is not used. The document of `stored_ui_data` no longer names the decisions of the reviewer." {
+        file "crates/semilla/src/app.rs" {
+            remove fn review_file
+            doc fn stored_ui_data
+        }
+        file "crates/semilla/src/background.rs" {
+            remove field review in struct StoredReview
+            remove fn review_hash
+            in fn store_review { remove { review: review_hash(app) } }
+            doc fn stored_review
+            in fn stored_review { remove { && stored.review == review_hash(app) } }
+        }
+        file "crates/semilla/src/commands_result.rs" { remove { self.review_file() } }
+    }
+}
+step "The summary of a change set shows the groups with their steps, and counts the statements. The data of `/api/changeset`, the web page, and the two reports all come from this summary. The report of a step with a tree intent file has no fact and no claim, so each count, label, and mark that came from them was zero, empty, or one fixed word such as `none` (R166-1, R166-2)." {
+    step "The types of `summary.rs` keep only the data with a value. `ChangeSetSummary` loses the counts of the facts and of the claims, the API level, the panic delta, the count of the groups, the facts with their gap and comment lines, and the coverage of the agent. It gains `statement_count`. `GroupSummary` loses its kind, its risk, its dependencies, its marks, its split hint, its counts, its subgroups, and its uncovered changes. The field `steps` was a list of step numbers. Now it is a list of `StepLine`: the number, the intent, and the errors of each step. `StepLine` moves here from `export.rs`, loses its list of claims, and gets a JSON form. The module `summary` and the type `Ctx` are private in `lib.rs`, and the types of the summary are visible only in the crate, because no other crate uses them." {
+        file "crates/semilla-ui/src/lib.rs" {
+            replace { pub mod summary; } => { mod summary; }
+            replace { pub use ctx::Ctx; } => { use ctx::Ctx; }
+        }
+        file "crates/semilla-ui/src/summary.rs" {
+            doc file "crates/semilla-ui/src/summary.rs"
+            doc struct ChangeSetSummary
+            in struct ChangeSetSummary {
+                replace { pub struct ChangeSetSummary } => { pub(crate) struct ChangeSetSummary }
+                remove field fact_counts
+                remove field api_level
+                remove field panic_delta
+                remove field group_count
+                remove field counts
+                remove field lines
+                remove field lines_text
+                remove field facts
+                remove field agent
+                remove field gap_line
+                remove field comment_line
+                add field statement_count
+                remove { #[serde(default)] }
+            }
+            doc struct GroupSummary
+            in struct GroupSummary {
+                replace { pub struct GroupSummary } => { pub(crate) struct GroupSummary }
+                remove field kind
+                remove field risk
+                remove field risk_score
+                remove field risk_reasons
+                remove field depends_on
+                remove field all_equal
+                remove field mark
+                remove field kind_mark
+                remove field panic_delta
+                remove field split_hint
+                remove field reviewed
+                remove field counts
+                remove field subgroups
+                remove field uncovered
+                replace { Vec<usize> } => { Vec<StepLine> }
+                doc field synthetic
+            }
+        }
+        file "crates/semilla-ui/src/export.rs" {
+            move { struct StepLine … } to file "crates/semilla-ui/src/summary.rs" {
+                add { #[derive(Clone, Debug, Serialize)] pub(crate) } before { struct StepLine }
+                add { pub } before { index: usize }
+                add { pub } before { intent: String }
+                remove { claims: Vec<String> }
+                add { pub } before { errors: Vec<String> }
+            }
+        }
+    }
+    step "Three methods make the summary. `ChangeSetSummary::of` replaces the function `changeset`. It copies the trees, the result, the problems, and the notices as before. It counts the statements of the tree intent forms of all steps. It sorts the groups by the number of their first step: each group had the risk zero and no dependency, so this was the order before too. `GroupSummary::of` copies the words of a group and makes its step lines. It marks a group as made by Semilla when its ID is the ID of the group for loose steps. `StepLine::of` finds the intent of a step in the change set and its errors in the report. `result_word` moves here from `export.rs` as a method of the summary, and gives the same three words for the same result." {
+        file "crates/semilla-ui/src/summary.rs" {
+            add impl { ChangeSetSummary } unlike { semilla_view : : IntentView : : }: "the method makes the same statement data for the new struct" unlike { ctx . groups . iter ( … ) }: "the method sorts the groups with a new and shorter rule" unlike { report . organization . clone ( … ) }: "the summary copies the errors for its own field, as the old function did"
+            add impl { GroupSummary } unlike { group . title . clone ( … ) }: "a new constructor copies the title of the group"
+            add impl { StepLine } unlike { ctx . data . changeset . }: "a new constructor looks for the step by its number" unlike { | step | step . intent }: "a new constructor copies the intent of the step"
+            remove fn changeset
+            remove fn group_detail
+            remove fn ordered_groups
+            remove fn group_summary
+            remove { use std::collections::{BTreeMap, BTreeSet, HashMap}; }
+            remove { use serde_json::Value; }
+            remove { use semilla_core::view::GraphNodeKind; }
+            remove { use semilla_core::{Category, Claim, ClaimResult, …}; }
+            add { use semilla_core::{Group, Report}; } after { use serde::Serialize; }
+            in use crate::ctx {
+                remove { SubgroupRef }
+                remove { category_label }
+                remove { last_segment }
+                remove { role_label }
+            }
+            remove { use crate::review::{ReviewFile, ReviewState}; }
+        }
+        file "crates/semilla-ui/src/export.rs" { remove fn result_word }
+        file "crates/semilla-ui/src/api.rs" {
+            in use crate { remove { summary } }
+            add { use crate::summary::ChangeSetSummary; } after { use crate::review::{self, ReviewFile}; }
+            in fn changeset { replace { summary::changeset(&state.ctx, &review) } => { ChangeSetSummary::of(&ctx) } }
+        }
+    }
+    step "The code of `summary.rs` that computed the removed values goes. This is the count of the facts and of the claims by status, the view of a fact, of a claim, and of a subgroup with its fold rule and its test label, the kind and the risk of a group, the API level, and the order of the groups by the items that they create and use. The file `split.rs` goes with it: it gave the hint to split a large group. The other callers of these functions go in this change too." {
+        remove file "crates/semilla-ui/src/summary/split.rs"
+        file "crates/semilla-ui/src/summary.rs" {
+            remove mod split
+            remove { use split::split_hint; }
+            remove struct Counts
+            remove struct FactCounts
+            remove struct CountRow
+            remove impl { FactCounts }
+            remove struct AgentView
+            remove struct FactView
+            remove impl { FactView }
+            remove struct SubgroupSummary
+            remove struct ClaimView
+            remove fn claim_view
+            remove fn is_property
+            remove fn status_name
+            remove fn is_zero
+            remove fn add_status
+            remove fn add_counts
+            remove fn claim_summary
+            remove fn fold_state
+            remove fn proofs_mark
+            remove fn subgroup_summary
+            remove fn tests_label
+            remove fn is_test_item
+            remove fn claim_locations
+            remove fn computed_kind
+            remove fn group_facts
+            remove const ALL_EQUAL
+            remove fn risk
+            remove fn api_level
+            remove enum ApiLevel
+            remove impl { ApiLevel }
+            remove fn provided_items
+            remove fn used_items
+            remove fn contains_word
+            remove fn group_dependencies
+        }
+    }
+    step "`Ctx` in `ctx.rs` has no lookup for claims and subgroups. The struct loses the results, the review hashes, the subgroups, and the maps from a claim to its step, its group, and its subgroup. The type `SubgroupIndex`, which put each claim into one subgroup, goes with the functions that read the maps. `grouped` gives only the list of the groups. It still makes one group with the ID `ungrouped` for the steps that no group has, and it finds these steps in the list directly. `module_of` moves here from `summary.rs` as a method, because only the details of a node need it. It gives the same module for each item." {
+        file "crates/semilla-ui/src/summary.rs" {
+            move fn module_of to impl { Ctx } in file "crates/semilla-ui/src/ctx.rs" {
+                replace { ctx: &Ctx } => { &self }
+                rewrite { ctx.graph_ancestors(item) } => { self.graph_ancestors(item) }
+                rewrite { ctx.graph_node(id) } => { self.graph_node(id) }
+                replace { let lower: Vec<&str> = $x.copied().collect(); } => { let lower = $x.count(); }
+                rewrite { lower.len() } => { lower }
+            }
+        }
+        file "crates/semilla-ui/src/ctx.rs" {
+            in use std::collections { remove { HashSet } }
+            add { use semilla_core::Group; } after { use std::collections::{BTreeMap, HashMap, HashSet}; }
+            in use semilla_core::view { add { GraphNodeKind } }
+            remove { use semilla_core::{Category, Claim, ClaimResult, Group, Role, Step, Subgroup, ops}; }
+            in use crate { remove { review } }
+            remove struct SubgroupRef
+            remove struct SubgroupIndex
+            remove impl { SubgroupIndex }
+            in struct Ctx {
+                remove field synthetic_groups
+                remove field subgroups
+                remove field results
+                remove field claim_step
+                remove field step_group
+                remove field claim_subgroup
+                remove field claim_hashes
+            }
+            in fn new in impl { Ctx } {
+                remove { let results = …; }
+                remove { let claim_step = …; }
+                remove { let (groups, step_group, synthetic_groups) = Self::grouped(&data); }
+                remove { let mut index = …; }
+                remove { index.stored(&data.changeset.subgroups); }
+                remove { index.loose(&data, &groups); }
+                remove { let SubgroupIndex { … } = index; }
+                replace { let mut ctx = Ctx {
+                    data, groups, synthetic_groups, subgroups, results, claim_step, step_group, claim_subgroup,
+                    claim_hashes: HashMap::new(), $..lookups
+                }; } => { Ctx { groups: Self::grouped(&data), data, $..lookups } } unlike { Self : : grouped ( & … ) }: "the call goes from a statement of its own into the struct"
+                remove { let hashes = …; }
+                remove { ctx.claim_hashes = hashes; }
+                remove { ctx } 
+            }
+            doc fn grouped
+            in fn grouped {
+                replace { (Vec<Group>, HashMap<usize, String>, Vec<String>) } => { Vec<Group> }
+                remove { let mut step_group = HashMap::new(); }
+                remove { for group in &groups { … } }
+                replace { !step_group.contains_key(index) } => { !groups.iter().any(|group| group.steps.contains(index)) }
+                remove { let mut synthetic_groups = Vec::new(); }
+                remove { for index in &loose { … } }
+                remove { synthetic_groups.push(UNGROUPED.to_string()); }
+                replace { (groups, step_group, synthetic_groups) } => { groups }
+            }
+            remove fn claim_results
+            remove fn claim_steps
+            remove fn all_claims
+            remove fn claim
+            remove fn group
+            remove fn subgroup
+            remove fn group_claims
+            remove fn claim_group
+            remove fn claim_category
+            remove fn is_verified
+            remove fn role_label
+            remove fn category_label
+        }
+    }
+    step "`review_parts` in `app.rs` makes no subgroups. It replaced the stored subgroups of each group with the suggestion of the engine, and it loaded the trees of each step to find the test items for this suggestion. No page and no report shows a subgroup now, so this work goes. The function then does not change the change set: it reads the parameter `set` directly, and it copies the set one time for the review data. The hash of the change set and the notices come from the same set as before." {
+        file "crates/semilla/src/app.rs" {
+            in fn review_parts {
+                remove { let input = set; }
+                remove { let mut set = set.clone(); }
+                rewrite { &set } => { set }
+                comment "Each group shows the engine suggestion" => ""
+                remove { let test_items = self.test_items(&set)?; }
+                remove { set.subgroups.clear(); }
+                remove { for group in set.groups.clone() { … } }
+                replace { changeset: set } => { changeset: set.clone() }
+                rewrite { input } => { set } except in let input
+            }
+        }
+    }
+    step "The details of a node in `api.rs` have no claim data. The JSON object of `/api/node` loses the keys `category`, `compare`, `build_code`, and `claims`, and its part `tree` loses these keys and `diff`. A node that only a claim named was found before. Now a node is found when it is in the call graph, in the change tree, or in the sources. `/api/source` loses its second place to look, the text of a claim. It looks for the source of the ID, then for the source of its item." {
+        file "crates/semilla-ui/src/api.rs" {
+            in fn shallow {
+                remove { "category": node.category, }
+                remove { "compare": node.compare, }
+                remove { "build_code": node.build_code, }
+                remove { "claims": node.claims, }
+                remove { "diff": node.diff, }
+            }
+            in fn node_info {
+                remove { review: &ReviewFile }
+                remove { let claims: Vec<Value> = …; }
+                remove { && claims.is_empty() }
+                remove { "category": tree_node.and_then(|node| node.category), }
+                remove { "compare": tree_node.and_then(|node| node.compare), }
+                remove { "build_code": tree_node.and_then(|node| node.build_code), }
+                remove { "claims": claims, }
+                replace { summary::module_of(ctx, item_of(id)) } => { ctx.module_of(item_of(id)) }
+            }
+            in fn source {
+                remove { let claim = …; }
+                remove { if let Some(result) = claim { … } }
+                comment "3. The item of the anchor." => "// 2. The item of the anchor."
+            }
+            remove { use std::collections::BTreeMap; }
+        }
+    }
+}
+step "The search of the review UI has no key for facts and claims. A query is a list of words and `key:value` terms. The keys `category`, `compare`, `step`, and `group` found a node only through a fact or a claim, so they found nothing in a change set with tree intent files (R166-5)." {
+    step "The parser in `search.rs` has the terms `Category`, `Compare`, `Step`, and `Group` no more. The four names go from the list of the keys, and `name_text`, which made a name in the form of its JSON text, has no caller. A text such as `category:semantics` is now a fuzzy search for a symbol, as each text with an unknown key, and it gives no error message. The document of the module shows `changed:fn` as its example. The unit tests lose the removed terms and check the new reading of `category:semantics`." {
+        file "crates/semilla-ui/src/search.rs" {
+            doc file "crates/semilla-ui/src/search.rs"
+            remove { use semilla_core::{Category, Compare}; }
+            in enum Term {
+                remove variant Category
+                remove variant Compare
+                remove variant Step
+                remove variant Group
+            }
+            in const KEYS {
+                remove { "category" }
+                remove { "compare" }
+                remove { "step" }
+                remove { "group" }
+            }
+            in fn parse {
+                remove { "category" => match … { … } }
+                remove { "compare" => match … { … } }
+                remove { "step" => match … { … } }
+                remove { "group" if !value.is_empty() => … }
+            }
+            remove fn name_text
+            in fn parse_terms {
+                replace { r#"total "qty <= max" category:control-flow compare:code_equal step:3 group:G2 kind:panic callers:Cart::total changed:"# } => { r#"total "qty <= max" kind:panic callers:Cart::total changed:"# }
+                remove { Term::Category(Category::Semantics) }
+                remove { Term::Compare(Compare::CodeEqual) }
+                remove { Term::Step(3) }
+                remove { Term::Group("G2".into()) }
+            }
+            in fn parse_symbols_and_paths {
+                remove { assert_ne!(parse("category:huge").errors, …); }
+                remove { assert_ne!(parse("compare:neutral").errors, …); }
+                remove { assert_ne!(parse("step:x").errors, …); }
+                rewrite { "class:logic" } => { "category:semantics" }
+                comment "The key `class` is gone" => "// A key that the search does not know is a part of a symbol search."
+            }
+        }
+    }
+    step "The index and the match have no claim. `Entity` loses the category, the compare result, and the claims of a node, and `entities` adds no node for the anchor of a claim. The labels of a node lose the diff text of a tree node, which no node of a tree has now. In `run.rs`, `Match` holds only the entity, the score, and the matched parts. The term `changed` now reads only the status of the node: before, a node with a claim was changed too. The type `Hit`, one object in the JSON list of `/api/search`, loses the keys `category`, `compare`, `build_code`, and `claims`." {
+        file "crates/semilla-ui/src/search.rs" {
+            in struct Hit {
+                remove field category
+                remove field compare
+                remove field build_code
+                remove field claims
+            }
+            in struct Entity {
+                remove field category
+                remove field compare
+                remove field build_code
+                remove field tree_claims
+            }
+            in fn entities {
+                remove { category: None }
+                remove { compare: None }
+                remove { build_code: None }
+                remove { tree_claims: Vec::new() }
+                in stmt { while let Some(node) = stack.pop() } { replace { let entity = $added; } => { $added; } }
+                remove { if entity.category.is_none() { … } }
+                remove { if let Some(diff) = &node.diff { … } }
+                remove { entity.tree_claims.extend(…); }
+                remove { for (_, claim) in ctx.all_claims() { … } }
+            }
+        }
+        file "crates/semilla-ui/src/search/run.rs" {
+            remove { use semilla_core::Category; }
+            in use crate::ctx { remove { contains } }
+            remove type AnchoredClaim
+            in fn hits {
+                remove { let claims: Vec<AnchoredClaim> = …; }
+                replace { self.entity_hit(entity, &claims) } => { self.entity_hit(entity) }
+            }
+            in fn entity_hit {
+                remove { claims: &[AnchoredClaim] }
+                replace { let (entity_claims, score, mut matched) = $b; } => { let (score, mut matched) = $b; }
+                replace { Match::new($..kept, claims) } => { Match::new($..kept) }
+                replace { (found.claims, found.score, found.matched) } => { (found.score, found.matched) }
+                remove { category: entity.category }
+                remove { compare: entity.compare }
+                remove { build_code: entity.build_code }
+                remove { claims: entity_claims }
+            }
+            doc struct Match
+            in struct Match {
+                remove field claims
+                remove field categories
+                remove field steps
+            }
+            in impl { Match<'a> } {
+                in fn new {
+                    remove { claims: &[AnchoredClaim] }
+                    remove { let mut entity_claims: Vec<String> = …; }
+                    remove { let mut categories: Vec<Option<Category>> = …; }
+                    remove { let mut steps = BTreeSet::new(); }
+                    remove { for (id, anchor, step, category) in claims { … } }
+                    remove { for id in &entity.tree_claims { … } }
+                    remove { claims: entity_claims }
+                    remove { categories }
+                    remove { steps }
+                }
+                doc fn new
+                in fn term {
+                    replace { let (ctx, entity) = (self.ctx, self.entity); } => { let entity = self.entity; }
+                    replace { {
+                        let is_changed = $by_status || !self.claims.is_empty();
+                        is_changed && $by_kind
+                    } } => { $by_status && $by_kind }
+                    remove { Term::Category(category) => … }
+                    remove { Term::Compare(compare) => … }
+                    remove { Term::Step(step) => … }
+                    remove { Term::Group(group) => … }
+                }
+            }
+        }
+    }
+}
+step "The Markdown report and the HTML report show the statements, and each group with its steps. The text of the review of each statement is the same. The parts of the two reports for facts and claims showed only zero counts or nothing for a step with a tree intent file. They go, and the summary table has the count of the statements." {
+    step "The three modules of `export.rs` that printed the facts go whole: `fact_item.rs` made the items of a fact list, `html_facts.rs` and `md_facts.rs` printed the lists. The functions of `export.rs` that made the text of a fact, a claim, a subgroup, an uncovered change, a rename, a move, or new code go too. The sections for the public API changes, the control flow, the macro expansions, and the reached callers read a field of the report that is empty for each step with a tree intent file, so no report had these sections. Three unit tests of the removed functions go with them." {
+        remove file "crates/semilla-ui/src/export/fact_item.rs"
+        remove file "crates/semilla-ui/src/export/html_facts.rs"
+        remove file "crates/semilla-ui/src/export/md_facts.rs"
+        file "crates/semilla-ui/src/export.rs" {
+            remove mod fact_item
+            remove mod html_facts
+            remove mod md_facts
+            remove { use fact_item::fact_items_where; … use md_facts::md_facts; }
+            remove fn uncovered in impl { Model<'a> }
+            remove fn spotlight in impl { Model<'a> }
+            remove fn api_changes in impl { Model<'a> }
+            remove fn count_lines in impl { Model<'a> }
+            remove fn source_index in impl { Model<'a> }
+            remove fn new_code in impl { Model<'a> }
+            remove struct StatusText
+            remove impl { StatusText }
+            remove struct NewCode
+            remove impl { NewCode }
+            remove const NEW_CODE_LINES
+            remove fn short_block
+            remove fn full_path
+            remove fn rename_text
+            remove fn move_text
+            remove fn risk_dots
+            remove fn signed
+            remove fn serde_name
+            remove fn group_meta
+            remove fn risk_text
+            remove fn subgroup_marks
+            remove fn claim_meta
+            remove fn spotlight_counts
+            remove fn html_subgroup
+            remove fn html_claim
+            remove fn html_uncovered
+            remove fn fact_items_of
+            remove fn build_code_title
+            remove fn fact_items
+            remove fn fact_group
+            remove fn sectioned
+            remove fn fact_groups
+            remove fn in_tagged_step
+            remove const GAP_POSITIONS_MAX
+            remove fn no_fact_lines
+            remove fn without_equal_diffs
+            remove fn md_fact_list
+            remove fn capitalized
+            remove fn md_fact_items
+            remove fn html_fact_list
+            remove fn md_new_code
+            remove fn md_subgroup
+            remove fn md_claim
+            remove fn md_uncovered
+            remove fn md_control_flow
+            remove const EXPANSION_PARTS
+            remove fn md_expansions
+            remove type Reached
+            remove fn md_reached
+            remove fn line_link
+            in mod tests {
+                remove fn the_review_shows_the_sections_of_the_one_list
+                remove fn a_crate_is_not_a_file
+                remove fn the_second_equal_diff_of_a_step_names_the_first_fact
+            }
+        }
+    }
+    step "The model of the reports reads less. `Model` keeps no `Ctx`: it makes one to compute the summary, and then drops it. The list of the changed sources has borrowed names. It had first the sources of the claims, then the others; with no claim it has the order of the names, as before for such a step. The rule for a source with a smaller changed part in it stays. The title is the constant `TITLE`, in the place of the type `UncoveredItem`. `rows` makes the rows of the summary table: the result, the phase, the counts of the groups, of the steps, and of the statements, and the two trees. `problems` gives the organization errors and the warnings with their titles, and `counts_text` makes the text `7 steps · 0 statements` after the result word. `scope_shown` is the old function `config_scope_shown` as a method. `phase_label` loses the text for a change set whose facts have no compiled check." {
+        file "crates/semilla-ui/src/export.rs" {
+            doc file "crates/semilla-ui/src/export.rs"
+            remove { use std::collections::BTreeSet; }
+            remove { use serde::Serialize; }
+            in use semilla_core { remove { Uncovered } }
+            in use crate::ctx { remove { category_label } }
+            remove { use crate::review::ReviewFile; }
+            remove { use crate::summary::{self, ChangeSetSummary, ClaimView, Counts, GroupSummary, SubgroupSummary}; }
+            add { use crate::summary::{ChangeSetSummary, GroupSummary, StepLine}; }
+            replace { /// One uncovered change, with the group of its step.
+            struct UncoveredItem<'a> { group: Option<String>, uncovered: &'a Uncovered, } } => { const TITLE: &str = "Semilla review report"; }
+            remove fn title in impl { Model<'a> }
+            in struct Model {
+                remove field ctx
+                doc field sources
+                replace { Vec<String> } => { Vec<&'a str> }
+            }
+            replace fn new in impl { Model<'a> }
+            in fn phase_label in impl { Model<'a> } {
+                replace { String } => { &str }
+                rewrite { $text.to_string() } => { $text }
+                remove { "full" if … => { … } }
+            }
+            move fn config_scope_shown to impl { Model<'a> } in file "crates/semilla-ui/src/export.rs" {
+                replace { config_scope_shown } => { scope_shown }
+                replace { report: &Report } => { &self }
+                replace { report.notices } => { self.report().notices }
+                doc fn config_scope_shown
+            }
+            rename fn facts => rows
+            in fn facts {
+                doc fn facts
+                remove { let report = …; }
+                remove { let api = …; }
+                replace { let mut facts = vec![("Result", (if summary.not_complete { "not complete" } else if summary.accepted { "accepted" } else { "rejected" }).to_string(),), ("Facts", summary.fact_counts.text.clone()), ("Phase", self.phase_label()), $groups, $steps, ("Claims", summary.counts.claims.to_string()), ("API level", api), ("Panic delta", signed(summary.panic_delta)),]; } => { vec![("Result", summary.result_word().to_string()), ("Phase", self.phase_label().to_string()), $groups, $steps, ("Statements", summary.statement_count.to_string()), ("Base tree", short_hash(&summary.base_tree)), ("Head tree", short_hash(&summary.head_tree)),] } unlike { ( "Base tree" , short_hash ( & … ) ) }: "the row is in the first list now; a `push` added it before" unlike { ( "Head tree" , short_hash ( & … ) ) }: "the row is in the first list now; a `push` added it before"
+                remove { if !self.uncovered().is_empty() { … } }
+                remove { if report.pending > 0 { … } }
+                remove { if let Some(lines) = report.lines_text() { … } }
+                remove { facts.push(("Base tree", …)); }
+                remove { facts.push(("Head tree", …)); facts }
+            }
+            add fn problems in impl { Model<'a> }
+            remove fn result_line
+            remove { fn counts_text(counts: &Counts) … }
+            add fn counts_text in impl { Model<'a> }
+        }
+    }
+    step "The text of a group and of a step comes from methods. `steps_label` and `agent_text` were functions, and are now methods of `GroupSummary` with the same text. `repeats_title` is true when the one step of a group has the title of the group as its intent and has no error: the short Markdown report then leaves out the list of the steps, as before. `GroupSummary::html` and `GroupSummary::markdown` write one group: the heading with the ID, the steps, and the title, then the reason, then the list of the steps. The heading no longer has the kind and the risk. `StepLine::html` and `StepLine::markdown` write one step with its errors, and no links to the claims of the step. `html_groups` and `md_groups` call these methods for each group. So the functions `html_steps` and `md_steps` go, and the method `steps` of `Model`, which made the lines of the steps. `md_list` writes a Markdown list for the errors of a step and for the problems of the summary." {
+        file "crates/semilla-ui/src/export.rs" {
+            remove fn steps in impl { Model<'a> }
+            add impl { GroupSummary } unlike { out . push_str ( "</ul>\n" ) }: "the end of the list of the steps; the other place ended a list of facts" unlike { out . push ( '\n' ) }: "the empty line after the steps; the other place wrote it after a list of facts" unlike { out . push_str ( "</section>\n" ) }: "the method of the group writes the end of its section; `html_groups` wrote it before" unlike { out . push_str ( "<ul class=\"steps\">\n" ) }: "the method of the group writes the start of the list; `html_steps` wrote it before" unlike { out . push_str ( "Steps:\n\n" ) }: "the method of the group writes the title of the list; `md_steps` wrote it before"
+            move fn steps_label to impl { GroupSummary } in file "crates/semilla-ui/src/export.rs" {
+                doc fn steps_label
+                replace { steps: &[usize] } => { &self }
+                replace { let mut sorted = steps.to_vec(); } => { let mut sorted: Vec<usize> = self.steps.iter().map(|step| step.index).collect(); }
+            }
+            move fn agent_text to impl { GroupSummary } in file "crates/semilla-ui/src/export.rs" {
+                doc fn agent_text
+                replace { group: &GroupSummary } => { &self }
+                rewrite { group.synthetic } => { self.synthetic }
+            }
+            add impl { StepLine } unlike { out . push_str ( "</li>\n" ) }: "the end of the list item of a step; the other place ended the item of a fact" unlike { { let _ = write ! … } }: "the errors of a step are now written by the method of the step"
+            in fn html_groups {
+                remove { for group in &model.summary.groups { … } }
+                add { model.summary.groups.iter().for_each(|group| group.html(out)); } unlike { model . summary . groups . }: "the call writes each group; the removed code collected the steps with a group"
+            }
+            remove fn html_steps
+            in fn md_groups {
+                remove { for group in &model.summary.groups { … } }
+                remove { let grouped: BTreeSet<usize> = …; … md_facts(out, model, &free, full); }
+                add { model.summary.groups.iter().for_each(|group| group.markdown(out, full)); } unlike { model . summary . groups . }: "the call writes each group; the removed code collected the steps with a group"
+            }
+            remove fn md_steps
+            add fn md_list
+        }
+    }
+    step "The two reports write the smaller summary. The result line is, for example, `result: rejected · 7 steps · 0 statements`. The summary has the table of `rows` and the lists of `problems`. The first column of the Markdown table has the title `Part`, not `Fact`. The class of the HTML list of the organization errors is `organization-errors`, not `organization`. `md_summary` writes the problems with `md_list`. The full Markdown report still adds the change tree and all sources, and the text of its document says so." {
+        file "crates/semilla-ui/src/export.rs" {
+            in fn render_html {
+                replace { "<title>{}</title>", esc(&Model::title()) } => { "<title>{TITLE}</title>" }
+                replace { "<h1>{}</h1>", esc(&Model::title()) } => { "<h1>{TITLE}</h1>" }
+                remove { let uncovered = …; }
+                text "{uncovered}\\\n" => "\\\n"
+                remove { html_uncovered(&mut out, &model); }
+                replace { model.ctx.data.tree } => { data.tree }
+            }
+            doc fn render_markdown
+            in fn render_markdown {
+                replace { &Model::title() } => { TITLE }
+                replace { md_summary(&mut out, &model, full) } => { md_summary(&mut out, &model) }
+                remove { md_uncovered(&mut out, &model); }
+                replace { model.ctx.data.tree } => { data.tree }
+                replace { if full { $title $tree $end } } => { if full {
+                    $title $tree $end
+                    md_sources(&mut out, &model);
+                } else {
+                    out.push_str("The change tree and all sources: `semilla review --md FILE --full`.\n");
+                } } unlike { md_sources ( & mut out , … ) }: "the two blocks for the full report are one block now, so this call is in the first one"
+                remove { md_control_flow(&mut out, &model); … md_reached(&mut out, &model); }
+                remove { if full { md_sources(&mut out, &model); } else { … } }
+            }
+            in fn html_summary {
+                remove { let summary = &model.summary; }
+                remove { let report = model.report(); }
+                replace { &report.notices } => { &model.report().notices }
+                replace { result_word(summary) } => { model.summary.result_word() }
+                remove { let line = result_line(model); }
+                replace { "<p class=\"verdict\">result: <span class=\"chip {class}\">{verdict}</span>{}</p>", esc(line.trim_start_matches(&format!("result: {verdict}"))) } => { "<p class=\"verdict\">result: <span class=\"chip {class}\">{verdict}</span> · {}</p>", esc(&model.counts_text()) }
+                remove { for line in model.count_lines() { … } }
+                replace { config_scope_shown(report) } => { model.scope_shown() }
+                remove { if !summary.fact_counts.category.is_empty() { … } }
+                replace { model.facts() } => { model.rows() }
+                remove { if !report.organization.is_empty() { … } }
+                remove { if !report.warnings.is_empty() { … } }
+                remove { let facts = fact_items_of(model, None); … if !api_changes.is_empty() { … } }
+                add { for (title, items) in model.problems().iter().filter(|(_, items)| !items.is_empty()) { … } }
+            }
+            in fn md_summary {
+                remove { full: bool }
+                remove { let summary = &model.summary; }
+                remove { let report = model.report(); }
+                replace { &report.notices } => { &model.report().notices }
+                remove { out.push_str("## Summary\n\n"); }
+                remove { let verdict = result_word(summary); }
+                replace { "{}\n", md(&result_line(model)).replacen(&format!("result: {verdict}"), &format!("result: **{verdict}**"), 1) } => { "## Summary\n\nresult: **{}** · {}\n", model.summary.result_word(), md(&model.counts_text()) }
+                remove { for line in model.count_lines() { … } }
+                replace { config_scope_shown(report) } => { model.scope_shown() }
+                remove { if !summary.fact_counts.category.is_empty() { … } }
+                replace { "| Fact | Value |\n|---|---|\n" } => { "| Part | Value |\n|---|---|\n" }
+                replace { model.facts() } => { model.rows() }
+                remove { let lists: [(&str, Vec<String>); 4] = …; }
+                replace { for $pair in lists {
+                    if items.is_empty() { continue; }
+                    $head
+                    if title == "Spotlight" {
+                        let _ = writeln!(out, "{}\n", md(&spotlight_counts(items.len(), model.summary.fact_counts.spotlight)));
+                    }
+                    for item in items { let _ = writeln!(out, "- {}", md_with_code(&item)); }
+                    $end
+                } } => { for $pair in model.problems().iter().filter(|(_, items)| !items.is_empty()) {
+                    $head
+                    md_list(out, "- ", items);
+                    $end
+                } }
+            }
+        }
+    }
+    step "The two header lines of a source diff come from one function, and a code block has no indent. `diff_header` makes the lines `--- before: KEY` and `+++ after: KEY`, or the words `(does not exist before)` and `(does not exist after)`. `source_diff` for the Markdown report and `html_diff` for the HTML report had this code two times, and now both call `diff_header`. `html_diff` takes the key and the source pair in place of the two texts and the header. `fence` loses the parameter `indent`: only the removed code for the facts and for new code gave a text there, and each call that stays gave an empty text. The calls in `md_review.rs` follow. The text of each source diff and of each code block is the same as before." {
+        file "crates/semilla-ui/src/export.rs" {
+            add fn diff_header
+            in fn source_diff {
+                remove { let before = …; }
+                remove { let after = …; }
+                add { let [before, after] = diff_header(key, pair); }
+            }
+            in fn html_diff {
+                replace { before: &str, after: &str, header: Option<(&str, &str)> } => { key: &str, pair: &SourcePair }
+                remove { if let Some((old, new)) = header { … } }
+                add {
+                    for line in diff_header(key, pair) {
+                        let _ = write!(out, "<span class=\"muted\">{}\n</span>", esc(&line));
+                    }
+                    let (before, after) = (pair.before.as_deref().unwrap_or(""), pair.after.as_deref().unwrap_or(""));
+                } before { for (kind, line) in line_diff(before, after) { … } } unlike { pair . after . as_deref ( … ) }: "`html_diff` reads the two texts from the pair; its caller read them before"
+            }
+            in fn html_sources {
+                remove { let old = …; }
+                remove { let new = …; }
+                replace { html_diff(out, pair.before.as_deref().unwrap_or(""), pair.after.as_deref().unwrap_or(""), Some((&old, &new)),) } => { html_diff(out, key, pair) }
+            }
+            doc fn fence
+            in fn fence {
+                remove { indent: &str }
+                remove { let mut out = …; }
+                remove { for line in body.lines() { … } }
+                remove { let _ = writeln!(out, "{indent}{ticks}"); }
+                replace { out } => {
+                    let lines: Vec<&str> = body.lines().collect();
+                    let end = if lines.is_empty() { "" } else { "\n" };
+                    format!("{ticks}{lang}\n{}{end}{ticks}\n", lines.join("\n"))
+                }
+            }
+            rewrite { fence($lang, $body, "") } => { fence($lang, $body) }
+        }
+        file "crates/semilla-ui/src/export/md_review.rs" { rewrite { fence($lang, $body, "") } => { fence($lang, $body) } }
+    }
+    step "The style of the HTML report loses the rules with no element: the colors of an uncovered change, the kind and the risk of a group, the subgroups, the claims with their icons and hints, the new code, and the list of the uncovered changes. The color `--panel-2`, which no rule uses then, goes too. No other rule changes." {
+        file "crates/semilla-ui/src/export.rs" {
+            in const CSS {
+                text "  --bg: #fbfaf7; --fg: #1f2328; --muted: #646d76; --panel: #ffffff; --panel-2: #f3f1ec;\n" => "  --bg: #fbfaf7; --fg: #1f2328; --muted: #646d76; --panel: #ffffff;\n"
+                text "  --changed: #b06d00; --changed-bg: #fff1c9; --uncovered: #d00000; --uncovered-bg: #ffd2d2;\n" => "  --changed: #b06d00; --changed-bg: #fff1c9;\n"
+                text "    --bg: #14171a; --fg: #e4e6e8; --muted: #9aa3ab; --panel: #1c2024; --panel-2: #23282d;\n" => "    --bg: #14171a; --fg: #e4e6e8; --muted: #9aa3ab; --panel: #1c2024;\n"
+                text "    --changed: #e3b341; --changed-bg: #3d3115; --uncovered: #ff5c5c; --uncovered-bg: #4d1717;\n" => "    --changed: #e3b341; --changed-bg: #3d3115;\n"
+                text ".kind { font-family: var(--mono); font-size: 0.8rem; color: var(--accent); text-transform: uppercase; }\n.risk { color: var(--changed); letter-spacing: 0.1em; }\n" => ""
+                text "details.subgroup { border-top: 1px solid var(--border); margin-top: 0.5rem; padding-top: 0.5rem; }\ndetails.subgroup > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; }\ndetails.subgroup > summary::before { content: \"▸\"; color: var(--muted); }\ndetails.subgroup[open] > summary::before { content: \"▾\"; }\ndetails.subgroup > summary::-webkit-details-marker { display: none; }\ndetails.subgroup > summary { list-style: none; }\n.role { font-weight: 600; }\n.files { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); overflow-wrap: anywhere; }\nul.claims { list-style: none; padding: 0; margin: 0.5rem 0 0; }\nli.claim { border-left: 3px solid var(--border); padding: 0.25rem 0 0.25rem 0.6rem; margin: 0.5rem 0; }\nli.claim.verified { border-color: var(--added); }\nli.claim.pending { border-color: var(--changed); }\nli.claim.refuted, li.claim.empty, li.claim.malformed { border-color: var(--removed); }\n.claim-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; }\n.claim-meta { font-size: 0.85rem; color: var(--muted); }\n.icon { font-weight: 700; }\n.verified .icon { color: var(--added); }\n.pending .icon { color: var(--changed); }\n.refuted .icon, .empty .icon, .malformed .icon { color: var(--removed); }\n.hint { font-size: 0.88rem; }\n" => ""
+                text ".new-code > p { margin: 0.35rem 0 0; font-size: 0.85rem; color: var(--muted); }\n" => ""
+                text "ul.uncovered li { margin: 0.4rem 0; }\n.uncovered-mark { color: var(--uncovered); font-weight: 700; }\n" => ""
+            }
+        }
+    }
+}
+step "The web page shows each group with its steps and their errors, and no fact or claim. Its script reads the smaller data of `/api/changeset`, `/api/node`, and `/api/search`. The review by statement, the change tree, the callers and the callees, and the sources stay on the page." {
+    step "The head of the change set view and the groups change in `app.js`. The head shows the result chip and three counts: the groups, the steps, and the statements. The new helper `counted` writes a count with its noun, for example `1 step` or `2 steps`. `renderChangeset` then shows the note about the text of the agent, the messages, and the statements as before, and then the groups. At the start it opens the first group: before, it opened the first group without a review mark. `renderGroup` shows the ID, the steps, and the title of a group. A group with a failed step has a red chip, for example `1 step with errors`. The open group shows its reason and a list with the number and the intent of each step, each followed by its errors. `stepsLabel` takes the numbers from the step objects, because `steps` is now a list of objects." {
+        file "crates/semilla-ui/assets/app.js" {
+            in fn stepsLabel {
+                replace { [...(steps || [])].sort($f) } => { steps.map((step) => step.index).sort($f) }
+            }
+            comment "The steps of a group for its title" => "// The steps of a group for its title, for example \"steps 4–5\"."
+            add { // A count with its noun: `1 step`, `2 steps`.
+                const counted = (noun, count) => [h('b', null, count), ' ' + noun + (count === 1 ? '' : 's')]; } before { function renderChangeset() { … } }
+            in fn renderChangeset {
+                remove { const c = cs.counts; }
+                remove { const facts = [ … ]; }
+                remove { if (cs.panic_delta !== null && cs.panic_delta !== undefined) facts.push(…); }
+                replace { h('span', { class: 'facts' }, facts) } => { h('span', { class: 'facts' }, counted('group', cs.groups.length), ' · ', counted('step', cs.step_count), ' · ', counted('statement', cs.statement_count)) }
+                remove { h('span', { class: 'facts' }, c.verified, …) }
+                remove { h('span', { class: 'progress' }, …) }
+                remove { if (cs.lines_text) … }
+                remove { if (cs.facts && cs.facts.length) { if (!(cs.notices || []).includes(CONFIG_SCOPE)) … } }
+                remove { if (cs.facts && cs.facts.length) { const items = … } }
+                remove { const first = cs.groups.find((group) => !group.reviewed); }
+                replace { new Set(first ? [first.id] : []) } => { new Set(cs.groups.slice(0, 1).map((group) => group.id)) }
+                add comment "// At the start, open the first group." before { state.openGroups = new Set(first ? [first.id] : []); }
+            }
+            in fn renderGroup {
+                replace { 'group' + (group.reviewed ? ' reviewed' : '') } => { 'group' }
+                remove { const strip = …; }
+                remove { const right = []; }
+                remove { if (group.all_equal) right.push(…); }
+                remove { if (group.counts.uncovered) right.push(…); }
+                replace { group.counts.claims - group.counts.verified - (group.counts.partial || 0) } => { group.steps.filter((step) => step.errors.length).length }
+                add { const agent = group.synthetic ? String : quoted; } before { const failed = …; }
+                remove { if (failed) right.push(…); }
+                remove { if (group.panic_delta) right.push(…); }
+                remove { right.push(h('span', { class: 'chip' }, …)); }
+                remove { right.push(reviewBox(…)); }
+                remove { h('span', { class: 'kind' }, …) }
+                replace { group.synthetic ? group.title : quoted(group.title) } => { agent(group.title) }
+                remove { h('span', { class: 'risk', title: $t }, 'risk ', riskDots(group.risk)) }
+                replace { h('span', { class: 'right' }, right) } => { failed ? h('span', { class: 'right chip bad' }, failed + (failed === 1 ? ' step' : ' steps') + ' with errors') : null }
+                remove { h('span', { class: 'sub-strip' }, strip) }
+                remove { const body = …; … for (const sub of group.subgroups) body.appendChild(renderSubgroup(sub)); }
+                replace { details.appendChild(body); } => { details.appendChild(
+                    h('div', { class: 'body' },
+                        group.why ? h('p', { class: 'why' }, agent(group.why)) : null,
+                        h('ul', { class: 'messages' }, group.steps.map((step) => [
+                            h('li', null, 'Step ' + step.index + ': ', quoted(step.intent)),
+                            step.errors.map((text) => h('li', { class: 'error' }, '✗ ', text)),
+                        ]))),
+                ); }
+            }
+            add comment "// A group: its reason, then each step with its intent and its errors." before { function renderGroup(group) { … } }
+        }
+    }
+    step "The script loses the code for the facts, the claims, the subgroups, and the marks. These are the names and the texts of the compare results, the text parts and the filters of a fact, the risk dots, the check boxes with their requests to `/api/review`, and the rows of a subgroup and of a claim. The state of the page loses the filters and the open subgroups. `api` has no parameter for the options of a request, because each request is a read. The table `MARKERS` loses the marks of an extracted and of an uncovered node: no tree or graph of a step with a tree intent file has such a node." {
+        file "crates/semilla-ui/assets/app.js" {
+            in fn api { rewrite { options } => { } }
+            remove { extracted: '⤴' }
+            remove { uncovered: '✗' }
+            remove { const STATUS_ICONS = …; }
+            remove { const COMPARE_LABELS = …; }
+            remove { const MISMATCH = …; }
+            remove { const CONFIG_SCOPE = …; }
+            remove { const nameOf = …; }
+            remove { const BUILD_CODE_SECTION = …; }
+            remove { const flatText = …; }
+            remove { const folds = …; }
+            remove fn affectedText
+            remove fn markChip
+            remove fn factParts
+            remove { const commentLines = …; }
+            remove { const shown = (fact) => …; }
+            remove { const ordered = …; }
+            remove fn diffText
+            remove fn riskDots
+            remove fn signed
+            remove fn reviewBox
+            remove fn setReviewed
+            remove fn renderSubgroup
+            remove fn renderClaim
+            remove { factFilter: { category: '', compare: '' } }
+            remove { openSubgroups: {} }
+        }
+    }
+    step "The change tree, the details of a node, and the search results show no category, compare result, or claim. `renderTreeNode` shows the marker, the label, and the summary of a node. `openPanel` shows the kind, the status, the module, and the file of a node, its parent, its summary, its callers and callees, and its source. It always starts at the top of the panel: only a new review mark kept the scroll position. A search result shows its marker, its label, its kind, and the parts that matched." {
+        file "crates/semilla-ui/assets/app.js" {
+            in fn renderTreeNode {
+                replace { diffText(node.label) } => { node.label }
+                remove { node.diff ? h('span', { class: 'diff' }, diffText(node.diff)) : null }
+                remove { markChip(node.category, node.compare, node.build_code) }
+                remove { (node.claims || []).length ? $a : null }
+                remove { (node.steps || []).length ? $a : null }
+            }
+            in fn openPanel {
+                remove { keepScroll }
+                remove { const scroll = panel.scrollTop; }
+                replace { info.file ? $f : '', ' ', markChip(info.category, info.compare, info.build_code) } => { info.file ? $f : '' }
+                remove { const actions = []; }
+                replace { if (info.parent) actions.push($b); } => { if (info.parent) body.appendChild(h('div', { class: 'actions' }, $b)); }
+                remove { if (actions.length) body.appendChild(h('div', { class: 'actions' }, actions)); }
+                replace { (info.tree.diff || $summary) } => { $summary }
+                replace { { body.appendChild(h('div', null, info.tree.diff ? h('span', { class: 'diff mono' }, diffText(info.tree.diff)) : null, ' ', info.tree.summary ? h('span', $note, $text) : null)); } } => { body.appendChild(h('div', $note, $text)); }
+                remove { if (info.claims.length) { … } }
+                replace { before.from === 'claim' ? 'claim ' + before.claim : before.key } => { before.key }
+                replace { if (keepScroll) panel.scrollTop = scroll; else panel.scrollTop = 0; } => { panel.scrollTop = 0; }
+            }
+            in fn runSearch {
+                replace { h('b', null, hit.label), ' ', markChip(hit.category, hit.compare, hit.build_code) } => { h('b', null, hit.label) }
+                remove { hit.claims.length ? ' · ' + hit.claims.join(' ') : '' }
+            }
+        }
+    }
+    step "The style sheet loses the rules of the removed elements. These are the colors of an extracted and of an uncovered node and the background color of a moved node in the three color sets, the classes `st-…` for the text color of a status, the chips of the compare results, the filters, the count of the reviewed claims, the kind, the risk, and the subgroups of a group, the claims, and the diff texts and the references to claims in the tree. A comment about the colors of the compare results goes with its rules. The rules of `.ib-nav` go too: no element of the page had this class. In `index.html`, the example in the search field uses `changed:fn` in place of the removed keys, and the legend of the change tree has no entry for an extracted or an uncovered node." {
+        file "crates/semilla-ui/assets/app.css" changed {
+                delete "  --moved-bg: #e0eaff;\n  --extracted: #8340c4;\n  --extracted-bg: #efe2ff;\n  --uncovered: #d00000;\n  --uncovered-bg: #ffd2d2;\n"
+                delete "    --moved-bg: #1d2a47;\n    --extracted: #c597ff;\n    --extracted-bg: #33224a;\n    --uncovered: #ff5c5c;\n    --uncovered-bg: #4d1717;\n"
+                delete "  --moved-bg: #1d2a47;\n  --extracted: #c597ff;\n  --extracted-bg: #33224a;\n  --uncovered: #ff5c5c;\n  --uncovered-bg: #4d1717;\n"
+                delete ".st-added { color: var(--added); }\n.st-removed { color: var(--removed); }\n.st-changed { color: var(--changed); }\n.st-moved { color: var(--moved); }\n.st-extracted { color: var(--extracted); }\n.st-uncovered { color: var(--uncovered); }\n.st-same { color: var(--muted); }\n"
+                replace ".m.moved { color: var(--moved); } .m.extracted { color: var(--extracted); } .m.same { color: var(--muted); }\n.m.uncovered { color: var(--uncovered); }\n" => ".m.moved { color: var(--moved); } .m.same { color: var(--muted); }\n"
+                delete ".chip.edited { color: var(--extracted); border-color: var(--extracted); background: var(--extracted-bg); }\n.chip.new { color: var(--moved); border-color: var(--moved); background: var(--moved-bg); font-weight: 600; }\n/* Design 35: a compare result is an observation. No color says that a change is good. */\n.chip.cmp-code_different { color: var(--changed); }\n.chip.cmp-no_compare, .chip.cmp-pending, .chip.cmp-not_checked { color: var(--moved); }\n.chip.cmp-code_equal, .chip.cmp-no_code, .chip.cmp-none { color: var(--muted); }\n.fact-filter { font-size: 0.85rem; }\n\ndel.d { background: var(--removed-bg); color: var(--removed); text-decoration: line-through; padding: 0 2px; border-radius: 3px; }\nins.d { background: var(--added-bg); color: var(--added); text-decoration: none; padding: 0 2px; border-radius: 3px; }\n"
+                delete ".cs-head .progress { margin-left: auto; color: var(--muted); }\n"
+                delete ".group > summary .kind { font-family: var(--mono); color: var(--muted); }\n"
+                delete ".group > summary .risk { font-size: 13px; letter-spacing: 1px; color: var(--removed); white-space: nowrap; }\n.group > summary .risk .off { color: var(--border); }\n"
+                delete ".group > summary .sub-strip { display: none; flex-basis: 100%; color: var(--muted); font-size: 13px; padding-left: 1.4em; }\n.group:not([open]) > summary .sub-strip { display: block; }\n"
+                delete ".group .hint { color: var(--changed); background: var(--changed-bg); padding: 4px 10px; border-radius: 6px; margin: 0 0 8px; font-size: 13px; }\n.uncovered-list { margin: 0 0 10px; padding: 0; list-style: none; }\n.uncovered-list li {\n  border-left: 3px solid var(--uncovered);\n  background: var(--uncovered-bg);\n  padding: 6px 10px;\n  border-radius: 0 6px 6px 0;\n  margin-bottom: 4px;\n}\n.uncovered-list .hint-text { color: var(--muted); font-size: 13px; }\n\n.review-box { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; cursor: pointer; white-space: nowrap; }\n.review-box input { cursor: pointer; }\n.reviewed > summary .title, .reviewed > summary .stitle { opacity: 0.6; }\n\n.subgroup { border-top: 1px solid var(--border); padding: 6px 0; }\n.subgroup:first-of-type { border-top: none; }\n.subgroup > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 0; }\n.subgroup > summary .role { font-weight: 600; min-width: 7.5em; }\n.subgroup > summary .stitle { color: var(--fg); }\n.subgroup > summary .right { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }\n.subgroup .locations { color: var(--muted); font-family: var(--mono); font-size: 12px; padding-left: 1.4em; }\n.subgroup .fold-reason { color: var(--muted); font-size: 12px; padding-left: 1.4em; }\n.subgroup .mismatch { color: var(--removed); font-size: 12px; padding-left: 1.4em; }\n\n.claims { margin: 6px 0 4px 1.4em; border-collapse: collapse; width: calc(100% - 1.4em); }\n.claims td { padding: 4px 6px; vertical-align: top; border-top: 1px dashed var(--border); }\n.claims tr:first-child td { border-top: none; }\n.claims .icon { width: 1.4em; font-weight: 700; text-align: center; }\n.claims .icon.verified { color: var(--added); }\n.claims .icon.refuted, .claims .icon.empty, .claims .icon.malformed { color: var(--removed); }\n.claims .icon.no_result, .claims .icon.pending { color: var(--muted); }\n.claims .op { font-family: var(--mono); white-space: nowrap; }\n.claims .anchor { font-family: var(--mono); font-size: 12px; cursor: pointer; overflow-wrap: anywhere; }\n.claims .text { color: var(--muted); font-size: 13px; }\n.claims .ba { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; margin-top: 3px; }\n.claims .detail { font-size: 12px; color: var(--muted); }\n.claims .detail.hint { color: var(--changed); }\n.claims .actions { white-space: nowrap; text-align: right; }\n.claims .actions button { font-size: 12px; padding: 1px 7px; }\n"
+                delete ".tree .diff { font-family: var(--mono); font-size: 12.5px; }\n"
+                delete ".tree .claim-ref { font-family: var(--mono); font-size: 11px; color: var(--muted); }\n"
+                replace "#intent-review .ib-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; font-size: 13px; overflow-wrap: anywhere; padding-bottom: 10px; border-bottom: 1px solid var(--border); }\n.ib-nav a { color: var(--accent); font-weight: 600; text-decoration: none; }\n.ib-nav a:hover { text-decoration: underline; }\n.ib-nav strong { color: var(--muted); margin-right: auto; }\n#intent-review .statements, #intent-review .ib-nav, #intent-review h1 { max-width: 90rem; margin-inline: auto; }\n" => "#intent-review .statements, #intent-review h1 { max-width: 90rem; margin-inline: auto; }\n"
+                delete "  #intent-review .ib-nav { font-size: 12px; gap: 8px; }\n"
+        }
+        file "crates/semilla-ui/assets/index.html" changed {
+            replace "category:semantics · compare:code-different" => "changed:fn"
+            delete " <span class=\"m extracted\">⤴</span> extracted or inlined"
+            delete " <span class=\"m uncovered\">✗</span> uncovered"
+        }
+    }
+}
+step "The demo data and the tests of `semilla-ui` have steps with an intent, and no fact or claim. The demo data is the example program that `cargo run --example demo` shows, and the input of the integration tests." {
+    step "The demo change set has the same seven steps in three groups, and no claim and no subgroup. `step` in `fixture.rs` takes only the number and the intent, and the functions that made claims, results, and subgroups go. `demo_changeset` has the list of the steps in its body. The report has one step report for each step of the change set, with the same number and intent. Step 5 has an error text, so the change set is rejected and one group shows a failed step. The report has one warning." {
+        file "crates/semilla-ui/src/fixture.rs" {
+            doc file "crates/semilla-ui/src/fixture.rs"
+            remove { use serde_json::Value; }
+            remove { use semilla_core::{Category, Claim, ClaimResult, ClaimStatus, Role, Step, Subgroup}; }
+            add { use semilla_core::Step; } after { use std::collections::BTreeMap; }
+            remove fn claim
+            remove fn result
+            remove fn verified
+            remove fn texts
+            remove fn subgroup
+            in fn step {
+                remove { claims: Vec<Claim> }
+                replace { claims, } => { claims: Vec::new(), }
+            }
+        }
+        file "crates/semilla-ui/src/fixture/changeset.rs" {
+            remove { use serde_json::json; }
+            in use semilla_core {
+                remove { Role }
+                remove { Step }
+                remove { Subgroup }
+            }
+            remove { use super::{TOTAL, claim, step, subgroup}; }
+            add { use super::step; }
+            doc fn demo_changeset
+            in fn demo_changeset {
+                replace { [fix_steps(), refactor_steps(), api_steps()].concat() } => { vec![
+                    step(1, "Rename Cart::sum to Cart::total and Cart::count to Cart::len"),
+                    step(2, "Return 0 for an empty cart"),
+                    step(3, "Test the empty cart"),
+                    step(4, "Extract the price of a line"),
+                    step(5, "Move line_total to the billing module"),
+                    step(6, "Return Result from Cart::total"),
+                    step(7, "Update the callers of Cart::total"),
+                ] }
+                replace { demo_subgroups() } => { Vec::new() }
+            }
+            remove fn fix_steps
+            remove fn refactor_steps
+            remove fn api_steps
+            remove fn demo_subgroups
+        }
+        file "crates/semilla-ui/src/fixture/report.rs" {
+            remove { use semilla_core::report::Effect; }
+            in use semilla_core {
+                remove { Category }
+                remove { ClaimStatus }
+                remove { Uncovered }
+                remove { View }
+            }
+            remove { use super::{result, texts, verified}; }
+            add { use super::demo_changeset; }
+            replace fn demo_report
+            remove fn fix_steps
+            remove fn refactor_steps
+            remove fn api_steps
+        }
+    }
+    step "The nodes of the demo tree have a label, a status, and a summary, and no category, claim, or diff text. The helper trait `TreeExt` loses the three methods that set them. The two nodes with the status `Extracted` have `Moved`, and the nodes with the status `Uncovered` have `Changed`. The demo graph has the same change of the status for `line_total` and for `summary`. The other nodes keep their status. A summary counts statements, for example `4 statements` for `Cart::total`. Before, it counted categories and compare results." {
+        file "crates/semilla-ui/src/fixture/tree.rs" {
+            remove { use semilla_core::{Category, Compare}; }
+            in trait TreeExt {
+                remove fn mark
+                remove fn claims
+                remove fn diff
+            }
+            in impl { TreeExt for TreeNode } {
+                remove fn mark
+                remove fn claims
+                remove fn diff
+            }
+            rewrite { .mark($category, $compare) } => { }
+            rewrite { Status::Extracted } => { Status::Moved }
+            rewrite { Status::Uncovered } => { Status::Changed }
+            in fn total_tree {
+                replace { .claims(&["c10"]).diff("⟦-> u32⟧→⟦-> Result<u32, CartError>⟧"), } => { , }
+                replace { .claims(&["c3", "c12"]), } => { , }
+                replace { .claims(&["c4"]).diff("item.qty ⟦>⟧→⟦>=⟧ MAX_QTY"), } => { , }
+                replace { .claims(&["c13"]), } => { , }
+                replace { .claims(&["c14"]), } => { , }
+                replace { .claims(&["c6"]), } => { , }
+                replace { .claims(&["c11"]).diff("⟦sum⟧→⟦Ok(sum)⟧"), } => { , }
+                replace { $node.claims(&["c1"]).summary($text) } => { $node.summary($text) }
+                replace { "8 semantics · 1 extract · 1 rename" } => { "4 statements" }
+                replace { "3 semantics · 1 extract" } => { "2 statements" }
+            }
+            in fn cart_tree {
+                replace { .claims(&["c2"]), } => { , }
+                replace { .claims(&["c9"]), } => { , }
+                replace { .claims(&["c5"]), } => { , }
+                replace { "10 code different · 3 code equal" } => { "3 statements" }
+                replace { "1 new test" } => { "1 statement" }
+            }
+            in fn billing_tree {
+                replace { $node.mark(Category::Move, Compare::CodeEqual).claims(&["c7"]).summary($text) } => { $node.summary($text) }
+                replace { .claims(&["c8"]).diff("if ⟦item.discount == 0.0⟧→⟦item.discount != 0.0⟧, branches swapped"), } => { }
+                replace { "1 other" } => { "1 statement" }
+            }
+            in fn report_tree {
+                replace { .claims(&["c18"]), } => { , }
+                replace { vec![tree($path, $label, Status::Uncovered).diff("⟦cart.total()⟧→⟦cart.total().unwrap_or(0)⟧"),] } => { vec![tree($path, $label, Status::Changed,)] }
+                replace { "1 uncovered · 1 semantics" } => { "2 statements" }
+            }
+            in fn core_tree {
+                replace { .claims(&["c15"]).diff("⟦⟧→⟦thiserror = \"2.0\"⟧"), } => { , }
+                replace { "11 code different · 3 code equal · 1 no code · 1 uncovered" } => { "5 statements" }
+            }
+            in fn cli_tree {
+                replace { .claims(&["c17"]).diff("load_cart(&path)⟦.unwrap()⟧→⟦?⟧"), } => { , }
+                replace { .claims(&["c16"]).diff("cart.total()⟦⟧→⟦?⟧"), } => { , }
+                rewrite { "2 semantics" } => { "1 statement" }
+            }
+        }
+        file "crates/semilla-ui/src/fixture/graph.rs" {
+            in fn core_item_nodes {
+                in use Status { remove { Extracted } remove { Uncovered } }
+                replace { Some("shop_core::billing"), Extracted, } => { Some("shop_core::billing"), Moved, }
+                replace { Some("shop_core::report"), Uncovered, } => { Some("shop_core::report"), Changed, }
+            }
+        }
+    }
+    step "The tests of the API in `tests/api.rs` check the new data. The helper `call` sends only GET requests, because no route has another method. New tests check the result, the counts, and the problems of the demo change set; the order `G1`, `G3`, `G2` of the groups with the steps and the error of `G3`; the order of the groups by the number of the step; the group `ungrouped` for the steps with no group; and the module of an item that has no node in the graph. The tests of the claims, the subgroups, the fold rule, the marks, `/api/group`, the panic delta, and the modules in the location of a claim go with their code. The tests of a node, a path, a source, the search, the page files, and an empty change set stay without their checks of claims." {
+        file "crates/semilla-ui/tests/api.rs" {
+            remove { use std::path::PathBuf; }
+            remove { use std::sync::atomic::{AtomicUsize, Ordering}; }
+            remove fn review_path
+            in fn app { remove { review_path() } }
+            in fn call {
+                remove { method: &str }
+                replace { .method(method) } => { }
+            }
+            in fn get { replace { call(app, "GET", uri) } => { call(app, uri) } }
+            rewrite { call(&app, "GET", $u) } => { call(&app, $u) }
+            remove fn group
+            remove fn subgroup
+            in fn changeset_summary {
+                replace { changeset_summary } => { the_change_set_has_its_result_its_counts_and_its_problems }
+                replace { {
+                    let app = app();
+                    let cs = get(&app, "/api/changeset").await;
+                    let report = demo_data().report;
+                    // Brief 5f, D1: no score. The summary has the fact counts.
+                    assert!(cs.get("coverage").is_none() && cs.get("score").is_none(), "{cs}");
+                    // Design 35.6: the counts of the compare results and of the categories.
+                    let counts = report.fact_counts();
+                    assert_eq!(cs["fact_counts"]["total"], counts.total);
+                    assert_eq!(cs["fact_counts"]["text"], report.facts_text());
+                    assert_eq!(cs["fact_counts"]["compare"].as_array().unwrap().len(), counts.compare.len());
+                    assert_eq!(cs["fact_counts"]["category"].as_array().unwrap().len(), counts.category.len());
+                    assert!(
+                        cs["fact_counts"].get("neutral").is_none() && cs["fact_counts"].get("read").is_none(),
+                        "{cs}"
+                    );
+                    assert_eq!(cs["accepted"], false);
+                    assert_eq!(cs["group_count"], 3);
+                    assert_eq!(cs["step_count"], 7);
+                    assert_eq!(cs["counts"]["claims"], 18);
+                    assert_eq!(cs["counts"]["verified"], 17);
+                    assert_eq!(cs["counts"]["refuted"], 1);
+                    assert!(cs["counts"].get("unproved").is_none());
+                    assert_eq!(cs["counts"]["uncovered"], 1);
+                    assert_eq!(cs["counts"]["reviewed"], 0);
+                    assert_eq!(cs["api_level"], "major");
+                    // Before: run has one unwrap, legacy_total has one expect. After: none.
+                    assert_eq!(cs["panic_delta"], -2);
+                    assert_eq!(cs["warnings"].as_array().unwrap().len(), 1);
+                } } => { {
+                    let cs = get(&app(), "/api/changeset").await;
+                    assert_eq!((&cs["accepted"], &cs["not_complete"]), (&Value::Bool(false), &Value::Bool(false)));
+                    assert_eq!((&cs["step_count"], &cs["statement_count"]), (&Value::from(7), &Value::from(0)));
+                    assert_eq!(
+                        cs["warnings"],
+                        serde_json::json!(["the item `shop_core::report::summary` has a new default"])
+                    );
+                    assert_eq!(cs["organization"], serde_json::json!([]));
+                } }
+            }
+            remove fn groups_by_risk_then_dependency
+            remove fn subgroups_in_role_order
+            remove fn fold_state_follows_contents
+            remove fn fold_state_ignores_the_label
+            remove fn group_endpoint
+            add { #[tokio::test] async fn the_groups_have_the_order_of_their_first_step() { … } #[tokio::test] async fn the_order_of_the_groups_is_the_order_of_the_numbers() { … } #[tokio::test] async fn a_step_with_no_group_is_in_a_group_of_semilla() { … } } after { async fn changeset_summary() { … } } unlike { ids ( & cs [ "groups" … ] ) }: "a new test reads the order of the groups" unlike { let mut data = demo_data ( … ) }: "each test makes its own demo data"
+            add { #[tokio::test] async fn an_item_with_no_node_in_the_graph_has_the_module_of_its_path() { … } } before { async fn node_endpoints_accept_encoded_ids() { … } } unlike { let mut data = demo_data ( … ) }: "each test makes its own demo data"
+            remove fn claim_states
+            in fn node_endpoints_accept_encoded_ids {
+                remove { let claims = ids(&node["claims"]); }
+                remove { for id in ["c1", "c3", "c4", "c10", "c11", "c13", "c14"] { … } }
+                remove { assert_eq!(ids(&encoded["claims"]), ["c4"]); }
+            }
+            in fn source_endpoint {
+                remove { let claim = …; }
+                remove { assert_eq!(claim["from"], "claim"); }
+                add comment "// A statement with no source of its own has the source of its item." before { let item = …; }
+            }
+            in fn search_filters {
+                remove { let control = …; … assert!(!g3.contains(&"shop_cli::run".to_string())); }
+                replace { "line group:G3" } => { "line changed:fn" }
+            }
+            in fn search_errors {
+                remove { "category:huge" }
+                remove { "compare:neutral" }
+                remove { "step:x" }
+            }
+            remove fn review_marks_claims_groups_and_subgroups
+            comment "------ review state" => ""
+            remove fn review_state_follows_the_claims
+            remove fn bad_review_file_starts_empty
+            remove fn the_page_script_shows_each_build_code_mark
+            remove fn locations_fall_back_to_modules
+            in fn empty_data_works {
+                replace { router(data, review_path()) } => { router(data) }
+                remove { assert_eq!(cs["api_level"], "none"); }
+                replace { assert_eq!(cs["panic_delta"], 0); } => { assert_eq!(cs["accepted"], true); }
+            }
+            remove fn subgroup_ids_and_new_claims
+            remove fn duplicate_subgroup_ids_stay_unique
+            remove fn panic_delta_comes_from_the_report
+            remove fn a_property_claim_is_a_checked_fact
+            comment "------ property claims" => ""
+        }
+    }
+    step "The tests of the two reports in `tests/export.rs` check the steps and the errors. `both_formats_show_all_parts` looks for each group, each intent, each error, the change tree, and the sources in both formats. A new test checks that the short Markdown report does not repeat the title of a group as its one step, and that it shows the step when the step has an error. Another new test checks the notice for a report of the syntax phase. The tests of the fact lists, the risk, the subgroups, and the comments of a fact go with their code. `text_from_the_data_is_escaped` puts its bad text into the title of a group and into an error of a step." {
+        file "crates/semilla-ui/tests/export.rs" {
+            in use semilla_core { remove { ClaimStatus } }
+            remove { use semilla_ui::review::ReviewFile; }
+            remove { use semilla_ui::summary::changeset; }
+            remove { use semilla_ui::{Ctx, UiData}; }
+            add { use semilla_ui::UiData; }
+            remove fn subgroup_element
+            in fn both_formats_show_all_parts {
+                remove { let ctx = …; }
+                remove { let summary = …; }
+                remove { assert!(!summary.groups.is_empty()); }
+                add { assert_eq!(data.changeset.groups.len(), 3); } before { for group in &summary.groups { … } }
+                replace { &summary.groups } => { &data.changeset.groups }
+                add { &group.why } after { &group.title }
+                remove { for sub in &group.subgroups { … } }
+                remove { for step in &data.changeset.steps { … } }
+                add { for step in &data.report.steps {
+                    for text in step.errors.iter().chain([&step.intent]) {
+                        assert!(html.contains(&html_text(text)), "HTML: no text {text}");
+                        assert!(markdown.contains(text) || markdown.contains(&md_text(text)), "Markdown: no text {text}");
+                    }
+                } }
+                remove { let uncovered: Vec<_> = …; … assert!(markdown.contains("## Uncovered changes")); }
+                comment "The change tree and the summary facts." => "// The change tree and the summary."
+                replace { ["rejected", "Facts", "API level", "Panic delta", "Warnings", "Steps", "An internal error: ",] } => { ["rejected", " · 7 steps · 0 statements", "Warnings", "Phase"] }
+            }
+            remove fn steps_show_their_intents_and_claims
+            remove fn subgroups_show_renames_and_new_code
+            remove fn risk_data
+            remove fn risk_fact
+            remove fn g2
+            remove fn push_step6_fact
+            remove fn the_facts_give_the_risk_and_the_equal_label
+            remove fn a_claim_adds_no_risk_and_a_fact_with_different_code_does
+            add fn the_short_report_does_not_repeat_the_title_of_a_group_as_its_step unlike { let mut data = demo_data ( … ) }: "each test makes its own demo data"
+            remove fn folded_subgroups_are_collapsed
+            in fn text_from_the_data_is_escaped {
+                remove { let claim = &mut data.changeset.steps[0].claims[0]; }
+                remove { claim.args.insert("note".into(), serde_json::Value::String(evil.into())); }
+                replace { $step.claims[0].hint = Some(format!("Hint {evil}")); } => { $step.errors = vec![format!("Error {evil}")]; }
+                comment "The demo claims have" => "// The demo sources have Rust generics and references."
+                replace { "Result&lt;u32, CartError&gt;" } => { "Result&lt;(), Box&lt;dyn Error&gt;&gt;" }
+                replace { "Result<u32, CartError>" } => { "Result<(), Box<dyn Error>>" }
+            }
+            in fn empty_data_renders {
+                remove { for text in [&html, &markdown] { … } }
+            }
+            remove fn pending_and_phase_appear
+            add fn a_report_of_the_syntax_phase_says_so unlike { data . report . phase = }: "the new test sets the phase in the same way as the removed test" unlike { let mut data = demo_data ( … ) }: "each test makes its own demo data"
+            remove fn reports_show_the_derived_facts
+            remove fn reports_show_the_content_of_a_file_fact
+            remove fn fact
+            remove fn the_short_report_shows_each_fact_one_time
+            remove fn the_line_count_shows_only_for_a_change_set_with_no_fact
+            remove fn a_partial_claim_is_not_counted_as_verified
+            remove fn a_long_list_of_bodies_is_short_in_the_short_report
+            remove fn groups_with_one_risk_have_the_order_of_the_steps
+            remove fn a_folded_fact_shows_its_text_one_time
+            remove fn data_with_comments
+            remove fn the_review_has_the_comments_of_the_changed_items
+            remove fn the_ui_data_has_the_comment_lines_of_a_fact
+        }
+    }
+    step "Two other tests make a server without the path of a review file. The test of the page script in `tests/statements.rs` no longer looks for the title `Derived facts`, which the script does not have. It still checks that the statements come before the groups. The data of `tests/statements.rs` has a list of two statement numbers, and the test of the Markdown report checks this count in the result line and in the summary table." {
+        file "crates/semilla-ui/tests/graph_view.rs" {
+            in fn the_graph_page_and_the_report_share_one_server {
+                remove { let review = …; }
+                replace { semilla_ui::router($data, review) } => { semilla_ui::router($data) }
+            }
+        }
+        file "crates/semilla-ui/tests/statements.rs" {
+            in fn the_changeset_data_gives_each_statement_with_its_lines_and_its_judgment {
+                remove { let review = …; }
+                replace { semilla_ui::router($data, review) } => { semilla_ui::router($data) }
+            }
+            remove { assert!(at("renderStatements(cs.statements") < at("root.appendChild(h('h3', {}, 'Derived facts'));")); }
+            replace { TreeForm { project: $p, $..rest } } => { TreeForm { statements: vec![1, 2], project: $p, $..rest } }
+            add { // The result line and the summary table count the statements.
+                assert!(md.contains(" · 2 statements\n") && md.contains("| Statements | 2 |"), "{md}"); } after { assert!(md.find("## Review by statement") < md.find("## Groups"), "{md}"); }
+            comment "The section of the statements comes before the facts" => "// The section of the statements comes before the groups of the change set."
+        }
+    }
+}
+step "The tests of the command `semilla` follow the smaller output." {
+    step "A unit test of `background.rs` goes with its helper `old_names`. It loaded a stored review and a stored report with old names of the categories, and looked for the new name in the Markdown report. The report shows no category now. Semilla does not use a stored result of an earlier version, because the identity of the binary is a part of the key." {
+        file "crates/semilla/src/background.rs" {
+            in mod tests {
+                remove { use semilla_core::{Category, Compare, Fact}; }
+                remove fn old_names
+                remove fn a_stored_review_and_a_stored_report_of_8c_load_and_show_semantics
+            }
+        }
+    }
+    step "Four functions of the end-to-end tests in `e2e.rs` change. The test with forged files in the repository folder writes no `.semilla/review.json`, because no command reads a review state. `a_reviewer_output_shows_computed_labels` checked that a group shows the kind that Semilla computed and not the stored kind. Now no output shows a kind. The test checks that the Markdown report, the HTML report, and the data of the web page have the title of the group and no stored label. `reports_have_the_mark` still checks that each report has the diff of the build code change. It no longer checks that a section for the build code comes first, because no group has this section. `ui_data_has_the_mark` no longer requests `/api/group/G4`, and it no longer checks that the group of the build code change comes first." {
+        file "crates/semilla/tests/e2e.rs" {
+            remove { write(repo, ".semilla/review.json", "{\"FORGED\": true}"); }
+            doc fn reports_have_the_mark
+            in fn reports_have_the_mark {
+                remove { let first_group = …; }
+                remove { let section = …; }
+                replace { section < first_group && text.contains("the build script ran") } => { text.contains("the build script ran") }
+                replace { "{name}: the build code change comes first, with its diff\n{text}" } => { "{name}: the diff of the build code change\n{text}" }
+            }
+            doc fn ui_data_has_the_mark
+            in fn ui_data_has_the_mark {
+                remove { "/api/group/G4" }
+                remove { let set = json_body(&answers[0]); }
+                remove { assert_eq!(set["groups"][0]["steps"], …); }
+            }
+            in fn a_reviewer_output_shows_computed_labels {
+                comment "Batch 5k, A3 (trial 6, D3" => "// A stored label of a group is not a result, so no reviewer output shows it. The words of the agent are in quote marks."
+                rewrite { "· change · \"tidy the main function\"" } => { "· \"tidy the main function\"" }
+                remove { text.contains("<span class=\"kind\">change</span>") && }
+                replace { "<span class=\"kind\">refactor</span>" } => { "refactor" }
+                rewrite { body.contains("\"kind\":\"change\"") } => { body.contains("\"title\":\"tidy the main function\"") }
+                replace { "\"kind\":\"refactor\"" } => { "refactor" }
+                replace { "\"kind\":\"rename\"" } => { "\"rename\"" }
+            }
+        }
+    }
+}
+step "The documents describe the review without facts, claims, and a review state." {
+    step "The README, the guide for agents, and the list of the names say what the review has now. The README describes a Markdown report with the groups and their steps, a full report without the public API changes, a page with each group and its steps, a change tree with the statements of each step, and a cache without a review state. The guide for agents names the groups with their steps in the place of the review state. The list of the names loses the row of the constant `OLD` in `background.rs`, which was in a removed test." {
+        file "README.md" changed {
+            replace "the groups with their facts;" => "the groups with their steps;"
+            delete ", the public API changes" after "the change tree"
+            replace "then the change set by group and subgroup, the change tree" => "then each group with its steps and their errors, the change tree"
+            replace "The change tree is one diff from the base to the head of the change set; a node shows the steps that changed it. The review state is in the cache folder of the user (`review.json`), and it follows the claims, not the lines." => "The change tree has each step with its statements."
+            replace "The MIR records, the stored results, and the review state are" => "The MIR records and the stored results are"
+        }
+        file "docs/agent-guide.md" changed {
+            replace "the review state, the change tree, and\n  the search." => "the groups with their steps, the change\n  tree, and the search."
+        }
+        file "docs/name-lists.md" changed {
+            delete "| `crates/semilla/src/background.rs` | `const OLD` | tool | the old names of the categories of Semilla, for old stores |\n"
+        }
+    }
+    step "The list of the hand-made analyses follows the code. The row N12 names `ctx.rs`, the new place of `module_of`, and says that only the details of a node use it. The row C11 says that the function `is_test_item` is removed." {
+        file "docs/hand-made.md" changed {
+            replace "`semilla-ui/src/summary.rs` (`module_of` with no graph node)" => "`semilla-ui/src/ctx.rs` (`module_of` with no graph node)"
+            replace "The review page (the groups)" => "The review page (the details of a node)"
+            replace "`semilla-ui/src/summary.rs` (`is_test_item` with no graph node)" => "The function `is_test_item` with no graph node (removed)"
+        }
+    }
+    step "The design document gets section 166 at its end, with the six rules of this change. The section also names the older sections that describe the removed parts. Its table of the crates says that `semilla-ui` shows the result, and its table of the local storage has no review state." {
+        file "docs/design.md" changed {
+            replace "| Shows the result and stores review state. |" => "| Shows the result. |"
+            replace "| Build records, stored results, and review state |" => "| Build records and stored results |"
+            delete "; review state is `review.json` inside the repository's cache directory"
+            insert "\n## 166. The review shows statements, not facts and claims\n\nDate: 2026-12-31. The user decided that the review by facts does not come back.\n\nSince section 144, a step has a tree intent file, and the review of a step is the list of its statements with their judgments. The report of such a step has no fact, no claim, no uncovered change, and no spotlight. No command makes a claim, a subgroup, a reason, or a tag. The web page, the Markdown report, and the HTML report still had the code for them, and they showed only zero counts.\n\n1. [R166-1] **A group shows its steps.** Each step has its number, its intent, and its errors. The subgroups, the role labels, the risk, the dependencies between the groups, and the kind of a group are gone. The groups have the order of their first step.\n2. [R166-2] **The summary has the count of the statements** in place of the counts of the facts and of the claims, the API level, and the panic delta. The result line is, for example, `result: accepted · 1 step · 4 statements`.\n3. [R166-3] **No review state.** A reviewer marked claims as reviewed, and a change set has no claim. The marks, the file `review.json`, and the routes `/api/review` are gone (section 11.8). Semilla does not read or delete a file `review.json` of an earlier version.\n4. [R166-4] **The route `/api/group/:id` is gone.** No page read it. The groups are in `/api/changeset`.\n5. [R166-5] **The search has no key `category`, `compare`, `step`, or `group`.** Each key found nodes only through the facts and the claims. A term with such a key is a search for a symbol now, as with each unknown key. The key `changed` stays.\n\n6. [R166-6] **The form of the reports.** The first column of the summary table has the head `Part` in the Markdown report. The answer of `/api/node` and a hit of `/api/search` have no key of the facts and the claims, and each step of a group in `/api/changeset` is an object with its number, its intent, and its errors.\n\nThe change tree, the sources, the callers and the callees of a function, the notices, the warnings, and the review by statement are as before. Sections 11.2, 11.3, 11.7, 11.8, 11.10, 27.2, and 27.3 describe the removed parts as history.\n" at end
+        }
+    }
+}
+step "Register the reviewed intent of pull request 411, which merged as `cf325fa3c2245bbef919a0ad151c4fa15abee3e9`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "411\t.\te17414d271c983f267e107e15c5ce6d8cf4f64be\tcf325fa3c2245bbef919a0ad151c4fa15abee3e9\t411.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 412 to the pull request." { add file "crates/semilla-transform/tests/dogfood/412.intent" }

@@ -344,6 +344,12 @@ step "The outputs have no text about a fact, a claim, a gap, or a comment. A ste
             remove impl { ResultCounts<'a> }
         }
     }
+    step "The expected texts of 4 cases get the new result line. Each of these cases has a command with no step in its change set, so the line has `0 statements` in place of the count of the facts and the claims." {
+        file "crates/semilla/tests/cases/adverse/move_and_dead_file_stays.case" changed { replace "0 facts · 0 claims" => "0 statements" }
+        file "crates/semilla/tests/cases/macro119/derive_field_wrong.case" changed { replace "0 facts · 0 claims" => "0 statements" }
+        file "crates/semilla/tests/cases/macro119/param_added_wrong.case" changed { replace "0 facts · 0 claims" => "0 statements" }
+        file "crates/semilla/tests/cases/map94/statement_extract_fails.case" changed { replace "0 facts · 0 claims" => "0 statements" }
+    }
     step "`semilla status`, `semilla tag`, and the check of a commit read the errors of a step directly. `short_text` writes the head line, the form, and the errors of each step, with no counts, no claims, no gaps, and no hint about the facts. `semilla status --verbose` prints no counts of the map from the compiled code to the tree: the report with a form never had them. `semilla tag` names each error of a rejected step, and it adds no line about gaps and comments. `hard_problem` and `step_problems` go: with no claim, tag, and uncovered change, a problem of a step is an error of the step." {
         file "crates/semilla/src/app.rs" {
             in use semilla_core {
@@ -736,6 +742,25 @@ step "No output promises the mark `(with the build code of step N)`. The mark wa
             in const RAN_1 { text " Read that change first. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 1)." => " Read that change first." }
         }
     }
+    step "The expected texts of 17 cases lose the sentence about the mark. Each of these cases changes build code, so its output has the line that `ran_line_with` writes." {
+        file "crates/semilla/tests/cases/adverse/build_rs_edit.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/compiled/expand_context_proc_changed.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/kinds123/doc_features_two_units.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/macro118/proc_derive_changed_crate.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/macro119/proc_derive_field_changed_crate.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/macro147/proc_crate_bang_changes.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/macro147/proc_crate_derive_changes.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/macro147/proc_outside_version_changes.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/place150/build_env_value_changes.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/place150/build_script_path.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/place150/built_text_changes.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/place150/included_file_path.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/place150/included_text_path.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/place150/manifest_dir_read.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/place150/manifest_version_read.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/place150/real_change_next_to_read.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/r73/generated_macro_not_seen.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+    }
     step "The README describes the output of today. Each reviewer output starts with the line about the changed build code, and the judgment of a statement has no mark of its own." {
         file "README.md" changed {
             replace "The step that changes build code shows that change in its own section before its other facts, with the spotlight and the diff. Each reviewer output" => "Each reviewer output"
@@ -898,4 +923,10 @@ step "The documents describe the smaller result." {
         file "docs/design.md" changed { insert "\n## 167. The result of a step has a small type\n\nDate: 2026-12-31. The decision of the user is the decision of section 166.\n\nThe type `StepReport` was the result that Semilla shows and also the working data of the compiled check. So the compiler could not tell which of its fields a reader still needs. Most fields held facts, claims, and gaps, which a step with a tree intent file does not have.\n\n1. [R167-1] **`StepReport` holds what a command shows**: the number and the intent of the step, its errors, the changed lines and the hunks, its own diff, the trees of the diff, the cause if the names come from the text, and the form of its tree intent file. A step is accepted when it has no error.\n2. [R167-2] **`StepFacts` holds the working data of the compiled check.** It has the result (`shown`), the facts, the control flow, and the compiled differences. The judgment of a statement reads it. The trait of the compiled level gives it to the program next to the report, and no output shows it.\n3. [R167-3] **The text of the facts is gone**: the lines of a fact, of a claim, of a gap, of a comment, and of the control flow in the text report; also the shared list of the result words of a check of two bodies. The text report of a step is its head line, the form of its tree intent file, the command that gives its hunks, and its errors.\n4. [R167-4] **The keys that were always empty are gone from `verify --json` and from the review data**, for example `claims`, `uncovered`, `lines`, `panic_delta`, and `pending`. The user approved this change on 2026-12-31. The keys of `index.json` stay.\n5. [R167-5] **The line about changed build code promises no mark.** It said that each result `code equal` has the mark `(with the build code of step N)`. That mark was a part of a fact line, and the judgment of a statement does not have it. So invariant I6 (section 28.3) does not hold for a statement. The line still comes first in each reviewer output and names the steps that the change can affect.\n\n**The outputs that change.** A change set with no step shows `0 statements`. With `--no-build-code`, the result line gives the number of the statements of the checked steps (it gave `0 facts · 0 claims`). `semilla expand --step N` always computes the text, and its note says so: no command stored the text any more.\n" at end }
     }
 }
+step "Register the reviewed intent of pull request 412, which merged as `530d28495f9268d75eceb3a2e512c8d7f47b14b8`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "412\t.\tcf325fa3c2245bbef919a0ad151c4fa15abee3e9\t530d28495f9268d75eceb3a2e512c8d7f47b14b8\t412.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 413 to the pull request." { add file "crates/semilla-transform/tests/dogfood/413.intent" }
