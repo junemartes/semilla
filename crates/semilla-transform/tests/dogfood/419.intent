@@ -1,0 +1,449 @@
+step "The form of a body record (`BodyRecord`) has no field for data that no check reads (design section 173, R173-1). The driver still writes each member. serde ignores a member with no field, so a record of each driver still reads." {
+    step "The data of the property claims goes: the types that a body drops or gives to other code (`reach_types`, `drop_types`, `drop_calls`, `drop_of`), the calls that a run can or must reach (`live_callees`, `sure_callees`, `sure_ends`), and the types of the parameters and the constants (`param_types`, `const_types`). The claims were the only reader, and they are gone since section 168. The types `TypeRef` and `DropCall` were the forms of these lists only, so they go too." {
+        file "crates/semilla-normal/src/lib.rs" {
+            remove struct TypeRef
+            remove struct DropCall
+            in struct BodyRecord {
+                remove field reach_types
+                remove field drop_types
+                remove field drop_calls
+                remove field drop_of
+                remove field live_callees
+                remove field sure_callees
+                remove field sure_ends
+                remove field param_types
+                remove field const_types
+            }
+        }
+        file "crates/semilla-normal/src/tests.rs" {
+            in fn record {
+                remove { reach_types: Vec::new() }
+                remove { drop_types: Vec::new() }
+                remove { drop_calls: Vec::new() }
+                remove { drop_of: None }
+                remove { live_callees: None }
+                remove { sure_callees: None }
+                remove { sure_ends: None }
+                remove { param_types: Vec::new() }
+                remove { const_types: Vec::new() }
+            }
+        }
+    }
+    step "The data of the intent crate goes: the texts of the small callees of a closure (`callee_texts`), the paths of the definitions (`def_paths`), and the counts of the fields of the enum variants (`variant_fields`). Only the intent crate read them, and it is gone." {
+        file "crates/semilla-normal/src/lib.rs" {
+            in struct BodyRecord {
+                remove field callee_texts
+                remove field def_paths
+                remove field variant_fields
+            }
+        }
+        file "crates/semilla-normal/src/tests.rs" {
+            in fn record {
+                remove { callee_texts: Vec::new() }
+                remove { def_paths: Vec::new() }
+                remove { variant_fields: Vec::new() }
+            }
+        }
+    }
+    step "Two more fields of a body go: `loop_free`, the flag of a control flow graph with no cycle, and `inlined`, the callees that the inline step put into the body. No rule of the compare reads them: the compare takes the text, the shape, and the callees." {
+        file "crates/semilla-normal/src/lib.rs" {
+            in struct BodyRecord {
+                remove field loop_free
+                remove field inlined
+            }
+        }
+        file "crates/semilla-normal/src/tests.rs" {
+            in fn record {
+                remove { loop_free: true }
+                remove { inlined: Vec::new() }
+            }
+        }
+    }
+    step "The serialized term of a body with no loop (`term`) goes. The level N4 compared the terms, and it is gone. The compare still renamed each term and put it into the list `terms` of its group, and nothing read this list, so the list goes too. The harness of the spike S1 wrote each term to a file for a manual diff, and it writes only the MIR now. The test of a workspace loses its checks of the flag and of the term, and it still checks that the body has a record at N2. The test of the oldest record format reads the text in place of the term." {
+        file "crates/semilla-normal/src/lib.rs" {
+            in struct BodyRecord { remove field term }
+            in struct Group { remove field terms }
+            remove { self.terms.entry(target).or_default().insert(…); }
+            replace { self.texts.entry(target.clone()) } => { self.texts.entry(target) }
+            remove { terms: keep(&self.terms, targets) }
+        }
+        file "crates/semilla-normal/src/paths.rs" { doc file "crates/semilla-normal/src/paths.rs" }
+        file "crates/semilla-normal/src/tests.rs" {
+            in fn record { remove { term: None } }
+            replace { assert_eq!(old[0].term, None); } => { assert_eq!(old[0].text, "a"); }
+        }
+        file "crates/semilla-normal/tests/cargo_workspace.rs" {
+            doc fn check_record_fields
+            in fn check_record_fields {
+                remove { assert!(first.loop_free && first.term.is_none(), "N0 records have no term"); }
+                replace {
+                    let n2 = before["n2"].iter().find($found).expect("app_b::get at n2");
+                    assert!(n2.term.is_some());
+                } => { assert!(before["n2"].iter().any($found)); }
+            }
+        }
+        file "spikes/s1/src/main.rs" {
+            doc file "spikes/s1/src/main.rs"
+            doc fn write_bodies
+            in fn write_bodies { remove { if let Some(term) = &record.term { … } } }
+        }
+        file "spikes/s1/README.md" changed { replace "The canonical MIR (`.mir`) and the N4 term (`.term`) of each body go to" => "The canonical MIR (`.mir`) of each body goes to" }
+    }
+    step "A call of a function of another crate (`ExternalCall`) has its path and its badges. The name of the crate (`krate`) and the path of the definition (`def`) go: the changed references and the graph of the bodies read the path and the badges only." {
+        file "crates/semilla-normal/src/lib.rs" {
+            in struct ExternalCall {
+                remove field krate
+                remove field def
+            }
+        }
+    }
+    step "A unit record (`UnitRecord`) has no identity of its crate and no name of its package. The identity served the library files of the intent crate (R78.1-2). The rules take the folder as the package, so nothing read the name; the test of a workspace still checks the folder and the root. The rules of the build configuration read the target, the folder, the `cfg` names, the files, the root, and the target triple, and these fields stay." {
+        file "crates/semilla-normal/src/lib.rs" {
+            in struct UnitRecord {
+                remove field identity
+                remove field package
+            }
+        }
+        file "crates/semilla-normal/tests/cargo_workspace.rs" { replace { assert_eq!((lib.package.as_str(), $..a), ("app_b", $..b)) } => { assert_eq!(($..a), ($..b)) } }
+    }
+}
+step "The forms of the small callees of the standard library (`qx`) do not go into a record or into the index of a record file (R173-2). Only the solver read them, and it is gone. The form `q` of a body stays, because the compare of two bodies reads it, and it still loads on its first read (R86.2-1)." {
+    step "`BodyRecord` loses the field `qx`. The test of the first read loses its check that a line with `qx` as `null` gives no form, because no field can hold one." {
+        file "crates/semilla-normal/src/lib.rs" { in struct BodyRecord { remove field qx } }
+        file "crates/semilla-normal/src/tests.rs" {
+            in fn record { remove { qx: crate::lazy::LazyText::default() } }
+            replace { $form && records[0].qx.is_none() } => { $form }
+        }
+    }
+    step "`lazy::parts` has the common code of the two places that read a record line: `read_lazy` (the reader of a records folder) and `Builder::line` (the builder of an index). It gives one JSON object with the members of the line but for `q` and `qx`, and the range of the text `q` in the line. A line with two members `q`, or with a `q` that is not a text and not `null`, gives `None` as before, so the full parse reads the line and gives its error. A `q` that is `null` gives no range, as a line with no `q`: the two gave a record with no form before too. The value of `qx` has no effect now. Before, a line with two members `qx`, or with a `qx` that is not a text, gave an error. Now such a line gives its record, and the full parse ignores `qx` too, so the two paths agree. The driver never writes such a line. `lazy_member` goes, because the list `SKIPPED` names the two members. Only `parts` calls `members`, so `members` and the type `Member` are private." {
+        file "crates/semilla-normal/src/lazy.rs" {
+            add {
+                /// The members of a record line that the parse of a record skips: the form `q` loads on its first
+                /// read, and no check reads the forms of the small callees of the standard library (`qx`).
+                const SKIPPED: [&str; 2] = ["q", "qx"];
+
+                /// The parts of a record line: a JSON object with each member but the members of [`SKIPPED`], and
+                /// the range of the text `q` in the line (`None` for a line with no such text). The result is
+                /// `None` if the line does not have the plain form, if it has two members `q`, or if `q` is not a
+                /// text: then the full parse reads the line, with its errors.
+                #[must_use]
+                pub fn parts(line: &[u8]) -> Option<(Vec<u8>, Option<std::ops::Range<usize>>)> {
+                    let members = members(line)?;
+                    let forms: Vec<_> = members.iter().filter(|(key, _, _)| *key == "q").map(|(_, _, value)| value.clone()).collect();
+                    let form = match &forms[..] {
+                        [] => None,
+                        [value] if $null => None,
+                        [value] if line[value.start] == b'"' => Some(value.clone()),
+                        _ => return None,
+                    };
+                    let read: Vec<&[u8]> = members.iter().filter(|(key, _, _)| !SKIPPED.contains(key)).map(|(_, member, _)| $member).collect();
+                    Some(([&b"{"[..], &read.join(&b','), &b"}"[..]].concat(), form))
+                }
+            } after { impl<'de> Deserialize<'de> for LazyText { … } } {
+                file "crates/semilla-normal/src/index.rs" { in fn line {
+                    move { &line[value.clone()] == b"null" } to $null
+                    move { &line[member.clone()] } to $member
+                } }
+            }
+            in type Member { remove { pub } }
+            in fn members { remove { #[must_use] } remove { pub } }
+        }
+        file "crates/semilla-normal/src/lib.rs" {
+            remove fn lazy_member
+            in fn read_lazy {
+                replace { let members = lazy::members(line)?; } => { let (read, form) = lazy::parts(line)?; }
+                remove { let lazy: Vec<&(&str, std::ops::Range<usize>, std::ops::Range<usize>)> = …; }
+                replace {
+                    if lazy.is_empty() { serde_json::from_slice(line).ok()? } else {
+                        if [false, true].iter().any(|kind| lazy.iter().filter(|(key, _, _)| lazy_member(key) == Some(*kind)).count() > 1) { return None; }
+                        let mut rest = Vec::with_capacity(line.len());
+                        rest.push(b'{');
+                        for (key, member, _) in &members {
+                            if lazy_member(key).is_none() {
+                                if rest.len() > 1 { rest.push(b','); }
+                                rest.extend_from_slice(&line[member.clone()]);
+                            }
+                        }
+                        rest.push(b'}');
+                        serde_json::from_slice(&rest).ok()?
+                    }
+                } => { serde_json::from_slice(&read).ok()? }
+                replace {
+                    for (key, _, value) in lazy {
+                        let text = if &line[value.clone()] == b"null" { lazy::LazyText::known(None) } else {
+                            if line[value.start] != b'"' { return None; }
+                            $text
+                        };
+                        if lazy_member(key) == Some(false) { record.q = text; } else { record.qx = text; }
+                    }
+                } => { if let Some(value) = form { record.q = $text; } }
+            }
+        }
+    }
+    step "The index of a record file has one place for each line, the place of `q`. The type `Form` had three states: no member, `null`, and a place. The states for no member and for `null` gave the same record, so `Option<Place>` replaces the type. `set_form` sets the one form of a record. An index that a stream makes has no open file: it keeps the place, and its records get no form, as before." {
+        file "crates/semilla-normal/src/index.rs" {
+            remove enum Form
+            in struct Entry {
+                replace { q: Form } => { q: Option<Place> }
+                remove field qx
+            }
+            in fn line {
+                remove { let members = …; }
+                remove { let forms: Vec<&(&str, std::ops::Range<usize>, std::ops::Range<usize>)> = …; }
+                remove { if [false, true].iter().any(…) { … } }
+                replace { let mut rest = Vec::with_capacity(line.len()); } => { let (rest, form) = crate::lazy::parts(line)?; }
+                remove { rest.push(b'{'); }
+                remove { for (key, member, _) in &members { … } }
+                remove { rest.push(b'}'); }
+                replace {
+                    let (mut q, mut qx) = (Form::Missing, Form::Missing);
+                    for (key, _, value) in forms {
+                        let form = if &line[value.clone()] == b"null" { Form::Null } else {
+                            if line[value.start] != b'"' { return None; }
+                            Form::At($place)
+                        };
+                        if crate::lazy_member(key) == Some(false) { q = form; } else { qx = form; }
+                    }
+                } => { let q = form.map(|value| $place); }
+                replace { set_forms($..args, qx, $file) } => { set_form($..args, $file) }
+                replace { Entry { $..a, qx, $..b } } => { Entry { $..a, $..b } }
+            }
+            rename fn set_forms => set_form
+            in fn set_forms {
+                replace { q: Form, qx: Form } => { q: Option<Place> }
+                replace {
+                    let lazy = |form: Form| match (form, file) {
+                        (Form::At((offset, len)), Some(file)) => Some($text),
+                        (Form::Null, _) => Some(crate::lazy::LazyText::known(None)),
+                        _ => None,
+                    };
+                    if let Some(text) = lazy(q) { record.q = text; }
+                    if let Some(text) = lazy(qx) { record.qx = text; }
+                } => { if let (Some((offset, len)), Some(file)) = (q, file) { record.q = $text; } }
+            }
+            in fn records {
+                replace { matches!(entry.q, Form::At(_)) || matches!(entry.qx, Form::At(_)) } => { entry.q.is_some() }
+                replace { set_forms($..args, entry.qx, $file) } => { set_form($..args, $file) }
+            }
+        }
+    }
+    step "An entry of the index has only what a read of the index uses: the place of `q`, the digest and the paths of the text, and the other members of the line. The name, the level, the target, and the place of the line go, because a record gets the first three from the members of its line, and nothing read the place. The digest of the shape goes from `TextFacts`, because the compare reads the shape as a text. So `TextFacts::of` and `Known::get` take the text only." {
+        file "crates/semilla-normal/src/index.rs" {
+            in struct TextFacts { remove field shape }
+            in fn of in impl { TextFacts } {
+                remove { shape: &str }
+                remove { shape: digest(shape) }
+            }
+            in fn get in impl { Known } {
+                remove { shape: &str }
+                replace { TextFacts::of(text, shape) } => { TextFacts::of(text) }
+            }
+            in struct Entry {
+                remove field name
+                remove field level
+                remove field target
+                remove field line
+            }
+            in fn line {
+                remove { let full = line.len(); }
+                replace { TextFacts::of(&record.text, &record.shape) } => { TextFacts::of(&record.text) }
+                remove { name: record.name.clone() }
+                remove { level: record.level.clone() }
+                remove { target: record.target.clone() }
+                remove { line: (start as u64, full as u64) }
+            }
+            in fn encode {
+                remove { put_bytes(&mut out, entry.name.as_bytes()); }
+                remove { put_bytes(&mut out, entry.level.as_bytes()); }
+                remove { put_bytes(&mut out, entry.target.as_bytes()); }
+                remove { put_place(&mut out, entry.line); }
+                remove { out.extend_from_slice(&entry.facts.shape); }
+            }
+            in fn decode {
+                remove { let (name, level, target) = …; }
+                remove { let line = reader.place()?; }
+                replace { let (text, shape) = (reader.digest()?, reader.digest()?); } => { let text = reader.digest()?; }
+                remove { name }
+                remove { level }
+                remove { target }
+                remove { line }
+                replace { TextFacts { text, shape, paths } } => { TextFacts { text, paths } }
+            }
+        }
+        file "crates/semilla-normal/src/lib.rs" { replace { self.known.get(&self.text, &self.shape) } => { self.known.get(&self.text) } }
+        file "crates/semilla-normal/src/tests.rs" {
+            in fn indexed { remove { &record.shape } }
+            remove { &wrong.shape }
+        }
+    }
+    step "The test of the index has a line with a `qx`. It checks that the members of an entry have neither the text of `q` nor the text of `qx`, so a list `SKIPPED` with no `qx` makes the test fail." {
+        file "crates/semilla-normal/src/index.rs" {
+            in mod tests {
+                in const LINES { text "\\\"qx\\\":null" => "\\\"qx\\\":\\\"X1\\\"" }
+                in fn the_records_of_the_index_are_the_records_of_the_full_read {
+                    add {
+                        // The index has the place of `q` and no form of a small callee.
+                        let rest = std::str::from_utf8(&index.entries[0].rest).unwrap();
+                        assert!(!rest.contains("Q1") && !rest.contains("X1"), "{rest}");
+                    } after { assert_eq!(decode(&encode(&index)).unwrap(), index); }
+                }
+            }
+        }
+    }
+    step "The bytes of an index have one mark for the form, 0 for no place and 1 for a place, and then the place. Each other mark is an error of the decode, as before. The format key is `semilla-index-2`. An entry of the store with a different key is not read (R88.4-1), so this version does not read the old bytes, and it builds each index one time more. A Semilla of an earlier version does not read the new bytes for the same reason." {
+        file "crates/semilla-normal/src/index.rs" {
+            in const FORMAT { text "semilla-index-1" => "semilla-index-2" }
+            in fn put_form {
+                replace { form: Form } => { form: Option<Place> }
+                replace {
+                    match form {
+                        Form::Missing => out.push(0),
+                        Form::Null => out.push(1),
+                        Form::At(place) => { out.push(2); $put }
+                    }
+                } => {
+                    out.push(u8::from(form.is_some()));
+                    if let Some(place) = form { $put }
+                }
+            }
+            in fn encode { remove { put_form(&mut out, entry.qx); } }
+            remove fn form in impl { Reader<'a> }
+            in fn decode {
+                replace { let (q, qx) = (reader.form()?, reader.form()?); } => {
+                    let q = match reader.take(1)?[0] {
+                        0 => None,
+                        1 => Some(reader.place()?),
+                        _ => return None,
+                    };
+                }
+                replace { Entry { $..a, qx, $..b } } => { Entry { $..a, $..b } }
+            }
+        }
+    }
+    step "The comments name one form of a record. `docs/name-lists.md` has a row for the list `SKIPPED`, because the test of the names asks for a row for each list in the source." {
+        file "crates/semilla-normal/src/lazy.rs" { doc file "crates/semilla-normal/src/lazy.rs" }
+        file "crates/semilla-normal/src/lib.rs" { doc fn read_lazy }
+        file "crates/semilla-normal/src/index.rs" {
+            doc file "crates/semilla-normal/src/index.rs"
+            doc field q in struct Entry
+            doc field rest in struct Entry
+            doc fn set_forms
+            doc fn of in impl { TextFacts }
+            doc struct Known
+        }
+        file "docs/name-lists.md" changed {
+            insert "| `crates/semilla-normal/src/lazy.rs` | `const SKIPPED` | tool | the members of a body record (the own data of the driver) that the parse of a record skips: a member that is not here is parsed, which is the safe result (R86.2-1, R173-2) |\n" after "| `crates/semilla-normal/src/elements.rs` | `fn diff_inner \"return\"` | language | the MIR terminators that end a body (`return`, `resume`, `unreachable`) |\n"
+        }
+    }
+}
+step "The graph of a body has no counts (R173-3). The driver counts the unwind arrows, the cleanup blocks, the drops, the arrows to `unreachable`, and the folded checks and branches, and it still writes them (R60.2-4). No line of a control flow diff shows them, and `same_shape` compares the points and the arrows only. The joint rule of the build configuration compares two whole results of one body, and the counts were a part of them. The two results come from the same records, so their counts were always equal." {
+    step "The type `GraphCounts` and the field `n` of a graph record go. `flow_graph` copied four of the counts into `FlowGraph`, and these four fields go too." {
+        file "crates/semilla-normal/src/graph.rs" {
+            in struct RecordGraph { remove field n }
+            remove struct GraphCounts
+        }
+        file "crates/semilla-verify/src/flow.rs" {
+            in struct FlowGraph {
+                remove field unwind
+                remove field cleanup
+                remove field drops
+                remove field unreachable
+            }
+        }
+        file "crates/semilla-compiled/src/oracle.rs" {
+            in fn flow_graph {
+                remove { unwind: graph.n.unwind }
+                remove { cleanup: graph.n.cleanup }
+                remove { drops: graph.n.drops }
+                remove { unreachable: graph.n.unreachable }
+            }
+        }
+    }
+    step "The test of the graphs of the driver loses its two checks of the counts, because the reader has no field for them. The check that a drop is one point stays. The expected text of each graph stays too: it has no unwind arrow and no cleanup block." {
+        file "crates/semilla-normal/tests/graph.rs" {
+            comment "R60.2-4: an unwind arrow and a cleanup block are not points; the record counts them." => "// R60.2-4: an unwind arrow and a cleanup block are not points. R100.6-1 (design 100): a\n// drop is a point."
+            remove { assert_eq!((generic.n.drops, generic.n.unwind, generic.n.cleanup), (1, 3, 2), "{generic:?}"); }
+            remove { assert_eq!(graph("probe::f_if").n, semilla_normal::graph::GraphCounts::default()); }
+        }
+    }
+}
+step "The form of a macro record has only the data that the compare of the expanded code reads (R173-4). The driver still writes each part." {
+    step "The index of a unit loses the named definitions (`n`, with the type `Named`), and a region loses the kind of its first node (`k`). The compare reads the files, the expansions, the definitions, the crates, and for each region its expansion, its marks, and its digest. A code line loses its rows of nodes (`n`, with the type `Row`), because the compare reads only the mark and the marked text. An index or a code line with no `k` or no `n` was an error of the parse, and it parses now. The driver writes the two keys always, so no record of the driver changes its result." {
+        file "crates/semilla-core/src/macros.rs" {
+            in struct Region { remove field k }
+            in struct Index { remove field n }
+            remove struct Named
+            remove struct Row
+            in struct Code { remove field n }
+        }
+    }
+    step "The version `v` of an index stays a necessary key, although no code reads its value. Without it, each JSON object would parse as an index, because each other key has a default. The docs say this, and the doc of a code line does not name the rows." {
+        file "crates/semilla-core/src/macros.rs" {
+            doc field v in struct Index
+            doc struct Code
+        }
+    }
+    step "The form of a macro call (`Expansion` in `expand.rs`) loses the last column, the kind of the expanded code (`form`), and the container. The pairs of the calls and their lines read the place by the file, the bytes, the lines, and the first column. The key of a stored compare of the expanded code has the JSON text of these calls (R127-7), so it loses the three values. The compare does not read them, and the key also has the identity of the Semilla binary, so no stored result of an earlier version is read. The helper of the tests loses its parameter for the kind." {
+        file "crates/semilla-verify/src/expand.rs" {
+            in struct Expansion {
+                remove field end_col
+                remove field form
+                remove field container
+            }
+            in mod tests {
+                in fn expansion {
+                    remove { form: &str }
+                    remove { form: form.into() }
+                }
+                rewrite { expansion("expr", text) } => { expansion(text) }
+                rewrite { expansion("stmts", text) } => { expansion(text) }
+                replace { expansion("expr", value) } => { expansion(value) }
+            }
+        }
+    }
+}
+step "A build gives no list of its library files (R173-5, R78.1-2). Only the intent crate compiled against these files, and it is gone." {
+    step "`Built` loses the field `libraries`, and it starts empty. Its two other lists, the record files of the units and the files that no build of Semilla makes, come from `unit_files` and from the records folder as before, so a build gives the same records." {
+        file "crates/semilla-normal/src/cargo.rs" {
+            in struct Built { remove field libraries }
+            replace {
+                Built {
+                    libraries: unit_libraries(&stdout, &std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf())),
+                    ..$empty
+                }
+            } => { $empty }
+        }
+    }
+    step "`unit_libraries` and the type `Library` go. The function read the messages of cargo a second time and made one entry for each library file, with its features and its crate name. Only the field `libraries` had these entries." {
+        file "crates/semilla-normal/src/cargo.rs" {
+            remove struct Library
+            remove fn unit_libraries
+        }
+    }
+}
+step "Three totals of the time of the phases go: `FORM_TIME`, `STD_FORM_TIME`, and `SOLVE_TIME`. They were for the body checks of the solver. No code added a time to them, and a total with no time prints no line, so the output with `SEMILLA_TIMING` is the same." {
+    step "`print_times` of the compiled level does not print the three totals. It still prints the time of the build configuration rules, the time of the compare at N0, and the count of the forms that loaded on need." {
+        file "crates/semilla-compiled/src/level.rs" {
+            remove { crate::oracle::FORM_TIME.print(…); }
+            remove { crate::oracle::STD_FORM_TIME.print(…); }
+            remove { crate::oracle::SOLVE_TIME.print(…); }
+        }
+    }
+    step "The three statics go from the module `oracle`. Only `print_times` read them." {
+        file "crates/semilla-compiled/src/oracle.rs" {
+            remove static FORM_TIME
+            remove static STD_FORM_TIME
+            remove static SOLVE_TIME
+        }
+    }
+}
+step "The design document gets section 173 at its end, with the rules of this change. The earlier rules of the lazy forms (R86.2-1) and of the index (section 88.2, R88.2-1) get a note that section 173 changes them, because they name `qx`, the old content of an entry, and the old format key." {
+    file "docs/design.md" changed {
+        replace "**A form of the equivalence check loads on its first read.** The" => "**A form of the equivalence check loads on its first read.** (Changed by 173: Semilla does not read `qx`.) The"
+        replace "| `semilla-index-1` |" => "| `semilla-index-1` (173: `semilla-index-2`) |"
+        replace "and the other members of the line as one JSON object (the small" => "and the other members of the line as one JSON object (Changed by 173: the identity of the body, the place of the line, the state of `qx`, and the digest of the shape are gone) (the small"
+        replace "on their first read (R86.2-1). A line" => "on their first read (R86.2-1; changed by 173: only `q`). A line"
+        insert "\n## 173. The forms of the records have no field that no check reads\n\nDate: 2027-01-01. The user asked to remove each part of the code with no use. The driver writes more data into its records than Semilla reads. The forms of Semilla for these records had a field for each part, so Semilla parsed the data and kept it in memory. The format of the driver does not change.\n\n1. [R173-1] **The form of a body record has no field for data that no check reads**: the types and the calls of the property claims (section 168), the texts and the paths of the intent crate (design 101 and 103), the callees of the inline step, the numbers of the fields of the variants, the flag of a body with no loop, and the term of such a body. A callee of another crate has its path and its badges. The record of a unit has no identity and no package name: the folder names the package.\n2. [R173-2] **The forms of the small callees (`qx`, design 61) are not in the index of a record file** (R88.2-1). Only the solver read them. An entry of the index also has no name, level, target, and place of its line, and no digest of the shape: a record gets these values from the other members of its line. The other members that no check reads stay in the index as the driver writes them, and the parse of a record passes over them. The format key of the index is `semilla-index-2`, so Semilla builds each index one time more.\n3. [R173-3] **The graph of a body has no counts** of the unwind arrows, the cleanup blocks, the arrows to `unreachable`, the drops, the folded checks, and the folded branches (R60.2-4). No line showed them.\n4. [R173-4] **The form of a macro record has no node rows, no named definitions, and no kind of a region.** The form of a call has no last column, no kind of the expanded code, and no container.\n5. [R173-5] **A build gives no list of its library files** (R78.1-2). Only the intent crate read it.\n\n**No output changes.**\n" at end
+    }
+}
+step "Add the reviewed intent of pull request 419 to the pull request." { add file "crates/semilla-transform/tests/dogfood/419.intent" }
