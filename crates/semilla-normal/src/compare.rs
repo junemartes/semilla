@@ -1,31 +1,23 @@
-//! The parts of `compare_with`: the two sides after the rename maps, and the comparison of
-//! each body name.
+//! The parts of the compare of two versions: the two sides after the rename maps, and the
+//! comparison of each body name.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    BodyComparison, BodyStatus, Levels, Marks, Only, Side, element_diff, generic_renames, graph_pairs, ladder, lifetime_names, param_names,
-    source_bodies, usable_renames,
+    BodyComparison, BodyStatus, Levels, Only, Side, element_diff, generic_renames, graph_pairs, ladder, lifetime_names, param_names, source_bodies,
+    usable_renames,
 };
 
 /// The two sides of a comparison after the rename maps, and true when the records name their
 /// target.
-pub(crate) fn sides(
-    before: &Levels,
-    after: &Levels,
-    renames: &BTreeMap<String, String>,
-    before_marks: &Marks,
-    after_marks: &Marks,
-) -> (Side, Side, bool) {
+pub(crate) fn sides(before: &Levels, after: &Levels, renames: &BTreeMap<String, String>) -> (Side, Side, bool) {
     // The names of the impl items that lost or got a lifetime (design 37.2).
-    let lifetime_renames = lifetime_names(before, after, before_marks);
-    let (before, before_marks) = lifetime_renames
-        .as_ref()
-        .map_or((before, before_marks), |(levels, marks)| (levels, marks));
+    let lifetime_renames = lifetime_names(before, after);
+    let before = lifetime_renames.as_ref().unwrap_or(before);
     let mut rename_pairs = usable_renames(before, renames);
     // The generic parameters of a renamed impl item that got new names (design 38.10).
-    let params = param_names(before, after, &rename_pairs, before_marks);
-    let (before, before_marks) = params.as_ref().map_or((before, before_marks), |(levels, marks)| (levels, marks));
+    let params = param_names(before, after, &rename_pairs);
+    let before = params.as_ref().unwrap_or(before);
     let generic = generic_renames(before, after, &rename_pairs, renames);
     // [R104.2-1] An exact pair replaces the plain pair with the same key.
     rename_pairs.retain(|(key, _)| !generic.iter().any(|(other, _)| other == key));
@@ -35,8 +27,8 @@ pub(crate) fn sides(
     let use_targets = [before, after]
         .iter()
         .all(|levels| levels.values().flatten().all(|record| !record.target.is_empty()));
-    let mut before = Side::new(before, &rename_pairs, use_targets, before_marks);
-    let mut after = Side::new(after, &[], use_targets, after_marks);
+    let mut before = Side::new(before, &rename_pairs, use_targets);
+    let mut after = Side::new(after, &[], use_targets);
     before.link(&mut after);
     (before, after, use_targets)
 }
@@ -50,21 +42,6 @@ pub(crate) struct Compare<'a> {
 }
 
 impl Compare<'_> {
-    /// A body that gets no proof: equal only with the same N0 text, raw or after the rename map.
-    fn stopped(&self, name: &str, status: BodyStatus) -> BodyStatus {
-        match &status {
-            BodyStatus::Equal { level, proof } if self.before.stop.contains(name) || self.after.stop.contains(name) => {
-                let same_text = level == "n0" || (level == "n1" && proof.iter().all(|step| step == "rename-map"));
-                if same_text {
-                    status
-                } else {
-                    BodyStatus::Different { cfg_changed: true }
-                }
-            }
-            _ => status,
-        }
-    }
-
     /// The configurations of a name on the two sides, sorted and with no repeat.
     fn config(&self, name: &str) -> Vec<String> {
         let sides = [self.before.config.get(name), self.after.config.get(name)];
@@ -93,7 +70,7 @@ impl Compare<'_> {
             let (old_group, new_group) = (old.groups.get("n0"), new.groups.get("n0"));
             match (old_group.is_some(), new_group.is_some()) {
                 (true, true) => {
-                    let status = self.stopped(name, ladder(&old, &new, name));
+                    let status = ladder(&old, &new, name);
                     let elements = if matches!(status, BodyStatus::Different { .. }) {
                         element_diff(&old, &new, name)
                     } else {
@@ -157,7 +134,7 @@ impl Compare<'_> {
             });
             return;
         }
-        let status = self.stopped(name, ladder(before, after, name));
+        let status = ladder(before, after, name);
         let elements = if matches!(status, BodyStatus::Different { .. }) {
             element_diff(before, after, name)
         } else {

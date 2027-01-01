@@ -74,7 +74,6 @@ mod spans;
 mod stdlib;
 mod symbols;
 mod term;
-mod traits;
 mod twins;
 
 use bodies::collect_bodies;
@@ -767,10 +766,6 @@ impl Callbacks {
     }
 
     fn after_analysis_work(&mut self, tcx: TyCtxt<'_>) -> Compilation {
-        if let Err(error) = parts::timed(parts::Part::Unit, || parts::timed(parts::Part::UnitTraits, || traits::write(tcx))) {
-            self.error = Some(format!("cannot write the trait table: {error}"));
-            return Compilation::Stop;
-        }
         let level = self.level;
         let target = match &self.output {
             Output::Stdout => String::new(),

@@ -446,11 +446,9 @@ impl Outcome {
         };
         let key = semilla_core::timing::phase(KEY_PHASE, || {
             let inputs = versions.inputs();
-            store.key(crate::PhaseKind::Macros, &inputs.iter().map(Vec::as_slice).collect::<Vec<_>>())
+            store.key(&inputs.iter().map(Vec::as_slice).collect::<Vec<_>>())
         });
-        let stored = store
-            .get(crate::PhaseKind::Macros, &key)
-            .and_then(|payload| serde_json::from_slice::<Outcome>(&payload).ok());
+        let stored = store.get(&key).and_then(|payload| serde_json::from_slice::<Outcome>(&payload).ok());
         if let Some(outcome) = stored {
             semilla_core::timing::count(STORED, "from the store", 1);
             return outcome;
@@ -458,7 +456,7 @@ impl Outcome {
         semilla_core::timing::count(STORED, "computed", 1);
         let outcome = semilla_core::timing::phase(PHASE, || compare(versions));
         if let Ok(payload) = serde_json::to_vec(&outcome) {
-            store.put(crate::PhaseKind::Macros, &key, payload);
+            store.put(&key, payload);
         }
         outcome
     }

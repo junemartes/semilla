@@ -257,11 +257,10 @@ pub struct Live {
 
 /// [R89.4-2] `semilla cache --clean`: removes each entry of the database that no folder of the
 /// cache can use: the index of a record file that is not there, and an entry of a tree (the
-/// syntax data, the opaque inputs) of another Semilla binary (its key has the identity of the
-/// binary that made it). [R91.4-1] It also removes each stored result of a pair of trees that
-/// no stored step has (a construction of the opaque inputs), and the syntax data of each file
-/// whose content no file of a tree of a stored step has. The result is the count of the
-/// removed entries.
+/// syntax data) of another Semilla binary (its key has the identity of the binary that made
+/// it). [R91.4-1] It also removes each stored result of a pair of trees that no stored step
+/// has, and the syntax data of each file whose content no file of a tree of a stored step has.
+/// The result is the count of the removed entries.
 ///
 /// # Errors
 /// Returns an error when the database does not remove the entries of a kind.
@@ -273,7 +272,7 @@ pub fn clean_database(cache: &Path, live: &Live) -> Result<usize> {
     let mut count = db.remove_where(Kind::Index, |key| key.strip_prefix("index ").is_none_or(|rel| !root.join(rel).is_file()))?;
     let identity = semilla_repo::store::binary_identity();
     count += db.remove_where(Kind::Syntax, |key| !key.ends_with(&format!(" {identity}")))?;
-    count += db.remove_where(Kind::Opaque, |key| !keeps(key, &identity, live))?;
+    count += db.remove_where(Kind::Opaque, |_| true)?;
     count += db.remove_where(Kind::Item, |key| !keeps(key, &identity, live))?;
     // [R93.4-1] The stored step results of a pair of trees that no stored step has, and each
     // body record that no records folder of a tree of a stored step uses.
@@ -291,13 +290,10 @@ pub fn clean_database(cache: &Path, live: &Live) -> Result<usize> {
 fn keeps(key: &str, identity: &str, live: &Live) -> bool {
     let words: Vec<&str> = key.split(' ').collect();
     match words.as_slice() {
-        // `opaque DIGEST BINARY OLD:NEW SLOT` (R89.1-1 with the pair of R91.4-1).
         // `file-syntax TEXT CONTEXT BINARY` (R91.2-1).
         [FILE_PHASE, text, _, binary] => *binary == identity && live.texts.contains(*text),
         // `step OLD:NEW DIGEST BINARY` (R93.1-1). `macros DIGEST BINARY OLD:NEW` (R127-7).
-        ["opaque", _, binary, pair, _] | ["macros", _, binary, pair] | [STEP_PHASE, pair, _, binary] => {
-            *binary == identity && live.pairs.contains(*pair)
-        }
+        [MACROS_PHASE, _, binary, pair] | [STEP_PHASE, pair, _, binary] => *binary == identity && live.pairs.contains(*pair),
         _ => false,
     }
 }
@@ -313,16 +309,11 @@ pub fn count_work() {
     semilla_core::timing::count(WORK_PHASE, "files parsed", 0);
     semilla_core::timing::count(WORK_PHASE, "trees written", 0);
     semilla_core::timing::count(WORK_PHASE, "cargo commands run", semilla_host::cargo::CARGO_RUNS.swap(0, Relaxed));
-    // [R89.5-1] The counts of each stored kind of design 89: from the store, and computed.
-    for name in [semilla_verify::OPAQUE_FROM_STORE, semilla_verify::OPAQUE_COMPUTED] {
-        semilla_core::timing::count(WORK_PHASE, name, 0);
-    }
 }
 
-/// [R89.1-1] The format key of a stored construction of the opaque inputs: the JSON list of the
-/// queries of the rule of the build configuration with their answers, a line end, and the JSON
-/// form of the construction.
-pub(crate) const OPAQUE_FORMAT: &str = "semilla-opaque-1";
+/// [R127-7] The name of the phase of a stored outcome of the compare of the expanded code in
+/// its key text.
+const MACROS_PHASE: &str = "macros";
 
 /// [R127-7] The format key of a stored outcome of the compare of the expanded code: its JSON form.
 pub(crate) const MACROS_FORMAT: &str = "semilla-macros-1";
@@ -345,42 +336,28 @@ impl PhaseDb {
             pair: format!("{before}:{after}"),
         }))
     }
-
-    fn kind(kind: semilla_verify::PhaseKind) -> (Kind, &'static str, &'static str) {
-        match kind {
-            semilla_verify::PhaseKind::Opaque => (Kind::Opaque, "opaque", OPAQUE_FORMAT),
-            semilla_verify::PhaseKind::Macros => (Kind::Item, "macros", MACROS_FORMAT),
-        }
-    }
 }
 
 impl semilla_verify::PhaseStore for PhaseDb {
-    /// The key text: the name of the kind, the digest of the inputs (each with its length), the
+    /// The key text: the name of the phase, the digest of the inputs (each with its length), the
     /// identity of the Semilla binary (the code of the phase), and [R91.4-1] the pair of trees of
     /// the step (the clean removes the entries of a pair that no stored step has).
-    fn key(&self, kind: semilla_verify::PhaseKind, inputs: &[&[u8]]) -> String {
+    fn key(&self, inputs: &[&[u8]]) -> String {
         let mut all = Vec::with_capacity(inputs.iter().map(|input| input.len() + 8).sum());
         for input in inputs {
             all.extend_from_slice(&(input.len() as u64).to_le_bytes());
             all.extend_from_slice(input);
         }
         let digest: String = semilla_host::digest::hex(&semilla_host::digest::digest_bytes(&all));
-        format!(
-            "{} {digest} {} {}",
-            PhaseDb::kind(kind).1,
-            semilla_repo::store::binary_identity(),
-            self.pair
-        )
+        format!("{MACROS_PHASE} {digest} {} {}", semilla_repo::store::binary_identity(), self.pair)
     }
 
-    fn get(&self, kind: semilla_verify::PhaseKind, key: &str) -> Option<Vec<u8>> {
-        let (kind, _, format) = PhaseDb::kind(kind);
-        self.db.get(kind, key, format, |payload| Some(payload.to_vec()))
+    fn get(&self, key: &str) -> Option<Vec<u8>> {
+        self.db.get(Kind::Item, key, MACROS_FORMAT, |payload| Some(payload.to_vec()))
     }
 
-    fn put(&self, kind: semilla_verify::PhaseKind, key: &str, payload: Vec<u8>) {
-        let (kind, _, format) = PhaseDb::kind(kind);
-        let _ = self.db.put(&[(kind, key.to_string(), format, payload)]);
+    fn put(&self, key: &str, payload: Vec<u8>) {
+        let _ = self.db.put(&[(Kind::Item, key.to_string(), MACROS_FORMAT, payload)]);
     }
 }
 
@@ -1254,7 +1231,7 @@ mod tests {
         let db = open_database(dir.path()).unwrap();
         let folder = indexed_folder(dir.path(), RECORDS);
         db.put(&[
-            (Kind::Opaque, "opaque 00 other-binary".to_string(), OPAQUE_FORMAT, b"x".to_vec()),
+            (Kind::Opaque, "opaque 00 binary a:b 0".to_string(), "f", b"x".to_vec()),
             (Kind::Syntax, "syntax t m other-binary".to_string(), "f", b"x".to_vec()),
         ])
         .unwrap();
@@ -1262,7 +1239,7 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(clean_database(dir.path(), &Live::default()).unwrap(), 3);
         assert_eq!(index_entries(&db, "index "), 0);
-        assert!(db.get(Kind::Opaque, "opaque 00 other-binary", OPAQUE_FORMAT, |_| Some(())).is_none());
+        assert!(db.get(Kind::Opaque, "opaque 00 binary a:b 0", "f", |_| Some(())).is_none());
     }
 
     /// [R89.4-2] The negative case: the clean keeps the index of each record file that is there
@@ -1273,11 +1250,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
         let _folder = indexed_folder(dir.path(), RECORDS);
-        // A construction of this binary for the pair of a stored step, with its slot (the key
-        // of R89.1-1; the test of batch 14g had no slot, and the clean of 14g removed each real
-        // construction).
-        let own = format!("opaque 00 {} a:b 0", semilla_repo::store::binary_identity());
-        db.put(&[(Kind::Opaque, own.clone(), OPAQUE_FORMAT, b"x".to_vec())]).unwrap();
+        // A result of this binary for the pair of a stored step.
+        let own = format!("{MACROS_PHASE} 00 {} a:b", semilla_repo::store::binary_identity());
+        db.put(&[(Kind::Item, own.clone(), MACROS_FORMAT, b"x".to_vec())]).unwrap();
         let live = Live {
             pairs: ["a:b".to_string()].into_iter().collect(),
             texts: std::collections::BTreeSet::default(),
@@ -1285,7 +1260,7 @@ mod tests {
         };
         assert_eq!(clean_database(dir.path(), &live).unwrap(), 0);
         assert_eq!(index_entries(&db, "index "), 1);
-        assert!(db.get(Kind::Opaque, &own, OPAQUE_FORMAT, |_| Some(())).is_some());
+        assert!(db.get(Kind::Item, &own, MACROS_FORMAT, |_| Some(())).is_some());
     }
 
     /// The key text of the stored part of a file with this text (R91.2-1), and a database with
@@ -1298,7 +1273,7 @@ mod tests {
     }
 
     /// [R91.4-1] `semilla cache --clean` removes each stored result of a pair of trees that no
-    /// stored step has (a construction of the opaque inputs), and the stored part of a file
+    /// stored step has (a compare of the expanded code), and the stored part of a file
     /// whose content no tree of a stored step has. An entry of another binary goes too.
     // rule+ R91.4-1
     #[test]
@@ -1306,11 +1281,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
         let identity = semilla_repo::store::binary_identity();
-        let gone = format!("opaque 00 {identity} old:new 0");
-        let other = "opaque 00 other-binary a:b 0".to_string();
+        let gone = format!("{MACROS_PHASE} 00 {identity} old:new");
+        let other = format!("{MACROS_PHASE} 00 other-binary a:b");
         db.put(&[
-            (Kind::Opaque, gone.clone(), OPAQUE_FORMAT, b"x".to_vec()),
-            (Kind::Opaque, other.clone(), OPAQUE_FORMAT, b"x".to_vec()),
+            (Kind::Item, gone.clone(), MACROS_FORMAT, b"x".to_vec()),
+            (Kind::Item, other.clone(), MACROS_FORMAT, b"x".to_vec()),
         ])
         .unwrap();
         let file = file_entry(&db, "pub fn gone() {}\n");
@@ -1321,23 +1296,23 @@ mod tests {
         };
         assert_eq!(clean_database(dir.path(), &live).unwrap(), 3);
         for (kind, key, format) in [
-            (Kind::Opaque, &gone, OPAQUE_FORMAT),
-            (Kind::Opaque, &other, OPAQUE_FORMAT),
+            (Kind::Item, &gone, MACROS_FORMAT),
+            (Kind::Item, &other, MACROS_FORMAT),
             (Kind::Item, &file, semilla_syntax::stored::FILE_FORMAT),
         ] {
             assert!(db.get(kind, key, format, |_| Some(())).is_none(), "{key}");
         }
     }
 
-    /// [R91.4-1] The negative case: the clean keeps a construction of the pair of a stored step,
+    /// [R91.4-1] The negative case: the clean keeps a result of the pair of a stored step,
     /// and the stored part of a file whose content a tree of a stored step has.
     // rule- R91.4-1
     #[test]
     fn the_clean_keeps_the_results_that_a_stored_step_can_use() {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
-        let kept = format!("opaque 00 {} a:b 3", semilla_repo::store::binary_identity());
-        db.put(&[(Kind::Opaque, kept.clone(), OPAQUE_FORMAT, b"x".to_vec())]).unwrap();
+        let kept = format!("{MACROS_PHASE} 00 {} a:b", semilla_repo::store::binary_identity());
+        db.put(&[(Kind::Item, kept.clone(), MACROS_FORMAT, b"x".to_vec())]).unwrap();
         let file = file_entry(&db, "pub fn kept() {}\n");
         let live = Live {
             pairs: ["a:b".to_string()].into_iter().collect(),
@@ -1345,11 +1320,11 @@ mod tests {
             bodies: std::collections::BTreeSet::default(),
         };
         assert_eq!(clean_database(dir.path(), &live).unwrap(), 0);
-        assert!(db.get(Kind::Opaque, &kept, OPAQUE_FORMAT, |_| Some(())).is_some());
+        assert!(db.get(Kind::Item, &kept, MACROS_FORMAT, |_| Some(())).is_some());
         assert!(db.get(Kind::Item, &file, semilla_syntax::stored::FILE_FORMAT, |_| Some(())).is_some());
     }
 
-    /// [R89.1-1] The key of a stored construction has the digest of each input and the
+    /// [R89.1-1] The key of a stored phase result has the digest of each input and the
     /// identity of the binary: another input (one byte, or a byte that moves to the next
     /// input) gives another key, and an entry of another format is not read.
     // rule+ R89.1-1
@@ -1362,8 +1337,8 @@ mod tests {
             db: db.clone(),
             pair: "a:b".to_string(),
         };
-        let key = store.key(semilla_verify::PhaseKind::Opaque, &[b"ab", b"c"]);
-        assert!(key.starts_with("opaque ") && key.ends_with(&format!(" {} a:b", semilla_repo::store::binary_identity())));
+        let key = store.key(&[b"ab", b"c"]);
+        assert!(key.starts_with("macros ") && key.ends_with(&format!(" {} a:b", semilla_repo::store::binary_identity())));
         // [R91.4-1] Another pair of trees gives another key.
         assert_ne!(
             key,
@@ -1371,14 +1346,14 @@ mod tests {
                 db: db.clone(),
                 pair: "a:c".to_string()
             }
-            .key(semilla_verify::PhaseKind::Opaque, &[b"ab", b"c"])
+            .key(&[b"ab", b"c"])
         );
-        assert_ne!(key, store.key(semilla_verify::PhaseKind::Opaque, &[b"a", b"bc"]));
-        assert_ne!(key, store.key(semilla_verify::PhaseKind::Opaque, &[b"ab", b"d"]));
-        store.put(semilla_verify::PhaseKind::Opaque, &key, b"payload".to_vec());
-        assert_eq!(store.get(semilla_verify::PhaseKind::Opaque, &key).as_deref(), Some(&b"payload"[..]));
-        db.put(&[(Kind::Opaque, key.clone(), "semilla-opaque-0", b"old".to_vec())]).unwrap();
-        assert!(store.get(semilla_verify::PhaseKind::Opaque, &key).is_none());
+        assert_ne!(key, store.key(&[b"a", b"bc"]));
+        assert_ne!(key, store.key(&[b"ab", b"d"]));
+        store.put(&key, b"payload".to_vec());
+        assert_eq!(store.get(&key).as_deref(), Some(&b"payload"[..]));
+        db.put(&[(Kind::Item, key.clone(), "semilla-macros-0", b"old".to_vec())]).unwrap();
+        assert!(store.get(&key).is_none());
     }
 
     /// [R99.8-1] The payload of a stored record with no place: the empty item list, then the

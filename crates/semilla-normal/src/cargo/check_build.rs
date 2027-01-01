@@ -70,9 +70,6 @@ impl Folders {
         if !forms {
             command.env("SEMILLA_MIR_FORMS", "off");
         }
-        if run.trait_table {
-            command.env("SEMILLA_TRAIT_TABLE", &self.out);
-        }
         // [R93.3-1] The known keys of the store, at N0 only. Cargo does not track the variable, so
         // it changes no fingerprint of a unit.
         if let Some(file) = known_keys_file(&self.target_dir).filter(|_| run.level == "n0") {

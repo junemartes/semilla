@@ -1,10 +1,9 @@
-//! The conditions of the build configuration that the checked configurations cover (batch 5s,
-//! parts B2 and C; batch 5t, parts A and B).
+//! The conditions of the build configuration in the source text (`cfg`, `cfg_attr`, `cfg!`),
+//! and the ones that the checked configurations do not cover.
 //!
 //! Semilla checks a list of configurations. The compiler gives one record for each compile
 //! unit of each checked build: the true `cfg` names and pairs, and the source files that the
-//! unit reads. A condition of a `cfg` attribute, a `cfg_attr` attribute, or a `cfg!` call at a
-//! place in a file is **covered** if these two rules hold:
+//! unit reads. A condition at a place in a file is **covered** if these two rules hold:
 //!
 //! - each atom is a name (`test`) or a pair (`feature = "F"`);
 //! - one checked unit that reads the file makes the condition true, and one makes it false.
@@ -13,18 +12,14 @@
 //! a record file that has no unit record has no covered condition. A text that Semilla cannot
 //! evaluate (`version(…)`, `accessible(…)`) is not covered.
 //!
-//! The rule of the build configuration (design 8.2) stays for a condition that is not
-//! covered. For a covered condition, the proof in each checked configuration is the check,
-//! if the checked units have each valuation of the atoms of the proof (`crate::joint`).
+//! The note of the build configurations names each condition that is not covered. A condition
+//! changes no result: a result of Semilla holds in each checked configuration, and only there.
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::rc::Rc;
 
 use semilla_syntax::Workspace;
 use semilla_syntax::tt::{Delimiter, TokenStream, TokenTree};
 
-use crate::srcconfig::compact;
 use crate::{ConfigTruth, Unit};
 
 /// A condition.
@@ -134,25 +129,20 @@ pub(crate) fn atoms(pred: &Pred, out: &mut BTreeSet<String>) {
     }
 }
 
-/// True if the units that read `file` make the condition true and false.
-fn covered_at(pred: &Pred, file: &str, side: &Side) -> bool {
-    let (mut yes, mut no) = (false, false);
-    if !side.known {
-        return false;
-    }
-    for unit in side.units.iter().filter(|unit| unit.files.contains(file)) {
-        match eval(pred, &unit.cfg) {
-            Some(true) => yes = true,
-            Some(false) => no = true,
-            None => return false,
+/// The token text with no space next to a punctuation mark.
+pub(crate) fn compact(text: &str) -> String {
+    let mut out = String::new();
+    let chars: Vec<char> = text.chars().collect();
+    for (index, c) in chars.iter().enumerate() {
+        if *c == ' ' {
+            let word = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric() || *c == '_' || *c == '"');
+            if !(word(index.checked_sub(1).and_then(|i| chars.get(i))) && word(chars.get(index + 1))) {
+                continue;
+            }
         }
+        out.push(*c);
     }
-    yes && no
-}
-
-/// The key of a condition: its token text.
-fn key(stream: &TokenStream) -> String {
-    compact(&stream.to_string())
+    out
 }
 
 /// The text of a condition for a message: `feature = "x"`, `all(unix, test)`.
@@ -229,41 +219,39 @@ fn scan(stream: TokenStream, out: &mut Vec<TokenStream>) {
 }
 
 /// The units of one tree.
-#[derive(Debug, Default, Clone)]
-struct Side {
+struct Side<'a> {
     /// Each unit of each checked configuration.
-    units: Vec<Unit>,
+    units: Vec<&'a Unit>,
     /// False if a record file of a checked configuration has no unit record.
     known: bool,
-    /// The Rust files of the tree.
-    files: BTreeSet<String>,
 }
 
-/// One part of the rule that a caller can switch on again (batch 5t, part B).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Mode {
-    /// Each covered condition is covered.
-    Plain,
-    /// A condition with this atom is not covered.
-    Without(String),
-    /// A condition stays covered only if each atom is in the first set, and the file of the
-    /// place is in the second set.
-    Only(BTreeSet<String>, BTreeSet<String>),
-    /// No condition is covered: the rule before batch 5s.
-    Strict,
+impl Side<'_> {
+    /// True if the units that read `file` make the condition true and false.
+    fn covers(&self, pred: &Pred, file: &str) -> bool {
+        let values = pred.values(self.units.iter().copied().filter(|unit| unit.files.contains(file)));
+        self.known && values == BTreeSet::from([Some(false), Some(true)])
+    }
+
+    /// The key of each condition of a file that the units do not cover. A text that is not a
+    /// token list has no condition.
+    fn open_conditions(&self, file: &str, text: &str) -> Vec<String> {
+        let mut found = Vec::new();
+        if let Ok(stream) = text.parse::<TokenStream>() {
+            scan(stream, &mut found);
+        }
+        found
+            .into_iter()
+            .filter(|condition| !self.covers(&parse(&condition.clone().into_iter().collect::<Vec<_>>()), file))
+            .map(|condition| compact(&condition.to_string()))
+            .collect()
+    }
 }
 
-/// The conditions of the source text of the trees, by their state.
+/// The conditions of the source text that the checked configurations do not cover.
 #[derive(Debug, Default, Clone)]
 pub struct Cover {
-    sides: Vec<Side>,
-    /// The state of each place: a file and the key of a condition.
-    places: BTreeMap<(String, String), bool>,
-    /// The parsed condition of each key.
-    preds: BTreeMap<String, Pred>,
-    /// The state of each key: covered at each place.
-    covered: BTreeSet<String>,
-    /// The conditions that the checked configurations do not cover at one place or more.
+    /// The key of each condition that is not covered at one place or more.
     pub not_covered: BTreeSet<String>,
 }
 
@@ -274,127 +262,16 @@ impl Cover {
         let mut cover = Cover::default();
         for (workspace, truth) in sides {
             let side = Side {
-                units: truth.iter().flat_map(|config| config.units.iter().cloned()).collect(),
+                units: truth.iter().flat_map(|config| &config.units).collect(),
                 known: !truth.is_empty() && truth.iter().all(|config| config.known),
-                files: workspace.rust_files.keys().cloned().collect(),
             };
-            for (file, text) in &workspace.rust_files {
-                // The fast path: most files have no condition.
-                if !text.contains("cfg") {
-                    continue;
-                }
-                let Ok(stream) = text.parse::<TokenStream>() else { continue };
-                let mut found = Vec::new();
-                scan(stream, &mut found);
-                for condition in found {
-                    let pred = parse(&condition.clone().into_iter().collect::<Vec<_>>());
-                    let covered = covered_at(&pred, file, &side);
-                    let key = key(&condition);
-                    *cover.places.entry((file.clone(), key.clone())).or_insert(true) &= covered;
-                    cover.preds.insert(key, pred);
-                }
-            }
-            cover.sides.push(side);
-        }
-        let mut states: BTreeMap<&str, bool> = BTreeMap::new();
-        for ((_, key), covered) in &cover.places {
-            *states.entry(key).or_insert(true) &= covered;
-        }
-        for (text, covered) in states {
-            if covered {
-                cover.covered.insert(text.to_string());
-            } else {
-                cover.not_covered.insert(text.to_string());
+            // The fast path: most files have no condition.
+            for (file, text) in workspace.rust_files.iter().filter(|(_, text)| text.contains("cfg")) {
+                cover.not_covered.extend(side.open_conditions(file, text));
             }
         }
         cover
     }
-
-    /// The result of `new`. The rename search checks the same two trees one time for each
-    /// map (batch 9b3, G6): the result is a function of the Rust files and of the checked
-    /// configurations only, thus an equal input gets the result of the last call.
-    pub(crate) fn cached(sides: &[(&Workspace, &[ConfigTruth])]) -> Cover {
-        let equal = |last: &Vec<CoverInput>| {
-            last.len() == sides.len()
-                && last
-                    .iter()
-                    .zip(sides)
-                    .all(|((files, truth), (workspace, now))| *files == workspace.rust_files && truth.as_slice() == *now)
-        };
-        if let Some(found) = LAST_COVER.with(|last| last.borrow().as_ref().filter(|(input, _)| equal(input)).map(|(_, cover)| cover.clone())) {
-            return found;
-        }
-        let cover = Cover::new(sides);
-        let input = sides
-            .iter()
-            .map(|(workspace, truth)| (workspace.rust_files.clone(), truth.to_vec()))
-            .collect();
-        LAST_COVER.with(|last| *last.borrow_mut() = Some((input, cover.clone())));
-        cover
-    }
-
-    /// The state of a condition at a place. `file`: the file of the place, if the caller
-    /// knows it. With no file, the condition must be covered at each place of the trees.
-    fn covers(&self, condition: &TokenStream, file: Option<&str>, mode: &Mode) -> bool {
-        let trees: Vec<TokenTree> = condition.clone().into_iter().collect();
-        let key = key(condition);
-        let covered = match file {
-            Some(file) => {
-                if let Some(covered) = self.places.get(&(file.to_string(), key.clone())) {
-                    *covered
-                } else {
-                    // A place that the text scan did not find: each tree with the file must cover it.
-                    let pred = parse(&trees);
-                    let with: Vec<&Side> = self.sides.iter().filter(|side| side.files.contains(file)).collect();
-                    !with.is_empty() && with.iter().all(|side| covered_at(&pred, file, side))
-                }
-            }
-            None => self.covered.contains(&key),
-        };
-        if !covered || *mode == Mode::Plain {
-            return covered;
-        }
-        let mut found = BTreeSet::new();
-        atoms(&parse(&trees), &mut found);
-        match mode {
-            Mode::Plain => true,
-            Mode::Strict => false,
-            Mode::Without(atom) => !found.contains(atom),
-            Mode::Only(names, files) => file.is_some_and(|file| files.contains(file)) && found.iter().all(|atom| names.contains(atom)),
-        }
-    }
-
-    /// Each atom of each covered place.
-    pub(crate) fn atoms(&self) -> BTreeSet<String> {
-        let mut out = BTreeSet::new();
-        for ((_, key), covered) in &self.places {
-            if let Some(pred) = self.preds.get(key).filter(|_| *covered) {
-                atoms(pred, &mut out);
-            }
-        }
-        out
-    }
-}
-
-/// Each condition `P` of an attribute text `#[cfg(P)]`. The item of the attribute exists only
-/// if `P` is true.
-pub(crate) fn own_conditions(attr: &str) -> Vec<Pred> {
-    let Ok(stream) = attr.parse::<TokenStream>() else { return Vec::new() };
-    let mut out = Vec::new();
-    for tree in stream {
-        let TokenTree::Group(group) = tree else { continue };
-        if group.delimiter() != Delimiter::Bracket {
-            continue;
-        }
-        let content: Vec<TokenTree> = group.stream().into_iter().collect();
-        if let (Some(TokenTree::Ident(name)), Some(TokenTree::Group(inner)), 2) = (content.first(), content.get(1), content.len())
-            && name == "cfg"
-            && inner.delimiter() == Delimiter::Parenthesis
-        {
-            out.push(parse(&inner.stream().into_iter().collect::<Vec<_>>()));
-        }
-    }
-    out
 }
 
 /// [R85.4-1] The option that gives the other state of each condition that the checked
@@ -450,178 +327,6 @@ pub fn other_state_options(keys: &BTreeSet<String>, truths: &[Vec<ConfigTruth>; 
     out
 }
 
-/// The input of `Cover::new` for one tree: the Rust files and the checked configurations.
-type CoverInput = (BTreeMap<String, String>, Vec<ConfigTruth>);
-
-thread_local! {
-    /// The input and the result of the last call of `Cover::cached`.
-    static LAST_COVER: RefCell<Option<(Vec<CoverInput>, Cover)>> = const { RefCell::new(None) };
-    /// The conditions of the step that the verifier checks now.
-    static COVER: RefCell<Option<Rc<Cover>>> = const { RefCell::new(None) };
-    /// The file of the attribute that the verifier reads now.
-    static FILE: RefCell<Option<String>> = const { RefCell::new(None) };
-    /// The part of the rule that is on again.
-    static MODE: RefCell<Mode> = const { RefCell::new(Mode::Plain) };
-    /// The answers of `covered` in the run of `logged` (R61.15-2).
-    static LOG: RefCell<Option<Vec<Query>>> = const { RefCell::new(None) };
-}
-
-/// One answer of `covered` (R61.15-2): the condition, the file of its place, and the answer.
-#[derive(Clone)]
-pub(crate) struct Query {
-    condition: TokenStream,
-    file: Option<String>,
-    answer: bool,
-}
-
-/// Runs `run` and gives each answer of `covered` in it (R61.15-2). A value that `run` makes
-/// from fixed inputs and these answers only is the same value in each later run where
-/// [`same_answers`] is true.
-pub(crate) fn logged<R>(run: impl FnOnce() -> R) -> (R, Vec<Query>) {
-    let outer = LOG.with(|log| log.borrow_mut().replace(Vec::new()));
-    let result = run();
-    let found = LOG.with(|log| std::mem::replace(&mut *log.borrow_mut(), outer)).unwrap_or_default();
-    // A log around this log gets the answers too.
-    LOG.with(|log| {
-        if let Some(outer) = log.borrow_mut().as_mut() {
-            outer.extend(found.iter().cloned());
-        }
-    });
-    (result, found)
-}
-
-/// [R89.1-1] The stored form of a query: the text of the condition, the file, and the answer.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct StoredQuery {
-    condition: String,
-    file: Option<String>,
-    answer: bool,
-}
-
-impl Query {
-    /// The stored form of the query. `None` if the text of the condition does not give the same
-    /// condition again: then the query has no stored form.
-    pub(crate) fn stored(&self) -> Option<StoredQuery> {
-        let condition = self.condition.to_string();
-        let again = condition.parse::<TokenStream>().ok()?;
-        (again.to_string() == condition).then(|| StoredQuery {
-            condition,
-            file: self.file.clone(),
-            answer: self.answer,
-        })
-    }
-}
-
-impl StoredQuery {
-    /// The query of a stored form. `None` if the text is not a token stream.
-    pub(crate) fn query(&self) -> Option<Query> {
-        Some(Query {
-            condition: self.condition.parse().ok()?,
-            file: self.file.clone(),
-            answer: self.answer,
-        })
-    }
-}
-
-/// True if each query of a log gives the same answer now, with the `Cover` and the mode of this
-/// thread (R61.15-2).
-pub(crate) fn same_answers(queries: &[Query]) -> bool {
-    queries
-        .iter()
-        .all(|query| answer(&query.condition.clone(), query.file.as_deref()) == query.answer)
-}
-
-/// The answer of `covered` for a condition at a place, with no log.
-fn answer(condition: &TokenStream, file: Option<&str>) -> bool {
-    let Some(cover) = current() else { return false };
-    MODE.with(|mode| cover.covers(condition, file, &mode.borrow()))
-}
-
-/// The time in which `covered` uses a `Cover`. The end of the scope removes it.
-pub(crate) struct Scope;
-
-impl Scope {
-    /// Makes a different `Cover` the answer of `covered` for the rest of the scope.
-    pub(crate) fn set(cover: Cover) {
-        COVER.with(|slot| *slot.borrow_mut() = Some(Rc::new(cover)));
-    }
-}
-
-impl Drop for Scope {
-    fn drop(&mut self) {
-        COVER.with(|cover| *cover.borrow_mut() = None);
-    }
-}
-
-/// Makes `cover` the answer of `covered` on this thread.
-pub(crate) fn enter(cover: Cover) -> Scope {
-    COVER.with(|slot| *slot.borrow_mut() = Some(Rc::new(cover)));
-    Scope
-}
-
-/// The `Cover` of this thread.
-pub(crate) fn current() -> Option<Rc<Cover>> {
-    COVER.with(|cover| cover.borrow().clone())
-}
-
-/// The time in which `covered` knows the file of its condition. The end gives the file back
-/// that was there before.
-pub(crate) struct At(Option<String>);
-
-impl Drop for At {
-    fn drop(&mut self) {
-        FILE.with(|file| *file.borrow_mut() = self.0.take());
-    }
-}
-
-/// Makes `file` the place of each condition that `covered` gets on this thread.
-pub(crate) fn at(file: &str) -> At {
-    At(FILE.with(|slot| slot.borrow_mut().replace(file.to_string())))
-}
-
-/// Runs `run` with a part of the rule on again.
-pub(crate) fn with_mode<R>(mode: &Mode, run: impl FnOnce() -> R) -> R {
-    let old = MODE.with(|slot| slot.replace(mode.clone()));
-    let result = run();
-    MODE.with(|slot| *slot.borrow_mut() = old);
-    result
-}
-
-/// True if the checked configurations cover the condition (the tokens between the
-/// parentheses of `cfg(…)`). With no `Scope`, no condition is covered.
-pub(crate) fn covered(condition: TokenStream) -> bool {
-    let file = FILE.with(|file| file.borrow().clone());
-    let logging = LOG.with(|log| log.borrow().is_some());
-    if !logging {
-        return answer(&condition, file.as_deref());
-    }
-    let found = answer(&condition.clone(), file.as_deref());
-    LOG.with(|log| {
-        if let Some(log) = log.borrow_mut().as_mut() {
-            log.push(Query {
-                condition,
-                file,
-                answer: found,
-            });
-        }
-    });
-    found
-}
-
-/// True for the text of a call `cfg!(P)` with a covered condition.
-pub(crate) fn covered_call(text: &str) -> bool {
-    let Some(inner) = text
-        .trim()
-        .strip_prefix("cfg!")
-        .map(str::trim)
-        .and_then(|rest| rest.strip_prefix('('))
-        .and_then(|rest| rest.strip_suffix(')'))
-    else {
-        return false;
-    };
-    inner.parse::<TokenStream>().is_ok_and(covered)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -656,27 +361,6 @@ mod tests {
         workspace
     }
 
-    /// Batch 9b3, G6: an equal input gets the result of the last call. The negative tests:
-    /// a different file text and a different configuration list get a new result.
-    #[test]
-    fn the_cached_cover_is_the_cover_of_its_input() {
-        let ws = workspace(&[(LIB, "#[cfg(debug_assertions)] fn a() {}")]);
-        let both = [truth("dev", &["debug_assertions"]), truth("release", &[])];
-        let state = |cover: &Cover| (cover.covered.clone(), cover.not_covered.clone());
-        for _ in 0..2 {
-            assert_eq!(state(&Cover::cached(&[(&ws, &both)])), state(&Cover::new(&[(&ws, &both)])));
-        }
-        assert!(Cover::cached(&[(&ws, &both)]).covered.contains("debug_assertions"));
-        // Negative: one configuration only. The condition is not covered.
-        assert!(Cover::cached(&[(&ws, &both[..1])]).covered.is_empty());
-        // Negative: a different text of the same file.
-        let other = workspace(&[(LIB, "#[cfg(unix)] fn a() {}")]);
-        let cover = Cover::cached(&[(&other, &both)]);
-        assert_eq!(state(&cover), state(&Cover::new(&[(&other, &both)])));
-        assert!(cover.covered.is_empty() && cover.not_covered.contains("unix"));
-        assert!(Cover::cached(&[(&ws, &both)]).covered.contains("debug_assertions"));
-    }
-
     #[test]
     fn a_condition_is_covered_only_with_a_true_unit_and_a_false_unit() {
         let text = r#"
@@ -698,17 +382,6 @@ mod tests {
             truth("dev, all features", &["unix", "debug_assertions", "feature=\"x\"", "feature=\"y\""]),
         ];
         let cover = Cover::new(&[(&ws, &both)]);
-        let closed: Vec<&str> = cover.covered.iter().map(String::as_str).collect();
-        assert_eq!(
-            closed,
-            [
-                "all(feature=\"x\",feature=\"y\")",
-                "debug_assertions",
-                "feature=\"y\"",
-                "not(feature=\"x\")",
-                "test"
-            ]
-        );
         let open: Vec<&str> = cover.not_covered.iter().map(String::as_str).collect();
         assert_eq!(
             open,
@@ -727,49 +400,15 @@ mod tests {
         // One profile: `debug_assertions` has one value.
         let cover = Cover::new(&[(&ws, &both[..1])]);
         assert!(
-            cover.not_covered.contains("debug_assertions") && cover.covered.contains("test"),
+            cover.not_covered.contains("debug_assertions") && !cover.not_covered.contains("test"),
             "{cover:?}"
         );
         // The two trees must cover a condition.
         let cover = Cover::new(&[(&ws, &both), (&ws, &both[..2])]);
         assert!(
-            cover.not_covered.contains("not(feature=\"x\")") && cover.covered.contains("debug_assertions"),
+            cover.not_covered.contains("not(feature=\"x\")") && !cover.not_covered.contains("debug_assertions"),
             "{cover:?}"
         );
-        // No scope: no condition is covered.
-        let condition = || "debug_assertions".parse::<TokenStream>().unwrap();
-        assert!(!covered(condition()));
-        {
-            let _scope = enter(Cover::new(&[(&ws, &both)]));
-            assert!(covered(condition()) && covered_call("cfg!(debug_assertions)") && !covered_call("cfg!(unix)") && !covered_call("env!(\"A\")"));
-            // Batch 7b, part 4.3: a `cfg_attr` with a covered condition is covered, also with a
-            // content that Semilla does not know. A content `cfg` has its own condition.
-            let kind = |text: &str| crate::opaque::attr_kind(text.parse().unwrap());
-            assert!(matches!(kind("cfg_attr(debug_assertions, repr(C))"), Some(crate::opaque::Attr::Covered)));
-            assert!(matches!(kind("cfg_attr(unix, repr(C))"), Some(crate::opaque::Attr::Select)));
-            assert!(matches!(kind("cfg_attr(debug_assertions, cfg(unix))"), Some(crate::opaque::Attr::Select)));
-            // A part of the rule is on again: for one atom, or for each atom and file out of a set.
-            let without = Mode::Without("debug_assertions".to_string());
-            assert!(!with_mode(&without, || covered(condition())) && with_mode(&without, || covered_call("cfg!(test)")));
-            assert!(!with_mode(&without, || covered("all(test, debug_assertions)".parse().unwrap())));
-            let set = |names: &[&str]| names.iter().map(std::string::ToString::to_string).collect::<BTreeSet<String>>();
-            let at_lib = |mode: &Mode, text: &str| {
-                with_mode(mode, || {
-                    let _at = at(LIB);
-                    covered(text.parse().unwrap())
-                })
-            };
-            let only = Mode::Only(set(&["debug_assertions"]), set(&[LIB]));
-            assert!(at_lib(&only, "debug_assertions") && !at_lib(&only, "test") && !at_lib(&only, "not(feature = \"x\")"));
-            // A place with no file, and a place in a file out of the set, are not covered.
-            assert!(!with_mode(&only, || covered(condition())));
-            assert!(!at_lib(
-                &Mode::Only(set(&["debug_assertions"]), set(&["crates/a/src/b.rs"])),
-                "debug_assertions"
-            ));
-            assert!(!with_mode(&Mode::Strict, || covered(condition())) && covered(condition()));
-        }
-        assert!(!covered(condition()));
     }
 
     /// Batch 5t, part A: the values come from the units, with no rule for a name.
@@ -794,18 +433,17 @@ mod tests {
             build("release", &[]),
             build("dev, all features", &["debug_assertions", "feature=\"x\""]),
         ];
-        let scope = enter(Cover::new(&[(&ws, &list)]));
-        let covered_at = |file: &str, text: &str| {
-            let _at = at(file);
-            covered(text.parse().unwrap())
-        };
-        // `test` is true in each unit that reads the file of the test target.
-        assert!(covered_at(LIB, "test") && !covered_at(test_file, "test") && !covered_at(test_file, "not(test)"));
-        // With no file, one place that is not covered decides.
-        assert!(!covered("test".parse().unwrap()) && covered("debug_assertions".parse().unwrap()));
-        assert!(covered_at(test_file, "debug_assertions") && covered_at(LIB, "feature = \"x\"") && covered_at(test_file, "feature = \"x\""));
-        assert!(!covered_at("crates/a/src/none.rs", "debug_assertions"));
-        drop(scope);
+        // `test` is true in each unit that reads the file of the test target. The other two
+        // conditions are covered at each place.
+        let open = |files: &[(&str, &str)]| Cover::new(&[(&workspace(files), &list)]).not_covered;
+        assert_eq!(Cover::new(&[(&ws, &list)]).not_covered, ["not(test)", "test"].map(str::to_string).into());
+        assert!(open(&[(LIB, "#[cfg(test)] mod t {}\n#[cfg(debug_assertions)] fn a() {}")]).is_empty());
+        assert!(open(&[(test_file, "#[cfg(feature = \"x\")] fn a() {}")]).is_empty());
+        // No unit reads the file.
+        assert_eq!(
+            open(&[("crates/a/src/none.rs", "#[cfg(debug_assertions)] fn a() {}")]),
+            ["debug_assertions".to_string()].into()
+        );
         // A flag of the compiler makes `debug_assertions` true in each unit, and `feature = "x"` also.
         let flags = [
             build("dev", &["debug_assertions", "feature=\"x\""]),
@@ -813,14 +451,15 @@ mod tests {
         ];
         let cover = Cover::new(&[(&ws, &flags)]);
         assert!(
-            cover.covered.is_empty() && cover.not_covered.contains("debug_assertions") && cover.not_covered.contains("feature=\"x\""),
+            cover.not_covered.contains("debug_assertions") && cover.not_covered.contains("feature=\"x\""),
             "{cover:?}"
         );
         // A record file with no unit record: no condition is covered.
         let mut old = list.clone();
         old[1].known = false;
-        assert!(Cover::new(&[(&ws, &old)]).covered.is_empty());
-        assert!(Cover::new(&[(&ws, &[])]).covered.is_empty());
+        for none in [old.as_slice(), &[]] {
+            assert!(Cover::new(&[(&ws, none)]).not_covered.contains("debug_assertions"));
+        }
         // The value of a string, not its text.
         assert_eq!(
             parse(&"feature = \"a\\u{62}\"".parse::<TokenStream>().unwrap().into_iter().collect::<Vec<_>>()),

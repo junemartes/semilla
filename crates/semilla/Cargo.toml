@@ -47,11 +47,6 @@ name = "store88"
 path = "tests/store88.rs"
 required-features = ["compiled"]
 
-[[test]]
-name = "trait_table"
-path = "tests/trait_table.rs"
-required-features = ["compiled"]
-
 [features]
 # [R160-9] The compiled level of the program. With no `compiled` feature the program has no build,
 # no record of the driver, and no judgment of a statement: `cargo build -p semilla --no-default-features`.
@@ -80,7 +75,6 @@ toml = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
 
 [dev-dependencies]
-# The tests `cases` and `trait_table` read the records of the driver: they test the compiled level.
+# The test `cases` reads the records of the driver: it tests the compiled level.
 semilla-normal = { path = "../semilla-normal" }
 semilla-syntax = { path = "../semilla-syntax", features = ["cargo-load"] }
-semilla-verify = { path = "../semilla-verify" }

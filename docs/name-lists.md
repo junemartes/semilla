@@ -16,6 +16,8 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 
 | File | List | Kind | Reason |
 |---|---|---|---|
+| `crates/semilla-core/src/names.rs` | `const EXPRESSION_MACROS` | language | the macros of the standard prelude whose input is a list of expressions: the syntax tree shows the expressions of their calls |
+| `crates/semilla-core/src/names.rs` | `const FILE_MACROS` | language | the macros of the standard prelude that read a file at build time: a change of the file belongs to the item with the call |
 | `crates/semilla-core/src/names.rs` | `const STD_CRATES` | language | the crates of the standard library (a fact of the tool chain); the shared list of the verifier; the driver asks the compiler for the crates of the sysroot (R65.3-1) |
 | `crates/semilla-graph/src/build/layout.rs` | `const BEFORE_CLOSURE` | language | the Rust tokens before a `|` that starts the parameters of a closure; after each other token the sign is an operator |
 | `crates/semilla-graph/src/build/packages.rs` | `fn module "mod"` | tool | the names of the source files that cargo and rustc give the path of their folder (`mod.rs`, `lib.rs`, `main.rs`) |
@@ -84,15 +86,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-ui/src/search.rs` | `const KEYS` | tool | the keys of the search of the review page (its own options) |
 | `crates/semilla-verify/src/checks.rs` | `fn declares "fn"` | language | the item keywords of the Rust language |
 | `crates/semilla-report/src/linediff.rs` | `const REMOVED_ENV` | tool | the environment variables of git that change the repository of a command |
-| `crates/semilla-verify/src/opaque.rs` | `const DOC_FEATURES` | tool | the features of the compiler that change only the documentation |
-| `crates/semilla-verify/src/opaque.rs` | `const NUMERIC` | language | the numeric types of the Rust language |
-| `crates/semilla-verify/src/opaque.rs` | `const PLAIN` | language | the primitive types of the Rust language with no drop code |
-| `crates/semilla-verify/src/opaque.rs` | `const PRELUDE_FNS` | default mode | the functions and the variants of the prelude of the standard library (`drop`, `Some`, `None`, `Ok`, `Err`): a call with one of these names can mean the prelude item; the compiled mode compares the MIR of each configuration |
-| `crates/semilla-verify/src/opaque.rs` | `const STD_TYPES` | default mode | the types of the standard library that an `impl` under `cfg` can name as its self type, by their short names; the compiled mode compares the MIR of each configuration |
-| `crates/semilla-verify/src/opaque.rs` | `const TRUSTED_CRATES` | language | the crates of the standard library (the shared list `STD_CRATES`): their derive names have their meaning; `serde` and `serde_derive` are not on the list any more (R65.3-7) |
-| `crates/semilla-verify/src/opaque.rs` | `const WORDS` | language | the keywords and the primitive types of the Rust language: words that are not names of items |
-| `crates/semilla-verify/src/srcconfig.rs` | `const KEYWORDS` | language | the keywords of the Rust language (each edition) |
-| `crates/semilla-verify/src/srcconfig.rs` | `const LOCAL` | language | the path keywords of the Rust language (`crate`, `self`, `super`) |
 | `crates/semilla/src/app_treeform.rs` | `const NO_CODE` | tool | the kinds of statement of the tree intent file that write only comments and docs (`comment`, `text`, `doc`): their pairs are never the place of a compiled difference (design 140, R140-2) |
 | `crates/semilla-repo/src/buildcode.rs` | `fn is_plain_manifest_key "opt-level"` | tool | the keys of a cargo profile |
 | `crates/semilla-repo/src/git.rs` | `const EMPTY_TREES` | tool | the hashes of the empty tree of git (SHA-1 and SHA-256) |

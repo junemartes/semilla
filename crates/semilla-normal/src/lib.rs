@@ -40,10 +40,7 @@ use pairs::graph_pairs;
 use params::param_names;
 use transforms::transforms;
 
-pub use cargo::{
-    Built, macros_file, run_cargo_check, run_cargo_check_delta, run_cargo_check_delta_config, run_cargo_check_delta_features,
-    run_cargo_check_with_trait_table,
-};
+pub use cargo::{Built, macros_file, run_cargo_check, run_cargo_check_delta, run_cargo_check_delta_config, run_cargo_check_delta_features};
 
 /// A call to a function of another crate (design 10.2).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -694,7 +691,7 @@ pub fn group_levels(records: impl IntoIterator<Item = BodyRecord>) -> Levels {
 /// example a lib target and a test target with different `cfg`) gets no hash.
 pub fn body_hashes(records: &[BodyRecord]) -> BTreeMap<String, String> {
     let groups = group_by_name(records.iter(), &[], false);
-    hash::content_hashes(&hash_input(&groups, &BTreeSet::new()))
+    hash::content_hashes(&hash_input(&groups))
 }
 
 /// Compares two versions. See the crate documentation for the levels.
@@ -706,28 +703,7 @@ pub fn body_hashes(records: &[BodyRecord]) -> BTreeMap<String, String> {
 /// level, and the content hashes of a level are only computed when a body needs them.
 #[must_use]
 pub fn compare(before: &Levels, after: &Levels, renames: &BTreeMap<String, String>) -> Vec<BodyComparison> {
-    compare_with(before, after, renames, &Marks::default(), &Marks::default())
-}
-
-/// The bodies of one version that are opaque inputs of a proof (batch 5l). The names are the
-/// record names of the version.
-#[derive(Clone, Debug, Default)]
-pub struct Marks {
-    /// No normal form looks into these bodies: the content hash of N1 uses only the path.
-    pub opaque: BTreeSet<String>,
-    /// These bodies get no proof: a level above N0 with equal texts is "different".
-    pub stop: BTreeSet<String>,
-}
-
-/// `compare` with the opaque bodies of each version.
-pub fn compare_with(
-    before: &Levels,
-    after: &Levels,
-    renames: &BTreeMap<String, String>,
-    before_marks: &Marks,
-    after_marks: &Marks,
-) -> Vec<BodyComparison> {
-    let (before, after, use_targets) = compare::sides(before, after, renames, before_marks, after_marks);
+    let (before, after, use_targets) = compare::sides(before, after, renames);
     let mut run = compare::Compare {
         before: &before,
         after: &after,
@@ -828,7 +804,7 @@ fn resolve_target(side: &Side, index: &std::cell::OnceCell<BTreeMap<String, Vec<
 /// `<&mut a::Node as a::Parse>::parse`. The header of the impl changed, and its bodies did
 /// not move. The two names make a pair only if no other body name of the two trees has the
 /// same text without lifetimes. `None` if there is no such pair.
-fn lifetime_names(before: &Levels, after: &Levels, marks: &Marks) -> Option<(Levels, Marks)> {
+fn lifetime_names(before: &Levels, after: &Levels) -> Option<Levels> {
     let names = |levels: &Levels| -> BTreeSet<String> { levels.values().flatten().map(|record| record.name.clone()).collect() };
     let (old, new) = (names(before), names(after));
     if !old.iter().chain(&new).any(|name| name.contains('\'')) {
@@ -861,14 +837,7 @@ fn lifetime_names(before: &Levels, after: &Levels, marks: &Marks) -> Option<(Lev
             record.name = to.clone();
         }
     }
-    let rename = |names: &BTreeSet<String>| names.iter().map(|name| pairs.get(name).unwrap_or(name).clone()).collect();
-    Some((
-        levels,
-        Marks {
-            opaque: rename(&marks.opaque),
-            stop: rename(&marks.stop),
-        },
-    ))
+    Some(levels)
 }
 
 /// The start of each body name of `levels` that fits `path` with generic arguments
@@ -1509,11 +1478,9 @@ fn group_by_name<'a>(records: impl Iterator<Item = &'a BodyRecord>, renames: &[(
 }
 
 /// The input of the content hash: the names with exactly one distinct text.
-fn hash_input(groups: &BTreeMap<String, Group>, opaque: &BTreeSet<String>) -> hash::HashInput {
+fn hash_input(groups: &BTreeMap<String, Group>) -> hash::HashInput {
     groups
         .iter()
-        // An opaque body has no content hash: a call of it keeps its path.
-        .filter(|(name, _)| !opaque.contains(*name))
         .filter_map(|(name, group)| {
             let texts = group.all_texts();
             let [text] = texts.into_iter().collect::<Vec<_>>()[..] else {
@@ -1534,16 +1501,13 @@ struct Side {
     hashes: BTreeMap<String, OnceCell<paths::Replacer>>,
     /// The uses of the build configuration of each name (after the rename map).
     config: BTreeMap<String, BTreeSet<String>>,
-    /// The opaque bodies and the bodies with no proof (`Marks`), after the rename map.
-    opaque: BTreeSet<String>,
-    stop: BTreeSet<String>,
     /// [R111.8-5] The names of the other version (after the rename map): a callee with a
     /// definition of its name there keeps its path in the content hash form.
     others: BTreeSet<String>,
 }
 
 impl Side {
-    fn new(levels: &Levels, renames: &[(String, String)], use_targets: bool, marks: &Marks) -> Side {
+    fn new(levels: &Levels, renames: &[(String, String)], use_targets: bool) -> Side {
         let mut names = BTreeMap::new();
         let mut grouped = BTreeMap::new();
         let mut config: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -1577,14 +1541,11 @@ impl Side {
             }
         }
         let hashes = grouped.keys().map(|level| (level.clone(), OnceCell::new())).collect();
-        let rename_all = |names: &BTreeSet<String>| names.iter().map(|name| paths::rename(name, renames)).collect();
         Side {
             names,
             levels: grouped,
             hashes,
             config,
-            opaque: rename_all(&marks.opaque),
-            stop: rename_all(&marks.stop),
             others: BTreeSet::new(),
         }
     }
@@ -1617,7 +1578,7 @@ impl Side {
     fn replacer(&self, level: &str) -> Option<&paths::Replacer> {
         let cell = self.hashes.get(level)?;
         Some(cell.get_or_init(|| {
-            let hashes = hash::content_hashes(&hash_input(&self.levels[level], &self.opaque));
+            let hashes = hash::content_hashes(&hash_input(&self.levels[level]));
             paths::Replacer::functions(&self.by_content(hashes))
         }))
     }

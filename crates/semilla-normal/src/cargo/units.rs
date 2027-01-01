@@ -33,7 +33,6 @@ pub fn record_units(workspace: &Path, out: &Path, target_dir: &Path, config: &Co
         nonce: &fingerprint,
         mode: Mode::Plain,
         config,
-        trait_table: false,
     };
     folders.command(&mut command, run, &root, &driver, true);
     command.args(["-Z", "unstable-options", "--unit-graph"]);

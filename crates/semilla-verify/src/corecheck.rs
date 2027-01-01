@@ -1,9 +1,8 @@
 use super::{
-    BTreeMap, BodyOracle, CORE_LINKS, CORE_OWNERS, CORE_RUNS, StepFacts, StepInput, StepOutcome, checks, corecalls, corecompile, expand, joint,
-    owners,
+    BTreeMap, BodyOracle, CORE_LINKS, CORE_OWNERS, CORE_RUNS, StepFacts, StepInput, StepOutcome, checks, corecalls, corecompile, expand, owners,
 };
 
-pub(crate) fn verify_core<'a, B: BodyOracle>(input: &StepInput<'_, 'a>, oracle: &B, shared: &joint::OpaqueBases<'a, B::Store>) -> StepOutcome {
+pub(crate) fn verify_core<B: BodyOracle>(input: &StepInput, oracle: &B) -> StepOutcome {
     let step = input.step;
     // The count of the core checks of a step (a test reads it).
     semilla_core::timing::count(CORE_RUNS, "runs", 1);
@@ -19,15 +18,8 @@ pub(crate) fn verify_core<'a, B: BodyOracle>(input: &StepInput<'_, 'a>, oracle: 
     let corecompile::Compilation {
         renames,
         bodies,
-        selections,
-        scope: _scope,
         facts_span: _facts_span,
-    } = corecompile::CompileInputs {
-        input,
-        bodies: oracle,
-        shared,
-    }
-    .compile(&mut report);
+    } = corecompile::CompileInputs { input, bodies: oracle }.compile(&mut report);
     let body_index = checks::BodyIndex::new(&bodies, input.after, input.before);
 
     let calls = corecalls::Calls {
@@ -51,17 +43,16 @@ pub(crate) fn verify_core<'a, B: BodyOracle>(input: &StepInput<'_, 'a>, oracle: 
     owners::source_files(&owner_input, &mut report);
     owner_input.carried(&mut report);
     owner_input.finish(&mut report);
-    StepOutcome::from_core(report, renames, bodies, selections)
+    StepOutcome::from_core(report, renames, bodies)
 }
 
 impl StepOutcome {
-    fn from_core(report: StepFacts, renames: semilla_syntax::Renames, bodies: Vec<super::BodyComparison>, selections: Vec<super::Selection>) -> Self {
+    fn from_core(report: StepFacts, renames: semilla_syntax::Renames, bodies: Vec<super::BodyComparison>) -> Self {
         Self {
             macros: None,
             report,
             renames,
             bodies,
-            selections,
             verdicts: BTreeMap::new(),
             flow_changes: Vec::new(),
         }

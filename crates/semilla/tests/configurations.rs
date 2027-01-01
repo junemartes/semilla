@@ -377,44 +377,25 @@ fn joint_state(folder: &Path) -> PathBuf {
     repository(folder, manifest, &base, &drop, intent)
 }
 
+// [R174-2] The result of the step uses two conditions, and no configuration of a list has one of
+// them on and the other one off. The step has only the configurations of its list.
 #[test]
-#[ignore = "the judgment of a tree step names no joint state of the conditions that the list does not check"]
-fn a_list_that_is_not_the_full_list_adds_no_configuration_for_a_joint_state() {
+fn a_list_gets_no_configuration_for_a_joint_state() {
     let dir = common::TestDir::new();
     let repo = joint_state(dir.path());
-    // The list covers each condition (on in `dev, all features`, off in `dev`), and no build of
-    // it has `fast` on with `slow` off. Semilla adds no configuration: the note names the option.
-    let (code, stdout, stderr) = semilla(&repo, &["step", "probe", "--configuration", "dev", "--all-features"]);
-    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
-    let stdout = verify(&repo);
-    assert!(
-        !stdout.contains("added for a joint state")
-            && stdout.contains("not checked together: `feature = \"fast\"` on with `feature = \"slow\"` off. To check it: `--features fast`"),
-        "{stdout}"
-    );
-}
-
-#[test]
-fn the_full_list_adds_the_configurations_of_a_joint_state_and_a_shorter_list_adds_none() {
-    let dir = common::TestDir::new();
-    let repo = joint_state(dir.path());
-    let (code, stdout, stderr) = semilla(&repo, &["step", "probe", "--configuration", "dev", "--all-features"]);
-    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
-    assert!(!verify(&repo).contains("added for a joint state"));
-    assert!(
-        !repo
-            .parent()
-            .unwrap()
-            .join("cache")
-            .read_dir()
-            .is_ok_and(|mut dir| dir.any(|entry| entry.is_ok_and(|entry| entry.path().join("added-configurations.json").exists())))
-    );
-    semilla(&repo, &["undo"]);
-    // The full list adds the configurations of the joint state (batch 5u).
-    let (code, stdout, stderr) = semilla(&repo, &["step", "probe", "--configuration", "full"]);
-    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
-    let stdout = verify(&repo);
-    assert!(stdout.contains("`dev, features fast` (added for a joint state)"), "{stdout}");
+    for (options, line) in [
+        (["--configuration", "dev", "--all-features"].as_slice(), "`dev`, `dev, all features`\n"),
+        (
+            &["--configuration", "full"],
+            "`dev`, `release`, `dev, all features`, `release, all features`\n",
+        ),
+    ] {
+        let (code, stdout, stderr) = semilla(&repo, &[["step", "probe"].as_slice(), options].concat());
+        assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+        let stdout = verify(&repo);
+        assert!(stdout.contains(&format!("): {line}")), "{stdout}");
+        semilla(&repo, &["undo"]);
+    }
 }
 
 /// A repository with an optional path dependency `helper` and the feature `fast`. `new` is the

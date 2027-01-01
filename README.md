@@ -163,11 +163,9 @@ checked configurations (target `x86_64-unknown-linux-gnu`): `dev`, `release`, `d
 ! `cfg` conditions that Semilla did not check: `docsrs`, `feature = "alloc"`, `feature = "std"`
 ```
 
-If a configuration does not build with each target before the step, Semilla checks its libraries and binaries only, and the header says so: "`dev, no default features` (libraries and binaries only: the other targets do not build)". If this smaller build fails also, the configuration is not checked, and the output names it. A step that breaks a configuration is rejected as a compile error. An equal compare that uses two conditions or more needs each joint state in the list. If a state is missing and Semilla cannot add it, the note of the fact gives the fix:
+If a configuration does not build with each target before the step, Semilla checks its libraries and binaries only, and the header says so: "`dev, no default features` (libraries and binaries only: the other targets do not build)". If this smaller build fails also, the configuration is not checked, and the output names it. A step that breaks a configuration is rejected as a compile error.
 
-```
-not checked together: `feature = "fast"` on with `feature = "slow"` off. Add `feature-sets = [["fast"]]` to `[workspace.metadata.semilla]`
-```
+A result holds only for the checked configurations. To check a feature state that no configuration of the list has, give its option (`--features fast`), or add a set to `[workspace.metadata.semilla]`: `feature-sets = [["fast"]]`.
 
 ## The review
 
@@ -245,11 +243,8 @@ For each step, the verifier:
 6. Compares the expanded code of each macro call of the two trees (design 118, 119):
    `semilla expand --macros` prints each call whose expanded code differs.
 7. Compares the compiled code in each checked configuration (design 35.4 and 35.5). A result
-   holds only for the checked configurations, and each output names them.
-   An equal compare that uses more than one covered condition needs each joint state of the
-   conditions: Semilla adds a configuration with that state (at most 4 for one step). Code that
-   no checked configuration compiles has no compare, and the output names the option that
-   checks it.
+   holds only for the checked configurations, and each output names them. Code that no checked
+   configuration compiles has no compare, and the output names the option that checks it.
 
 `semilla index` writes the index of the working tree to `.semilla/index.json`: the workspace graph, the items, and the MIR content hash of each body.
 

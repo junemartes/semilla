@@ -27,30 +27,6 @@ pub fn run_cargo_check(workspace: &Path, level: &str, out: &Path, target_dir: &P
             nonce: &new_run(),
             mode: Mode::Plain,
             config: &Configuration::DEV,
-            trait_table: false,
-        },
-        None::<&NoListener>,
-    )
-    .map(|_| ())
-}
-
-/// [`run_cargo_check`] for the test of the trait table: the driver also writes the trait table
-/// of each crate to `out`. The environment of a build is new (batch 5v, part A), so a test
-/// cannot give `SEMILLA_TRAIT_TABLE` to the driver through its own environment.
-///
-/// # Errors
-/// Returns the errors of [`run_cargo_check`].
-pub fn run_cargo_check_with_trait_table(workspace: &Path, level: &str, out: &Path, target_dir: &Path) -> Result<()> {
-    run_check_command(
-        CheckRun {
-            workspace,
-            level,
-            out,
-            target_dir,
-            nonce: &new_run(),
-            mode: Mode::Plain,
-            config: &Configuration::DEV,
-            trait_table: true,
         },
         None::<&NoListener>,
     )
@@ -193,7 +169,6 @@ pub fn run_cargo_check_delta_config_with<L: UnitListener>(
             nonce: &fingerprint,
             mode: Mode::Json,
             config,
-            trait_table: false,
         },
         listener,
     ) {
@@ -591,7 +566,6 @@ struct CheckRun<'a> {
     nonce: &'a str,
     mode: Mode,
     config: &'a Configuration,
-    trait_table: bool,
 }
 
 /// Runs the check build with the driver. If the driver stops the compiler with an internal

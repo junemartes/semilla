@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Levels, Marks, generic_lists, generic_starts, replace_words};
+use super::{Levels, generic_lists, generic_starts, replace_words};
 
 /// The generic parameters of a renamed impl item with new names (design 38.10): the body name
 /// `a::W::<T>::get` becomes `a::W::<U>::value`, and the body text has `U` for `T`. The old
@@ -10,7 +10,7 @@ use super::{Levels, Marks, generic_lists, generic_starts, replace_words};
 /// one body name of each tree fits the paths, each argument is a plain name, and no new name is
 /// a word of an old body text (and no old name a word of a new body text). `None` if no pair
 /// applies.
-pub(super) fn param_names(before: &Levels, after: &Levels, usable: &[(String, String)], marks: &Marks) -> Option<(Levels, Marks)> {
+pub(super) fn param_names(before: &Levels, after: &Levels, usable: &[(String, String)]) -> Option<Levels> {
     let changes: Vec<(String, BTreeMap<String, String>)> = usable
         .iter()
         .filter(|(from, to)| from != to && from.matches("::").count() >= 2)
@@ -35,13 +35,7 @@ pub(super) fn param_names(before: &Levels, after: &Levels, usable: &[(String, St
             *callee = rename.other(callee);
         }
     }
-    Some((
-        levels,
-        Marks {
-            opaque: rename.names(&marks.opaque),
-            stop: rename.names(&marks.stop),
-        },
-    ))
+    Some(levels)
 }
 
 /// The start of the old body name and the map of the old parameter names to the new ones for
@@ -134,13 +128,5 @@ impl ParamRename {
             text = out;
         }
         text
-    }
-
-    /// The names with the new parameter names.
-    fn names(&self, names: &BTreeSet<String>) -> BTreeSet<String> {
-        names
-            .iter()
-            .map(|name| self.change(name).map_or_else(|| name.clone(), |map| replace_words(name, map)))
-            .collect()
     }
 }

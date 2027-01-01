@@ -43,27 +43,14 @@ impl<'a> Guard<'a> {
 impl semilla_verify::BodyOracle for Guard<'_> {
     type Store = crate::recstore::PhaseDb;
 
-    fn phase_store(&self, step: &Step) -> Option<std::sync::Arc<crate::recstore::PhaseDb>> {
-        self.inner.and_then(|inner| inner.phase_store(step))
-    }
-
     /// [R127-7] A step that this command does not build reads the records of the expanded code
     /// from the store (R112.2-6), and the stored outcome of their compare too.
-    fn macro_store(&self, step: &Step) -> Option<std::sync::Arc<crate::recstore::PhaseDb>> {
+    fn phase_store(&self, step: &Step) -> Option<std::sync::Arc<crate::recstore::PhaseDb>> {
         self.on(step).unwrap_or(self.stored).phase_store(step)
     }
 
     fn compare(&self, step: &Step, renames: &BTreeMap<String, String>) -> Result<Vec<semilla_verify::BodyComparison>> {
         self.on(step).map_or(Ok(Vec::new()), |inner| inner.compare(step, renames))
-    }
-
-    fn compare_with(
-        &self,
-        step: &Step,
-        renames: &BTreeMap<String, String>,
-        opaque: &(impl semilla_verify::OpaqueInputs + ?Sized),
-    ) -> Result<Vec<semilla_verify::BodyComparison>> {
-        self.on(step).map_or(Ok(Vec::new()), |inner| inner.compare_with(step, renames, opaque))
     }
 
     fn facts(&self, step: &Step) -> Result<Option<Vec<semilla_verify::BodyFacts>>> {
@@ -72,10 +59,6 @@ impl semilla_verify::BodyOracle for Guard<'_> {
 
     fn truths(&self, step: &Step) -> Result<[Vec<semilla_verify::ConfigTruth>; 2]> {
         self.on(step).map_or_else(|| Ok(Default::default()), |inner| inner.truths(step))
-    }
-
-    fn truths_guess(&self, step: &Step) -> Option<[Vec<semilla_verify::ConfigTruth>; 2]> {
-        self.on(step).and_then(|inner| inner.truths_guess(step))
     }
 
     fn build_code_files(&self, step: &Step) -> Vec<String> {
