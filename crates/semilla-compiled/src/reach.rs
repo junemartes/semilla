@@ -368,10 +368,9 @@ fn rename_back(name: &str, renames: &[(String, String)]) -> String {
 
 /// [R84.1-2] The reverse closure of the changed bodies of one configuration, with no check
 /// (design 84): the start set and each body that can reach it through the reverse call graph
-/// of the two trees (the graph of the walk). No solver proves a caller equivalent, so each body
-/// of the closure stays in the set of the changed bodies, and a body that calls one of them has
-/// no proof by an equal MIR text. A closure past [`MAX_CLOSURE`] bodies names each body of the
-/// two trees (the safe side).
+/// of the two trees (the graph of the walk). Each body of the closure stays in
+/// the set of the changed bodies, and a body that calls one of them has no proof by an equal MIR
+/// text. A closure past [`MAX_CLOSURE`] bodies names each body of the two trees (the safe side).
 pub(super) fn closure_config(old: &EquivSide, new: &EquivSide, renames: &[(String, String)]) -> ConfigReach {
     let rename = Rename { renames };
     let sources = Sources::new([old, new], rename);

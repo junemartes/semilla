@@ -2167,7 +2167,7 @@ pub(crate) fn changed_names(old: &EquivSide, new: &EquivSide, renames: &[(String
 /// [R84.1-1] The equal-MIR check of one query (design 84): the two records are equal if the N0
 /// texts are equal after the rename map of the step, no callee is in the closure of the changed
 /// bodies (R84.1-2), and each constant that the texts name by its path has the same values
-/// (R64.5-2). No solver and no budget: the result is "equal MIR" or "MIR changes".
+/// (R64.5-2). The result is "equal MIR" or "MIR changes".
 fn equal_mir(
     query: &semilla_verify::equiv::Query,
     old: &EquivSide,
@@ -2245,8 +2245,7 @@ impl BodyOracle for NormalOracle {
         queries: &[semilla_verify::equiv::Query],
     ) -> Vec<Option<semilla_verify::equiv::Verdict>> {
         // [R84.1-1] The equal-MIR check of each changed body (design 84): the compare of the MIR
-        // texts of the two versions after the normal forms that need no solver. It starts no
-        // solver process and has no budget in solver steps.
+        // texts of the two versions after the normal forms.
         let Ok(checked) = self.checked(step) else {
             return vec![None; queries.len()];
         };

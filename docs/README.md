@@ -35,7 +35,7 @@ supersede earlier rules. Use the command and intent guides above for current ins
 |---|---|
 | [S1: normalization](../spikes/s1/README.md) | The harness runs against the current comparator; the result table records an earlier run, including the removed N4 pass. |
 | [S2: Charon](../spikes/s2/README.md) | The pinned experiment and its results; Charon is not a product dependency. |
-| [S3: compile cost](../spikes/s3/README.md) | Historical benchmark. Its script uses removed CLI commands. |
+| [S3: compile cost](../spikes/s3/README.md) | Historical benchmark: the measurements of an earlier version. Its script is gone, because it used removed CLI commands. |
 | [rust-analyzer front end](../spikes/ra-front/README.md) | A separate crate and pinned experiment, not the product's semantic front end. |
 
 ## Rust API documentation
@@ -43,6 +43,3 @@ supersede earlier rules. Use the command and intent guides above for current ins
 Crate entry points describe the current library boundaries. Generate their API docs with
 `cargo doc --workspace --no-deps --locked`. The driver uses the pinned nightly and compiler
 components from `rust-toolchain.toml`.
-
-The UI's [vendor manifest](../crates/semilla-ui/assets/vendor/VERSIONS.txt) records the
-bundled JavaScript version and its license. The upstream license text remains with the asset.
