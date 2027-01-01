@@ -8,7 +8,7 @@
 //! The queue, the reports (`reports/<key>.json`), and the worker log are in the cache folder of
 //! the user, outside the repository folder (invariant I5, design 27). The agent controls each
 //! file of the repository folder, so no result comes from a file there. A stored report names
-//! the tools that computed it (the Semilla binary, the MIR driver, the solver, the toolchain):
+//! the tools that computed it (the Semilla binary, the MIR driver, the toolchain):
 //! a report of other tools is not valid. For a tagged commit, a git note under
 //! `refs/notes/semilla-report` holds a copy for other tools. Semilla never reads a result from
 //! that note: `status` and `review` compute the result again on this machine.
@@ -51,7 +51,7 @@ pub(crate) struct StoredReport {
     pub tree: String,
     pub hash: String,
     /// The tools that computed the report ([`App::tools_key`]). A report is valid only for the
-    /// same tools: a run with another solver or another driver does not give a result here.
+    /// same tools: a run with another driver does not give a result here.
     #[serde(default)]
     pub tools: String,
     pub report: Report,

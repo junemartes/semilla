@@ -82,7 +82,6 @@ fn each_twin_under_cfg_has_its_own_item() {
 fn the_final_assertion_finds_a_changed_body_with_no_owner() {
     // Invariant I1, checked on a result that a defect in the verifier could make.
     let (_d, ws) = load("pub fn g() -> u32 {\n    1\n}\n");
-    let step = step();
     let bodies = vec![BodyComparison {
         calls: Vec::new(),
         graphs: Vec::new(),
@@ -97,14 +96,11 @@ fn the_final_assertion_finds_a_changed_body_with_no_owner() {
     }];
     let index = checks::BodyIndex::new(&bodies, &ws, &ws);
     let input = owners::Input {
-        step: &step,
         bodies: &bodies,
         body_index: &index,
         before: &ws,
         after: &ws,
         callees: None,
-        defs: &Default::default(),
-        renames: &BTreeMap::new(),
         expansions: &[],
     };
     let mut report = StepFacts::default();

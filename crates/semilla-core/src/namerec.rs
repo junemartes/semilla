@@ -68,8 +68,6 @@ pub struct RecordCfg {
     pub k: String,
     #[serde(default)]
     pub t: String,
-    #[serde(default)]
-    pub s: String,
 }
 
 /// A definition of the index.
@@ -123,8 +121,6 @@ pub struct Cfg {
     pub kind: String,
     /// The text of the condition (`feature = "x"`, `test`).
     pub text: String,
-    /// A false `cfg`: the name of the item that it removes.
-    pub removes: String,
 }
 
 /// [R123-8] A name that a `use` item gives, by the compiler.
@@ -348,7 +344,7 @@ impl NameIndex {
         }
     }
 
-    /// Adds the cfg attributes of a record and the items that they remove.
+    /// Adds the cfg attributes of a record.
     fn add_cfgs(&mut self, unit: &UnitRecord<'_>) {
         for cfg in &unit.record.c {
             let Some(name) = unit.file(cfg.r[0]) else { continue };
@@ -358,7 +354,6 @@ impl NameIndex {
                 value: cfg.v,
                 kind: cfg.k.clone(),
                 text: cfg.t.clone(),
-                removes: cfg.s.clone(),
             });
         }
     }
@@ -383,7 +378,7 @@ impl NameIndex {
             list.dedup();
         }
         for list in self.cfgs.values_mut() {
-            list.sort_by(|a, b| (a.start, a.end, &a.text, &a.removes).cmp(&(b.start, b.end, &b.text, &b.removes)));
+            list.sort_by(|a, b| (a.start, a.end, &a.text).cmp(&(b.start, b.end, &b.text)));
             list.dedup();
         }
     }

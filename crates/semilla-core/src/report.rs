@@ -27,7 +27,7 @@ pub struct StepReport {
     /// Empty: the step has no tree identifier.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diff_trees: Vec<String>,
-    /// Why the spotlights of a step take the names from the text (R70.1-1): the
+    /// Why the checks of a step take the names from the text (R70.1-1): the
     /// step has no name record of the compiler. One line of the step section, `names from the
     /// text: CAUSE`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -46,7 +46,8 @@ pub struct StepFacts {
     /// The shown result of the step.
     pub shown: StepReport,
     /// The facts: the changes that can cause a compiled difference with no statement of its own
-    /// (the build code, a file that is not Rust code). The verifier derives them.
+    /// (the build code, an item that the compiler reads from a file that Semilla does not parse),
+    /// and the bodies that change with no edit. The verifier derives them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub facts: Vec<Fact>,
     /// The control flow graph diff of the step (design 60): only with the compiled check and a
@@ -171,8 +172,6 @@ pub(crate) fn is_zero<T: Default + PartialEq>(count: &T) -> bool {
 }
 
 /// One derived fact: the difference in one part of a paired entity (design 22.5).
-// Each bool is a key of the stored record and of the JSON output.
-#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Fact {
     /// The fact ID in the step, for example `f1`.
@@ -187,7 +186,7 @@ pub struct Fact {
     /// earlier version.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub positions: Vec<Position>,
-    /// The part: `type`, `visibility`, `member added`, `parameter`, `return type`, …
+    /// The part: the file with a `:`, `source file`, or `indirect change`.
     pub part: String,
     pub description: String,
     /// The bodies whose MIR changed (design 22.6, F5).

@@ -1,4 +1,4 @@
-//! The adapters from the verifier traits to the real normal forms and the real SMT solver.
+//! The adapters from the verifier traits to the normal forms of the compiled code.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -2281,40 +2281,6 @@ impl BodyOracle for NormalOracle {
         }
         semilla_repo::timing::timing(&format!("the equal-MIR check of {} bodies", queries.len()), started);
         answers
-    }
-
-    fn defs(&self, step: &Step) -> Result<[semilla_verify::DefMap; 2]> {
-        let checked = self.checked(step)?;
-        let place = |place: Option<semilla_normal::elements::Place>| place.map(|place| (place.file, place.start, place.end));
-        Ok([&step.tree_before, &step.tree_after].map(|tree| {
-            let mut map = semilla_verify::DefMap::new();
-            for config in &checked {
-                for unit in self.units(tree, config).iter().flat_map(|units| units.iter()) {
-                    for (own, named) in unit.defs.iter().flat_map(semilla_normal::elements::RecordDefs::entries) {
-                        let def = map.entry(own.path).or_default();
-                        // A path of two targets (two units): the first place in the order of the
-                        // places, not of the units (R61.16-2).
-                        def.place = match (def.place.take(), place(own.place)) {
-                            (Some(known), Some(found)) => Some(known.min(found)),
-                            (known, found) => known.or(found),
-                        };
-                        for (symbol, flag) in named {
-                            let entry = (
-                                semilla_verify::Sym {
-                                    path: symbol.path,
-                                    place: place(symbol.place),
-                                },
-                                flag,
-                            );
-                            if !def.named.contains(&entry) {
-                                def.named.push(entry);
-                            }
-                        }
-                    }
-                }
-            }
-            map
-        }))
     }
 
     fn compare_with(

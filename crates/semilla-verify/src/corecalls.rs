@@ -30,7 +30,7 @@ impl<B: BodyOracle> Calls<'_, '_, B> {
         let step = input.step;
         // A changed file of a host package. The compiler runs this code during
         // each build, as it runs a build script. The file gets one fact.
-        oracle.build_code_files(step).into_iter().for_each(|(file, _)| {
+        oracle.build_code_files(step).into_iter().for_each(|file| {
             let place = format!("{file}:");
             if report.facts.iter().any(|fact| fact.part == place) {
                 return;

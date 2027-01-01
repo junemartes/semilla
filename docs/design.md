@@ -18563,12 +18563,13 @@ The driver still writes the held types and the mark of a constant body into its 
 
 **No output changes**, except for the rare pairing of R170-1.
 
-## 171. The front end record has no reader
+## 171. The front end record and the definitions of a unit have no reader
 
 Date: 2027-01-01. The user asked to remove each part of the code with no use.
 
 1. [R171-1] **Semilla does not read the front end record of a unit** (R112.2-1). The review of the facts read the exported names of a library from it (section 114), and that review is gone (section 166). The driver still writes the file `<unit>.front.json` into its records folder, but Semilla does not copy it to the store.
 2. [R171-2] **The records of a live build count when each unit has its name record** (R112.2-9). Before, a live build gave its units when each front end record was there, and the names waited for more time. A statement reads only the names, so its result comes at the same time as before.
 3. [R171-3] **Functions that only tests called are gone**: the hints for a rename from equal body hashes, a loader of a workspace with no store, and three variants of functions with fewer parameters.
+4. [R171-4] **Data that no check reads is gone**: the definitions of the unit records with the symbols that they name (design 44), the `cfg` conditions in the input of a macro call, the cause that an item of the driver stops a proof (batch 7b, part 4.1), the item that a false `cfg` removes, and the rules for the fact of a manifest key and of a file mode. No code makes such a fact since section 169. The driver keeps its format.
 
 **The output that changes.** The line of `semilla status` about a build that runs has only the count of the units with their name record. It had the count of the units with their front end record too.

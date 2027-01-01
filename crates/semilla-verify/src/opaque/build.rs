@@ -112,8 +112,6 @@ impl<'a> Opaque<'a> {
             entries: RefCell::default(),
             type_uses: RefCell::default(),
             cfg_uses: RefCell::default(),
-            stop_uses: RefCell::default(),
-            part_causes: RefCell::default(),
             noted: RefCell::default(),
             named: RefCell::default(),
             covered: Default::default(),

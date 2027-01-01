@@ -327,8 +327,10 @@ pub trait FileSyntaxStore {
 }
 
 /// The type of a load with no store: a load that parses each file.
+#[cfg(any(test, feature = "cargo-load"))]
 pub(crate) enum NoStore {}
 
+#[cfg(any(test, feature = "cargo-load"))]
 impl FileSyntaxStore for NoStore {
     fn get(&self, _context: &str, _text: &str) -> Option<Vec<u8>> {
         match *self {}
@@ -1605,8 +1607,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
     /// `mod` line, and the parent is the module of the call. A declaration with no file gives
     /// no module. Two declarations of one path with one file give one module. Two files of one
     /// path are twin modules (`NAME#0`, `NAME#1`), as for `cfg_attr(…, path = …)`. A name of a
-    /// plain `mod` line of the same list gives no module here: the plain line has the module,
-    /// and a different file keeps its `file` fact.
+    /// plain `mod` line of the same list gives no module here: the plain line has the module.
     fn load_declared(&mut self, items: &[ast::Item], module: &str, source: &Source, dir: &Path, declared: Vec<Declaration>) -> Result<()> {
         if declared.is_empty() {
             return Ok(());

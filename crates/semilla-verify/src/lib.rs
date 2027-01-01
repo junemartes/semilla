@@ -124,17 +124,6 @@ pub struct Sym {
     pub place: Option<MirPlace>,
 }
 
-/// The definitions of one side of a step (design 44), by the def path of each definition.
-pub type DefMap = BTreeMap<String, Def>;
-
-/// A definition of a record (design 44): its place, and the symbols that it names with the
-/// flags of the driver (its module `symbols`).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Def {
-    pub place: Option<MirPlace>,
-    pub named: Vec<(Sym, u8)>,
-}
-
 /// The MIR elements that differ in a changed body, in each checked configuration together.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MirDiff {
@@ -406,7 +395,7 @@ pub trait BodyOracle {
     /// The changed files of the step that are build code by the dependency graph (design 28): a
     /// file of a host package (a proc macro crate, or a crate that a proc macro crate or a build
     /// script uses). Each entry is the path and the cause. The syntax does not show this role.
-    fn build_code_files(&self, _step: &Step) -> Vec<(String, String)> {
+    fn build_code_files(&self, _step: &Step) -> Vec<String> {
         Vec::new()
     }
 
@@ -425,15 +414,6 @@ pub trait BodyOracle {
     /// the true configurations (R61.15-2). `None`: no guess (no build runs).
     fn truths_guess(&self, _step: &Step) -> Option<[Vec<ConfigTruth>; 2]> {
         None
-    }
-
-    /// The definitions of the workspace before the step and after it (design 44): each
-    /// definition with the symbols that it names. Empty: no data.
-    ///
-    /// # Errors
-    /// Returns an error when the oracle cannot read the definitions.
-    fn defs(&self, _step: &Step) -> anyhow::Result<[DefMap; 2]> {
-        Ok(Default::default())
     }
 
     /// The MIR facts of the bodies after a step. `None` when the MIR is not available (phase 1).

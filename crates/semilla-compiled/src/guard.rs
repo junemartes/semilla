@@ -78,11 +78,7 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         self.on(step).and_then(|inner| inner.truths_guess(step))
     }
 
-    fn defs(&self, step: &Step) -> Result<[semilla_verify::DefMap; 2]> {
-        self.on(step).map_or_else(|| Ok(Default::default()), |inner| inner.defs(step))
-    }
-
-    fn build_code_files(&self, step: &Step) -> Vec<(String, String)> {
+    fn build_code_files(&self, step: &Step) -> Vec<String> {
         self.code.host_files(step)
     }
 

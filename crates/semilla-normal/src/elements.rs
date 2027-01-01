@@ -106,35 +106,6 @@ pub fn record_symbol(files: &[String], symbol: &RecordSymbol) -> Option<Symbol> 
     Some(Symbol { path: path.clone(), place })
 }
 
-/// The definitions of a crate and the symbols that each one names (design 44): the record of
-/// the driver.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RecordDefs {
-    pub f: Vec<String>,
-    pub s: Vec<RecordSymbol>,
-    /// Each definition: the index of its symbol, then pairs of a named symbol and its flags.
-    pub d: Vec<Vec<u32>>,
-}
-
-impl RecordDefs {
-    /// Each definition with the symbols that it names, and the flags of each one.
-    #[must_use]
-    pub fn entries(&self) -> Vec<(Symbol, Vec<(Symbol, u8)>)> {
-        let symbol = |index: &u32| self.s.get(*index as usize).and_then(|found| record_symbol(&self.f, found));
-        self.d
-            .iter()
-            .filter_map(|entry| {
-                let own = symbol(entry.first()?)?;
-                let named = entry[1..]
-                    .chunks(2)
-                    .filter_map(|pair| Some((symbol(pair.first()?)?, u8::try_from(*pair.get(1)?).ok()?)))
-                    .collect();
-                Some((own, named))
-            })
-            .collect()
-    }
-}
-
 /// The elements that differ in a changed body, on each side.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ElementDiff {

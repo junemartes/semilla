@@ -37,19 +37,10 @@ pub(crate) fn verify_core<'a, B: BodyOracle>(input: &StepInput<'_, 'a>, oracle: 
     };
     let call_facts = calls.call_facts(&mut report);
     calls.build_code(&mut report);
-    // The definitions of the two sides, for the symbol links.
-    let defs = if body_index.available {
-        oracle.defs(step).unwrap_or_default()
-    } else {
-        Default::default()
-    };
     // The changed expansions of the compiled mode.
     let expansion_links = semilla_core::timing::phase(CORE_LINKS, || expand::links(step, [input.before, input.after], oracle, &renames.items));
     let owner_input = owners::Input {
         expansions: &expansion_links,
-        defs: &defs,
-        renames: &renames.items,
-        step,
         bodies: &bodies,
         body_index: &body_index,
         before: input.before,
