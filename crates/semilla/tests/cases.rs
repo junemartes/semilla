@@ -770,8 +770,6 @@ fn index_problems(cache: &Path) -> Vec<String> {
 }
 
 thread_local! {
-    /// [R91.7-1] True while the runner runs a command with the timing lines on.
-    static TIMED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// [R106.11-1] True while the runner runs a command of property 20 (no background worker).
     static NO_WORKER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -792,15 +790,7 @@ fn stored_path_problems(work: &mut Work, first: &Path, second: &Path, step: &Run
             for entry in std::fs::read_dir(second.join("cache")).map_err(|error| error.to_string())?.flatten() {
                 let _ = std::fs::remove_dir_all(entry.path().join("store"));
             }
-            // [R91.7-1] The timing lines of this run count the constructions of the opaque
-            // inputs (stderr only: the compare reads stdout). A command with an empty database
-            // takes no construction from the store: a construction that the command wrote in a
-            // slot is for other answers of the rule (else the construction in memory serves).
-            let full = work.semilla_timed(second, &args)?;
-            EMPTY_CHECKS.fetch_add(1, Ordering::SeqCst);
-            if let Some(count) = work_count(&full.stderr, "opaque inputs from the store").filter(|count| *count > 0) {
-                work.fail("empty_store", format!("`verify` with an empty database took {count} construction(s) of the opaque inputs from the store: a construction for other answers of the rule"));
-            }
+            let full = work.semilla(second, &args)?;
             // The compare reads stdout only.
             (stored, full)
         }
@@ -816,28 +806,6 @@ fn stored_path_problems(work: &mut Work, first: &Path, second: &Path, step: &Run
             difference(&full.text(), &stored.text())
         )]
     })
-}
-
-/// [R91.7-1] The count of the commands with an empty database that the runner checked.
-static EMPTY_CHECKS: AtomicUsize = AtomicUsize::new(0);
-
-/// [R91.7-1] The value of a count of the line of the new work of a command (R88.6-1), summed
-/// over the lines of stderr. `None`: no such line.
-fn work_count(stderr: &str, name: &str) -> Option<u64> {
-    let mut found = None;
-    for line in stderr
-        .lines()
-        .filter_map(|line| line.strip_prefix("[timing] count of the new work of the command ("))
-    {
-        for part in line.trim_end_matches(')').split(", ") {
-            if let Some((count, rest)) = part.split_once(' ')
-                && rest == name
-            {
-                *found.get_or_insert(0) += count.parse::<u64>().unwrap_or(0);
-            }
-        }
-    }
-    found
 }
 
 /// The count of the checks of property 15, part 3 (R91.3-1): the files whose syntax data
@@ -1077,11 +1045,7 @@ impl Work {
             .env_remove("SEMILLA_NO_CHECK")
             .env_remove("SEMILLA_OWN_LINE_DIFF");
         command.env("SEMILLA_CACHE_DIR", folder.join("cache"));
-        if TIMED.with(std::cell::Cell::get) {
-            command.env("SEMILLA_TIMING", "1");
-        } else {
-            command.env_remove("SEMILLA_TIMING");
-        }
+        command.env_remove("SEMILLA_TIMING");
         if NO_WORKER.with(std::cell::Cell::get) {
             command.env("SEMILLA_NO_WORKER", "1");
         }
@@ -1094,14 +1058,6 @@ impl Work {
             stdout: text(&output.stdout),
             stderr: text(&output.stderr),
         })
-    }
-
-    /// [`Work::semilla`] with the timing lines on (stderr only).
-    fn semilla_timed(&mut self, folder: &Path, args: &[String]) -> Result<Run, String> {
-        TIMED.with(|timed| timed.set(true));
-        let run = self.semilla(folder, args);
-        TIMED.with(|timed| timed.set(false));
-        run
     }
 
     fn step(&mut self, folder: &Path, more: &[String]) -> Result<Run, String> {
@@ -1444,10 +1400,6 @@ fn print_property_counts() {
         "property 15 (the stored items, R91.3-1): {} file(s) from the store, {} step(s) after a step",
         ITEM_FILES.load(Ordering::SeqCst),
         NEXT_STEPS.load(Ordering::SeqCst)
-    );
-    println!(
-        "property 15 (an empty database, R91.7-1): {} command(s) with an empty database",
-        EMPTY_CHECKS.load(Ordering::SeqCst)
     );
     println!(
         "property 15 (the body records, R93.3-2): {} record file(s) of a step after a step",

@@ -96,9 +96,6 @@ type ExpansionMemo = BTreeMap<Vec<Option<crate::recstore::FolderKey>>, Option<st
 /// The memo of the configurations of each pair of trees.
 type ConfigMemo = Vec<((String, String), Vec<Features>, Vec<Configuration>, StepConfigs)>;
 
-/// The moved bodies of each pair of sides.
-type NestedMemo = Vec<(SidesKey, BTreeMap<String, String>, BTreeMap<String, String>)>;
-
 /// The added feature selections of the steps of one oracle (batch 5u, part C).
 #[derive(Debug, Default)]
 pub struct Added {
@@ -109,16 +106,9 @@ pub struct Added {
     memo: ConfigMemo,
     /// The steps that have the builds of the hint.
     hinted: std::collections::BTreeSet<(String, String)>,
-    /// The comparison of one configuration of a step, by its inputs (batch 5x, part F). The
-    /// verifier asks for the same comparison more than one time. The comparison is a function
-    /// of the records of the two trees, the rename map, and the marks.
-    compared: BTreeMap<CompareKey, Compared>,
     /// The records of the two trees of a step in one configuration (design 37.20), by the two
     /// trees and the configuration.
     sides: BTreeMap<SidesKey, std::sync::Arc<Sides>>,
-    /// The rename map with the pairs of the nested bodies, by the record set and the rename map
-    /// (design 37.20).
-    nested: NestedMemo,
     /// [R86.1-1] The expansions of a step, by the key of each folder that they come from (the
     /// folder and the time of its `.complete` file, in the order of the checked configurations
     /// and of the trees). A folder that a build makes again gives a new key.
@@ -152,60 +142,23 @@ const MOST_SIDES: usize = 16;
 struct Sides {
     before: semilla_normal::Levels,
     after: semilla_normal::Levels,
-    /// The span and the expanded names of each N0 record, in the order of the records: the
-    /// records of the tree before the step, then those of the tree after it.
-    inputs: [Vec<RecordInputs>; 2],
     /// The result of [`Sides::names_with_two_places`].
     two_places: Vec<String>,
     /// The result of [`Sides::names_with_two_files`].
     two_files: Vec<String>,
 }
 
-/// The span and the expanded names of one record.
-type RecordInputs = (Option<(String, usize)>, Vec<semilla_verify::ExpandedName>);
-
 impl Sides {
     fn new(before: semilla_normal::Levels, after: semilla_normal::Levels) -> Sides {
-        let inputs = [&before, &after].map(|levels| {
-            let records = levels.get("n0").into_iter().flatten();
-            records
-                .map(|record| {
-                    let span = record.span.as_ref().map(|span| (span.file.clone(), span.line_start));
-                    let names = record
-                        .names
-                        .iter()
-                        .map(|name| semilla_verify::ExpandedName {
-                            word: name.word.clone(),
-                            member: name.member,
-                            qual: name.qual.clone(),
-                            prefix: name.prefix,
-                            mac: name.mac.clone(),
-                            line: name.line,
-                            rival: name.rival.clone(),
-                            // A record with no count field has the count 0: the name is in the body one time or more.
-                            count: std::num::NonZeroUsize::new(name.count).unwrap_or(std::num::NonZeroUsize::MIN),
-                        })
-                        .collect();
-                    (span, names)
-                })
-                .collect()
-        });
         let mut sides = Sides {
             before,
             after,
-            inputs,
             two_places: Vec::new(),
             two_files: Vec::new(),
         };
         sides.two_places = sides.names_with_two_places();
         sides.two_files = sides.names_with_two_files();
         sides
-    }
-
-    /// The N0 records of a side, each with its span and its expanded names.
-    fn records(&self, is_after: bool) -> impl Iterator<Item = (&semilla_normal::BodyRecord, &RecordInputs)> {
-        let levels = if is_after { &self.after } else { &self.before };
-        levels.get("n0").into_iter().flatten().zip(&self.inputs[usize::from(is_after)])
     }
 
     /// The body names with two places or more in the records of one side of this
@@ -243,20 +196,6 @@ impl Sides {
         found.into_iter().collect()
     }
 }
-
-/// The inputs of the comparison of one configuration: the two trees, the configuration, the
-/// rename map, and the marks of the two sides (opaque, then stop).
-type CompareKey = (
-    String,
-    String,
-    Configuration,
-    BTreeMap<String, String>,
-    [std::collections::BTreeSet<String>; 4],
-);
-
-/// The result of the comparison of one configuration: the comparisons and the spans.
-/// Shared (R86.3-2): a hit gives the one list in memory.
-type Compared = (std::sync::Arc<Vec<semilla_normal::BodyComparison>>, BTreeMap<String, (String, usize)>);
 
 /// The name of the hint file in the cache folder (batch 5u, part C): the feature selections
 /// that the last step with an added configuration needed. Semilla builds them with the default
@@ -1220,33 +1159,9 @@ impl NormalOracle {
         let mut added = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if added.sides.len() >= MOST_SIDES {
             added.sides.clear();
-            added.nested.clear();
         }
         added.sides.insert(key, sides.clone());
         Ok(sides)
-    }
-
-    /// Reads the record set of each configuration that is not in memory, each in its own
-    /// thread (design 37.20). An error stays for the caller that asks for the record set.
-    fn read_sides(&self, step: &Step, configs: &[Configuration]) {
-        let known = |config: &Configuration| {
-            self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner).sides.contains_key(&(
-                step.tree_before.clone(),
-                step.tree_after.clone(),
-                config.clone(),
-            ))
-        };
-        let missing: Vec<&Configuration> = configs.iter().filter(|config| !known(config)).collect();
-        if missing.len() < 2 || missing.len() > MOST_SIDES {
-            return;
-        }
-        std::thread::scope(|scope| {
-            for config in missing {
-                scope.spawn(move || {
-                    let _ = self.sides(step, config);
-                });
-            }
-        });
     }
 
     /// [R96.1-1] The task of the builds of a step (design 96). It starts with the check of the
@@ -1270,6 +1185,12 @@ impl NormalOracle {
             checked
         });
         let Ok(checked) = checked else { return };
+        self.read_missing(step, &checked);
+    }
+
+    /// [R96.3-1] Reads the record set of each configuration that is not in memory. An error stays
+    /// for the caller that asks for the record set.
+    fn read_missing(&self, step: &Step, checked: &[Configuration]) {
         let missing: Vec<Configuration> = checked.iter().filter(|config| !self.has_sides(step, config)).cloned().collect();
         if !missing.is_empty() && missing.len() <= MOST_SIDES {
             semilla_core::tasks::delay("read the records of a step");
@@ -1335,40 +1256,9 @@ impl NormalOracle {
         });
     }
 
-    /// [`with_nested_pairs`] for a record set, from memory if the rename map is that of an earlier
-    /// call (design 37.20).
-    fn nested_pairs(&self, step: &Step, features: &Configuration, renames: &BTreeMap<String, String>, sides: &Sides) -> BTreeMap<String, String> {
-        let key: SidesKey = (step.tree_before.clone(), step.tree_after.clone(), features.clone());
-        let fits = |entry: &&(SidesKey, BTreeMap<String, String>, BTreeMap<String, String>)| entry.0 == key && entry.1 == *renames;
-        if let Some(entry) = self
-            .added
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .nested
-            .iter()
-            .find(fits)
-        {
-            return entry.2.clone();
-        }
-        let made = with_nested_pairs(renames, &sides.before, &sides.after);
-        self.added
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .nested
-            .push((key, renames.clone(), made.clone()));
-        made
-    }
-
-    /// Compares the bodies of one configuration at N0.
-    fn compare_n0(
-        &self,
-        step: &Step,
-        renames: &BTreeMap<String, String>,
-        features: &Configuration,
-        index: usize,
-        opaque: &(impl semilla_verify::OpaqueInputs + ?Sized),
-    ) -> Result<SetState> {
-        let sides = self.sides(step, features)?;
+    /// The state of one configuration before its compare: the record set and the rename map.
+    fn set_state(&self, step: &Step, renames: &BTreeMap<String, String>, config: &Configuration) -> Result<SetState> {
+        let sides = self.sides(step, config)?;
         // [R140-1] The pairs of a tree intent file pair the bodies of its step.
         let renames = match self.tree_pairs_of(step) {
             Some(pairs) => {
@@ -1379,76 +1269,13 @@ impl NormalOracle {
                 map.extend(sides.tree_renames(&pairs, (&images, &origins), &defs));
                 map
             }
-            None => self.nested_pairs(step, features, renames, &sides),
+            None => with_nested_pairs(renames, &sides.before, &sides.after),
         };
-        let renames = &renames;
-        let started = std::time::Instant::now();
-        // The bodies that the build configuration selects, by the syntax tree (batch 5l). No
-        // normal form looks into them.
-        for is_after in [false, true] {
-            for (record, (span, names)) in sides.records(is_after) {
-                opaque.note(is_after, &record.name, span.as_ref(), &record.adts);
-                opaque.body(is_after, &record.name, span.as_ref(), index, &record.target);
-                opaque.names(is_after, &record.name, span.as_ref(), names);
-            }
-        }
-        let marks = |is_after: bool| {
-            let mut marks = semilla_normal::Marks::default();
-            for (record, (span, _)) in sides.records(is_after) {
-                let callee = opaque.callee(is_after, &record.name, span.as_ref(), &record.adts);
-                let layout = opaque.layout(is_after, &record.name, span.as_ref(), &record.adts);
-                if callee {
-                    marks.opaque.insert(record.name.clone());
-                }
-                if layout {
-                    marks.stop.insert(record.name.clone());
-                }
-            }
-            marks
-        };
-        let (before_marks, after_marks) = (marks(false), marks(true));
-        MARK_TIME.add(started);
-        // The same comparison of an earlier call (batch 5x, part F): the result is in memory.
-        let key: CompareKey = (
-            step.tree_before.clone(),
-            step.tree_after.clone(),
-            features.clone(),
-            renames.clone(),
-            [
-                before_marks.opaque.clone(),
-                before_marks.stop.clone(),
-                after_marks.opaque.clone(),
-                after_marks.stop.clone(),
-            ],
-        );
-        let known = self
-            .added
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .compared
-            .get(&key)
-            .cloned();
-        if let Some((comparisons, spans)) = known {
-            semilla_core::timing::count("the compare of the configurations at N0 (wall time)", "results from memory", 1);
-            return Ok(SetState {
-                config: features.clone(),
-                renames: renames.clone(),
-                sides,
-                before_marks,
-                after_marks,
-                comparisons,
-                done: Some(spans),
-            });
-        }
-        // The compare runs in `compare_with`, in a thread for each configuration (R86.1-4).
         Ok(SetState {
-            config: features.clone(),
-            renames: renames.clone(),
+            config: config.clone(),
+            renames,
             sides,
-            before_marks,
-            after_marks,
-            comparisons: std::sync::Arc::default(),
-            done: None,
+            comparisons: Vec::new(),
         })
     }
 }
@@ -1612,8 +1439,6 @@ pub(crate) const BUILD_OTHER: &str = "the builds: the dependencies and cargo (wa
 
 /// The totals of the time of the phases that run for each configuration (batch 5x, part F).
 pub static N0_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
-/// The time to give the records to the rules of the build configurations.
-pub static MARK_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
 
 use crate::recstore::RecordStore as _;
 
@@ -1633,14 +1458,18 @@ struct SetState {
     config: Configuration,
     renames: BTreeMap<String, String>,
     sides: std::sync::Arc<Sides>,
-    before_marks: semilla_normal::Marks,
-    after_marks: semilla_normal::Marks,
-    comparisons: std::sync::Arc<Vec<semilla_normal::BodyComparison>>,
-    /// The spans of a comparison that an earlier call did: the comparisons are complete.
-    done: Option<BTreeMap<String, (String, usize)>>,
+    comparisons: Vec<semilla_normal::BodyComparison>,
 }
 
 impl SetState {
+    /// Compares the bodies of the two trees in this configuration.
+    fn compare(&mut self) {
+        let started = std::time::Instant::now();
+        let found = semilla_normal::compare(&self.sides.before, &self.sides.after, &self.renames);
+        self.comparisons = self.removed_apart(found);
+        N0_TIME.add(started);
+    }
+
     /// The span of each body: the "after" records win (the name is the "after" name), and the
     /// span of a changed target wins over each other span (batch 5n, A4). A name with two spans
     /// in one tree gets the first span in the order of the places, so the span does not depend
@@ -1985,7 +1814,7 @@ fn changed_consts(old: Option<&Vec<(String, String)>>, new: Option<&Vec<(String,
     found
 }
 
-/// The key of a body: its name and its place (see `compare_with`).
+/// The key of a body: its name and its place (see `NormalOracle::compare`).
 type BodyKey = (String, Option<(String, usize)>);
 
 /// The prepared state of each configuration with its spans.
@@ -2044,19 +1873,6 @@ fn flow_graph(graph: &semilla_normal::graph::RecordGraph) -> semilla_verify::flo
             .collect(),
         coroutine: graph.co,
         key: None,
-    }
-}
-
-/// The answer with no syntax tree: each input is opaque.
-struct AllOpaque;
-
-impl semilla_verify::OpaqueInputs for AllOpaque {
-    fn callee(&self, _after: bool, _name: &str, _span: Option<&(String, usize)>, _types: &[String]) -> bool {
-        true
-    }
-
-    fn layout(&self, _after: bool, _name: &str, _span: Option<&(String, usize)>, types: &[String]) -> bool {
-        !types.is_empty()
     }
 }
 
@@ -2198,7 +2014,42 @@ impl BodyOracle for NormalOracle {
     }
 
     fn compare(&self, step: &Step, renames: &BTreeMap<String, String>) -> Result<Vec<BodyComparison>> {
-        self.compare_with(step, renames, &AllOpaque)
+        let checked = self.checked(step)?;
+        self.read_missing(step, &checked);
+        // N0 for each configuration, with the rename and move map (N1). Design 35.4: this is the
+        // compare of a fact. The levels N2 and N3 do not run.
+        let states: Vec<Result<SetState>> = checked.iter().map(|config| self.set_state(step, renames, config)).collect();
+        let mut states = states.into_iter().collect::<Result<Vec<_>>>()?;
+        // [R86.1-4] The compare of each configuration runs in its own thread. The compare is a
+        // function of its inputs only, and the results join in the order of the configurations:
+        // the thread order does not change the result.
+        let started = std::time::Instant::now();
+        if let [state] = states.as_mut_slice() {
+            state.compare();
+        } else {
+            std::thread::scope(|scope| {
+                for state in &mut states {
+                    scope.spawn(move || state.compare());
+                }
+            });
+        }
+        semilla_core::timing::add("the compare of the configurations at N0 (wall time)", started);
+        // The key of a body: its name and its place. Two definitions of one name under `cfg`
+        // (a twin) have one name and two places, and one configuration compiles only one of
+        // them. With the name as the key, the result of one definition went to the other
+        // definition (design 35.8, batch 7b, part 4.4). A name with two places in one
+        // configuration (two targets with one crate name) keeps the name as its key: the span
+        // of the changed target is then the place of the body (batch 5n, A4).
+        let many: std::collections::BTreeSet<String> = states.iter().flat_map(|state| state.sides.two_places.iter().cloned()).collect();
+        let prepared = states
+            .into_iter()
+            .map(|state| {
+                let mut own = BTreeMap::new();
+                state.spans(&mut own);
+                (state, own)
+            })
+            .collect();
+        Ok(merge_prepared(prepared, &many))
     }
 
     fn tree_renames(&self, step: &Step) -> Option<BTreeMap<String, String>> {
@@ -2272,138 +2123,9 @@ impl BodyOracle for NormalOracle {
         answers
     }
 
-    fn compare_with(
-        &self,
-        step: &Step,
-        renames: &BTreeMap<String, String>,
-        opaque: &(impl semilla_verify::OpaqueInputs + ?Sized),
-    ) -> Result<Vec<BodyComparison>> {
-        let checked = self.checked(step)?;
-        // [R96.3-1] The records of the configurations that are not in memory are read in a task,
-        // and this thread makes the opaque inputs at the same time: the construction reads the
-        // two workspaces and the answers of the rule of this thread, not the records. An error
-        // of the read stays for the compare below, which reads the record set again.
-        let missing: Vec<Configuration> = checked.iter().filter(|config| !self.has_sides(step, config)).cloned().collect();
-        if missing.is_empty() || missing.len() > MOST_SIDES {
-            self.read_sides(step, &checked);
-        } else {
-            std::thread::scope(|scope| {
-                let reader = scope.spawn(|| {
-                    semilla_core::tasks::delay("read the records of a step");
-                    let _span = semilla_core::tasks::span("read the records of a step");
-                    self.read_each_side(step, &missing);
-                });
-                {
-                    let _span = semilla_core::tasks::span("the construction of the opaque inputs");
-                    opaque.prepare();
-                }
-                let _ = reader.join();
-            });
-        }
-        // N0 for each configuration, with the rename and move map (N1). Design 35.4: this is the
-        // compare of a fact. The levels N2 and N3 do not run.
-        let mut states = Vec::new();
-        for (index, config) in checked.iter().enumerate() {
-            states.push(self.compare_n0(step, renames, config, index, opaque)?);
-        }
-        // [R86.1-4] The compare of each configuration with no result in memory runs in its own
-        // thread. The compare is a function of its inputs only, and the results join in the
-        // order of the configurations: the thread order does not change the result.
-        let open: Vec<&mut SetState> = states.iter_mut().filter(|state| state.done.is_none()).collect();
-        if !open.is_empty() {
-            let started = std::time::Instant::now();
-            let compare = |state: &mut SetState| {
-                let started = std::time::Instant::now();
-                let found = semilla_normal::compare_with(
-                    &state.sides.before,
-                    &state.sides.after,
-                    &state.renames,
-                    &state.before_marks,
-                    &state.after_marks,
-                );
-                state.comparisons = std::sync::Arc::new(state.removed_apart(found));
-                N0_TIME.add(started);
-            };
-            if open.len() == 1 {
-                open.into_iter().for_each(compare);
-            } else {
-                std::thread::scope(|scope| {
-                    for state in open {
-                        scope.spawn(move || compare(state));
-                    }
-                });
-            }
-            semilla_core::timing::add("the compare of the configurations at N0 (wall time)", started);
-        }
-        // The key of a body: its name and its place. Two definitions of one name under `cfg`
-        // (a twin) have one name and two places, and one configuration compiles only one of
-        // them. With the name as the key, the result of one definition went to the other
-        // definition (design 35.8, batch 7b, part 4.4). A name with two places in one
-        // configuration (two targets with one crate name) keeps the name as its key: the span
-        // of the changed target is then the place of the body (batch 5n, A4).
-        let mut many: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-        let mut prepared = Vec::new();
-        for mut state in states {
-            let own = if let Some(own) = state.done.take() {
-                own
-            } else {
-                let mut own = BTreeMap::new();
-                state.spans(&mut own);
-                let key: CompareKey = (
-                    step.tree_before.clone(),
-                    step.tree_after.clone(),
-                    state.config.clone(),
-                    state.renames.clone(),
-                    [
-                        state.before_marks.opaque.clone(),
-                        state.before_marks.stop.clone(),
-                        state.after_marks.opaque.clone(),
-                        state.after_marks.stop.clone(),
-                    ],
-                );
-                self.added
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .compared
-                    .insert(key, (state.comparisons.clone(), own.clone()));
-                own
-            };
-            many.extend(state.sides.two_places.iter().cloned());
-            prepared.push((state, own));
-        }
-        Ok(merge_prepared(prepared, &many))
-    }
-
     fn truths(&self, step: &Step) -> Result<[Vec<semilla_verify::ConfigTruth>; 2]> {
         let checked = self.checked(step)?;
         Ok([&step.tree_before, &step.tree_after].map(|tree| checked.iter().map(|config| self.truth(tree, config)).collect()))
-    }
-
-    /// [R96.3-1] The truths of the tree before the step on the two sides, while the tree after
-    /// the step builds: the configurations of the list, each built before the step. `None`: no
-    /// build of the tree after the step is necessary, or the tree before the step builds too.
-    fn truths_guess(&self, step: &Step) -> Option<[Vec<semilla_verify::ConfigTruth>; 2]> {
-        let configs: Vec<Configuration> = match self.list_of(step).ok()? {
-            None => self.configurations_with(&step.tree_before, &step.tree_after, &[]).ok()?.0,
-            Some(list) => self.configurations_of(&step.tree_before, &step.tree_after, &list).0,
-        }
-        .into_iter()
-        .map(|(config, _)| config)
-        .collect();
-        let complete = |tree: &str, config: &Configuration| {
-            semilla_repo::git::is_empty_tree(tree)
-                || self
-                    .cache_folder(tree, "n0", config)
-                    .is_ok_and(|(_, cache, _, _)| crate::recstore::store().is_complete(&cache))
-        };
-        if configs.is_empty()
-            || configs.iter().all(|config| complete(&step.tree_after, config))
-            || !configs.iter().all(|config| complete(&step.tree_before, config))
-        {
-            return None;
-        }
-        let before: Vec<semilla_verify::ConfigTruth> = configs.iter().map(|config| self.truth(&step.tree_before, config)).collect();
-        Some([before.clone(), before])
     }
 
     fn full_list(&self, step: &Step) -> bool {
@@ -2724,58 +2446,24 @@ mod tests {
 
     use super::*;
 
-    // Batch 7c, part 6.1 (design 37.20): the data of a record set is the data that each compare
-    // made before: the span and the names of each record in the order of the records, and the
-    // names with two places.
+    /// A name with records at two places in one tree of a record set is in the list of the set.
     #[test]
-    fn a_record_set_has_the_span_and_the_names_of_each_record() {
-        let record = |name: &str, file: &str, line: usize, names: serde_json::Value| {
-            serde_json::json!({ "name": name, "level": "n0", "text": "fn f() {}", "span": { "file": file, "line_start": line, "line_end": line + 2 }, "names": names }).to_string()
+    fn a_record_set_has_the_names_with_two_places() {
+        let record = |name: &str, file: &str, line: usize| {
+            serde_json::json!({ "name": name, "level": "n0", "text": "fn f() {}", "span": { "file": file, "line_start": line, "line_end": line + 2 } }).to_string()
         };
         let old = [
-            record(
-                "demo::f",
-                "src/lib.rs",
-                3,
-                serde_json::json!([{ "word": "len", "member": true, "count": 0 }, { "word": "Vec", "prefix": true, "count": 2, "line": 4 }]),
-            ),
+            record("demo::f", "src/lib.rs", 3),
             serde_json::json!({ "name": "demo::g", "level": "n0", "text": "fn g() {}" }).to_string(),
         ];
         let new = [
-            record("demo::f", "src/lib.rs", 3, serde_json::json!([])),
-            record("demo::main", "src/main.rs", 1, serde_json::json!([])),
-            record("demo::main", "benches/demo.rs", 9, serde_json::json!([])),
+            record("demo::f", "src/lib.rs", 3),
+            record("demo::main", "src/main.rs", 1),
+            record("demo::main", "benches/demo.rs", 9),
         ];
         let levels =
             |lines: &[String]| semilla_normal::Levels::from([("n0".to_string(), semilla_normal::parse_records(&lines.join("\n")).unwrap().into())]);
-        let sides = Sides::new(levels(&old), levels(&new));
-        let before: Vec<_> = sides.records(false).collect();
-        assert_eq!(before.len(), 2);
-        assert_eq!(before[0].0.name, "demo::f");
-        assert_eq!(before[0].1.0, Some(("src/lib.rs".to_string(), 3)));
-        // A count of zero is one use, as in each compare before this batch.
-        let names: Vec<(&str, bool, bool, usize, usize)> = before[0]
-            .1
-            .1
-            .iter()
-            .map(|name| (name.word.as_str(), name.member, name.prefix, name.count.get(), name.line))
-            .collect();
-        assert_eq!(names, [("len", true, false, 1, 0), ("Vec", false, true, 2, 4)]);
-        assert_eq!((before[1].0.name.as_str(), &before[1].1.0, before[1].1.1.len()), ("demo::g", &None, 0));
-        let after: Vec<_> = sides
-            .records(true)
-            .map(|(record, (span, _))| (record.name.clone(), span.clone()))
-            .collect();
-        assert_eq!(
-            after,
-            [
-                ("demo::f".to_string(), Some(("src/lib.rs".to_string(), 3))),
-                ("demo::main".to_string(), Some(("src/main.rs".to_string(), 1))),
-                ("demo::main".to_string(), Some(("benches/demo.rs".to_string(), 9)))
-            ]
-        );
-        assert_eq!(sides.two_places, ["demo::main"]);
-        assert_eq!(sides.two_places, sides.names_with_two_places());
+        assert_eq!(Sides::new(levels(&old), levels(&new)).two_places, ["demo::main"]);
     }
 
     // Batch 5x, part F: the records in memory are the records of the folder on the disk.
@@ -2948,10 +2636,7 @@ mod tests {
             config: Configuration::DEV,
             renames: BTreeMap::new(),
             sides: std::sync::Arc::new(sides),
-            before_marks: semilla_normal::Marks::default(),
-            after_marks: semilla_normal::Marks::default(),
-            comparisons: std::sync::Arc::new(vec![comparison("probe::hash"), comparison("probe::only")]),
-            done: None,
+            comparisons: vec![comparison("probe::hash"), comparison("probe::only")],
         };
         let mut own = BTreeMap::new();
         state.spans(&mut own);

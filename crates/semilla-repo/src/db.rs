@@ -19,7 +19,8 @@ pub enum Kind {
     Syntax,
     /// The output of `cargo metadata` for a tree (R88.5-1).
     Metadata,
-    /// [R89.1-1] A construction of the opaque inputs of two trees (design 89).
+    /// An entry of an earlier version of Semilla (the opaque inputs of design 89). No command
+    /// writes or reads it: the clean of the cache removes it.
     Opaque,
     /// [R91.1-1] The stored result of one item of a phase (design 91): the key text starts
     /// with the name of the phase.

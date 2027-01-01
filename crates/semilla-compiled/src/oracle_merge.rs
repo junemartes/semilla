@@ -254,7 +254,7 @@ impl Merged {
             let index = *keys.get(key.as_ref()?)?;
             Some(levels.get("n0")?.get(index)?.glue.clone())
         };
-        for comparison in state.comparisons.iter() {
+        for comparison in &state.comparisons {
             let key = keys.key(comparison);
             if key.1.is_none() && keys.two_files.contains(&key.0) {
                 self.no_file.insert(key.clone());

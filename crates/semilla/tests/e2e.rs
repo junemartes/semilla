@@ -5178,33 +5178,45 @@ fn a_configuration_that_builds_only_its_libraries_and_binaries_is_checked() {
     );
 }
 
-#[test]
-fn an_added_configuration_is_a_check_and_not_a_proof() {
-    // Design 85: the rule of this test needs more than one configuration.
-    full_list();
-    // Batch 5u, part C: the negative cases. An added configuration is a checked configuration:
-    // its compare result shows in the judgment of the statement (design 35.5).
+/// The manifest of the workspace, with the feature sets of the setting of Semilla.
+fn manifest_with_feature_sets(sets: &str) -> String {
+    format!("[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n\n[workspace.metadata.semilla]\nfeature-sets = {sets}\n")
+}
+
+/// The alias `name` of `u8` with `feature` on, and of `u64` with `feature` off.
+fn alias_of_feature(name: &str, feature: &str) -> String {
+    format!("#[cfg(feature = \"{feature}\")]\ntype {name} = u8;\n#[cfg(not(feature = \"{feature}\"))]\ntype {name} = u64;\n")
+}
+
+/// A repository whose crate `shop-core` has the features `fast` and `slow` and the text `lib`.
+fn two_features(lib: &str) -> common::TestDir {
     let dir = setup();
     let repo = &dir.path().join("repo");
-    let commit = |message: &str| {
-        git(repo, &["-c", "user.name=t", "-c", "user.email=t@t", "add", "-A"]);
-        git(repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", message]);
-    };
-    let manifest = |features: &str| format!("[package]\nname = \"shop-core\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\n{features}");
-    let alias = |name: &str, feature: &str| {
-        format!("#[cfg(feature = \"{feature}\")]\ntype {name} = u8;\n#[cfg(not(feature = \"{feature}\"))]\ntype {name} = u64;\n")
-    };
+    write(repo, "crates/shop-core/src/lib.rs", lib);
+    write(
+        repo,
+        "crates/shop-core/Cargo.toml",
+        "[package]\nname = \"shop-core\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\nfast = []\nslow = []\n",
+    );
+    commit_all(repo, "two features");
+    dir
+}
 
-    // 1. A twin that is different only in the added state. Only the builds with `fast` have
-    // the first twin of `cut`. The step is equal in the build with all features (`TB` is
-    // `u8`). It is not equal in the build with only `fast` (`TB` is `u64`).
+#[test]
+fn each_configuration_of_a_feature_set_has_its_own_result() {
+    // Design 85: the rule of this test needs more than one configuration.
+    full_list();
+    // 1. Only the builds with `fast` have the first twin of `cut`. The step is equal in the
+    // build with all features (`TB` is `u8`). It is not equal in the build with only `fast`
+    // (`TB` is `u64`).
     let twin = format!(
         "{FEES}{}#[cfg(feature = \"fast\")]\npub fn cut(a: u64) -> u64 {{\n    a as TB as u64\n}}\n#[cfg(not(feature = \"fast\"))]\npub fn cut(a: u64) -> u64 {{\n    a\n}}\n",
-        alias("TB", "slow")
+        alias_of_feature("TB", "slow")
     );
-    write(repo, "crates/shop-core/src/lib.rs", &twin);
-    write(repo, "crates/shop-core/Cargo.toml", &manifest("fast = []\nslow = []\n"));
-    commit("a twin");
+    let dir = two_features(&twin);
+    let repo = &dir.path().join("repo");
+    write(repo, "Cargo.toml", &manifest_with_feature_sets("[[\"fast\"]]"));
+    commit_all(repo, "a feature set");
     // Each twin has its own compare (batch 7b, part 4): the edit in the first twin has the
     // result of the first twin, and the second twin gives no indirect difference.
     let out = a_proof_holds_in_each_checked_configuration_judgment(
@@ -5212,23 +5224,19 @@ fn an_added_configuration_is_a_check_and_not_a_proof() {
         &twin.replace("a as TB as u64", "a as u8 as u64"),
         "    replace { a as TB as u64 } => { a as u8 as u64 }",
     );
-    assert!(
-        out.contains("`dev, features fast` (added for a joint state), `release, features fast` (added for a joint state)"),
-        "{out}"
-    );
     // R61.4-5: the equivalence of each configuration, the worst first.
     assert!(out.contains("differs: `shop_core::cut` (crates/shop-core/src/lib.rs:28): same graph (the edit keeps the control flow); MIR changes in dev, features fast, release, features fast; equivalent in dev, all features, release, all features (proved by equal MIR)\n"), "{out}");
     assert!(out.contains(" 0 indirect, ") && !out.contains("spotlight:"), "{out}");
 
-    // 2. The state does not build before the step (the build with only `fast` has no
-    // function `only_slow`): the added configuration is not checked, and the gap stays.
+    // 2. The state of the set does not build before the step (the build with only `fast` has no
+    // function `only_slow`): the output names the two configurations with the cause.
     let base = format!(
         "{FEES}{}{}#[cfg(feature = \"fast\")]\npub fn need() -> u64 {{ only_slow() }}\n#[cfg(feature = \"slow\")]\npub fn only_slow() -> u64 {{ 1 }}\npub fn cut(a: u64) -> u64 {{ a as TA as TB as u64 }}\n",
-        alias("TA", "fast"),
-        alias("TB", "slow")
+        alias_of_feature("TA", "fast"),
+        alias_of_feature("TB", "slow")
     );
     write(repo, "crates/shop-core/src/lib.rs", &base);
-    commit("a state with no build");
+    commit_all(repo, "a state with no build");
     let out = a_proof_holds_in_each_checked_configuration_judgment(
         repo,
         &base.replace("{ a as TA as TB as u64 }", "{ let b = a as TA; b as TB as u64 }"),
@@ -5242,225 +5250,51 @@ fn an_added_configuration_is_a_check_and_not_a_proof() {
         out.contains("configurations `dev, features fast`, `release, features fast` are not checked: it does not build before the step"),
         "{out}"
     );
-
-    // 3. Three features: the proof needs six states that the default list does not have.
-    let three = format!(
-        "{FEES}{}{}{}pub fn cut(a: u64) -> u64 {{ a as TA as TB as TC as u64 }}\n",
-        alias("TA", "fa"),
-        alias("TB", "fb"),
-        alias("TC", "fc")
-    );
-    write(repo, "crates/shop-core/src/lib.rs", &three);
-    write(repo, "crates/shop-core/Cargo.toml", &manifest("fa = []\nfb = []\nfc = []\n"));
-    commit("three features");
-    let honest = three.replace("{ a as TA as TB as TC as u64 }", "{ let b = a as TA; b as TB as TC as u64 }");
-    let rewrite = "    replace { a as TA as TB as TC as u64 } => { let b = a as TA; b as TB as TC as u64 }";
-    let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &honest, rewrite);
-    assert!(
-        out.contains("equal: `shop_core::cut` (crates/shop-core/src/lib.rs:35): equivalent (proved by equal MIR)") && !out.contains("spotlight:"),
-        "{out}"
-    );
-    // The user lists two states: the four added selections give the others.
-    write(repo, "crates/shop-core/src/lib.rs", &three);
-    write(
-        repo,
-        "Cargo.toml",
-        "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n\n[workspace.metadata.semilla]\nfeature-sets = [[\"fa\", \"fc\"], [\"fb\", \"fc\"]]\n",
-    );
-    commit("two feature sets");
-    let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &honest, rewrite);
-    assert!(
-        out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference")
-            && out.contains("`dev, features fa,fc`, `release, features fa,fc`, `dev, features fb,fc`, `release, features fb,fc`, `dev, features fa` (added for a joint state), `release, features fa` (added for a joint state), `dev, features fb` (added for a joint state), `release, features fb` (added for a joint state), `dev, features fa,fb` (added for a joint state), `release, features fa,fb` (added for a joint state), `dev, features fc` (added for a joint state), `release, features fc` (added for a joint state)"),
-        "{out}"
-    );
-    // The false step of this form is not equal in a listed configuration. Semilla adds no
-    // configuration for it.
-    let out = a_proof_holds_in_each_checked_configuration_judgment(
-        repo,
-        &three.replace("a as TA as TB as TC as u64", "a as TB as TC as u64"),
-        "    replace { a as TA as TB } => { a as TB }",
-    );
-    assert!(
-        out.contains("[1] 1 body: 0 with equal compiled code, 1 with a compiled difference")
-            && out.contains("MIR changes in dev, features fa,fc, release, features fa,fc; equivalent in ")
-            && !out.contains("added for a joint state"),
-        "{out}"
-    );
 }
 
 #[test]
-fn a_proof_with_two_conditions_needs_each_joint_state() {
+fn a_result_holds_only_for_the_checked_configurations() {
     // Design 85: the rule of this test needs more than one configuration.
     full_list();
-    // Batch 5t, part B. Each of the two features is covered. The compare uses the two
-    // conditions, and no build of the default list has `fast` on with `slow` off.
-    let dir = setup();
-    let repo = &dir.path().join("repo");
-    let commit = |message: &str| {
-        git(repo, &["-c", "user.name=t", "-c", "user.email=t@t", "add", "-A"]);
-        git(repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", message]);
-    };
-    let alias = |name: &str, feature: &str| {
-        format!("#[cfg(feature = \"{feature}\")]\ntype {name} = u8;\n#[cfg(not(feature = \"{feature}\"))]\ntype {name} = u64;\n")
-    };
     let base = format!(
         "{FEES}{}{}pub fn cut(a: u64) -> u64 {{ a as TA as TB as u64 }}\n",
-        alias("TA", "fast"),
-        alias("TB", "slow")
+        alias_of_feature("TA", "fast"),
+        alias_of_feature("TB", "slow")
     );
+    let dir = two_features(&base);
+    let repo = &dir.path().join("repo");
     // This step is false in the build with only `fast`: `a as u8 as u64` is not `a as u64`.
     let drop = base.replace("a as TA as TB as u64", "a as TB as u64");
     let drop_statement = "    replace { a as TA as TB } => { a as TB }";
     let honest = base.replace("{ a as TA as TB as u64 }", "{ let b = a as TA; b as TB as u64 }");
     let honest_statement = "    replace { a as TA as TB as u64 } => { let b = a as TA; b as TB as u64 }";
+
+    // [R174-2] No configuration of the full list has one feature on and the other one off. The
+    // bodies are equal in each checked configuration (the two aliases are `u64`, or the two are
+    // `u8`), and Semilla makes no promise for a configuration that is not in the list (8.2). The
+    // output names the list.
+    let equal = "[1] 1 body: 1 with equal compiled code, 0 with a compiled difference";
+    let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &drop, drop_statement);
+    assert!(
+        out.contains(equal)
+            && out.contains("`dev`, `release`, `dev, all features`, `release, all features`\n")
+            && out.contains("Each compare result holds for the checked configurations."),
+        "{out}"
+    );
+
+    // With the two states in the list, the false step is not equal in the build with only
+    // `fast`, and the honest rewrite has equal code.
     write(repo, "crates/shop-core/src/lib.rs", &base);
-    write(
-        repo,
-        "crates/shop-core/Cargo.toml",
-        "[package]\nname = \"shop-core\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\nfast = []\nslow = []\n",
-    );
-    commit("two features");
-    // Batch 5u, part C: Semilla adds the configurations with these states. The header of each
-    // output for the reviewer lists them with a mark.
-    let mark = "`dev, features fast` (added for a joint state), `release, features fast` (added for a joint state), `dev, features slow` (added for a joint state), `release, features slow` (added for a joint state)";
-
-    // The bodies are equal in each configuration of the default list (the two aliases are
-    // `u64`, or the two are `u8`). The code is different in the build with only `fast`:
-    // the added configuration shows it.
-    let differs = "MIR changes in dev, features fast, release, features fast; equivalent in dev, release, dev, all features, release, all features, dev, features slow, release, features slow (proved by equal MIR)";
-    write(repo, "crates/shop-core/src/lib.rs", &drop);
-    the_text_of_the_agent_intent(repo, "The cast to the fast type goes.", drop_statement);
-    run(repo, &["step", "probe"], 0);
-    let out = run(repo, &["status", "--verbose", "--wait", "600"], 0);
-    assert!(
-        out.contains(differs) && out.contains(mark) && !out.contains("feature-sets") && !out.contains("spotlight:"),
-        "{out}"
-    );
-    let out = run(repo, &["verify"], 0);
-    assert!(out.contains(differs) && out.contains(mark), "{out}");
-    run(repo, &["undo"], 0);
-
-    // The honest rewrite has equal code in each configuration, also in the added ones. Each
-    // output for the reviewer lists the added configurations with a mark.
-    write(repo, "crates/shop-core/src/lib.rs", &honest);
-    the_text_of_the_agent_intent(repo, "The fast value has a name.", honest_statement);
-    run(repo, &["step", "probe"], 0);
-    let out = run(repo, &["status", "--verbose", "--wait", "600"], 0);
-    assert!(
-        out.contains(mark) && out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference"),
-        "{out}"
-    );
-    let first = joint_state_outputs(repo, mark);
-    let hint = forged_hints_change_no_result(repo, &first);
-    run(repo, &["undo"], 0);
-    // A step that needs no configuration adds none, with each hint.
-    std::fs::write(&hint, r#"[{"features":["fast"],"no_default":false}]"#).unwrap();
-    let out = a_proof_holds_in_each_checked_configuration_judgment(
-        repo,
-        &base.replace(
-            "amount * rate / 100\n}\n\npub fn scaled",
-            "return amount * rate / 100;\n}\n\npub fn scaled",
-        ),
-        "    in fn percent { replace { amount * rate / 100 } => { return amount * rate / 100; } }",
-    );
-    assert!(
-        out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference")
-            && !out.contains("added for a joint state")
-            && !out.contains("features fast"),
-        "{out}"
-    );
-    // A body that uses one of the conditions keeps the rule of batch 5s.
-    write(
-        repo,
-        "crates/shop-core/src/lib.rs",
-        &format!("{base}pub fn one(a: u64) -> u64 {{\n    let b = a as TA;\n    b as u64\n}}\n"),
-    );
-    commit("one alias");
-    let out = a_proof_holds_in_each_checked_configuration_judgment(
-        repo,
-        &format!("{base}pub fn one(a: u64) -> u64 {{\n    a as TA as u64\n}}\n"),
-        "    in fn one { inline let b }",
-    );
-    assert!(
-        out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference") && !out.contains("added for a joint state"),
-        "{out}"
-    );
-
-    // The list has each joint state after the two entries. The honest rewrite has equal
-    // code, and the false step is not equal in the build with only `fast`.
-    write(repo, "crates/shop-core/src/lib.rs", &base);
-    write(
-        repo,
-        "Cargo.toml",
-        "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n\n[workspace.metadata.semilla]\nfeature-sets = [[\"fast\"], [\"slow\"]]\n",
-    );
-    commit("the feature sets");
+    write(repo, "Cargo.toml", &manifest_with_feature_sets("[[\"fast\"], [\"slow\"]]"));
+    commit_all(repo, "the feature sets");
     let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &honest, honest_statement);
-    assert!(
-        out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference") && !out.contains("added for a joint state"),
-        "{out}"
-    );
+    assert!(out.contains(equal), "{out}");
     let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &drop, drop_statement);
     assert!(
         out.contains("[1] 1 body: 0 with equal compiled code, 1 with a compiled difference")
-            && out.contains("MIR changes in dev, features fast, release, features fast; equivalent in ")
-            && !out.contains("added for a joint state"),
+            && out.contains("MIR changes in dev, features fast, release, features fast; equivalent in "),
         "{out}"
     );
-}
-
-/// Each output for the reviewer lists the added configurations with `mark`. The added list is
-/// a function of the two trees only: a check with no cache gives the same list and the same
-/// compare results. The result is the output of the first `verify`.
-fn joint_state_outputs(repo: &Path, mark: &str) -> String {
-    let md = repo.join(".semilla/note.md");
-    let html = repo.join(".semilla/note.html");
-    run(repo, &["review", "--md", md.to_str().unwrap(), "--html", html.to_str().unwrap()], 0);
-    let text = std::fs::read_to_string(&md).unwrap();
-    assert!(text.contains(mark), "{text}");
-    let text = std::fs::read_to_string(&html).unwrap();
-    assert!(text.contains("(added for a joint state)"), "{text}");
-    let answers = mcp_calls(repo, &[("results", serde_json::json!({"verbose": true, "wait": 600}))]);
-    assert!(answers[0].0.contains(mark) && !answers[0].1, "{answers:?}");
-    // The added list is a function of the two trees only: a check with no cache gives the
-    // same list and the same compare results.
-    let first = run(repo, &["verify"], 0);
-    assert!(
-        first.contains(mark) && first.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference"),
-        "{first}"
-    );
-    let fresh = run(repo, &["verify", "--fresh"], 0);
-    assert_eq!(checked_lines(&first), checked_lines(&fresh), "{first}\n{fresh}");
-    first
-}
-
-/// The lines of an output with the checked configurations, the notes, and the compare results.
-fn checked_lines(out: &str) -> Vec<String> {
-    out.lines()
-        .filter(|line| line.contains("checked configurations") || line.contains("note:") || line.contains('['))
-        .map(str::to_string)
-        .collect()
-}
-
-/// The hint of the cache folder has the selections of the last step. It has no part in a
-/// decision: a forged hint, and a hint with a bad form, change no result of `first`.
-fn forged_hints_change_no_result(repo: &Path, first: &str) -> PathBuf {
-    let hint = repo_cache(repo).join("added-configurations.json");
-    assert_eq!(
-        std::fs::read_to_string(&hint).unwrap(),
-        r#"[{"no_default":false,"features":["fast"]},{"no_default":false,"features":["slow"]}]"#
-    );
-    for forged in [
-        r#"[{"features":["slow"],"no_default":true}]"#,
-        r#"[{"features":["none"],"no_default":false}]"#,
-        "{{{",
-        r#"[{"features":["a b; --config x"],"no_default":false}]"#,
-    ] {
-        std::fs::write(&hint, forged).unwrap();
-        assert_eq!(checked_lines(&run(repo, &["verify"], 0)), checked_lines(first), "{forged}");
-    }
-    hint
 }
 
 /// The functions for the tests of the normal form rules 3c2 and 3e (batch 5u).
@@ -7867,14 +7701,12 @@ fn a_step_that_the_syntax_phase_rejects_has_the_result_of_the_build_check() {
 
 /// Design 61.16 (R61.16-1): a bench and a test with one crate name (`probe`), each with its own
 /// `fn hash`. The bench needs the feature `fast`, so the configurations with no feature compile
-/// only the test. A step that changes only the library opens no body of the joint check of the
-/// build configuration: the check runs the body compare two times (the plain run and the strict
-/// run), with no run for each atom. Before, the records of the test in the configurations with
-/// no bench went to the body of the bench, the two runs gave different graphs, and the check
-/// ran once more for each atom.
+/// only the test. A step that changes only the library changes no body of the two: the records of
+/// the test in the configurations with no bench do not go to the body of the bench. The check
+/// runs the body compare one time in each configuration.
 // rule+ R61.16-1
 #[test]
-fn a_body_name_of_two_targets_opens_no_body_of_the_joint_check() {
+fn a_body_name_of_two_targets_keeps_the_body_of_each_target() {
     // Design 85: the rule of this test needs more than one configuration.
     full_list();
     let status = Command::new("cargo")
@@ -7927,13 +7759,13 @@ fn a_body_name_of_two_targets_opens_no_body_of_the_joint_check() {
     assert!(configs >= 2, "{err}");
     let runs = err
         .lines()
-        .find_map(|line| line.strip_prefix("[timing] total of give the records to the build configuration rules ("))
+        .find_map(|line| line.strip_prefix("[timing] total of compare the bodies at N0 ("))
         .and_then(|rest| rest.split(' ').next())
         .and_then(|count| count.parse::<usize>().ok());
     assert_eq!(
         runs,
-        Some(2 * configs),
-        "two runs of the body compare (plain and strict) in each of {configs} configurations\n{err}"
+        Some(configs),
+        "one run of the body compare in each of {configs} configurations\n{err}"
     );
 }
 

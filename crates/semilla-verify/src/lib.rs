@@ -25,15 +25,11 @@ mod followers;
 pub mod hints;
 pub mod identity;
 pub mod inputs;
-mod joint;
 pub mod macros;
 pub mod mirmap;
 mod moves;
 mod num;
-mod opaque;
 pub mod owners;
-pub use opaque::{KNOWN_TRAITS, KnownTrait};
-mod srcconfig;
 mod uncompiled;
 pub use uncompiled::{print_cfg_atoms, target_hidden};
 mod positions;
@@ -299,47 +295,32 @@ const CORE_LINKS: &str = "the facts of the core check: the links of the changed 
 const CORE_OWNERS: &str = "the facts of the core check: the owners of the bodies";
 const CORE_MIR_FACTS: &str = "the facts of the core check: the MIR facts of the bodies";
 
-/// [R89.1-1] The kind of an entry of a [`PhaseStore`] (design 89).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PhaseKind {
-    /// A construction of the opaque inputs of two trees, with the answers of the rule of the
-    /// build configuration that it read (`joint::OpaqueBases`).
-    Opaque,
-    /// [R127-7] The outcome of the compare of the expanded code of a step (`macros::Outcome`).
-    Macros,
-}
-
-/// [R89.5-1] The counts of the stored kind of design 89 in the timing line of the new work of a
-/// command: the constructions of the opaque inputs from the store, and those computed.
-pub const OPAQUE_FROM_STORE: &str = "opaque inputs from the store";
-pub const OPAQUE_COMPUTED: &str = "opaque inputs computed";
-
 /// [R89.1-1] The store of the result of a phase by the digest of its inputs (design 89). The
 /// app keeps the entries in the database of the store; a check with no store computes each
 /// result.
 pub trait PhaseStore: Send + Sync {
     /// The key of the inputs: a digest of their bytes and the identity of the program that
     /// computes the result.
-    fn key(&self, kind: PhaseKind, inputs: &[&[u8]]) -> String;
-    /// The payload of the entry of a kind with this key, or `None`.
-    fn get(&self, kind: PhaseKind, key: &str) -> Option<Vec<u8>>;
+    fn key(&self, inputs: &[&[u8]]) -> String;
+    /// The payload of the entry with this key, or `None`.
+    fn get(&self, key: &str) -> Option<Vec<u8>>;
     /// Writes one entry (one transaction). A failed write only costs time.
-    fn put(&self, kind: PhaseKind, key: &str, payload: Vec<u8>);
+    fn put(&self, key: &str, payload: Vec<u8>);
 }
 
 /// The store of an oracle with no store: it has no value, so no call reaches its methods.
 pub enum NoStore {}
 
 impl PhaseStore for NoStore {
-    fn key(&self, _: PhaseKind, _: &[&[u8]]) -> String {
+    fn key(&self, _: &[&[u8]]) -> String {
         match *self {}
     }
 
-    fn get(&self, _: PhaseKind, _: &str) -> Option<Vec<u8>> {
+    fn get(&self, _: &str) -> Option<Vec<u8>> {
         match *self {}
     }
 
-    fn put(&self, _: PhaseKind, _: &str, _: Vec<u8>) {
+    fn put(&self, _: &str, _: Vec<u8>) {
         match *self {}
     }
 }
@@ -355,18 +336,13 @@ pub trait BodyOracle {
     /// The store of the phase results (R6: the seam between the check and the store of the app).
     type Store: PhaseStore;
 
-    /// [R89.1-1] The store of the phase results of the check of a step (design 89), or `None`.
-    /// [R91.4-1] The store knows the pair of trees of the step: a stored construction has the
-    /// pair in its key, so the clean can find the constructions of the pairs that no stored
-    /// step has.
-    fn phase_store(&self, _step: &Step) -> Option<std::sync::Arc<Self::Store>> {
-        None
-    }
-
     /// [R127-7] The store of the outcome of the compare of the expanded code of a step: the
     /// store of the oracle that gives the records of the expanded code ([`BodyOracle::macro_units`]).
-    fn macro_store(&self, step: &Step) -> Option<std::sync::Arc<Self::Store>> {
-        self.phase_store(step)
+    /// [R91.4-1] The store knows the pair of trees of the step: a stored result has the pair in
+    /// its key, so the clean can find the results of the pairs that no stored step has.
+    /// `None`: the check computes each result.
+    fn phase_store(&self, _step: &Step) -> Option<std::sync::Arc<Self::Store>> {
+        None
     }
 
     /// Compares all bodies of the two snapshots of a step.
@@ -377,20 +353,6 @@ pub trait BodyOracle {
     /// # Errors
     /// Returns an error when the oracle cannot get the bodies of a snapshot.
     fn compare(&self, step: &Step, renames: &BTreeMap<String, String>) -> anyhow::Result<Vec<BodyComparison>>;
-
-    /// `compare` with the opaque inputs of the source text (batch 5l). An oracle with normal
-    /// forms that look into a different body must ask `opaque` first.
-    ///
-    /// # Errors
-    /// Returns an error when the oracle cannot get the bodies of a snapshot.
-    fn compare_with(
-        &self,
-        step: &Step,
-        renames: &BTreeMap<String, String>,
-        _opaque: &(impl OpaqueInputs + ?Sized),
-    ) -> anyhow::Result<Vec<BodyComparison>> {
-        self.compare(step, renames)
-    }
 
     /// The changed files of the step that are build code by the dependency graph (design 28): a
     /// file of a host package (a proc macro crate, or a crate that a proc macro crate or a build
@@ -406,14 +368,6 @@ pub trait BodyOracle {
     /// Returns an error when the oracle cannot read the configurations.
     fn truths(&self, _step: &Step) -> anyhow::Result<[Vec<ConfigTruth>; 2]> {
         Ok(Default::default())
-    }
-
-    /// [R96.3-1] A guess of [`BodyOracle::truths`] while the builds of the step run (design 96):
-    /// the truths of the tree before the step on the two sides. The check makes the opaque
-    /// inputs with the guess, and uses them only if each answer of the rule is the same with
-    /// the true configurations (R61.15-2). `None`: no guess (no build runs).
-    fn truths_guess(&self, _step: &Step) -> Option<[Vec<ConfigTruth>; 2]> {
-        None
     }
 
     /// The MIR facts of the bodies after a step. `None` when the MIR is not available (phase 1).
@@ -534,76 +488,6 @@ pub struct Selection {
 /// The highest number of feature selections that Semilla adds for the proofs of one step.
 pub const MOST_SELECTIONS: usize = 4;
 
-/// One name of the expanded code of a body, by the compiler (batch 5p): an identifier after the
-/// macro expansion, with its form.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ExpandedName {
-    pub word: String,
-    /// After `.` or `::`.
-    pub member: bool,
-    /// The segment before `::`. `$`: a module of a crate outside the workspace. `>`: a type
-    /// that is not a path. `.`: a field of a struct expression or a struct pattern.
-    pub qual: Option<String>,
-    /// Before `::`.
-    pub prefix: bool,
-    /// The name of the outermost macro call that gives the name.
-    pub mac: Option<String>,
-    /// The line of the name, or of the outermost macro call.
-    pub line: usize,
-    /// The count of the name in the body: a name of the list is in the body one time or more.
-    pub count: std::num::NonZeroUsize,
-    /// A method call or a path `Type::name` with a rival (batch 5q): a different item with
-    /// the name wins if a trait fact changes. The kinds of the facts, then `|`, then the
-    /// message.
-    pub rival: Option<String>,
-}
-
-impl Default for ExpandedName {
-    fn default() -> ExpandedName {
-        ExpandedName {
-            word: String::new(),
-            member: false,
-            qual: None,
-            prefix: false,
-            mac: None,
-            line: 0,
-            count: std::num::NonZeroUsize::MIN,
-            rival: None,
-        }
-    }
-}
-
-/// The inputs of a proof that the build configuration can select, by the syntax tree of the
-/// two snapshots of a step (batch 5l). The default answer is "opaque".
-pub trait OpaqueInputs {
-    /// Keeps the inputs of one body (the `types` list of the driver). The caller gives each
-    /// body of the two trees before the first call of `callee` (batch 5o).
-    fn note(&self, _after: bool, _name: &str, _span: Option<&(String, usize)>, _types: &[String]) {}
-
-    /// Keeps the names of the expanded code of one body (the `names` list of the driver). The
-    /// caller gives each body of the two trees before the first call of `callee` (batch 5p).
-    fn names(&self, _after: bool, _name: &str, _span: Option<&(String, usize)>, _names: &[ExpandedName]) {}
-
-    /// True if no normal form can look into the body `name` of the tree before or after the
-    /// step. `span` is the file and the line of the body. `types` is the list of the types
-    /// and the resolved items that the body uses.
-    fn callee(&self, after: bool, name: &str, span: Option<&(String, usize)>, types: &[String]) -> bool;
-
-    /// True if an entry of the list stops the proof of the body `name`: a type with a layout,
-    /// a field set, or an `impl` that the build configuration selects, or an item under
-    /// `cfg`.
-    fn layout(&self, after: bool, name: &str, span: Option<&(String, usize)>, types: &[String]) -> bool;
-
-    /// Keeps the unit of one body record (batch 5t, part B): the checked configuration `config`
-    /// (its index in the list of `BodyOracle::truths`) has a record of the body `name` in the
-    /// unit `target`. The caller gives each N0 record of the two trees.
-    fn body(&self, _after: bool, _name: &str, _span: Option<&(String, usize)>, _config: usize, _target: &str) {}
-
-    /// [R96.3-1] Makes the opaque inputs now, before the first body (design 96): the oracle
-    /// reads the records in another thread at the same time.
-    fn prepare(&self) {}
-}
-
 /// An oracle that proves nothing. Every check gives "not proved".
 pub struct NoOracle;
 
@@ -632,8 +516,6 @@ pub struct StepOutcome {
     pub report: StepFacts,
     pub renames: semilla_syntax::Renames,
     pub bodies: Vec<BodyComparison>,
-    /// The feature selections that the check added for a proof (batch 5u, part C).
-    pub selections: Vec<Selection>,
     /// [R77.1-2] The results of the equivalence check of each body of the section "control
     /// flow", by the name of the body: each configuration with its verdict.
     pub verdicts: BTreeMap<String, Vec<(String, equiv::Verdict)>>,
@@ -649,25 +531,6 @@ pub struct StepOutcome {
 
 /// Checks one step.
 pub fn verify_step(input: &StepInput, bodies: &impl BodyOracle) -> StepOutcome {
-    // [R96.3-1] While the builds of the step run, the opaque inputs are made with a guess of the
-    // configurations (design 96): the construction reads the two workspaces and the answers of
-    // the rule, not the records. A run of the check uses a guessed construction only if each
-    // answer of the rule is the same with the true configurations (R61.15-2); else it makes
-    // the inputs again.
-    let guessed = joint::OpaqueBases::new(input.before, input.after).with_store(bodies.phase_store(input.step));
-    if let Some([ref guess_0, ref guess_1, ..]) = bodies.truths_guess(input.step) {
-        semilla_core::tasks::delay("the guess of the opaque inputs");
-        let _span = semilla_core::tasks::span("the guess of the opaque inputs");
-        let cover = cfgcond::Cover::cached(&[(input.before, guess_0), (input.after, guess_1)]);
-        // The joint rule runs the strict mode when the cover has an atom (`Joint::settle`). In
-        // that mode each answer is "not covered", so the answers do not depend on the guess.
-        let strict = !cover.atoms().is_empty();
-        let _scope = cfgcond::enter(cover);
-        let _ = cfgcond::with_mode(&cfgcond::Mode::Plain, || guessed.get());
-        if strict {
-            let _ = cfgcond::with_mode(&cfgcond::Mode::Strict, || guessed.get());
-        }
-    }
     // Design 70: the name records of the two trees. Each rule that needs a name, an identity,
     // a visibility, a `cfg` state, or an `unsafe` state reads them from the workspace.
     let names_gap = match bodies.names(input.step) {
@@ -689,22 +552,16 @@ pub fn verify_step(input: &StepInput, bodies: &impl BodyOracle) -> StepOutcome {
         // No data and no cause: the workspaces keep their state (a virtual crate has none).
         NameState::None => None,
     };
-    let mut outcome = verify_step_records(input, bodies, &guessed);
+    let mut outcome = verify_step_records(input, bodies);
     outcome.report.shown.names_gap = names_gap;
     outcome
 }
 
 /// [`verify_step`] after the name records are in the two workspaces.
-fn verify_step_records<'a, B: BodyOracle>(input: &StepInput<'_, 'a>, bodies: &B, guessed: &joint::OpaqueBases<'a, B::Store>) -> StepOutcome {
-    // The opaque inputs of each check of this step, also of the rename search (R61.15-2).
-    let bases = joint::OpaqueBases::new(input.before, input.after).with_store(bodies.phase_store(input.step));
-    // [R96.3-1] The guessed constructions are for these two workspaces only.
-    if guessed.fits(input.before, input.after) {
-        bases.adopt(guessed);
-    }
+fn verify_step_records<B: BodyOracle>(input: &StepInput, bodies: &B) -> StepOutcome {
     // [R140-1] The pairs of a tree intent file pair the items of its step: no search for an
     // identity runs.
-    let mut plain = semilla_core::timing::phase(CORE_PHASE, || verify_core(input, bodies, &bases));
+    let mut plain = semilla_core::timing::phase(CORE_PHASE, || verify_core(input, bodies));
     semilla_core::timing::phase("the line diff of the step", || positions::assign(input, &mut plain));
     semilla_core::timing::phase("the flow graphs and the equal-MIR checks", || flow::apply(input, bodies, &mut plain));
     if let Some(pairs) = &plain.report.tree_pairs {
@@ -738,7 +595,7 @@ fn macro_compare<B: BodyOracle>(input: &StepInput, bodies: &B, outcome: &mut Ste
                 origins: origins.as_ref(),
             }),
         };
-        macros::Outcome::of_store(&versions, bodies.macro_store(input.step).as_deref())
+        macros::Outcome::of_store(&versions, bodies.phase_store(input.step).as_deref())
     });
     outcome.macros = macros.map(std::sync::Arc::new);
 }
@@ -906,7 +763,6 @@ pub fn verify_changeset_shared(
                     report: step_report,
                     renames: semilla_syntax::Renames::default(),
                     bodies: Vec::new(),
-                    selections: Vec::new(),
                     verdicts: BTreeMap::new(),
                     flow_changes: Vec::new(),
                 });

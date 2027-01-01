@@ -136,8 +136,3 @@ pub(crate) fn derive_list(attrs: &[String]) -> Vec<(String, String)> {
 pub(crate) fn derives_trait(attrs: &[String], trait_name: &str) -> bool {
     derive_list(attrs).iter().any(|(_, path)| path.rsplit("::").next() == Some(trait_name))
 }
-
-/// True for the name of an attribute of a lint tool (`clippy::`, `diagnostic::`, `rustfmt::`).
-pub(crate) fn is_lint_tool(name: &str) -> bool {
-    ["clippy::", "diagnostic::", "rustfmt::"].iter().any(|prefix| name.starts_with(prefix))
-}

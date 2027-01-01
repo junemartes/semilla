@@ -794,57 +794,6 @@ fn the_cargo_error_text_has_the_first_error_with_its_cause() {
     assert_eq!(cargo::error_text("", stderr).trim_end(), stderr.trim_end());
 }
 
-#[test]
-fn an_opaque_body_is_not_an_input_of_a_proof() {
-    // Batch 5l: the build configuration selects `k::add_one`. The content hash does not use its
-    // text, so the call of a different path is a different call.
-    let before = levels(vec![
-        record("k::helper", "n0", "x + 1", &[]),
-        record("k::f", "n0", "call {k::helper}(x)", &["k::helper"]),
-    ]);
-    let after = levels(vec![
-        record("k::add_one", "n0", "x + 1", &[]),
-        record("k::f", "n0", "call {k::add_one}(x)", &["k::add_one"]),
-    ]);
-    let marks = |opaque: &[&str], stop: &[&str]| Marks {
-        opaque: opaque.iter().map(std::string::ToString::to_string).collect(),
-        stop: stop.iter().map(std::string::ToString::to_string).collect(),
-    };
-    let results = compare_with(&before, &after, &no_renames(), &Marks::default(), &marks(&["k::add_one"], &[]));
-    assert!(matches!(status_of(&results, "k::f"), BodyStatus::Different { .. }), "{results:?}");
-    let results = compare_with(&before, &after, &no_renames(), &marks(&["k::helper"], &[]), &Marks::default());
-    assert!(matches!(status_of(&results, "k::f"), BodyStatus::Different { .. }), "{results:?}");
-
-    // A body that gets no proof: equal only with the same N0 text.
-    let before = levels(vec![
-        record("k::f", "n0", "a", &[]),
-        record("k::f", "n2", "c", &[]),
-        record("k::g", "n0", "a", &[]),
-    ]);
-    let after = levels(vec![
-        record("k::f", "n0", "b", &[]),
-        record("k::f", "n2", "c", &[]),
-        record("k::g", "n0", "a", &[]),
-    ]);
-    let results = compare(&before, &after, &no_renames());
-    assert_eq!(
-        status_of(&results, "k::f"),
-        &BodyStatus::Equal {
-            level: "n2".into(),
-            proof: Vec::new()
-        }
-    );
-    let results = compare_with(&before, &after, &no_renames(), &Marks::default(), &marks(&[], &["k::f", "k::g"]));
-    assert_eq!(status_of(&results, "k::f"), &BodyStatus::Different { cfg_changed: true });
-    assert_eq!(
-        status_of(&results, "k::g"),
-        &BodyStatus::Equal {
-            level: "n0".into(),
-            proof: Vec::new()
-        }
-    );
-}
-
 /// Batch 5t, part A: the first line of a record file is the record of the compile unit.
 #[test]
 fn a_record_file_starts_with_the_unit_record() {
@@ -1000,7 +949,7 @@ fn two_body_names_that_differ_only_in_a_lifetime_are_one_body() {
         record(new, "n0", "body", &[]),
         record("<(dyn a::Shape + 'static)>::area", "n0", "two", &[]),
     ]);
-    let results = compare_with(&before, &after, &BTreeMap::new(), &Marks::default(), &Marks::default());
+    let results = compare(&before, &after, &BTreeMap::new());
     assert_eq!(results.len(), 2, "{results:?}");
     assert_eq!(
         status_of(&results, new),
@@ -1020,7 +969,7 @@ fn two_body_names_that_differ_only_in_a_lifetime_are_one_body() {
         record("<&'b a::Node as a::P>::f", "n0", "body", &[]),
     ]);
     let after = levels(vec![record("<&a::Node as a::P>::f", "n0", "body", &[])]);
-    let results = compare_with(&before, &after, &BTreeMap::new(), &Marks::default(), &Marks::default());
+    let results = compare(&before, &after, &BTreeMap::new());
     assert_eq!(status_of(&results, "<&'a a::Node as a::P>::f"), &BodyStatus::BeforeOnly);
     assert_eq!(status_of(&results, "<&a::Node as a::P>::f"), &BodyStatus::AfterOnly);
 }
@@ -1103,7 +1052,7 @@ fn a_body_name_of_two_source_files_gives_one_comparison_for_each() {
             ),
         ])
     };
-    let results = compare_with(&side("a", "b"), &side("a", "c"), &no_renames(), &Marks::default(), &Marks::default());
+    let results = compare(&side("a", "b"), &side("a", "c"), &no_renames());
     let found: Vec<(Option<&str>, bool)> = results
         .iter()
         .map(|result| (result.place.as_deref(), matches!(result.status, BodyStatus::Equal { .. })))
@@ -1118,7 +1067,7 @@ fn a_body_name_of_two_source_files_gives_one_comparison_for_each() {
             at_file(in_target(record("k::f", "n0", b, &[]), "k.test.2222222222222222"), "src/lib.rs"),
         ])
     };
-    let results = compare_with(&one("a", "a"), &one("a", "b"), &no_renames(), &Marks::default(), &Marks::default());
+    let results = compare(&one("a", "a"), &one("a", "b"), &no_renames());
     assert_eq!(results.len(), 1, "{results:?}");
     assert!(
         results[0].place.is_none() && matches!(results[0].status, BodyStatus::Different { .. }),
@@ -1153,29 +1102,17 @@ fn the_graph_pairs_of_a_body_do_not_depend_on_the_hash_of_a_target() {
     };
     let (h1, h2) = ("k.lib.1111111111111111", "k.lib.2222222222222222");
     for one in [[(h1, "a"), (h2, "b")], [(h1, "b"), (h2, "a")]] {
-        let results = compare_with(&side(one), &side(one), &no_renames(), &Marks::default(), &Marks::default());
+        let results = compare(&side(one), &side(one), &no_renames());
         assert_eq!(texts(&results, one), ["a", "b"], "{results:?}");
     }
     let (h3, h4) = ("k.lib.3333333333333333", "k.lib.4444444444444444");
-    let results = compare_with(
-        &side([(h1, "a"), (h2, "b")]),
-        &side([(h3, "a"), (h4, "b")]),
-        &no_renames(),
-        &Marks::default(),
-        &Marks::default(),
-    );
+    let results = compare(&side([(h1, "a"), (h2, "b")]), &side([(h3, "a"), (h4, "b")]), &no_renames());
     assert_eq!(results[0].graphs.len(), 1, "{results:?}");
     assert!(results[0].graphs[0].not_compared && results[0].graphs[0].old_key.is_none(), "{results:?}");
     // The negative cases: one text on each side; the build settings of the units (a library
     // with `panic="unwind"` and with `panic="abort"`) pair the targets; a body of one side only
     // has a pair with one side for each target.
-    let results = compare_with(
-        &side([(h1, "a"), (h2, "a")]),
-        &side([(h3, "a"), (h4, "a")]),
-        &no_renames(),
-        &Marks::default(),
-        &Marks::default(),
-    );
+    let results = compare(&side([(h1, "a"), (h2, "a")]), &side([(h3, "a"), (h4, "a")]), &no_renames());
     assert_eq!(results[0].graphs.len(), 2, "{results:?}");
     assert!(
         results[0]
@@ -1195,12 +1132,10 @@ fn the_graph_pairs_of_a_body_do_not_depend_on_the_hash_of_a_target() {
                 .collect(),
         )
     };
-    let results = compare_with(
+    let results = compare(
         &units([(h1, "a", "panic=\"abort\""), (h2, "b", "panic=\"unwind\"")]),
         &units([(h3, "b2", "panic=\"unwind\""), (h4, "a2", "panic=\"abort\"")]),
         &no_renames(),
-        &Marks::default(),
-        &Marks::default(),
     );
     let keys: Vec<(String, String)> = results[0]
         .graphs
@@ -1208,13 +1143,7 @@ fn the_graph_pairs_of_a_body_do_not_depend_on_the_hash_of_a_target() {
         .map(|pair| (pair.old_key.clone().unwrap_or_default().1, pair.new_key.clone().unwrap_or_default().1))
         .collect();
     assert_eq!(keys, [(h1.to_string(), h4.to_string()), (h2.to_string(), h3.to_string())], "{results:?}");
-    let results = compare_with(
-        &side([(h1, "a"), (h2, "b")]),
-        &levels(Vec::new()),
-        &no_renames(),
-        &Marks::default(),
-        &Marks::default(),
-    );
+    let results = compare(&side([(h1, "a"), (h2, "b")]), &levels(Vec::new()), &no_renames());
     assert_eq!(results[0].graphs.len(), 2, "{results:?}");
     assert!(
         results[0]
@@ -1294,15 +1223,9 @@ fn the_compare_in_threads_is_the_compare_in_one_thread() {
         })
         .collect();
     let renames = BTreeMap::from([("k::g".to_string(), "k::g".to_string())]);
-    let one: Vec<Vec<BodyComparison>> = pairs
-        .iter()
-        .map(|(old, new)| compare_with(old, new, &renames, &Marks::default(), &Marks::default()))
-        .collect();
+    let one: Vec<Vec<BodyComparison>> = pairs.iter().map(|(old, new)| compare(old, new, &renames)).collect();
     let many: Vec<Vec<BodyComparison>> = std::thread::scope(|scope| {
-        let handles: Vec<_> = pairs
-            .iter()
-            .map(|(old, new)| scope.spawn(|| compare_with(old, new, &renames, &Marks::default(), &Marks::default())))
-            .collect();
+        let handles: Vec<_> = pairs.iter().map(|(old, new)| scope.spawn(|| compare(old, new, &renames))).collect();
         handles.into_iter().map(|handle| handle.join().unwrap()).collect()
     });
     assert_eq!(format!("{one:?}"), format!("{many:?}"));
@@ -1315,8 +1238,8 @@ fn a_configuration_with_other_records_has_its_own_compare_in_a_thread() {
     let (old, same, other) = (side("a"), side("a"), side("b"));
     let results: Vec<Vec<BodyComparison>> = std::thread::scope(|scope| {
         let handles = [
-            scope.spawn(|| compare_with(&old, &same, &no_renames(), &Marks::default(), &Marks::default())),
-            scope.spawn(|| compare_with(&old, &other, &no_renames(), &Marks::default(), &Marks::default())),
+            scope.spawn(|| compare(&old, &same, &no_renames())),
+            scope.spawn(|| compare(&old, &other, &no_renames())),
         ];
         handles.into_iter().map(|handle| handle.join().unwrap()).collect()
     });

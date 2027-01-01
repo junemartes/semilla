@@ -151,7 +151,6 @@ fn files_named(folder: &Path, name: &str, depth: usize, out: &mut Vec<PathBuf>) 
 
 // rule+ R96.1-1
 // rule+ R96.2-1
-// rule+ R96.3-1
 // rule+ R96.9-1
 #[test]
 fn a_step_after_a_step_runs_its_tasks_while_the_new_tree_builds() {
@@ -175,11 +174,6 @@ fn a_step_after_a_step_runs_its_tasks_while_the_new_tree_builds() {
         ) >= 1,
         "{err}"
     );
-    // R96.3-1: the opaque inputs come from the guess while the tree builds, and a run uses them.
-    let guess = task(&all, "the guess of the opaque inputs");
-    assert_eq!(guess.len(), 1, "{err}");
-    assert!(guess[0].1 < task(&all, "a build")[0].2, "{err}");
-    assert!(count(&err, "the construction of the opaque inputs", "reused") >= 1, "{err}");
     // R96.9-1: the check stores the result of the change set: the session report.
     let mut reports = Vec::new();
     files_named(&cache(&repo), "reports", 4, &mut reports);
@@ -190,14 +184,11 @@ fn a_step_after_a_step_runs_its_tasks_while_the_new_tree_builds() {
 }
 
 // rule- R96.1-1
-// rule- R96.3-1
 #[test]
-fn the_first_step_makes_no_guess_and_a_stored_step_starts_no_build() {
+fn the_first_step_builds_one_time_and_a_stored_step_starts_no_build() {
     let dir = common::TestDir::new();
     let repo = repository(dir.path(), OLD, NEW, ONE_MORE);
     let err = checked_step(&repo, "add one more");
-    // R96.3-1: the tree before the step builds too, so no guess runs.
-    assert!(task(&runs(&err), "the guess of the opaque inputs").is_empty(), "{err}");
     assert_eq!(task(&runs(&err), "the builds of a step").len(), 1, "{err}");
     // R96.1-1: the same step again takes its result from the store: no task of the builds.
     let (code, _, _) = semilla(&repo, &["undo"]);

@@ -268,31 +268,6 @@ fn a_step_with_a_new_tree_counts_its_new_work() {
     assert!(counts["trees written"] >= 1 && counts["cargo commands run"] >= 1, "{}", other.status);
 }
 
-// [R89.5-1] Design 89: the timing line of the new work counts each stored kind. A warm step
-// (the same step again, with the cache of the first) takes each construction of the opaque
-// inputs from the store and computes none.
-// rule+ R89.5-1
-#[test]
-fn a_warm_step_takes_the_opaque_inputs_from_the_store() {
-    let dir = common::TestDir::new();
-    let repo = limit_repository(dir.path());
-    let warm = warm_step(&repo);
-    let counts = work(&warm.status);
-    assert!(counts["opaque inputs from the store"] >= 1, "{}", warm.status);
-    assert_eq!(counts["opaque inputs computed"], 0, "{}", warm.status);
-}
-
-// rule- R89.5-1
-#[test]
-fn the_first_step_computes_the_opaque_inputs() {
-    let dir = common::TestDir::new();
-    let repo = limit_repository(dir.path());
-    let first = checked_step(&repo, "one");
-    let counts = work(&first.status);
-    assert!(counts["opaque inputs computed"] >= 1, "{}", first.status);
-    assert_eq!(counts["opaque inputs from the store"], 0, "{}", first.status);
-}
-
 const OTHER: &str = "pub fn other(a: u32) -> u32 {\n    a * 2\n}\n";
 const OTHER_TWO: &str = "pub fn other(a: u32) -> u32 {\n    a * 3\n}\n";
 

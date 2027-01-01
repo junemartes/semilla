@@ -22,6 +22,11 @@ The claims are removed (design 168). The rows N3, N4, A1, A2, K3, K4, and L2 des
 gone, and so do the parts of N2, X4, T2, and T3 that name a function of `edits.rs` or `sites.rs`,
 `one_item`, `head_change`, or `panics`.
 
+The rules of the build configuration are removed (design 174). The rows N5, X3, C5, C6, and L4
+describe code that is gone, and so do the parts of N4, X4, C3, T8, A1, L1, L3, and L5 that name
+`srcconfig.rs`, `opaque.rs` or its modules, `joint.rs`, `own_conditions`, `STD_MACROS`, or
+`cfg_free_macro`.
+
 ## How to read a row
 
 - **Id**: the class letter and a number. The id stays when the row changes.

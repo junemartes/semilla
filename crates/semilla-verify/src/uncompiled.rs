@@ -88,6 +88,50 @@ fn tokens(text: &str) -> Option<Vec<Token>> {
     Some(out)
 }
 
+/// The token diff of two texts: for each token of `old` and of `new`, true if
+/// the token is not in a longest common sequence of the two lists. A token that the edit
+/// moves is not in the sequence. Two long lists with a long changed part get the range
+/// rule: each token between the common start and the common end is changed.
+fn token_diff<T>(old: &[T], new: &[T], same: impl Fn(&T, &T) -> bool) -> (Vec<bool>, Vec<bool>) {
+    let most = old.len().min(new.len());
+    let prefix = (0..most).take_while(|at| same(&old[*at], &new[*at])).count();
+    let suffix = (0..most - prefix)
+        .take_while(|at| same(&old[old.len() - 1 - at], &new[new.len() - 1 - at]))
+        .count();
+    let (rows, columns) = (old.len() - prefix - suffix, new.len() - prefix - suffix);
+    let mut old_changed: Vec<bool> = (0..old.len()).map(|at| at >= prefix && at < prefix + rows).collect();
+    let mut new_changed: Vec<bool> = (0..new.len()).map(|at| at >= prefix && at < prefix + columns).collect();
+    if rows == 0 || columns == 0 || rows.saturating_mul(columns) > 4_000_000 {
+        return (old_changed, new_changed);
+    }
+    // The length of the longest common sequence of each pair of ends.
+    let width = columns + 1;
+    let mut table = vec![0u32; (rows + 1) * width];
+    for row in (0..rows).rev() {
+        for column in (0..columns).rev() {
+            table[row * width + column] = if same(&old[prefix + row], &new[prefix + column]) {
+                table[(row + 1) * width + column + 1] + 1
+            } else {
+                table[(row + 1) * width + column].max(table[row * width + column + 1])
+            };
+        }
+    }
+    let (mut row, mut column) = (0, 0);
+    while row < rows && column < columns {
+        if same(&old[prefix + row], &new[prefix + column]) && table[row * width + column] == table[(row + 1) * width + column + 1] + 1 {
+            old_changed[prefix + row] = false;
+            new_changed[prefix + column] = false;
+            row += 1;
+            column += 1;
+        } else if table[(row + 1) * width + column] >= table[row * width + column + 1] {
+            row += 1;
+        } else {
+            column += 1;
+        }
+    }
+    (old_changed, new_changed)
+}
+
 /// The token diff of two files: for each token, true if the edit changed it. The diff has two
 /// levels (the lines, then the tokens of each changed line group), so that two edits with a
 /// long distance do not mark the tokens between them.
@@ -113,7 +157,7 @@ fn diff(old: &[Token], new: &[Token]) -> (Vec<bool>, Vec<bool>) {
     let (old_lines, new_lines) = (lines(old), lines(new));
     let old_keys: Vec<String> = old_lines.iter().map(|range| key(old, range)).collect();
     let new_keys: Vec<String> = new_lines.iter().map(|range| key(new, range)).collect();
-    let (old_moved, new_moved) = crate::opaque::token_diff(&old_keys, &new_keys, |a, b| a == b);
+    let (old_moved, new_moved) = token_diff(&old_keys, &new_keys, |a, b| a == b);
     let mut old_changed = vec![false; old.len()];
     let mut new_changed = vec![false; new.len()];
     let (mut row, mut column) = (0, 0);
@@ -155,7 +199,7 @@ fn diff(old: &[Token], new: &[Token]) -> (Vec<bool>, Vec<bool>) {
             span(&old_lines, first_row, row, old.len()),
             span(&new_lines, first_column, column, new.len()),
         );
-        let (a, b) = crate::opaque::token_diff(&old[old_span.0..old_span.1], &new[new_span.0..new_span.1], |a, b| a.text == b.text);
+        let (a, b) = token_diff(&old[old_span.0..old_span.1], &new[new_span.0..new_span.1], |a, b| a.text == b.text);
         for (offset, flag) in a.into_iter().enumerate() {
             old_changed[old_span.0 + offset] = flag;
         }
@@ -188,7 +232,7 @@ fn condition(content: &[TokenTree]) -> Option<(Pred, String)> {
     if list.delimiter() != Delimiter::Parenthesis {
         return None;
     }
-    let text = |name: &str| format!("#[{name}({})]", cfgcond::show(&crate::srcconfig::compact(&list.stream().to_string())));
+    let text = |name: &str| format!("#[{name}({})]", cfgcond::show(&cfgcond::compact(&list.stream().to_string())));
     if *path == "cfg" {
         let trees: Vec<TokenTree> = list.stream().into_iter().collect();
         return Some((cfgcond::parse(&trees), text("cfg")));

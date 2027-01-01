@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 #[derive(Clone, Copy)]
 pub(crate) enum Part {
     /// The lists after the expansion and the unit record: the expanded items, the expansions,
-    /// the trait table, the name record, and the definitions of the crate.
+    /// the name record, and the definitions of the crate.
     Unit,
     /// The list of the local items and the start of the printer.
     Items,
@@ -53,14 +53,12 @@ pub(crate) enum Part {
     UnitFront,
     /// A piece of `Unit`: the expanded code of each macro call with the origin of each node.
     UnitOrigins,
-    /// A piece of `Unit`: the trait table.
-    UnitTraits,
     /// A piece of `Unit`: the unit line (the name record and the definitions).
     UnitLine,
 }
 
 /// The names of the parts in the timing line, in the order of [`Part`].
-pub(crate) const NAMES: [&str; 24] = [
+pub(crate) const NAMES: [&str; 23] = [
     "unit",
     "items",
     "mir",
@@ -83,12 +81,11 @@ pub(crate) const NAMES: [&str; 24] = [
     "unit.expansions",
     "unit.front",
     "unit.origins",
-    "unit.traits",
     "unit.line",
 ];
 
-static NANOS: [AtomicU64; 24] = [const { AtomicU64::new(0) }; 24];
-static COUNTS: [AtomicU64; 24] = [const { AtomicU64::new(0) }; 24];
+static NANOS: [AtomicU64; 23] = [const { AtomicU64::new(0) }; 23];
+static COUNTS: [AtomicU64; 23] = [const { AtomicU64::new(0) }; 23];
 
 /// The time since `started` in nanoseconds. A time above `u64::MAX` nanoseconds (584 years)
 /// saturates: the sum of a part keeps its largest value.
