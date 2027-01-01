@@ -158,6 +158,12 @@ step "The design document states the removal. The new section 164, `A check does
     }
 }
 
+step "Register the reviewed intent of pull request 409, which merged as `7f5e61e786d08cd9269a911eed5aa248bb4331d1`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "409\t.\t920f9fceeb94ce1faf10e50328eb1dd5ccde1517\t7f5e61e786d08cd9269a911eed5aa248bb4331d1\t409.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 410 to the pull request." {
     add file "crates/semilla-transform/tests/dogfood/410.intent"
 }
