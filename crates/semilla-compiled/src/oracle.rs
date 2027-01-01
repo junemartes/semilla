@@ -32,7 +32,6 @@ mod merge;
 mod records;
 #[path = "oracle_tree.rs"]
 mod tree;
-use checked::with_hint;
 pub(crate) use tree::TreeKey;
 
 /// Runs the MIR driver on the snapshots, and compares the bodies with the normal forms.
@@ -55,8 +54,8 @@ pub struct NormalOracle {
     pub mode: semilla_repo::buildcode::Mode,
     /// The configurations of each step that this oracle compared (batch 5s).
     pub log: ConfigLog,
-    /// The configurations that Semilla adds for a proof (batch 5u, part C).
-    pub added: std::sync::Mutex<Added>,
+    /// The results of the steps that stay in memory.
+    pub memos: std::sync::Mutex<Memos>,
 }
 
 /// Batch 5x, part C (trial 7): the build does not find a module file (`E0583`), and the file is
@@ -93,19 +92,19 @@ pub(crate) fn missing_module_note(repo: &Repo, error: &str, tree: &str) -> Optio
 /// The expansions of each list of folder keys.
 type ExpansionMemo = BTreeMap<Vec<Option<crate::recstore::FolderKey>>, Option<std::sync::Arc<[Vec<semilla_verify::expand::ExpansionUnit>; 2]>>>;
 
-/// The memo of the configurations of each pair of trees.
-type ConfigMemo = Vec<((String, String), Vec<Features>, Vec<Configuration>, StepConfigs)>;
+/// The configurations of a list, and the names of each configuration that is not in it because an
+/// earlier one has the same feature state (the name, then the name of the earlier one).
+type DistinctConfigs = (Vec<Configuration>, Vec<(String, String)>);
 
-/// The added feature selections of the steps of one oracle (batch 5u, part C).
+/// The checked configurations of each pair of trees, with the data of the output.
+type ConfigMemo = BTreeMap<(String, String), (Vec<Configuration>, StepConfigs)>;
+
+/// The results of the steps of one oracle that stay in memory.
 #[derive(Debug, Default)]
-pub struct Added {
-    /// The feature selections that the verifier set for a step, by the two trees of the step.
-    selections: BTreeMap<(String, String), Vec<Features>>,
-    /// The result of `checked` for the two trees of a step and a list of added selections. The
-    /// records of a tree do not change in the time of one process.
-    memo: ConfigMemo,
-    /// The steps that have the builds of the hint.
-    hinted: std::collections::BTreeSet<(String, String)>,
+pub struct Memos {
+    /// The result of `checked` for the two trees of a step. The records of a tree do not change
+    /// in the time of one process.
+    checked: ConfigMemo,
     /// The records of the two trees of a step in one configuration (design 37.20), by the two
     /// trees and the configuration.
     sides: BTreeMap<SidesKey, std::sync::Arc<Sides>>,
@@ -197,52 +196,6 @@ impl Sides {
     }
 }
 
-/// The name of the hint file in the cache folder (batch 5u, part C): the feature selections
-/// that the last step with an added configuration needed. Semilla builds them with the default
-/// list, so the builds are ready if the step needs them. The hint has no part in a decision.
-pub(crate) const HINT_FILE: &str = "added-configurations.json";
-
-/// The feature selections of a hint text. A text with a bad form gives no selection.
-fn parse_hint(text: &str) -> Vec<Features> {
-    let Ok(serde_json::Value::Array(list)) = serde_json::from_str::<serde_json::Value>(text) else {
-        return Vec::new();
-    };
-    let name = |value: &serde_json::Value| {
-        value
-            .as_str()
-            .filter(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || "_-+.".contains(c)))
-            .map(str::to_string)
-    };
-    let entry = |value: &serde_json::Value| -> Option<Features> {
-        let features: Vec<String> = value.get("features")?.as_array()?.iter().map(name).collect::<Option<_>>()?;
-        if features.is_empty() || features.len() > 8 || !features.is_sorted() {
-            return None;
-        }
-        Some(if value.get("no_default")?.as_bool()? {
-            Features::NoDefaultListed(features)
-        } else {
-            Features::Listed(features)
-        })
-    };
-    if list.len() > semilla_verify::MOST_SELECTIONS {
-        return Vec::new();
-    }
-    list.iter().map(entry).collect::<Option<Vec<Features>>>().unwrap_or_default()
-}
-
-/// The hint text of a list of added feature selections.
-fn hint_text(list: &[Features]) -> String {
-    let entries: Vec<serde_json::Value> = list
-        .iter()
-        .filter_map(|features| match features {
-            Features::Listed(list) => Some(serde_json::json!({ "no_default": false, "features": list })),
-            Features::NoDefaultListed(list) => Some(serde_json::json!({ "no_default": true, "features": list })),
-            _ => None,
-        })
-        .collect();
-    serde_json::Value::Array(entries).to_string()
-}
-
 /// The configurations of one compared step (batch 5s, B1): the data of the output.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct StepConfigs {
@@ -255,9 +208,6 @@ pub struct StepConfigs {
     pub(crate) truth: [Vec<semilla_verify::ConfigTruth>; 2],
     /// The target triple of the check build.
     pub(crate) target: String,
-    /// The names of the checked configurations that Semilla added for a proof (batch 5u,
-    /// part C).
-    pub(crate) added: Vec<String>,
     /// Each configuration of the default list that is not in the list of the step, with the
     /// configuration that has the same feature state (batch 5y, C4.4). Only the `dev` names.
     pub(crate) same: Vec<(String, String)>,
@@ -524,8 +474,8 @@ impl NormalOracle {
                 continue;
             };
             let names: Vec<String> = self
-                .configurations_with(&step.tree_before, &step.tree_after, &[])
-                .map_or_default(|(list, _)| list.into_iter().map(|(config, _)| format!("`{}`", config.name())).collect());
+                .full_configurations(&step.tree_before, &step.tree_after)
+                .map_or_default(|(list, _)| list.iter().map(|config| format!("`{}`", config.name())).collect());
             let features = self.feature_names(&step.tree_after);
             anyhow::bail!(
                 "the configuration `{}` has the feature `{bad}`, and no tree of the step has it (the features: {}). The configurations of the full list: {}",
@@ -672,53 +622,39 @@ impl NormalOracle {
     /// set. A feature selection with the same feature state as an earlier one, in the two
     /// trees, is not in the list. The list comes only from the manifests of the two trees.
     ///
-    /// Then the configurations of the feature selections `extra` that Semilla adds for a
-    /// proof (batch 5u, part C). The second part of an entry is true for an added
-    /// configuration. The default list is the same for each `extra`: an added selection is
-    /// after each selection of the default list.
-    ///
     /// The second result (batch 5y, C4.4): each selection of the default list that is not in
     /// the list, with the selection that has the same feature state. An entry has the names
     /// of the two `dev` configurations. The `release` configurations have the same relation.
-    #[allow(clippy::type_complexity)]
-    pub(super) fn configurations_with(
-        &self,
-        before: &str,
-        after: &str,
-        extra: &[Features],
-    ) -> Result<(Vec<(Configuration, bool)>, Vec<(String, String)>)> {
-        let mut selections = vec![(Features::Default, false), (Features::NoDefault, false), (Features::All, false)];
+    pub(super) fn full_configurations(&self, before: &str, after: &str) -> Result<DistinctConfigs> {
+        let mut selections = vec![Features::Default, Features::NoDefault, Features::All];
         selections.extend(
             self.feature_sets(&[before, after])?
                 .into_iter()
                 .filter(|set| !set.is_empty())
-                .map(|set| (Features::Listed(set), false)),
+                .map(Features::Listed),
         );
-        selections.extend(extra.iter().map(|features| (features.clone(), true)));
         let mut seen: Vec<(Vec<_>, Features)> = Vec::new();
         let mut kept = Vec::new();
         let mut same = Vec::new();
-        for (selection, added) in selections {
+        for selection in selections {
             // A tree with manifests that cargo cannot read has no state: the selection stays.
             // [R115.1-1] The state of each package of the graph of cargo for the selection.
             let state: Vec<_> = [before, after].map(|tree| self.selected(tree, &selection).state()).into();
             if state.iter().all(Option::is_some)
                 && let Some((_, first)) = seen.iter().find(|(known, _)| *known == state)
             {
-                if !added {
-                    same.push((
-                        Configuration::new(false, selection.clone()).name(),
-                        Configuration::new(false, first.clone()).name(),
-                    ));
-                }
+                same.push((
+                    Configuration::new(false, selection.clone()).name(),
+                    Configuration::new(false, first.clone()).name(),
+                ));
                 continue;
             }
             seen.push((state, selection.clone()));
-            kept.push((selection, added));
+            kept.push(selection);
         }
         Ok((
             kept.into_iter()
-                .flat_map(|(features, added)| [false, true].map(|release| (Configuration::new(release, features.clone()), added)))
+                .flat_map(|features| [false, true].map(|release| Configuration::new(release, features.clone())))
                 .collect(),
             same,
         ))
@@ -727,9 +663,8 @@ impl NormalOracle {
     /// [R85.1-1] The configurations of a list that is not the full list (design 85), in its
     /// order. A configuration with the same profile and the same feature state as an earlier
     /// one, in the two trees, is not in the list (as for the full list). The second result has
-    /// each such configuration with the earlier one. Semilla adds no configuration (R85.5-1).
-    #[allow(clippy::type_complexity)]
-    pub(super) fn configurations_of(&self, before: &str, after: &str, list: &[Configuration]) -> (Vec<(Configuration, bool)>, Vec<(String, String)>) {
+    /// each such configuration with the earlier one.
+    pub(super) fn configurations_of(&self, before: &str, after: &str, list: &[Configuration]) -> DistinctConfigs {
         let mut seen: Vec<(Vec<_>, Configuration)> = Vec::new();
         let mut kept = Vec::new();
         let mut same = Vec::new();
@@ -742,7 +677,7 @@ impl NormalOracle {
                 continue;
             }
             seen.push((state, config.clone()));
-            kept.push((config.clone(), false));
+            kept.push(config.clone());
         }
         (kept, same)
     }
@@ -1090,13 +1025,7 @@ impl NormalOracle {
     /// it is a compile error of the step (batch 5s, A4). In a tag after the commit (design 62),
     /// it is a configuration with no check, and the cause names the side.
     fn build_all(&self, step: &Step, configs: &[Configuration]) -> Result<Vec<Option<String>>> {
-        // The first error in the order of the list, so that the output is stable.
-        self.build_each(step, configs).into_iter().collect()
-    }
-
-    /// The build of `build_all`, with the result of each configuration.
-    fn build_each(&self, step: &Step, configs: &[Configuration]) -> Vec<Result<Option<String>>> {
-        std::thread::scope(|scope| {
+        let built: Vec<Result<Option<String>>> = std::thread::scope(|scope| {
             let handles: Vec<_> = configs
                 .iter()
                 .map(|config| {
@@ -1128,14 +1057,16 @@ impl NormalOracle {
                 .into_iter()
                 .map(|handle| handle.join().unwrap_or_else(|_| Err(anyhow::anyhow!("a build thread failed"))))
                 .collect()
-        })
+        });
+        // The first error in the order of the list, so that the output is stable.
+        built.into_iter().collect()
     }
 
     /// The records of the two trees of a step in one configuration, from memory or from
     /// [`NormalOracle::levels`].
     fn sides(&self, step: &Step, features: &Configuration) -> Result<std::sync::Arc<Sides>> {
         // [R96.1-2] A second reader of the record set waits for the read of the first one.
-        let waits = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner).waits.clone();
+        let waits = self.memos.lock().unwrap_or_else(std::sync::PoisonError::into_inner).waits.clone();
         waits.alone(&format!("sides {} {} {features:?}", step.tree_before, step.tree_after), || {
             self.sides_now(step, features)
         })
@@ -1145,7 +1076,7 @@ impl NormalOracle {
     fn sides_now(&self, step: &Step, features: &Configuration) -> Result<std::sync::Arc<Sides>> {
         let key: SidesKey = (step.tree_before.clone(), step.tree_after.clone(), features.clone());
         let known = self
-            .added
+            .memos
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .sides
@@ -1156,11 +1087,11 @@ impl NormalOracle {
         }
         let (before, after) = self.levels(&step.tree_before, &step.tree_after, &["n0"], features)?;
         let sides = std::sync::Arc::new(Sides::new(before, after));
-        let mut added = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if added.sides.len() >= MOST_SIDES {
-            added.sides.clear();
+        let mut memos = self.memos.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if memos.sides.len() >= MOST_SIDES {
+            memos.sides.clear();
         }
-        added.sides.insert(key, sides.clone());
+        memos.sides.insert(key, sides.clone());
         Ok(sides)
     }
 
@@ -1206,14 +1137,11 @@ impl NormalOracle {
     fn read_old_side(&self, step: &Step) {
         let configs: Vec<Configuration> = match self.list_of(step) {
             Ok(None) => self
-                .configurations_with(&step.tree_before, &step.tree_after, &[])
+                .full_configurations(&step.tree_before, &step.tree_after)
                 .map_or_default(|(found, _)| found),
             Ok(Some(list)) => self.configurations_of(&step.tree_before, &step.tree_after, &list).0,
             Err(_) => Vec::new(),
-        }
-        .into_iter()
-        .map(|(config, _)| config)
-        .collect();
+        };
         let store = crate::recstore::store();
         for config in configs {
             // Only a complete folder that the read of the check reads as it is: no mark that
@@ -1233,7 +1161,7 @@ impl NormalOracle {
 
     /// True if the record set of a configuration of the step is in memory.
     fn has_sides(&self, step: &Step, config: &Configuration) -> bool {
-        self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner).sides.contains_key(&(
+        self.memos.lock().unwrap_or_else(std::sync::PoisonError::into_inner).sides.contains_key(&(
             step.tree_before.clone(),
             step.tree_after.clone(),
             config.clone(),
@@ -2157,7 +2085,7 @@ impl BodyOracle for NormalOracle {
             })
             .collect();
         if let Some(found) = key.as_ref().filter(|key| key.iter().all(Option::is_some)).and_then(|key| {
-            self.added
+            self.memos
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .expansions
@@ -2204,7 +2132,7 @@ impl BodyOracle for NormalOracle {
             })
             .collect();
         if key.iter().all(Option::is_some) {
-            self.added
+            self.memos
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .expansions
@@ -2232,48 +2160,6 @@ impl BodyOracle for NormalOracle {
         }
         Ok(Some(facts))
     }
-
-    fn set_selections(&self, step: &Step, selections: &[semilla_verify::Selection]) -> Result<bool> {
-        // [R85.5-1] With a list that is not the full list, Semilla adds no configuration.
-        if self.list_of(step)?.is_some() {
-            return Ok(false);
-        }
-        let list: Vec<Features> = selections
-            .iter()
-            .map(|selection| {
-                let mut features = selection.features.clone();
-                features.sort();
-                features.dedup();
-                if selection.no_default {
-                    Features::NoDefaultListed(features)
-                } else {
-                    Features::Listed(features)
-                }
-            })
-            .collect();
-        let key = (step.tree_before.clone(), step.tree_after.clone());
-        let mut state = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        // The log has the data of this list, if this process has it: the output shows the
-        // configurations of the last list.
-        if let Some((_, _, _, log)) = state.memo.iter().find(|(step, extra, _, _)| *step == key && *extra == list)
-            && let Ok(mut all) = self.log.lock()
-        {
-            all.insert(key.clone(), log.clone());
-        }
-        if list.is_empty() {
-            state.selections.remove(&key);
-            return Ok(true);
-        }
-        state.selections.insert(key, list.clone());
-        drop(state);
-        // The hint for the next step. An error is not important: the hint has no part in a
-        // decision.
-        let (path, text) = (self.repo.cache_dir().join(HINT_FILE), hint_text(&list));
-        if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
-            let _ = std::fs::write(&path, text);
-        }
-        Ok(true)
-    }
 }
 
 impl NormalOracle {
@@ -2283,24 +2169,20 @@ impl NormalOracle {
     pub(crate) fn checked(&self, step: &Step) -> Result<Vec<Configuration>> {
         // [R96.1-2] The builds of a step run one time: a second reader (the check of the step
         // and the task of its builds) waits for the first one, then takes the memo.
-        let waits = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner).waits.clone();
+        let waits = self.memos.lock().unwrap_or_else(std::sync::PoisonError::into_inner).waits.clone();
         waits.alone(&format!("checked {} {}", step.tree_before, step.tree_after), || self.checked_now(step))
     }
 
     /// The work of [`NormalOracle::checked`].
     fn checked_now(&self, step: &Step) -> Result<Vec<Configuration>> {
         let key = (step.tree_before.clone(), step.tree_after.clone());
-        // [R85.1-1] The list of the step (design 85). With a list that is not the full list,
-        // Semilla adds no configuration and builds no configuration of the hint (R85.5-1).
+        if let Some(known) = self.known_checked(&key) {
+            return Ok(known);
+        }
+        // [R85.1-1] The list of the step (design 85).
         let list = self.list_of(step)?;
-        // The feature selections that the verifier added for a proof in this step (batch 5u,
-        // part C). An added configuration is a configuration of the list as each other one.
-        let (extra, hint) = match self.added_and_hint(&key, list.is_none()) {
-            std::ops::ControlFlow::Break(checked) => return Ok(checked),
-            std::ops::ControlFlow::Continue(found) => found,
-        };
         let (listed, same) = match &list {
-            None => self.configurations_with(&step.tree_before, &step.tree_after, &extra)?,
+            None => self.full_configurations(&step.tree_before, &step.tree_after)?,
             Some(list) => self.configurations_of(&step.tree_before, &step.tree_after, list),
         };
         // A feature that only one tree has (design 37.7): the configuration is a configuration
@@ -2310,14 +2192,8 @@ impl NormalOracle {
                 [&step.tree_before, &step.tree_after].map(|tree| self.selected(tree, &config.features).missing().unwrap_or_default().to_vec());
             one_side_cause(&missing[0], &missing[1])
         };
-        let (listed, one_sided): (Vec<_>, Vec<_>) = listed.into_iter().partition(|(config, _)| one_side(config).is_none());
-        let configs: Vec<Configuration> = listed.iter().map(|(config, _)| config.clone()).collect();
-        // The builds of the hint run with the builds of the list. Their results, and their
-        // errors, have no use: only the list decides the checked configurations.
-        let all = with_hint(&configs, hint);
-        let mut built = self.build_each(step, &all);
-        built.truncate(configs.len());
-        let built: Vec<Option<String>> = built.into_iter().collect::<Result<_>>()?;
+        let (configs, one_sided): (Vec<_>, Vec<_>) = listed.into_iter().partition(|config| one_side(config).is_none());
+        let built = self.build_all(step, &configs)?;
         // Batch 5t, part C. A configuration that does not build with each target before the
         // step: Semilla tries the libraries and the binaries only. If this smaller build is
         // good before the step, Semilla checks it. A step that breaks it is a compile error.
@@ -2344,8 +2220,8 @@ impl NormalOracle {
             features,
             ..StepConfigs::default()
         };
-        let checked = self.record_checked(step, listed, built, &mut smaller, &mut log);
-        for (config, _) in &one_sided {
+        let checked = self.record_checked(step, configs, built, &mut smaller, &mut log);
+        for config in &one_sided {
             log.not_checked.push((config.name(), one_side(config).unwrap_or_default()));
         }
         if checked.is_empty() {
@@ -2354,11 +2230,11 @@ impl NormalOracle {
         if let Ok(mut all) = self.log.lock() {
             all.insert(key.clone(), log.clone());
         }
-        self.added
+        self.memos
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .memo
-            .push((key, extra, checked.clone(), log));
+            .checked
+            .insert(key, (checked.clone(), log));
         Ok(checked)
     }
 
@@ -2734,39 +2610,5 @@ mod tests {
         .map(|features| Configuration::new(false, features).suffix())
         .collect();
         assert_eq!(suffixes.len(), 4, "{suffixes:?}");
-    }
-
-    // Batch 5u, part C: the hint is data from a file that a different program can change.
-    #[test]
-    fn a_hint_with_a_bad_form_gives_no_selection() {
-        let list = vec![
-            Features::Listed(vec!["fast".into()]),
-            Features::NoDefaultListed(vec!["a".into(), "b".into()]),
-        ];
-        let text = hint_text(&list);
-        assert_eq!(
-            text,
-            r#"[{"no_default":false,"features":["fast"]},{"no_default":true,"features":["a","b"]}]"#
-        );
-        assert_eq!(parse_hint(&text), list);
-        // A selection of the default list is not a part of the hint.
-        assert_eq!(hint_text(&[Features::All, Features::Default]), "[]");
-        for bad in [
-            "",
-            "{}",
-            "[1]",
-            r#"[{"features":["fast"]}]"#,
-            r#"[{"no_default":0,"features":["fast"]}]"#,
-            r#"[{"no_default":false,"features":[]}]"#,
-            r#"[{"no_default":false,"features":["b","a"]}]"#,
-            r#"[{"no_default":false,"features":["a --release"]}]"#,
-            r#"[{"no_default":false,"features":["a,b"]}]"#,
-            r#"[{"no_default":false,"features":[""]}]"#,
-            r#"[{"no_default":false,"features":["a","b","c","d","e","f","g","h","i"]}]"#,
-            r#"[{"no_default":false,"features":["a"]},{"no_default":false,"features":["b"]},{"no_default":false,"features":["c"]},{"no_default":false,"features":["d"]},{"no_default":false,"features":["e"]}]"#,
-            r#"[{"no_default":false,"features":["a"]},{"no_default":false,"features":"b"}]"#,
-        ] {
-            assert_eq!(parse_hint(bad), Vec::new(), "{bad}");
-        }
     }
 }

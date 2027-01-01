@@ -1,50 +1,26 @@
-//! The checked configurations of a step: the memo of the step, the builds of the list and of
-//! the hint, and the error when no configuration builds.
-
-use std::ops::ControlFlow;
+//! The checked configurations of a step: the memo of the step, the results of the builds of
+//! the list, and the error when no configuration builds.
 
 use semilla_core::Step;
-use semilla_host::cargo::{Configuration, Features};
+use semilla_host::cargo::Configuration;
 
-use super::{HINT_FILE, NormalOracle, StepConfigs, parse_hint};
-
-/// The configurations of the list, then the configurations of the hint that the list does not
-/// have (each in `dev` and in `release`).
-pub(super) fn with_hint(configs: &[Configuration], hint: Vec<Features>) -> Vec<Configuration> {
-    let mut all = configs.to_vec();
-    for features in hint {
-        all.extend(
-            [false, true]
-                .map(|release| Configuration::new(release, features.clone()))
-                .into_iter()
-                .filter(|config| !configs.contains(config)),
-        );
-    }
-    all
-}
+use super::{NormalOracle, StepConfigs};
 
 impl NormalOracle {
-    /// The feature selections that the verifier added for a proof in this step (batch 5u, part
-    /// C), and the hint: only with the first builds of a step, and only with the full list. A
-    /// step that the memo has breaks with its checked configurations, and its log goes to the
+    /// The checked configurations of a step that the memo has. The data of the step goes to the
     /// log of the oracle.
-    pub(super) fn added_and_hint(&self, key: &(String, String), full_list: bool) -> ControlFlow<Vec<Configuration>, (Vec<Features>, Vec<Features>)> {
-        let key = key.clone();
-        let mut state = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let extra = state.selections.get(&key).cloned().unwrap_or_default();
-        if let Some((_, _, checked, log)) = state.memo.iter().find(|(step, list, _, _)| *step == key && *list == extra) {
-            if let Ok(mut all) = self.log.lock() {
-                all.insert(key, log.clone());
-            }
-            return ControlFlow::Break(checked.clone());
+    pub(super) fn known_checked(&self, key: &(String, String)) -> Option<Vec<Configuration>> {
+        let (checked, log) = self
+            .memos
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .checked
+            .get(key)
+            .cloned()?;
+        if let Ok(mut all) = self.log.lock() {
+            all.insert(key.clone(), log);
         }
-        // The hint: only with the first builds of a step, and only with the full list.
-        let hint = if full_list && state.hinted.insert(key.clone()) {
-            std::fs::read_to_string(self.repo.cache_dir().join(HINT_FILE)).map_or_default(|text| parse_hint(&text))
-        } else {
-            Vec::new()
-        };
-        ControlFlow::Continue((extra, hint))
+        Some(checked)
     }
 
     /// The checked configurations of the builds: a configuration that does not build with each
@@ -52,13 +28,13 @@ impl NormalOracle {
     pub(super) fn record_checked(
         &self,
         step: &Step,
-        listed: Vec<(Configuration, bool)>,
+        listed: Vec<Configuration>,
         built: Vec<Option<String>>,
         smaller: &mut impl Iterator<Item = Option<String>>,
         log: &mut StepConfigs,
     ) -> Vec<Configuration> {
         let mut checked = Vec::new();
-        for ((config, added), error) in listed.into_iter().zip(built) {
+        for (config, error) in listed.into_iter().zip(built) {
             // The error of the smaller build is not in the output: the error of the build of
             // each target is the cause that the reader can repair.
             let (config, error) = match error {
@@ -71,9 +47,6 @@ impl NormalOracle {
             match error {
                 None => {
                     log.checked.push(config.name());
-                    if added {
-                        log.added.push(config.name());
-                    }
                     log.truth[0].push(self.truth(&step.tree_before, &config));
                     log.truth[1].push(self.truth(&step.tree_after, &config));
                     if log.target.is_empty() {
@@ -93,14 +66,12 @@ impl NormalOracle {
             // [R85.8-1] No configuration of the list of the step builds: the error names each
             // one with its cause, and gives the option that selects another one.
             let causes: Vec<String> = log.not_checked.iter().map(|(name, cause)| format!("`{name}`: {cause}")).collect();
-            let names: Vec<String> = self
-                .configurations_with(&step.tree_before, &step.tree_after, &[])
-                .map_or_default(|(list, _)| {
-                    list.into_iter()
-                        .map(|(config, _)| format!("`{}`", config.name()))
-                        .filter(|name| !log.not_checked.iter().any(|(gap, _)| format!("`{gap}`") == *name))
-                        .collect()
-                });
+            let names: Vec<String> = self.full_configurations(&step.tree_before, &step.tree_after).map_or_default(|(list, _)| {
+                list.iter()
+                    .map(|config| format!("`{}`", config.name()))
+                    .filter(|name| !log.not_checked.iter().any(|(gap, _)| format!("`{gap}`") == *name))
+                    .collect()
+            });
             return anyhow::anyhow!(
                 "no configuration of the list of the step builds before the step ({}). To check another configuration, give `--configuration NAME`{} or `--configuration full`",
                 causes.join("; "),
@@ -135,13 +106,10 @@ impl NormalOracle {
         let configs: Vec<Configuration> = match self.list_of(step) {
             Ok(Some(list)) => self.configurations_of(&step.tree_before, &step.tree_after, &list).0,
             Ok(None) => self
-                .configurations_with(&step.tree_before, &step.tree_after, &[])
+                .full_configurations(&step.tree_before, &step.tree_after)
                 .map_or_default(|(list, _)| list),
             Err(_) => Vec::new(),
-        }
-        .into_iter()
-        .map(|(config, _)| config)
-        .collect();
+        };
         let store = crate::recstore::store();
         [&step.tree_before, &step.tree_after].map(|tree| {
             let units: Option<Vec<Vec<_>>> = configs

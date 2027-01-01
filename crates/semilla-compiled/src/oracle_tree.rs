@@ -23,10 +23,10 @@ impl NormalOracle {
     /// Keeps the pairs, the image map, and the origins of the tokens of the new tree of the checked
     /// tree intent file of a step for each compare of the step.
     pub fn put_tree_pairs(&self, key: TreeKey, pairs: Arc<Vec<PairPlaces>>, images: Arc<NodeImages>, origins: Arc<TokenOrigins>) {
-        let mut added = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        added.tree_pairs.insert(key.clone(), pairs);
-        added.tree_images.insert(key.clone(), images);
-        added.tree_origins.insert(key, origins);
+        let mut memos = self.memos.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        memos.tree_pairs.insert(key.clone(), pairs);
+        memos.tree_images.insert(key.clone(), images);
+        memos.tree_origins.insert(key, origins);
     }
 
     /// [R147-1] The origins of the tokens of the new tree of a step with a tree intent file, or
@@ -34,7 +34,7 @@ impl NormalOracle {
     pub(super) fn tree_origins_of(&self, step: &Step) -> Option<Arc<TokenOrigins>> {
         let file = step.agent.tree_intent.as_ref()?;
         let key = (step.tree_before.clone(), step.tree_after.clone(), file.text.clone());
-        self.added
+        self.memos
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .tree_origins
@@ -50,8 +50,8 @@ impl NormalOracle {
             .tree_intent
             .as_ref()
             .map(|file| (step.tree_before.clone(), step.tree_after.clone(), file.text.clone()));
-        let added = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        key.and_then(|key| added.tree_images.get(&key).cloned()).unwrap_or_default()
+        let memos = self.memos.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        key.and_then(|key| memos.tree_images.get(&key).cloned()).unwrap_or_default()
     }
 
     /// [R140-1] The rename map of the bodies of a tree step: the maps of the checked
@@ -84,8 +84,8 @@ impl NormalOracle {
             .tree_intent
             .as_ref()
             .map(|file| (step.tree_before.clone(), step.tree_after.clone(), file.text.clone()));
-        let added = || self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(known) = key.as_ref().and_then(|key| added().tree_defs.get(key).cloned()) {
+        let memos = || self.memos.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(known) = key.as_ref().and_then(|key| memos().tree_defs.get(key).cloned()) {
             return known;
         }
         let images = self.tree_images_of(step);
@@ -104,7 +104,7 @@ impl NormalOracle {
             NameState::Records([old, new]) => {
                 let made = renames(&old, &new);
                 if let Some(key) = key {
-                    added().tree_defs.insert(key, made.clone());
+                    memos().tree_defs.insert(key, made.clone());
                 }
                 made
             }
@@ -117,7 +117,7 @@ impl NormalOracle {
     pub(super) fn tree_pairs_of(&self, step: &Step) -> Option<Arc<Vec<PairPlaces>>> {
         let file = step.agent.tree_intent.as_ref()?;
         let key = (step.tree_before.clone(), step.tree_after.clone(), file.text.clone());
-        self.added
+        self.memos
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .tree_pairs

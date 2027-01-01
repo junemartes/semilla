@@ -18617,3 +18617,12 @@ Date: 2027-01-01. The user asked to remove them. Section 8.2 has the promise of 
 - With the full list, the line of the checked configurations has no configuration with the text "added for a joint state", and a step builds fewer trees.
 - A body whose only change is the path of a callee with a new name and the same code is equal also when a `cfg` attribute selects this callee.
 - For a body with an edit in a step that also changes a manifest, the cause line "the body reads the build configuration" names each macro call that the driver lists, and only these calls. It also named `cfg` attributes of the changed text, and it did not name a `cfg!` call whose condition the list covers.
+
+## 175. Nothing records an added configuration
+
+Date: 2027-01-01. Section 174 removed the one part that asked for a configuration outside the list of a step. This section removes the parts that kept the answer.
+
+1. [R175-1] **The checked configurations of a step are the configurations of its list.** The oracle has no function that sets more feature selections, and one result for the two trees of a step stays in memory.
+2. [R175-2] **Semilla writes and reads no file `added-configurations.json`.** The file had the selections of the last step, so that the builds of the next step started early. A file of an earlier version in the cache folder has no effect.
+3. [R175-3] **The note of the configurations has no key `added`.** A stored report of an earlier version with this key still loads, and the key has no effect. The text "(added for a joint state)" is gone. The configurations that only some steps have stay in `in_steps`.
+4. [R175-4] **The reader of a body record takes no list of types and no list of names** (`adts`, `names`). Only the rules of the build configuration read them. The driver still writes the two lists: its record format does not change.

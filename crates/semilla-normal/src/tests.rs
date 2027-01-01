@@ -20,8 +20,6 @@ fn record(name: &str, level: &str, text: &str, callees: &[&str]) -> BodyRecord {
         value: false,
         config: Vec::new(),
         positions: None,
-        adts: Vec::new(),
-        names: Vec::new(),
         elements: None,
         graph: None,
         q: crate::lazy::LazyText::default(),

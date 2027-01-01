@@ -110,14 +110,6 @@ pub struct BodyRecord {
     /// replaced by one mark, when the text has a position value (from the driver).
     #[serde(rename = "pd", default, skip_serializing_if = "Option::is_none")]
     pub positions: Option<String>,
-    /// The types with a definition outside the standard library that the body uses (only at
-    /// N0). `?` if the driver has no list.
-    #[serde(default)]
-    pub adts: Vec<String>,
-    /// The names of the expanded code of the item: its signature and its body after the macro
-    /// expansion (only at N0; a closure has no list of its own).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub names: Vec<NameUse>,
     /// The source range of each MIR element (design 40.1; only at N0).
     /// The data is shared: a record in memory is cloned for each read of its cache folder.
     #[serde(
@@ -245,32 +237,6 @@ pub struct InstanceUse {
     /// Each call that the instance resolves: the text in the generic body and the callee.
     #[serde(default)]
     pub c: Vec<(String, String)>,
-}
-
-/// One name of the expanded code of an item, with its form and its count.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NameUse {
-    pub word: String,
-    /// After `.` or `::`.
-    #[serde(default)]
-    pub member: bool,
-    /// The segment before `::` (see the driver, `config::NameUse`).
-    #[serde(default)]
-    pub qual: Option<String>,
-    /// Before `::`.
-    #[serde(default)]
-    pub prefix: bool,
-    /// The outermost macro call that gives the name.
-    #[serde(default)]
-    pub mac: Option<String>,
-    /// The line of the name, or of the outermost macro call.
-    #[serde(default)]
-    pub line: usize,
-    #[serde(default)]
-    pub count: usize,
-    /// A call or a path with a rival (see the driver, `rival`).
-    #[serde(default)]
-    pub rival: Option<String>,
 }
 
 /// The source span of a body. The file path is as rustc gives it.

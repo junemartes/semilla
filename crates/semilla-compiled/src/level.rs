@@ -55,7 +55,7 @@ impl Compiled {
             code,
             mode: at.mode,
             log: Arc::default(),
-            added: Mutex::default(),
+            memos: Mutex::default(),
         }
     }
 
@@ -71,7 +71,7 @@ impl Compiled {
                 code: (*code).clone(),
                 mode,
                 log: log.clone(),
-                added: Mutex::default(),
+                memos: Mutex::default(),
             }))
         }
     }
@@ -110,7 +110,7 @@ impl Compiled {
             code: (*code).clone(),
             mode: at.mode,
             log: std::sync::Arc::default(),
-            added: std::sync::Mutex::default(),
+            memos: std::sync::Mutex::default(),
         };
         let driver = semilla_host::cargo::find_driver().ok();
         // Each variable of Semilla can change a check (a test switch, a budget); the timing
@@ -165,7 +165,7 @@ impl Compiled {
             code,
             mode: at.mode,
             log: self.config_log.clone(),
-            added: Mutex::default(),
+            memos: Mutex::default(),
         };
         semilla_verify::BodyOracle::expansions(&oracle, step).context("the compiled build of the two trees gives no expansion records")
     }
@@ -366,7 +366,7 @@ impl Level for Compiled {
             code: code.clone(),
             mode: at.mode,
             log: std::sync::Arc::default(),
-            added: std::sync::Mutex::default(),
+            memos: std::sync::Mutex::default(),
         })
         .root(tree) else {
             return;
