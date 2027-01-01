@@ -297,7 +297,7 @@ fn the_macro_record_has_the_text_and_the_chain_of_each_region_and_each_definitio
     // A built-in derive has its attribute in its chain. A derive of a proc macro has a region too.
     let clone = record.regions("Clone");
     assert_eq!(record.chain(clone[0]["x"].as_u64()), ["attr:derive", "derive:Clone"]);
-    assert!(!record.regions("pm::Named").is_empty());
+    assert_eq!(record.regions("pm::Named").len(), 1);
     // A built-in macro as the whole output of a call: the literal has the span of the call in the
     // source with no expansion, and it is the region of that call.
     let here = record.regions("here");
