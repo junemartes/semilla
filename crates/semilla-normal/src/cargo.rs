@@ -103,86 +103,6 @@ pub struct Built {
     /// The names of the files that are not a record of a unit of this build or of an earlier
     /// build of the same folder. No build of Semilla makes such a file. The files are removed.
     pub other: Vec<String>,
-    /// [R78.1-2] The library files of the units of this build, from the messages of cargo: the
-    /// intent crate (design 78) compiles against them.
-    pub libraries: Vec<Library>,
-}
-
-/// [R78.1-2] One library file of a unit of a build (a `.rmeta` file of a library, or the file
-/// of a proc-macro crate), from the messages of cargo.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Library {
-    /// The crate name of the target (`-` becomes `_`).
-    pub name: String,
-    /// The file of the unit.
-    pub file: PathBuf,
-    /// True for a unit of a package of the workspace (the manifest is in the build folder).
-    pub member: bool,
-    /// True for a proc-macro crate.
-    pub proc_macro: bool,
-    /// The identity of the crate (`StableCrateId`) from its unit record: members only.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub identity: String,
-    /// The features of the unit (a package can have two library units with two feature sets).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub features: Vec<String>,
-}
-
-/// [R78.1-2] The library files of each unit of the messages of a build. A build script, a
-/// binary, and a test unit have no library file.
-#[must_use]
-pub fn unit_libraries(stdout: &str, workspace: &Path) -> Vec<Library> {
-    let mut found = Vec::new();
-    for line in stdout.lines() {
-        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else {
-            continue;
-        };
-        if message.get("reason").and_then(|r| r.as_str()) != Some("compiler-artifact") || message["profile"]["test"].as_bool() == Some(true) {
-            continue;
-        }
-        let target = &message["target"];
-        let kinds: Vec<&str> = target["kind"].as_array().into_iter().flatten().filter_map(|kind| kind.as_str()).collect();
-        let proc_macro = kinds.contains(&"proc-macro");
-        if !proc_macro && !kinds.iter().any(|kind| matches!(*kind, "lib" | "rlib")) {
-            continue;
-        }
-        let member = message["manifest_path"]
-            .as_str()
-            .is_some_and(|path| Path::new(path).starts_with(workspace));
-        let name = target["name"].as_str().unwrap_or("").replace('-', "_");
-        let features: Vec<String> = message["features"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|feature| feature.as_str().map(str::to_string))
-            .collect();
-        for file in message
-            .get("filenames")
-            .and_then(|f| f.as_array())
-            .into_iter()
-            .flatten()
-            .filter_map(|file| file.as_str())
-        {
-            let wanted = if proc_macro {
-                !file.as_bytes().ends_with(b".rmeta")
-            } else {
-                file.as_bytes().ends_with(b".rmeta")
-            };
-            if wanted {
-                found.push(Library {
-                    name: name.clone(),
-                    file: PathBuf::from(file),
-                    member,
-                    proc_macro,
-                    identity: String::new(),
-                    features: features.clone(),
-                });
-            }
-        }
-    }
-    found.sort_by(|a, b| a.file.cmp(&b.file));
-    found.dedup();
-    found
 }
 
 /// The file with the names of the record files that Semilla knows from the builds of a records
@@ -300,10 +220,7 @@ pub fn run_cargo_check_delta_config_with<L: UnitListener>(
         stdout = check(&mut known)?;
     }
     let units = unit_files(&stdout);
-    let mut built = Built {
-        libraries: unit_libraries(&stdout, &std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf())),
-        ..Built::default()
-    };
+    let mut built = Built::default();
     for entry in std::fs::read_dir(out)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();

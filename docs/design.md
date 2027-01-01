@@ -18587,3 +18587,15 @@ Date: 2027-01-01. The user asked to remove each part of the code with no use. Th
 
 - A point that moves between two bodies of one item has the name of the other body at the end of its line. Before, the line of a point whose text has `): ` (a branch in a macro of the workspace, ``branch `guard!(v): v == 5` ``) had the name inside the text.
 - An expansion that changes a number and also a character literal `'⏎'` does not count as a change of numbers only. Before, Semilla took this character as white space.
+
+## 173. Semilla parses only the record data that a check reads
+
+Date: 2027-01-01. The user asked to remove each part of the code with no use. The driver writes more data into its records than Semilla reads. The forms of Semilla for these records had a field for each part, so Semilla parsed the data and kept it in memory. The format of the driver does not change.
+
+1. [R173-1] **The form of a body record has no field for data that no check reads**: the types and the calls of the property claims (section 168), the texts and the paths of the intent crate (design 101 and 103), the callees of the inline step, and the flag of a body with no loop. A callee of another crate has its path and its badges.
+2. [R173-2] **The forms of the small callees (`qx`, design 61) are not in the index of a record file** (R88.2-1). Only the solver read them. The format key of the index is `semilla-index-2`, so Semilla builds each index one time more.
+3. [R173-3] **The graph of a body has no counts** of the unwind arrows, the cleanup blocks, the drops, and the folded checks (R60.2-4). No line showed them.
+4. [R173-4] **The form of a macro record has no node rows, no named definitions, and no kind of a region.** The form of a call has no last column, no kind of the expanded code, and no container.
+5. [R173-5] **A build gives no list of its library files** (R78.1-2). Only the intent crate read it.
+
+**No output changes.**

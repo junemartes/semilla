@@ -38,8 +38,6 @@ pub struct Expansion {
     pub col: usize,
     #[serde(default)]
     pub end_line: usize,
-    #[serde(default)]
-    pub end_col: usize,
     /// The index of the expansion that has this call in its code.
     #[serde(default)]
     pub outer: Option<usize>,
@@ -48,10 +46,6 @@ pub struct Expansion {
     pub kind: String,
     /// `src/lib.rs:2` for a macro of the workspace, else `crate NAME`.
     pub def: String,
-    /// `expr`, `stmts`, `items`, `assoc`, `pat`, or `ty`.
-    pub form: String,
-    #[serde(default)]
-    pub container: String,
     #[serde(default)]
     pub call: String,
     pub text: String,
@@ -826,12 +820,11 @@ fn shown(expansion: &Expansion) -> String {
 mod tests {
     use super::*;
 
-    fn expansion(form: &str, text: &str) -> Expansion {
+    fn expansion(text: &str) -> Expansion {
         Expansion {
             name: "m".into(),
             kind: "bang".into(),
             def: "src/lib.rs:1".into(),
-            form: form.into(),
             text: text.into(),
             ..Default::default()
         }
@@ -849,7 +842,7 @@ mod tests {
             .map(|(file, line, text)| Expansion {
                 file: file.to_string(),
                 line: *line,
-                ..expansion("expr", text)
+                ..expansion(text)
             })
             .collect();
         ExpansionUnit {
@@ -930,7 +923,7 @@ mod tests {
             } else {
                 vec![["the line of the call".into(), value.into()]]
             },
-            ..expansion("stmts", text)
+            ..expansion(text)
         };
         // The driver marks the literal of `line!()` with its source and its value.
         let mark = "(1, \"\u{0}the line of the call\u{0}\")";
@@ -946,7 +939,7 @@ mod tests {
                 "the environment variable `CARGO_PKG_DESCRIPTION` (`env!(\"CARGO_PKG_DESCRIPTION\")`)".into(),
                 value.into(),
             ]],
-            ..expansion("expr", value)
+            ..expansion(value)
         };
         assert_eq!(
             context_only(&env("\"a\""), &env("\"b\"")).as_deref(),
@@ -1002,7 +995,7 @@ mod tests {
             call: "m!()".into(),
             placeless: placeless.into(),
             context: vec![["the line of the call".into(), format!("{line}u32")]],
-            ..expansion("stmts", text)
+            ..expansion(text)
         };
         let mark = "(1, \"\u{0}the line of the call\u{0}\")";
         let unknown = |n: u32| format!("not known: the printer of the compiler cannot print an `else` that is not a block (unknown_print#9.{n}.1)");

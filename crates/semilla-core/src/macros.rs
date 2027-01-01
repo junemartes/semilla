@@ -54,8 +54,6 @@ pub struct Definition {
 pub struct Region {
     /// The expansion of the region.
     pub x: usize,
-    /// The kind of the first node: `e`, `p`, `b`, `i`, `s`, or `n`.
-    pub k: String,
     /// The mark of the first node.
     pub m: usize,
     /// The mark of the first node of the region that has this region inside it.
@@ -68,8 +66,6 @@ pub struct Region {
 /// The index file of a unit.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct Index {
-    /// The version of the format.
-    pub v: u32,
     #[serde(default)]
     pub f: Vec<String>,
     #[serde(default)]
@@ -78,46 +74,17 @@ pub struct Index {
     pub d: Vec<Definition>,
     #[serde(default)]
     pub r: Vec<Region>,
-    /// [R119-9] The definitions that the names of the expanded code name.
-    #[serde(default)]
-    pub n: Vec<Named>,
     /// [R119-12] The name and the hash of each crate that the unit loads.
     #[serde(default)]
     pub c: Vec<(String, String)>,
 }
 
-/// [R119-9] One definition that a name of the expanded code names: its def path (with the
-/// crate name first), its name, and its place.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-pub struct Named {
-    pub p: String,
-    #[serde(default)]
-    pub n: String,
-    #[serde(default)]
-    pub s: Option<Place>,
-}
-
-/// One row of a node: the kind, the expansion of the region, the expansion of the syntax
-/// context, the relation of the span (`a`, `d`, `c`, or `x`), the place, and for a name the
-/// target that the resolver gives (R119-9: an index in [`Index::n`], `-1` for a local, `-2` for
-/// a name whose meaning only the type check gives).
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-pub struct Row(
-    pub String,
-    pub usize,
-    pub Option<usize>,
-    pub String,
-    pub Option<Place>,
-    #[serde(default)] pub Option<i64>,
-);
-
-/// One line of the code file: the marked text of a region inside no other region, and the row
-/// of each mark from `m`.
+/// One line of the code file: the marked text of a region inside no other region, with the marks
+/// from `m`.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct Code {
     pub m: usize,
     pub t: String,
-    pub n: Vec<Row>,
 }
 
 /// The macro record of one unit: the index, and the path of the code file.
