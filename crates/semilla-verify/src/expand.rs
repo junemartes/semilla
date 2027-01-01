@@ -780,8 +780,8 @@ fn context_sources<'e>(old: &Expansion, new: &'e Expansion) -> Option<(Vec<&'e s
 }
 
 /// R63.9-8: the changed part of two texts on one line: the text between the equal start and
-/// the equal end: "changed code `39u32` → `41u32`". A part over the budget shows its changed
-/// tokens (R71.1-1).
+/// the equal end: "changed code `39u32` → `41u32`". A part over the budget with one
+/// line shows its changed tokens (R71.1-1).
 #[must_use]
 pub fn changed_text(old: &str, new: &str) -> String {
     let a: Vec<char> = single_spaces(old).chars().collect();

@@ -939,6 +939,14 @@ impl UnitMoves {
         }
     }
 
+    /// The line of a moved point from its line in the diff: "moved check `bounds: v[k]`
+    /// (src/lib.rs:2) from `shop::pick::{closure#0}`". The word `moved` is in place of the sign `+`
+    /// or `−`. `None` for a line with no sign.
+    fn moved_line(line: &str, word: &str, other: &str) -> Option<String> {
+        let rest = line.strip_prefix("+ ").or_else(|| line.strip_prefix("− "))?;
+        Some(format!("moved {rest} {word} `{other}`"))
+    }
+
     /// The line of each moved point names the other body.
     fn mark_points(&self, results: &mut [BodyResult]) {
         let (open, moves) = (&self.open, &self.moves);
@@ -946,16 +954,14 @@ impl UnitMoves {
         for &(a, b) in moves {
             for (here, there, word) in [(&open[a], &open[b], "from"), (&open[b], &open[a], "to")] {
                 let outcome = &mut results[here.0].outcomes[0];
-                // "moved check `bounds: v[k]` (src/lib.rs:2) from `shop::pick::{closure#0}`": the
-                // word `moved` is in place of the sign `+` or `−`.
                 let details = outcome
                     .elements
                     .iter_mut()
                     .filter(|element| element.point == Some((here.1, here.2)))
                     .filter_map(|element| element.details.first_mut());
                 for detail in details {
-                    if let Some(rest) = detail.strip_prefix("+ ").or_else(|| detail.strip_prefix("− ")) {
-                        *detail = format!("moved {rest} {word} `{}`", names[there.0]);
+                    if let Some(moved) = Self::moved_line(detail, word, &names[there.0]) {
+                        *detail = moved;
                     }
                 }
             }
@@ -1075,6 +1081,24 @@ mod tests {
         // The negative case: a shared arrow and a pair with an equal text have no line.
         let found = diff(&old, &old.clone(), &same(3));
         assert_eq!(elements(&old, &old.clone(), &found, &mut lines), [] as [crate::flow::Element; 0]);
+    }
+
+    // rule+ R71.2-1
+    // rule- R71.2-1
+    #[test]
+    fn the_line_of_a_moved_point_ends_with_the_other_body() {
+        let moved = |line: &str| UnitMoves::moved_line(line, "from", "shop::pick");
+        // The text of a branch in a macro has `): `, which is not the end of the place.
+        assert_eq!(
+            moved("+ branch `guard!(v): v == 5` (src/lib.rs:2)").as_deref(),
+            Some("moved branch `guard!(v): v == 5` (src/lib.rs:2) from `shop::pick`")
+        );
+        assert_eq!(
+            moved("− check `bounds: v[k]` (src/lib.rs:-2)").as_deref(),
+            Some("moved check `bounds: v[k]` (src/lib.rs:-2) from `shop::pick`")
+        );
+        // The negative case: a changed point has the sign `~` and does not move.
+        assert_eq!(moved("~ branch `a` → `b` (src/lib.rs:-2, src/lib.rs:2)"), None);
     }
 
     // rule+ R60.2-11

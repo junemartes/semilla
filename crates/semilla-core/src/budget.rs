@@ -3,7 +3,8 @@
 //! A changed value or a changed part of an expansion has one budget: [`BUDGET_CHARS`] characters
 //! and [`BUDGET_LINES`] lines. A pair of texts under the budget shows in full. A pair over the
 //! budget shows each changed part (the changed elements of two arrays, else the changed tokens)
-//! with a short context, and the sizes.
+//! with a short context, and the sizes. A pair that is not two arrays and has more than one line
+//! shows in full.
 //!
 //! The rule never hides an edit up to the limit of the user ([`CHANGED_MOST`], 50 kB of changed
 //! text). Only over that limit, the line shows the first changed parts and the count of the
@@ -22,7 +23,7 @@ const CONTEXT_TOKENS: usize = 4;
 
 /// The most bytes of the changed part of a text that a line shows (the number of the user,
 /// 2026-11-25: 50 kB). Over it, the line gives the first changed parts, the count of the
-/// others, the sizes, and the command.
+/// others, and the sizes.
 const CHANGED_MOST: usize = 50_000;
 
 /// The first tokens of a text before a changed part far from its start: they name the text.
@@ -491,6 +492,34 @@ mod tests {
         assert_eq!(array_change("[1, 2]", "[1, 2, 3]"), None);
         assert_eq!(array_change("[1, 2]", "[3, 4]"), None);
         assert_eq!(array_change("[1]", "[2]"), None);
+    }
+
+    // rule+ R71.1-1
+    #[test]
+    fn the_parts_of_a_large_text_stop_past_the_limit_and_the_first_part_always_shows() {
+        // 30 changed words of 3 kB, far apart. Each part has the changed word and the first word of
+        // the text on the two sides, 12 kB: the parts after 50 kB do not show.
+        let words = |fill: &str| {
+            (0..30)
+                .map(|n| format!("{}{n} a b c d e f g h i j", fill.repeat(3000)))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let text = large_pair(&words("x"), &words("y")).expect("a large text");
+        assert!(
+            text.ends_with("30 changed parts, the first 4 shown (over 50 kB of changed text))"),
+            "{}",
+            &text[text.len() - 120..]
+        );
+        let text = large_pair(&"x".repeat(60_000), &"y".repeat(60_000)).expect("a large text");
+        assert!(text.ends_with("; 1 changed part)"), "{}", &text[text.len() - 120..]);
+    }
+
+    // rule- R71.1-1
+    #[test]
+    fn a_large_text_with_more_than_one_line_shows_in_full() {
+        let lines = |change: &str| (0..100).map(|n| if n == 50 { change } else { "line" }).collect::<Vec<_>>().join("\n");
+        assert_eq!(large_pair(&lines("line"), &lines("changed")), None);
     }
 
     // rule+ R71.1-1
