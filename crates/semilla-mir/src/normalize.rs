@@ -215,32 +215,6 @@ fn normal_successors(kind: &TerminatorKind) -> Vec<BasicBlockIdx> {
     }
 }
 
-/// Returns true if the control flow graph has no cycle. The unwind edges count.
-pub(crate) fn is_loop_free(body: &Body) -> bool {
-    // 0: not visited, 1: on the current path, 2: done.
-    let mut state = vec![0u8; body.blocks.len()];
-    let mut stack: Vec<(BasicBlockIdx, usize)> = vec![(0, 0)];
-    state[0] = 1;
-    while let Some((block, next)) = stack.pop() {
-        let successors = body.blocks[block].terminator.successors();
-        if next < successors.len() {
-            stack.push((block, next + 1));
-            let successor = successors[next];
-            match state[successor] {
-                0 => {
-                    state[successor] = 1;
-                    stack.push((successor, 0));
-                }
-                1 => return false,
-                _ => {}
-            }
-        } else {
-            state[block] = 2;
-        }
-    }
-    true
-}
-
 /// Replaces names such as `{closure@src/lib.rs:2:18: 2:21}` with `{closure#0}`.
 ///
 /// The same original name always gets the same number, so two different closures in one body

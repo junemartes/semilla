@@ -16,7 +16,7 @@
 //!   a function of the workspace, the name of an intrinsic, and the places that its cleanup
 //!   path drops.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use rustc_public::CrateDef;
 use rustc_public::mir::{
@@ -31,8 +31,6 @@ use serde::Serialize;
 pub(crate) const MAX_BLOCKS: usize = 400;
 /// The most types in the table of one body.
 const MAX_TYPES: usize = 200;
-/// The most blocks of a callee of the standard library with a form in the record.
-pub(crate) const MAX_STD_BLOCKS: usize = 24;
 
 /// The form of one body.
 #[derive(Serialize, Default, Clone)]
@@ -96,9 +94,9 @@ pub(crate) enum IrTy {
         k: String,
     },
     /// A closure (design 66, part A): the name of its body, the type of each capture (a capture
-    /// by reference is a reference), and the key of the form of the body in the forms of the
-    /// instances (`qx`) for a closure of a generic item with concrete arguments or of the
-    /// standard library. The check also gives a closure value the identity of its body.
+    /// by reference is a reference), and the key of the closure for a closure of a generic item
+    /// with concrete arguments or of the standard library. The check also gives a closure value
+    /// the identity of its body.
     Clo {
         n: String,
         v: Vec<u32>,
@@ -277,16 +275,6 @@ impl Gen {
             abort: !tcx.sess.panic_strategy().unwinds(),
         }
     }
-
-    /// The settings of the code of an instance: the session, or no settings if the compiler takes
-    /// the machine code of the instance from an upstream crate (a shared generic instance): the
-    /// driver does not know the settings of that crate.
-    pub(crate) fn of_instance(instance: &rustc_public::mir::mono::Instance) -> Option<Gen> {
-        rustc_middle::ty::tls::with(|tcx| {
-            let internal = rustc_public::rustc_internal::internal(tcx, *instance);
-            internal.upstream_monomorphization(tcx).is_none().then(|| Gen::of_session(tcx))
-        })
-    }
 }
 
 /// The kind of a check in the form of the compiler, for the kinds whose data the predicates
@@ -403,7 +391,7 @@ pub(crate) struct IrCallee {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub m: Option<String>,
     /// True for an instance of a generic function: the form of the body in the record of the
-    /// callee has the parameters, so the inline step takes the form of the instance (`qx`).
+    /// callee has the parameters.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub g: bool,
     /// The effect summary of the call (design 64, part B). No summary: the call reads and writes
@@ -1309,93 +1297,6 @@ fn assert_name(msg: &AssertMessage) -> String {
     }
 }
 
-/// The forms of the callees of the standard library that a body calls: each callee with a body
-/// of at most [`MAX_STD_BLOCKS`] blocks and no generic parameter, to depth 2 (the inline step of
-/// the check, design 61, C3). Also the form of each instance of a generic function of the
-/// workspace that the body calls (with the arguments of the instance, design 61, part B).
-pub(crate) fn std_callees(ir: &Ir, body: &Body) -> BTreeMap<String, Ir> {
-    // [R93.5-2] The form of a callee is a function of its instance (or of the key of a closure
-    // of an instance) in one compile: the driver builds it one time, and each caller gets a
-    // copy. A form whose build called `unique` is built again for each caller, as before.
-    #[derive(PartialEq, Eq, Hash)]
-    enum FormKey {
-        Closure(String),
-        Instance(rustc_public::mir::mono::Instance),
-    }
-    thread_local! {
-        static FORMS: std::cell::RefCell<HashMap<FormKey, Option<(Body, Ir)>>> = std::cell::RefCell::new(HashMap::new());
-    }
-    fn memo<M: Fn() -> Option<(Body, Ir)>>(key: FormKey, make: &M) -> Option<(Body, Ir)> {
-        FORMS.with(|forms| crate::parts::kept(forms, key, make))
-    }
-    let mut found: BTreeMap<String, Ir> = BTreeMap::new();
-    let mut todo: Vec<(Body, usize)> = vec![(body.clone(), 0)];
-    let _ = ir;
-    while let Some((current, depth)) = todo.pop() {
-        for block in &current.blocks {
-            let TerminatorKind::Call { func, .. } = &block.terminator.kind else {
-                continue;
-            };
-            // A call of a closure of an instance: the form of the closure body with the
-            // arguments of the instance, by the key of the closure (design 66, part A).
-            if let Some((info, _)) = crate::guarded(|| closure_call(&current, func)).flatten() {
-                if info.instance
-                    && !found.contains_key(&info.key)
-                    && let Some((callee, form)) = memo(FormKey::Closure(info.key.clone()), &|| {
-                        let callee = crate::guarded(|| closure_body(&info)).flatten()?;
-                        let in_std = info.std;
-                        (callee.blocks.len() <= if in_std { MAX_STD_BLOCKS } else { MAX_BLOCKS }).then(|| {
-                            let form = build(&callee, None, rustc_middle::ty::tls::with(|tcx| Some(Gen::of_session(tcx))));
-                            (callee, form)
-                        })
-                    })
-                {
-                    found.insert(info.key.clone(), form);
-                    if depth < 1 {
-                        todo.push((callee, depth + 1));
-                    }
-                }
-                continue;
-            }
-            let Ok(ty) = func.ty(current.locals()) else { continue };
-            let TyKind::RigidTy(RigidTy::FnDef(def, args)) = ty.kind() else {
-                continue;
-            };
-            if !concrete(&args) {
-                continue;
-            }
-            let Ok(instance) = rustc_public::mir::mono::Instance::resolve(def, &args) else {
-                continue;
-            };
-            let in_std = crate::stdlib::is_std_name(instance.def.krate().name.as_str());
-            if instance.intrinsic_name().is_some() || (!in_std && instance.args().0.is_empty()) {
-                continue;
-            }
-            let text = rustc_middle::ty::tls::with(|tcx| {
-                let span = rustc_public::rustc_internal::internal(tcx, current.span);
-                crate::graph::callee_text(tcx, Some(rustc_middle::ty::TypingEnv::fully_monomorphized()), &current, func, span).0
-            });
-            if found.contains_key(&text) {
-                continue;
-            }
-            let Some((callee, form)) = memo(FormKey::Instance(instance), &|| {
-                let callee = crate::safe::instance_body(&instance)?;
-                (callee.blocks.len() <= if in_std { MAX_STD_BLOCKS } else { MAX_BLOCKS }).then(|| {
-                    let form = build(&callee, None, Gen::of_instance(&instance));
-                    (callee, form)
-                })
-            }) else {
-                continue;
-            };
-            found.insert(text, form);
-            if depth < 1 {
-                todo.push((callee, depth + 1));
-            }
-        }
-    }
-    found
-}
-
 /// R73.2-1: the initial value of each static with interior mutability that a body reads (an
 /// atomic, a cell): the path and the value of its initializer. The check reads such a static from
 /// the world (R64.2), so the value is not a constant value of the record (`cv`): it only gives the
@@ -1552,8 +1453,8 @@ pub(crate) struct CloInfo {
     /// The key of the closure: the name, with the generic arguments of its parent item if it has
     /// some. Two closure types with one key have one body and one type of each capture.
     pub key: String,
-    /// True if the form of the body is the form of an instance (in the forms `qx`, by the key):
-    /// a closure of a generic item with concrete arguments, or a closure of the standard library.
+    /// True if the form of the body is the form of an instance: a closure of a generic item with
+    /// concrete arguments, or a closure of the standard library.
     pub instance: bool,
     /// False if the check cannot know the form of the body: a closure of a generic item whose
     /// arguments are not concrete and are not the parameters of the item.
@@ -1562,8 +1463,6 @@ pub(crate) struct CloInfo {
     pub captures: Vec<Ty>,
     /// The kind of the closure (`Fn`, `FnMut`, `FnOnce`), as the compiler gives it.
     pub kind: rustc_middle::ty::ClosureKind,
-    pub def: rustc_public::ty::ClosureDef,
-    pub args: rustc_public::ty::GenericArgs,
     /// The key and the body name of each closure type in the generic arguments of the parent
     /// item (a closure of the standard library that takes a closure of the workspace).
     pub inner: Vec<(String, String)>,
@@ -1574,7 +1473,7 @@ pub(crate) struct CloInfo {
 
 /// The facts of a closure type (design 66, part A). No facts for a type that is not a closure.
 pub(crate) fn closure_info(ty: Ty) -> Option<CloInfo> {
-    let TyKind::RigidTy(RigidTy::Closure(def, args)) = ty.kind() else {
+    let TyKind::RigidTy(RigidTy::Closure(def, _)) = ty.kind() else {
         return None;
     };
     rustc_middle::ty::tls::with(|tcx| {
@@ -1625,8 +1524,6 @@ pub(crate) fn closure_info(ty: Ty) -> Option<CloInfo> {
             known,
             captures,
             kind,
-            def,
-            args,
             inner,
             std: in_std,
         })
@@ -1651,18 +1548,6 @@ pub(crate) fn closure_call(body: &Body, func: &Operand) -> Option<(CloInfo, u8)>
     })?;
     let by_value = requested == rustc_middle::ty::ClosureKind::FnOnce && info.kind != rustc_middle::ty::ClosureKind::FnOnce;
     Some((info, if by_value { 2 } else { 1 }))
-}
-
-/// The body of a closure of an instance (design 66, part A): the body of the closure item with
-/// the concrete arguments of the closure type.
-pub(crate) fn closure_body(info: &CloInfo) -> Option<Body> {
-    let kind = match info.kind {
-        rustc_middle::ty::ClosureKind::Fn => rustc_public::ty::ClosureKind::Fn,
-        rustc_middle::ty::ClosureKind::FnMut => rustc_public::ty::ClosureKind::FnMut,
-        rustc_middle::ty::ClosureKind::FnOnce => rustc_public::ty::ClosureKind::FnOnce,
-    };
-    let instance = rustc_public::mir::mono::Instance::resolve_closure(info.def, &info.args, kind).ok()?;
-    crate::safe::instance_body(&instance)
 }
 
 /// The keys of the closure types of the workspace in the generic arguments of a callee (also in

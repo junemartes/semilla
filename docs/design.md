@@ -18641,3 +18641,14 @@ Date: 2027-01-01. The user asked to remove the data of the driver that no reader
 4. [R176-4] **The key of a stored compare of the expanded code (R127-7) has no time of a build.** The key has the bytes of the two files, and the index had the time of its own write. So two builds of one tree gave two keys. Now they give one key when the other data is equal.
 
 **No result of a check changes.** The program is a part of each key of the store, so the first run of this version builds its records one time more.
+
+## 177. The body record has only data that Semilla reads
+
+Date: 2027-01-01. Section 173 removed the readers of some members of a body record, and the driver still computed and wrote these members. This section removes them from the driver.
+
+1. [R177-1] **The driver writes no member for the property claims, the intent crate, the inline step of the solver, or the rules of the build configuration.** These members are gone: the types that a body reaches, drops, gives to a call, and has in its parameters and constants; the live and the sure callees, and the ends of a run; the types of the layouts (`adts`); the flag of a loop-free body, its term, and the callees that the term inlines; the names of the expanded code with their rivals (`names`, batches 5p and 5q); the forms of the small callees (`qx`, design 61); the callee texts (`ct`), the definition paths (`dp` of the record), and the fields of the variants (`vf`) of the intent crate. A callee of another crate has no crate name and no definition path next to its path.
+2. [R177-2] **The calls that the driver cannot resolve stay as they are** (`indirect`). The walk of the types of a call and of a drop still finds them. It makes no list of the types.
+3. [R177-3] **The key of a body record has no names part** (R93.3-1, R99.8-1). The hash of the HIR of the owner stays in the key, so a change of the names of a body still gives a new key. The timing line of the driver has no part `names` (R93.5-1).
+4. [R177-4] **The level N3 has only its text.** The inliner has one set of limits, and no second and third try with smaller callees for a term.
+
+**No result of a check changes.** As with section 176, the first run of this version builds its records one time more.

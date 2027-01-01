@@ -20,11 +20,10 @@ pub(crate) enum Part {
     Elements,
     /// The control flow graph (`g`).
     Graph,
-    /// The reach of a body: the types, the impls, the live and the sure callees, the uses.
+    /// The reach of a body: the functions that it uses as values, the impls, the drop glue, and
+    /// the calls that the driver cannot resolve.
     Reach,
-    /// The names of the expanded code of a body.
-    Names,
-    /// The forms of the equivalence check (`q`, `qx`, the constant values, the instances).
+    /// The forms of the equivalence check (`q`, the constant values, the instances).
     Forms,
     /// The JSON text of the records.
     Json,
@@ -54,7 +53,7 @@ pub(crate) enum Part {
 }
 
 /// The names of the parts in the timing line, in the order of [`Part`].
-pub(crate) const NAMES: [&str; 21] = [
+pub(crate) const NAMES: [&str; 20] = [
     "unit",
     "items",
     "mir",
@@ -62,7 +61,6 @@ pub(crate) const NAMES: [&str; 21] = [
     "elements",
     "graph",
     "reach",
-    "names",
     "forms",
     "json",
     "write",
@@ -78,8 +76,8 @@ pub(crate) const NAMES: [&str; 21] = [
     "unit.line",
 ];
 
-static NANOS: [AtomicU64; 21] = [const { AtomicU64::new(0) }; 21];
-static COUNTS: [AtomicU64; 21] = [const { AtomicU64::new(0) }; 21];
+static NANOS: [AtomicU64; 20] = [const { AtomicU64::new(0) }; 20];
+static COUNTS: [AtomicU64; 20] = [const { AtomicU64::new(0) }; 20];
 
 /// The time since `started` in nanoseconds. A time above `u64::MAX` nanoseconds (584 years)
 /// saturates: the sum of a part keeps its largest value.

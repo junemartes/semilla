@@ -1,0 +1,464 @@
+step "The record of a body has only the members that Semilla reads (design section 177, R177-1). The driver still computed and wrote members for readers that are gone: the property claims, the intent crate, the inline step of the solver, and the rules of the build configuration." {
+    step "The reach of a body has no list of types. These members go: the types that a body can run, drops, gives to a call, and has in its parameters and its constants; the type of a `Drop` impl; the types of the layouts (`adts`). The functions that made only these lists go too. `cfg_selects` marked a type of such a list that a `#[cfg]` attribute selects." {
+        file "crates/semilla-mir/src/main.rs" {
+            in struct BodyRecord {
+                remove field reach_types
+                remove field drop_types
+                remove field drop_calls
+                remove field drop_of
+                remove field param_types
+                remove field const_types
+                remove field adts
+            }
+            remove struct DropCall
+            remove struct DropType
+            in fn failed_record {
+                remove { reach_types: Vec::new() }
+                remove { drop_types: Vec::new() }
+                remove { drop_calls: Vec::new() }
+                remove { drop_of: None }
+                remove { adts: Vec::new() }
+                remove { param_types: Vec::new() }
+                remove { const_types: Vec::new() }
+            }
+            in fn record {
+                remove { reach_types: Vec::new() }
+                remove { drop_types: Vec::new() }
+                remove { drop_calls: Vec::new() }
+                remove { drop_of: None }
+                remove { adts: Vec::new() }
+                remove { param_types: Vec::new() }
+                remove { const_types: Vec::new() }
+            }
+            in fn add_reach {
+                remove { let refs = …; }
+                remove { record.reach_types = …; }
+                remove { record.param_types = …; }
+                remove { record.const_types = …; }
+                remove { record.drop_types = …; }
+                remove { record.drop_calls = …; }
+                replace { Some((impl_of, drop_of)) => { record.impl_of = impl_of; record.drop_of = drop_of; } } => { Some(impl_of) => record.impl_of = impl_of, }
+            }
+        }
+        file "crates/semilla-mir/src/reach.rs" {
+            in struct Reach {
+                remove field types
+                remove field params
+                remove field consts
+                remove field drops
+                remove field drop_calls
+            }
+            remove fn note_inputs
+            remove fn note_layout
+            remove fn keeps_whole
+            remove fn adts
+            doc fn impl_header
+            in fn impl_header {
+                replace { (Vec<String>, Option<String>) } => { Vec<String> }
+                replace { return (Vec::new(), None); } => { return Vec::new(); } unlike { return Vec : : new ( … ) }: "The same early return with one value less. The walk of the uses had the same short statement."
+                remove { let mut drop_of = None; }
+                remove { if tcx.lang_items().drop_trait() == Some(trait_ref.def_id) && let ty::Adt(def, _) = trait_ref.self_ty().kind() { … } }
+                replace { (found.into_iter().collect(), drop_of) } => { found.into_iter().collect() } unlike { found . into_iter ( ) . }: "The same result with one value less. The walk of the live callees had the same short expression."
+            }
+        }
+        file "crates/semilla-mir/src/config.rs" { remove fn cfg_selects }
+    }
+    step "The walk of the types still finds the functions that a body uses as values, and the calls and the drops that the driver cannot examine (`indirect`, R177-2), with the same texts. Only a generic argument of a call to another crate gives such a call, so the walk knows two kinds of a place and not four. The walk of a drop gets only the list of the gaps. One set of the types that it read is enough, because the body does not need its own drops apart from the drops of its calls." {
+        file "crates/semilla-mir/src/reach.rs" {
+            doc file "crates/semilla-mir/src/reach.rs"
+            replace enum Site
+            doc fn note_types
+            in fn note_types {
+                remove { ty::Adt(def, _) if site != Site::Value => { … } }
+                replace { ty::Dynamic(predicates, ..) if site != Site::Value => { if let Some(principal) = predicates.principal_def_id() { let krate = crate_name(tcx, principal); if !is_std(&krate) { reach.types.insert((real_path(tcx, principal), krate)); } } gap(reach, "a call to another crate with a trait object in its generic arguments"); } } => { ty::Dynamic(..) => gap(reach, "a call to another crate with a trait object in its generic arguments"), }
+            }
+            doc fn note_drops
+            in fn note_drops {
+                remove { typing: ty::TypingEnv<'tcx> }
+                replace { reach: &mut Reach, seen: &mut HashSet<Ty<'tcx>> } => { gaps: &mut Vec<String>, seen: &mut HashSet<Ty<'tcx>> }
+                replace { let gap = |reach: &mut Reach, text: &str| { if !reach.gaps.iter().any(|g| g == text) { reach.gaps.push(text.to_string()); } }; } => { let gap = |gaps: &mut Vec<String>, text: &str| { if !gaps.iter().any(|g| g == text) { gaps.push(text.to_string()); } }; }
+                remove { let krate = crate_name(tcx, def.did()); }
+                rewrite { note_drops(tcx, typing, $ty, reach, seen) } => { note_drops(tcx, $ty, gaps, seen) }
+                remove { if matches!(krate.as_str(), "core" | "alloc") { … } }
+                replace { if is_std(&krate) { let needs_drop = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ty.needs_drop(tcx, typing))).unwrap_or(true); if needs_drop { reach.drops.insert((real_path(tcx, def.did()), krate)); } return; } } => { if is_std(&crate_name(tcx, def.did())) { return; } }
+                add comment "// The fields of a type of the standard library are private: the type itself is the fact." before { if is_std(&krate) { … } }
+                remove { if tcx.adt_destructor(def.did()).is_some() { … } }
+                rewrite { gap(reach, $text) } => { gap(gaps, $text) }
+            }
+            in fn body_reach {
+                in struct Values { remove field seen }
+                in fn visit_mir_const in impl { MirVisitor for Values<'_, '_> } {
+                    remove { let ty = rustc_internal::internal(self.tcx, constant.ty()); }
+                    replace { note_types(self.tcx, ty, Site::Value, self.reach) } => { note_types(self.tcx, rustc_internal::internal(self.tcx, constant.ty()), Site::Body, self.reach) }
+                    remove { if !matches!(ty.kind(), ty::FnDef(..) | ty::Closure(..)) { … } }
+                }
+                remove { if !tcx.is_closure_like(owner) { … } }
+                replace { note_types(tcx, rustc_internal::internal(tcx, local.ty), Site::Value, &mut reach) } => { note_types(tcx, rustc_internal::internal(tcx, local.ty), Site::Body, &mut reach) }
+                replace { Values { tcx, reach: &mut reach, seen: HashSet::new() } } => { Values { tcx, reach: &mut reach } }
+                remove { seen_real: HashSet::new() }
+                remove { real_drops: BTreeSet::new() }
+            }
+            in struct BodyScan {
+                doc field seen
+                remove field seen_real
+                remove field real_drops
+            }
+            in fn note_block in impl { BodyScan<'_, '_> } {
+                replace { note_types(tcx, rustc_internal::internal(tcx, source), Site::Cast, &mut self.reach) } => { note_types(tcx, rustc_internal::internal(tcx, source), Site::Body, &mut self.reach) }
+                replace { note_types(tcx, rustc_internal::internal(tcx, *target), Site::Cast, &mut self.reach) } => { note_types(tcx, rustc_internal::internal(tcx, *target), Site::Body, &mut self.reach) }
+            }
+            in fn note_call in impl { BodyScan<'_, '_> } {
+                replace { Site::LocalCall } => { Site::Body }
+                remove { let before = reach.drops.clone(); }
+                replace { note_drops(tcx, self.typing, inner, reach, &mut self.seen) } => { note_drops(tcx, inner, &mut reach.gaps, &mut self.seen) }
+                remove { let new: Vec<String> = …; }
+                remove { for path in new { … } }
+            }
+            in fn note_drop in impl { BodyScan<'_, '_> } {
+                remove { let mut real = Reach::default(); }
+                replace { note_drops(self.tcx, self.typing, ty, &mut real, &mut self.seen_real) } => { note_drops(self.tcx, ty, &mut self.reach.gaps, &mut self.seen) }
+                remove { self.real_drops.extend(…); }
+                remove { self.reach.drops.extend(real.drops); }
+                remove { for gap in real.gaps { … } }
+            }
+            in fn finish in impl { BodyScan<'_, '_> } {
+                remove { let real_drops = &self.real_drops; }
+                remove { self.reach.drop_calls.retain(…); }
+            }
+        }
+    }
+    step "The live and the sure callees and the ends of a run go, with the walk of the control flow that found them (`reach/flow.rs`). Only this walk read the index of the bodies by their definition (`by_def`), so the index goes too." {
+        remove file "crates/semilla-mir/src/reach/flow.rs"
+        file "crates/semilla-mir/src/reach.rs" {
+            remove mod flow
+            remove { use flow::flow; }
+            remove fn live_blocks
+            remove type SureCallees
+            remove type OpenCall
+            remove fn sure_callees
+            remove enum Ender
+            remove struct EndFacts
+            remove { thread_local! { static END_FACTS: … } }
+            remove fn end_facts
+            remove fn flat
+            remove fn panic_code
+            remove fn enders
+            remove fn sure_walk
+            remove fn live_callees
+            remove fn live_walk
+        }
+        file "crates/semilla-mir/src/main.rs" {
+            in struct BodyRecord {
+                remove field live_callees
+                remove field sure_callees
+                remove field sure_ends
+            }
+            in fn failed_record {
+                remove { live_callees: None }
+                remove { sure_callees: None }
+                remove { sure_ends: None }
+            }
+            in fn record {
+                remove { live_callees: None }
+                remove { sure_callees: None }
+                remove { sure_ends: None }
+            }
+        }
+        file "crates/semilla-mir/src/bodies.rs" {
+            in fn collect_bodies {
+                remove { let by_def: HashMap<rustc_public::DefId, &Body> = …; }
+                remove { by_def }
+            }
+            in struct Records { remove field by_def }
+        }
+    }
+    step "The names of the expanded code go (`names`), with the walk that found them, the rivals of a method name (`rival.rs`), and the uses of the items and the types (`item_uses.rs`). The key of a record had the names as a part. It has no such part now (R177-3). The hash of the HIR of the owner stays in the key, so a change of a name still gives a new key." {
+        remove file "crates/semilla-mir/src/rival.rs"
+        remove file "crates/semilla-mir/src/config/item_names.rs"
+        remove file "crates/semilla-mir/src/config/item_uses.rs"
+        file "crates/semilla-mir/src/config.rs" {
+            remove mod item_names
+            remove mod item_uses
+            remove { pub(crate) use item_names::names; }
+            remove { pub(crate) use item_uses::uses; }
+            remove struct NameUse
+        }
+        file "crates/semilla-mir/src/main.rs" {
+            remove mod rival
+            in struct BodyRecord { remove field names }
+            remove struct NameRecord
+            in fn failed_record { remove { names: Vec::new() } }
+            in fn record { remove { names: Vec::new() } }
+            remove fn body_names
+            remove fn names_key
+        }
+        file "crates/semilla-mir/src/bodies.rs" {
+            in fn body_key {
+                remove { body: &Body }
+                remove { names: Option<&[NameRecord]> }
+                remove { let file = …; }
+                replace { [generics.to_string(), places, names.map_or_else(|| "null".to_string(), |names| names_key(keys, &file, names)), flags] } => { [generics.to_string(), places, flags] }
+            }
+        }
+        file "crates/semilla-mir/src/bodykey.rs" { doc file "crates/semilla-mir/src/bodykey.rs" }
+        file "crates/semilla-mir/src/parts.rs" {
+            in enum Part {
+                doc variant Reach
+                remove variant Names
+            }
+            in const NAMES {
+                replace { 21 } => { 20 }
+                remove { "names" }
+            }
+            in static NANOS { rewrite { 21 } => { 20 } }
+            in static COUNTS { rewrite { 21 } => { 20 } }
+        }
+    }
+    step "The forms of the small callees go (`qx`), with the functions that found a callee and built its form. A closure type keeps its key, which the form of the body (`q`) still has." {
+        file "crates/semilla-mir/src/ir.rs" {
+            replace { use std::collections::{BTreeMap, HashMap}; } => { use std::collections::HashMap; }
+            remove const MAX_STD_BLOCKS
+            remove fn of_instance in impl { Gen }
+            remove fn std_callees
+            remove fn closure_body
+            in enum IrTy { doc variant Clo }
+            in struct IrCallee { doc field g }
+            in struct CloInfo {
+                doc field instance
+                remove field def
+                remove field args
+            }
+            in fn closure_info {
+                replace { TyKind::RigidTy(RigidTy::Closure(def, args)) } => { TyKind::RigidTy(RigidTy::Closure(def, _)) }
+                replace { Some(CloInfo { name, key, instance, known, captures, kind, def, args, inner, std: in_std }) } => { Some(CloInfo { name, key, instance, known, captures, kind, inner, std: in_std }) }
+            }
+        }
+        file "crates/semilla-mir/src/main.rs" {
+            in struct BodyRecord { remove field qx }
+            in fn failed_record { remove { qx: None } }
+            in fn record { remove { qx: None } }
+            in fn add_forms { remove { match guarded(|| ir::std_callees(&form, body)) { … } } }
+        }
+        file "crates/semilla-mir/src/parts.rs" { in enum Part { doc variant Forms } }
+    }
+    step "The data for the intent crate goes: the texts of the callees of a closure, the definition paths, and the counts of the fields of the variants. A call to another crate has only its path and its badges, because the crate name and the definition path next to them had no reader. The description of `generics_text` stood above the first removed constant and is at its function again." {
+        file "crates/semilla-mir/src/main.rs" {
+            in struct BodyRecord {
+                remove field callee_texts
+                remove field def_paths
+                remove field variant_fields
+            }
+            in fn failed_record {
+                remove { callee_texts: Vec::new() }
+                remove { def_paths: Vec::new() }
+                remove { variant_fields: Vec::new() }
+            }
+            in fn record {
+                remove { callee_texts: Vec::new() }
+                remove { def_paths: Vec::new() }
+                remove { variant_fields: Vec::new() }
+            }
+            remove const INTENT_CRATE
+            doc fn generics_text
+            remove fn def_paths
+            remove fn variant_fields
+            remove const CALLEE_TEXT_BLOCKS
+            remove fn callee_texts
+            in struct External {
+                remove field krate
+                remove field def
+            }
+            in fn external_calls {
+                remove { let (krate, real) = …; }
+                replace { External { path, badges, krate, def: real } } => { External { path, badges } }
+            }
+            in fn add_reach {
+                remove { let (krate, def) = reach::origin(def_id); }
+                replace { External { path, badges: Vec::new(), krate, def } } => { External { path, badges: Vec::new() } }
+            }
+        }
+    }
+}
+step "The term of a loop-free body goes (`term.rs`, `loop_free`, `term`). Only the solver read it. At the level N3, the record has one text from one inline run (R177-4)." {
+    step "The driver builds no term and does not look for a loop. `record` has no list of bodies to try for a term. `record_text` gives only the text, because the lines of the pattern constants had only the term as a second use." {
+        file "crates/semilla-mir/src/main.rs" {
+            remove mod term
+            in struct BodyRecord {
+                remove field loop_free
+                remove field term
+            }
+            in fn config_record { remove { found.loop_free = true; } }
+            in fn harness_record {
+                replace { record(name, body, level, target, &[], "", None) } => { record(name, body, level, target, "", None) }
+                remove { found.term = None; }
+            }
+            in fn failed_record {
+                remove { loop_free: false }
+                remove { term: None }
+            }
+            doc fn record_text
+            in fn record_text {
+                replace { (normalize::Canonical, Vec<String>) } => { normalize::Canonical }
+                add comment "// A pattern constant that is not configuration-free has no operand (see `config.rs`)." before { for line in &patterns { … } }
+                replace { &patterns } => { rustc_middle::ty::tls::with(|tcx| config::pattern_lines(rustc_public::rustc_internal::internal(tcx, body.span))) } unlike { | tcx | config : : }: "The loop reads the lines directly. The variable `patterns` had them for the term too."
+                replace { push_str(line) } => { push_str(&line) }
+                remove { let patterns = …; }
+                replace { (printed, patterns) } => { printed }
+            }
+            remove fn first_term
+            doc fn record
+            in fn record {
+                remove { term_tries: &[Body] }
+                replace { let (printed, patterns) = record_text(&canonical, body, generics); } => { let printed = record_text(&canonical, body, generics); }
+                remove { let loop_free = …; }
+                remove { let term = …; }
+                remove { loop_free }
+                remove { term }
+            }
+            remove fn body_term
+        }
+        file "crates/semilla-mir/src/normalize.rs" { remove fn is_loop_free }
+        file "crates/semilla-mir/src/print.rs" {
+            doc fn for_body in impl { Printer }
+            remove fn discriminant_use in impl { Printer }
+        }
+        file "crates/semilla-mir/src/config.rs" { doc file "crates/semilla-mir/src/config.rs" }
+        file "crates/semilla-mir/src/bodies.rs" {
+            in fn with_test_crate { remove { found.term = …; } }
+        }
+    }
+    step "The inliner has one set of limits. The smaller sets and the set of the loop-free callees were for a second and a third try for a term. The list of the inlined callees (`inlined`) had no reader. So the candidates are only a map from the path to the body, and `address_taken_locals` moves from `term.rs` to its one user." {
+        file "crates/semilla-mir/src/term.rs" {
+            move { pub(crate) fn address_taken_locals(body: &Body) -> Vec<Local> { … } } to file "crates/semilla-mir/src/inline.rs" { remove { pub(crate) } }
+        }
+        remove file "crates/semilla-mir/src/term.rs"
+        file "crates/semilla-mir/src/inline.rs" {
+            remove { use crate::term::address_taken_locals; }
+            remove struct Callees
+            remove enum Scope
+            remove const MAX_SMALL_CALLEE_BLOCKS
+            remove const MAX_TINY_CALLEE_BLOCKS
+            remove { pub(crate) fn inline_calls(body: &Body, callees: &Callees, scope: Scope) -> Option<Body> { … } }
+            rename fn inline_calls_named => inline_calls
+            doc fn inline_calls_named
+            in fn inline_calls_named {
+                replace { callees: &Callees } => { callees: &HashMap<String, Body> }
+                remove { scope: Scope }
+                remove { names: &mut Vec<String> }
+                replace { direct_local_callee(&blocks[index].terminator.kind).filter(|name| scope == Scope::All || callees.loop_free.contains(name)).and_then(|name| callees.bodies.get_key_value(&name)).filter(|(_, callee)| match scope { Scope::SmallLoopFree => callee.blocks.len() <= MAX_SMALL_CALLEE_BLOCKS, Scope::TinyLoopFree => callee.blocks.len() <= MAX_TINY_CALLEE_BLOCKS, Scope::All | Scope::LoopFree => true, }) } => { direct_local_callee(&blocks[index].terminator.kind).and_then(|name| callees.get(&name)) }
+                replace { Some((name, callee)) } => { Some(callee) }
+                remove { if !names.contains(name) { … } }
+            }
+        }
+        file "crates/semilla-mir/src/main.rs" {
+            in struct BodyRecord { remove field inlined }
+            in fn failed_record { remove { inlined: Vec::new() } }
+            in fn record { remove { inlined: Vec::new() } }
+            in fn inline_candidates {
+                replace { -> inline::Callees } => { -> HashMap<String, Body> }
+                remove { let mut loop_free = HashSet::new(); }
+                remove { if normalize::is_loop_free(body) { … } }
+                replace { inline::Callees { bodies: callees, loop_free } } => { callees }
+            }
+        }
+        file "crates/semilla-mir/src/bodies.rs" {
+            in struct Records { replace { inline::Callees } => { HashMap<String, Body> } }
+            replace fn inlined_line in impl { Records<'_> }
+        }
+    }
+}
+step "The record of a body at N0 takes only its reach and its forms, and its key comes first." {
+    step "`plain_line` takes the key directly from the item. Before, it first made the list of the names, and it made no key when a name had no print. The driver has a store of keys only at N0, so the other levels still get no key." {
+        file "crates/semilla-mir/src/bodies.rs" {
+            in fn plain_line in impl { Records<'_> } {
+                comment "[R93.3-1] The key comes first" => "// [R93.3-1] The key comes first: the places with no print."
+                remove { let early = …; }
+                replace { let key = match (&self.keys, &early) { (Some(keys), Some(names)) if print::unique_count() == unique_before => { parts::timed(parts::Part::Key, || body_key(keys, item, body, &generics, names.as_deref(), test_crate)) } _ => None, }; } => { let key = self.keys.as_ref().and_then(|keys| parts::timed(parts::Part::Key, || body_key(keys, item, &generics, test_crate))); }
+                remove { let early_names = early; }
+                replace { &[] } => { }
+            }
+        }
+    }
+    step "`add_n0_facts` adds the reach and the forms, and nothing else. It needs no data of all the bodies, so it has no `self`." {
+        file "crates/semilla-mir/src/bodies.rs" {
+            replace fn add_n0_facts in impl { Records<'_> }
+            in fn plain_line in impl { Records<'_> } {
+                replace { self.add_n0_facts(&mut found, item, body, || early_names.unwrap_or_else(|| body_names(item))); } => { Self::add_n0_facts(&mut found, item, body); }
+            }
+        }
+    }
+    step "The imports have only the names that the module still uses." {
+        file "crates/semilla-mir/src/bodies.rs" {
+            replace { use crate::{BodyRecord, INTENT_CRATE, Level, Line, NameRecord, add_forms, add_reach, body_names, bodykey, callee_texts, config, config_record, def_paths, failed_record, generics_text, guarded, harness, harness_record, inline, inline_candidates, item_body, names_key, normalize, parts, print, reach, record, test_crate_path, twins, variant_fields}; } => { use crate::{BodyRecord, Level, Line, add_forms, add_reach, bodykey, config, config_record, failed_record, generics_text, guarded, harness, harness_record, inline, inline_candidates, item_body, parts, print, record, test_crate_path, twins}; }
+        }
+    }
+}
+step "The readers of a record have no case for the removed members. A stored record of an earlier version has another key, so no reader meets such a member." {
+    step "The move of a stored record to the places of a new tree (`relocate`) has no arm for the members `site`, `names`, and `qx`, and its list of the members with no place has no `term`. `inner` reads one form and no map of forms." {
+        file "crates/semilla-compiled/src/relocate.rs" {
+            in const NO_PLACE {
+                replace { 9 } => { 8 }
+                remove { "term" }
+            }
+            in fn walk {
+                remove { "site" => { … } }
+                remove { "names" => { … } }
+                replace { inner(value, false, visit) } => { inner(value, visit) }
+                remove { "qx" => changed |= inner(value, true, visit), }
+            }
+            doc fn inner
+            in fn inner {
+                remove { map: bool }
+                replace { if map { let mut changed = false; if let Value::Object(forms) = &mut parsed { for form in forms.values_mut() { changed |= self::form(form, visit); } } changed } else { $one } } => { $one }
+            }
+        }
+    }
+    step "The parse of a record line leaves out one member, the form `q`, which loads on its first read. The list of the left out members had `qx` as its second entry, so the list goes." {
+        file "crates/semilla-normal/src/lazy.rs" {
+            remove const SKIPPED
+            doc fn parts
+            in fn parts { replace { !SKIPPED.contains(key) } => { *key != "q" } }
+        }
+    }
+    step "The index of a record file works as before. Its descriptions do not name `qx`, and do not speak of members that no check reads." {
+        file "crates/semilla-normal/src/index.rs" {
+            doc file "crates/semilla-normal/src/index.rs"
+            in struct Entry { doc field rest }
+        }
+    }
+}
+step "The tests of the readers have no removed member in their records." {
+    step "The stored record that the test moves to new places has no list of names." {
+        file "crates/semilla-compiled/src/relocate.rs" {
+            in fn record { remove { "names": [{"word": "T", "line": 3, "count": 1}, {"word": "a", "line": line(11), "count": 1}] } }
+        }
+    }
+    step "The records of the two tests of the parse have no `qx`. The index test checks only that the index does not hold the text of `q`." {
+        file "crates/semilla-normal/src/index.rs" {
+            in const LINES { replace { "{\"name\":\"k::f\",\"level\":\"n0\",\"text\":\"fn f() -> u32 { k::g::h(_1) }\",\"shape\":\"ret\",\"q\":\"Q1\",\"qx\":\"X1\",\"callees\":[\"k::g::h\"]}\n" } => { "{\"name\":\"k::f\",\"level\":\"n0\",\"text\":\"fn f() -> u32 { k::g::h(_1) }\",\"shape\":\"ret\",\"q\":\"Q1\",\"callees\":[\"k::g::h\"]}\n" } }
+            in fn the_records_of_the_index_are_the_records_of_the_full_read {
+                comment "The index has the place of" => "// The index has the place of `q` and not its text."
+                replace { $a && !rest.contains("X1") } => { $a }
+            }
+        }
+        file "crates/semilla-normal/src/tests.rs" {
+            in fn a_form_of_a_record_loads_on_its_first_read { replace { "{{\"unit\":{{\"target\":\"k.lib.1\",\"cfg\":[\"unix\"],\"files\":[]}}}}\n{{\"name\":\"k::f\",\"level\":\"n0\",\"text\":\"a \\\"q\\\": {{\",\"q\":\"{q}\",\"qx\":null,\"callees\":[\"k::g\"]}}\n" } => { "{{\"unit\":{{\"target\":\"k.lib.1\",\"cfg\":[\"unix\"],\"files\":[]}}}}\n{{\"name\":\"k::f\",\"level\":\"n0\",\"text\":\"a \\\"q\\\": {{\",\"q\":\"{q}\",\"callees\":[\"k::g\"]}}\n" } }
+        }
+    }
+}
+step "The design document has the new section 177 with the four rules. The name lists that went with the code have no row in `docs/name-lists.md` any more." {
+    file "docs/design.md" changed { insert "\n## 177. The body record has only data that Semilla reads\n\nDate: 2027-01-01. Section 173 removed the readers of some members of a body record, and the driver still computed and wrote these members. This section removes them from the driver.\n\n1. [R177-1] **The driver writes no member for the property claims, the intent crate, the inline step of the solver, or the rules of the build configuration.** These members are gone: the types that a body reaches, drops, gives to a call, and has in its parameters and constants; the live and the sure callees, and the ends of a run; the types of the layouts (`adts`); the flag of a loop-free body, its term, and the callees that the term inlines; the names of the expanded code with their rivals (`names`, batches 5p and 5q); the forms of the small callees (`qx`, design 61); the callee texts (`ct`), the definition paths (`dp` of the record), and the fields of the variants (`vf`) of the intent crate. A callee of another crate has no crate name and no definition path next to its path.\n2. [R177-2] **The calls that the driver cannot resolve stay as they are** (`indirect`). The walk of the types of a call and of a drop still finds them. It makes no list of the types.\n3. [R177-3] **The key of a body record has no names part** (R93.3-1, R99.8-1). The hash of the HIR of the owner stays in the key, so a change of the names of a body still gives a new key. The timing line of the driver has no part `names` (R93.5-1).\n4. [R177-4] **The level N3 has only its text.** The inliner has one set of limits, and no second and third try with smaller callees for a term.\n\n**No result of a check changes.** As with section 176, the first run of this version builds its records one time more.\n" at end }
+    file "docs/name-lists.md" changed {
+        delete "| `crates/semilla-mir/src/rival.rs` | `const KEEP` | tool | the names of the fields of a record of the driver that the rival check keeps (its own data) |\n"
+        delete "| `crates/semilla-mir/src/term.rs` | `fn rvalue \"eq\"` | language | the comparison operators of the MIR (`eq`, `le`, `ge`) with a symmetric form |\n"
+        delete "| `crates/semilla-normal/src/lazy.rs` | `const SKIPPED` | tool | the members of a body record (the own data of the driver) that the parse of a record skips: a member that is not here is parsed, which is the safe result (R86.2-1, R173-2) |\n"
+    }
+}
+
+step "Register the reviewed intent of pull request 423, which merged as `30ba31dd6267fc90c7e34f535cb5dd20abd382c5`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "423\t.\t1103e19d3a8c02bf1c931c066605f9f1e90a68ca\t30ba31dd6267fc90c7e34f535cb5dd20abd382c5\t423.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 424 to the pull request." { add file "crates/semilla-transform/tests/dogfood/424.intent" }

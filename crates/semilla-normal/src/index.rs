@@ -2,10 +2,10 @@
 //!
 //! The driver writes one JSON line for each body and each level. The index of a record file has,
 //! for each line: the place of the form of the equivalence check (`q`), a digest of the text, the
-//! paths that the text names, and the other members of the line but `qx` as one JSON object (the
-//! small members that the passes over all bodies read, and members that no check reads). The index
-//! also has the unit settings of the file. Semilla makes the index from the record file, so the
-//! driver does not change. A read of the index needs no scan of the record file.
+//! paths that the text names, and the other members of the line as one JSON object (the small
+//! members that the passes over all bodies read). The index also has the unit settings of the
+//! file. Semilla makes the index from the record file, so the driver does not change. A read of the
+//! index needs no scan of the record file.
 //!
 //! [R88.2-1] The index gives the records of the file: each record is equal to the record of a
 //! full read (`read_records`).
@@ -142,7 +142,7 @@ pub struct Entry {
     /// The place of the form `q` in the file, when the line has it.
     pub q: Option<Place>,
     pub facts: Arc<TextFacts>,
-    /// The members of the line but `q` and `qx`, as one JSON object: the parse of a record reads it.
+    /// The members of the line but `q`, as one JSON object: the parse of a record reads it.
     pub rest: Vec<u8>,
 }
 
@@ -374,7 +374,7 @@ mod tests {
 
     const LINES: &str = concat!(
         "{\"unit\":{\"target\":\"k.lib.1\",\"cfg\":[\"unix\",\"feature=\\\"x\\\"\"],\"files\":[]}}\n",
-        "{\"name\":\"k::f\",\"level\":\"n0\",\"text\":\"fn f() -> u32 { k::g::h(_1) }\",\"shape\":\"ret\",\"q\":\"Q1\",\"qx\":\"X1\",\"callees\":[\"k::g::h\"]}\n",
+        "{\"name\":\"k::f\",\"level\":\"n0\",\"text\":\"fn f() -> u32 { k::g::h(_1) }\",\"shape\":\"ret\",\"q\":\"Q1\",\"callees\":[\"k::g::h\"]}\n",
         "{\"name\":\"k::g::h\",\"level\":\"n0\",\"text\":\"fn h() { core::panicking::panic() }\"}\n",
     );
 
@@ -393,9 +393,9 @@ mod tests {
         assert_eq!(again[0].q.as_deref(), Some("Q1"));
         assert_eq!(again[0].unit, "unix");
         assert_eq!(decode(&encode(&index)).unwrap(), index);
-        // The index has the place of `q` and no form of a small callee.
+        // The index has the place of `q` and not its text.
         let rest = std::str::from_utf8(&index.entries[0].rest).unwrap();
-        assert!(!rest.contains("Q1") && !rest.contains("X1"), "{rest}");
+        assert!(!rest.contains("Q1"), "{rest}");
     }
 
     // [R99.5-2] The index of a stream is the index of the bytes, also with a `\r` at the end

@@ -306,7 +306,7 @@ impl Printer {
     }
 
     /// Prepares the printer for the parts of one body, without a print of the whole body (for
-    /// the loop-free body terms).
+    /// the forms of `ir.rs`).
     pub(crate) fn for_body(body: &Body) -> Printer {
         Printer {
             ctx: BodyCtx {
@@ -316,11 +316,6 @@ impl Printer {
             },
             ..Printer::default()
         }
-    }
-
-    /// How the body uses a discriminant local, or `None` for another local.
-    pub(crate) fn discriminant_use(&self, local: Local) -> Option<&DiscriminantUse> {
-        self.ctx.discriminants.get(&local)
     }
 
     fn body_text(&mut self, body: &Body) -> String {

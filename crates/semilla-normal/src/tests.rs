@@ -1161,7 +1161,7 @@ fn a_form_of_a_record_loads_on_its_first_read() {
     let dir = tempfile::tempdir().unwrap();
     let line = |q: &str| {
         format!(
-            "{{\"unit\":{{\"target\":\"k.lib.1\",\"cfg\":[\"unix\"],\"files\":[]}}}}\n{{\"name\":\"k::f\",\"level\":\"n0\",\"text\":\"a \\\"q\\\": {{\",\"q\":\"{q}\",\"qx\":null,\"callees\":[\"k::g\"]}}\n"
+            "{{\"unit\":{{\"target\":\"k.lib.1\",\"cfg\":[\"unix\"],\"files\":[]}}}}\n{{\"name\":\"k::f\",\"level\":\"n0\",\"text\":\"a \\\"q\\\": {{\",\"q\":\"{q}\",\"callees\":[\"k::g\"]}}\n"
         )
     };
     std::fs::write(dir.path().join("k.lib.1.jsonl"), line("form-a")).unwrap();

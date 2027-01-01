@@ -26,7 +26,7 @@
 //! A constant in a pattern (`match x { LIMIT => .. }`) has no operand in the MIR: its value is in
 //! the list of a switch. `hir_sources` finds each pattern constant that is not
 //! configuration-free. A body with such a pattern gets a line `config pattern: ..` in its text,
-//! gets no term, and each switch on a value that the optimizer can know becomes opaque.
+//! and each switch on a value that the optimizer can know becomes opaque.
 //!
 //! A macro that is not on the allow list can also decide the variant of an enum value with no
 //! constant operand: `option_env!` gives `Some("..")` or `None` (batch 5v). The pass makes the
@@ -38,12 +38,8 @@
 //! (`size_of`, `transmute`), the length of a slice, and an unsize coercion of an array (the
 //! length of the array type becomes a value).
 
-mod item_names;
-mod item_uses;
 mod opaque;
 
-pub(crate) use item_names::names;
-pub(crate) use item_uses::uses;
 use opaque::make_opaque;
 
 use std::cell::RefCell;
@@ -934,38 +930,6 @@ fn has_trace(tcx: TyCtxt<'_>, def: LocalDefId, attr: bool) -> bool {
         }
         hir_id = tcx.parent_hir_id(hir_id);
     }
-}
-
-/// True if a `#[cfg]` attribute selects the item `def_id` of the local crate (the item or a
-/// parent has the attribute), and the reader is not inside the item with the attribute
-/// (batch 5o). A `#[cfg_attr]` is not a cause here: the verifier reads its content.
-pub(crate) fn cfg_selects(tcx: TyCtxt<'_>, def_id: DefId) -> bool {
-    def_id.as_local().is_some_and(|local| has_trace(tcx, local, false))
-}
-
-/// One name of the expanded code of an item (batch 5p): an identifier that the name resolution
-/// or the type check of the compiler gives a meaning. The form fields have the meaning of the
-/// token scan of the verifier.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct NameUse {
-    pub word: String,
-    /// After `.` or `::`: a method call, a field, a segment of a path that is not the first.
-    pub member: bool,
-    /// The segment before `::`. `crate`, `self`, `super`: the keyword (`$crate` of the local
-    /// crate is `crate`; `$crate` of a workspace crate is the name of the crate). Empty: a path
-    /// that starts with `::`. `$`: a module of a crate outside the workspace (no item of the
-    /// workspace can be the meaning). `>`: a type that is not a path. `.`: the name of a field
-    /// in a struct expression or a struct pattern.
-    pub qual: Option<String>,
-    /// Before `::`.
-    pub prefix: bool,
-    /// The name comes from a macro expansion: the name of the outermost macro call.
-    pub mac: Option<String>,
-    /// The line of the name in the source, or the line of the outermost macro call.
-    pub line: usize,
-    /// A method call or a path `Type::name` with a rival (batch 5q, see `rival`): the kinds
-    /// of the trait facts that must change, then `|`, then the message.
-    pub rival: Option<String>,
 }
 
 /// True if the item or one of its parents has a `#[cfg]` or a `#[cfg_attr]` attribute (batch

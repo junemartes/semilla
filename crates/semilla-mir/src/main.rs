@@ -66,12 +66,10 @@ mod parts;
 mod pretty;
 mod print;
 mod reach;
-mod rival;
 mod safe;
 mod spans;
 mod stdlib;
 mod symbols;
-mod term;
 mod twins;
 
 use bodies::collect_bodies;
@@ -183,12 +181,6 @@ struct BodyRecord {
     shape: String,
     /// The def paths of the local functions that the body refers to.
     callees: Vec<String>,
-    /// True if the control flow graph has no cycle.
-    loop_free: bool,
-    /// The serialized term of a loop-free body (see `term.rs`), at the levels n2 and n3 only. At n3, the
-    /// term can come from a body with only the loop-free callees inlined. The first
-    /// line lists the build rules that changed the term.
-    term: Option<String>,
     span: Option<SpanInfo>,
     /// The compiled target: `<crate>.<kind>.<metadata hash>` in wrapper mode (the same for both
     /// versions of a workspace), empty in command mode. A body name can exist in more than one
@@ -200,24 +192,10 @@ struct BodyRecord {
     /// trait object, or a trait method on a type parameter (A3). At the level n0 only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     indirect: Vec<String>,
-    /// The types and the traits whose trait impls can run with no direct call (batch 5f, A1): a
-    /// type in the generic arguments of a call, the source of an unsize cast. At n0 only.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    reach_types: Vec<DropType>,
-    /// The types with a destructor that the body drops or gives to generic code. At n0 only.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    drop_types: Vec<DropType>,
-    /// For a type of `drop_types` that the body does not drop itself: the first call that has
-    /// the type in its generic arguments (batch 5k, D9). At n0 only.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    drop_calls: Vec<DropCall>,
     /// For a method of a trait impl: the types and the trait of the impl header. For a provided
     /// method of a trait: the trait. At n0 only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     impl_of: Vec<String>,
-    /// For the `drop` method of a `Drop` impl: the type. At n0 only.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    drop_of: Option<String>,
     /// [R128-6] For a method of a trait impl: the trait method that it implements, by its name
     /// in a call. At n0 only.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -229,12 +207,6 @@ struct BodyRecord {
     /// outside the workspace. At n0 only, for a body with no generic parameter.
     #[serde(rename = "ly", skip_serializing_if = "Vec::is_empty")]
     layouts: Vec<instances::library::LayoutUse>,
-    /// The types in the parameters of a function (see `reach::note_inputs`). At n0 only.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    param_types: Vec<DropType>,
-    /// The types in the constants and the statics that the body reads. At n0 only.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    const_types: Vec<DropType>,
     /// The uses of the build configuration in the body: the text of each macro call that reads
     /// the configuration (`cfg!(..)`, `env!(..)`), sorted. Not the uses through `debug_assert!`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -243,28 +215,6 @@ struct BodyRecord {
     /// `column!()`) replaced by one mark, when the text has a position value.
     #[serde(rename = "pd", skip_serializing_if = "Option::is_none")]
     positions: Option<String>,
-    /// The functions that the body can call from a block that its start block reaches, through
-    /// its closures (see `reach::live_callees`). Not for a closure. At n0 only.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    live_callees: Option<Vec<String>>,
-    /// The functions that the body calls on each path from its start to a normal return (see
-    /// `reach::sure_callees`). Not for a closure. At n0 only.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    sure_callees: Option<Vec<String>>,
-    /// The facts for the ends of a run that are not a return (see `reach::sure_callees`).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    sure_ends: Option<std::collections::BTreeMap<String, Vec<String>>>,
-    /// The callees that the inline step put into the body, at each depth (batch 5l). At n3
-    /// only. The compare drops the record if one of them is opaque.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    inlined: Vec<String>,
-    /// The types with a definition outside the standard library that the body uses (see
-    /// `reach::adts`). At n0 only.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    adts: Vec<String>,
-    /// The names of the expanded code of the item (see `config::names`). At n0 only.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    names: Vec<NameRecord>,
     /// The source range of each MIR element of the canonical body (see `spans.rs`). At n0 only.
     #[serde(rename = "el", skip_serializing_if = "Option::is_none")]
     elements: Option<spans::Elements>,
@@ -276,10 +226,6 @@ struct BodyRecord {
     /// n0 only.
     #[serde(skip_serializing_if = "Option::is_none")]
     q: Option<String>,
-    /// The forms of the small callees of the standard library and of the instances of the
-    /// generic functions of the workspace (design 61, C3), as a JSON text. At n0 only.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    qx: Option<String>,
     /// The values of the constant items that the body reads (design 61, A2). At n0 only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     cv: Vec<(String, String)>,
@@ -300,54 +246,6 @@ struct BodyRecord {
     /// The conversions to `dyn Trait` in the body: the trait and the source type (design 61, B3).
     #[serde(rename = "dyn", skip_serializing_if = "Vec::is_empty")]
     dyn_casts: Vec<(String, String)>,
-    /// [R101.4-1] The canonical texts of the small callees of a closure of the intent crate:
-    /// the def path of each callee and its text (design 101). Only the case table of a pair of
-    /// code reads them. At n0 only.
-    #[serde(rename = "ct", skip_serializing_if = "Vec::is_empty")]
-    callee_texts: Vec<(String, String)>,
-    /// [R103.6-1] The definition path of each item of a tree that a record of the intent crate
-    /// names by a visible path (a re-export through a facade): the printed path and the path of
-    /// the definition, with the facade (design 103). At n0 only, only in the intent crate.
-    #[serde(rename = "dp", skip_serializing_if = "Vec::is_empty")]
-    def_paths: Vec<(String, String)>,
-    /// [R103.7-2] The count of the fields of each variant of each enum in the types of the
-    /// locals of a closure of the intent crate: the printed path of the variant and the count
-    /// (design 103). At n0 only, only in the intent crate.
-    #[serde(rename = "vf", skip_serializing_if = "Vec::is_empty")]
-    variant_fields: Vec<(String, usize)>,
-}
-
-/// One name of the expanded code, with its count (see `config::NameUse`).
-#[derive(serde::Serialize)]
-struct NameRecord {
-    word: String,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    member: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    qual: Option<String>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    prefix: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    mac: Option<String>,
-    line: usize,
-    count: usize,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    rival: Option<String>,
-}
-
-/// The call that gives a type to generic code: the def path of the type, and the printed path
-/// of the function.
-#[derive(serde::Serialize)]
-struct DropCall {
-    path: String,
-    call: String,
-}
-
-/// A type with a destructor: the def path and the crate that defines it.
-#[derive(serde::Serialize)]
-struct DropType {
-    path: String,
-    krate: String,
 }
 
 /// A call to a function of another crate, and the facts from its signature.
@@ -356,10 +254,6 @@ struct External {
     path: String,
     /// `err` (returns `Result` or `Option`), `mut` (takes `&mut`), `unsafe`, `never` (returns `!`).
     badges: Vec<&'static str>,
-    /// The crate that defines the function (not the crate of a re-export).
-    krate: String,
-    /// The def path in the crate that defines the function.
-    def: String,
 }
 
 /// True for the function of an opaque value (see `config.rs`): the intrinsic `black_box`. It
@@ -407,14 +301,8 @@ fn external_calls(body: &Body) -> Vec<External> {
                 badges.push("unsafe");
             }
         }
-        let (krate, real) = rustc_middle::ty::tls::with(|tcx| reach::origin(rustc_public::rustc_internal::internal(tcx, def.def_id())));
         let path = rustc_middle::ty::tls::with(|tcx| reach::extern_crate_path(tcx, def.name()));
-        found.insert(External {
-            path,
-            badges,
-            krate,
-            def: real,
-        });
+        found.insert(External { path, badges });
     }
     found.into_iter().collect()
 }
@@ -1021,10 +909,6 @@ fn add_forms(found: &mut BodyRecord, item: CrateItem, body: &Body) {
         u: Some(safe::no_form("the driver failed to read the body")),
         ..ir::Ir::default()
     });
-    match guarded(|| ir::std_callees(&form, body)) {
-        Some(callees) => found.qx = (!callees.is_empty()).then(|| serde_json::to_string(&callees).unwrap_or_default()),
-        None => found.qx = None,
-    }
     found.q = serde_json::to_string(&form).ok();
     found.cv = guarded(|| ir::const_values(item)).unwrap_or_default();
     found.sv = guarded(|| ir::static_initials(item)).unwrap_or_default();
@@ -1110,7 +994,6 @@ fn config_record(name: String, identity: String, span: rustc_public::ty::Span, l
     found.text = format!("const _ = opaque(@{identity});");
     found.shape = "const".to_string();
     found.indirect = Vec::new();
-    found.loop_free = true;
     found.span = guarded(|| {
         let lines = span.get_lines();
         SpanInfo {
@@ -1133,11 +1016,10 @@ fn config_record(name: String, identity: String, span: rustc_public::ty::Span, l
 /// The record of the `main` function of the test harness. The text names the test runner and not
 /// the list of the tests (see `harness.rs`). A body with an unknown form keeps its full text.
 fn harness_record(name: String, body: &Body, level: Level, target: &str) -> BodyRecord {
-    let mut found = record(name, body, level, target, &[], "", None);
+    let mut found = record(name, body, level, target, "", None);
     if let Some(text) = harness::text(body) {
         found.shape.clone_from(&text);
         found.text = text;
-        found.term = None;
     }
     // The span of generated code has no line of the user.
     found.span = None;
@@ -1162,8 +1044,6 @@ fn failed_record(name: String, level: Level, target: &str) -> BodyRecord {
         text: print::unique("failed_body"),
         shape: print::unique("failed_body"),
         callees: Vec::new(),
-        loop_free: false,
-        term: None,
         span: None,
         target: target.to_string(),
         externals: Vec::new(),
@@ -1173,36 +1053,20 @@ fn failed_record(name: String, level: Level, target: &str) -> BodyRecord {
         } else {
             Vec::new()
         },
-        reach_types: Vec::new(),
-        drop_types: Vec::new(),
-        drop_calls: Vec::new(),
         impl_of: Vec::new(),
-        drop_of: None,
         tm: None,
         glue: Vec::new(),
         layouts: Vec::new(),
-        live_callees: None,
-        sure_callees: None,
-        sure_ends: None,
-        inlined: Vec::new(),
-        adts: Vec::new(),
-        names: Vec::new(),
-        param_types: Vec::new(),
-        const_types: Vec::new(),
         config: Vec::new(),
         positions: None,
         elements: None,
         graph: None,
         q: None,
-        qx: None,
         cv: Vec::new(),
         sv: Vec::new(),
         inst: Vec::new(),
         lib: Vec::new(),
         dyn_casts: Vec::new(),
-        callee_texts: Vec::new(),
-        def_paths: Vec::new(),
-        variant_fields: Vec::new(),
     }
 }
 
@@ -1212,136 +1076,6 @@ fn failed_record(name: String, level: Level, target: &str) -> BodyRecord {
 /// The body prints a type parameter by its name (`A`), and a caller gives the generic arguments
 /// by position (`size::<u8, u64>`). A step that changes the order of the parameters changes the
 /// map from names to positions, and no body text shows it (batch 5e). This text shows it.
-/// The prefix of a record name of the intent crate (design 78).
-const INTENT_CRATE: &str = "semilla_claims::";
-
-/// [R103.6-1] The items of a tree that a body names by a visible path that is not the path of
-/// the definition: the printed path (the visible path through a facade, as the printer of the
-/// canonical text gives it) and the path of the definition with the same facade. The items are
-/// the type constructors and the functions in the types of the locals and of the callees. Only
-/// a path through a facade (`before::`, `after::`) gets an entry: a tree prints its own items
-/// by the path of the definition, so the two texts then name one item by one path.
-fn def_paths(body: &Body) -> Vec<(String, String)> {
-    let mut types: Vec<rustc_public::ty::Ty> = body.locals().iter().map(|local| local.ty).collect();
-    for block in &body.blocks {
-        if let rustc_public::mir::TerminatorKind::Call { func, .. } = &block.terminator.kind
-            && let Ok(ty) = func.ty(body.locals())
-        {
-            types.push(ty);
-        }
-    }
-    rustc_middle::ty::tls::with(|tcx| {
-        let mut out: Vec<(String, String)> = Vec::new();
-        let mut seen: HashSet<rustc_span::def_id::DefId> = HashSet::new();
-        for ty in types {
-            let internal = rustc_public::rustc_internal::internal(tcx, ty);
-            for arg in internal.walk() {
-                let Some(ty) = arg.as_type() else { continue };
-                let def = match ty.kind() {
-                    rustc_middle::ty::Adt(adt, _) => adt.did(),
-                    rustc_middle::ty::FnDef(def, _) | rustc_middle::ty::Foreign(def) => *def,
-                    _ => continue,
-                };
-                if def.is_local() || !seen.insert(def) {
-                    continue;
-                }
-                let printed = rustc_middle::ty::print::with_no_trimmed_paths!(tcx.def_path_str(def));
-                let Some((facade, _)) = printed.split_once("::").filter(|(facade, _)| ["before", "after"].contains(facade)) else {
-                    continue;
-                };
-                let defined = rustc_middle::ty::print::with_no_visible_paths!(rustc_middle::ty::print::with_no_trimmed_paths!(tcx.def_path_str(def)));
-                let defined = format!("{facade}::{defined}");
-                if defined != printed {
-                    out.push((printed, defined));
-                }
-            }
-        }
-        out.sort();
-        out
-    })
-}
-
-/// [R103.7-2] The count of the fields of each variant of each enum in the types of the locals of
-/// a body: the definition path of the variant and the count.
-fn variant_fields(body: &Body) -> Vec<(String, usize)> {
-    rustc_middle::ty::tls::with(|tcx| {
-        let mut out: Vec<(String, usize)> = Vec::new();
-        let mut seen: HashSet<rustc_span::def_id::DefId> = HashSet::new();
-        for local in body.locals() {
-            let internal = rustc_public::rustc_internal::internal(tcx, local.ty);
-            for arg in internal.walk() {
-                let Some(ty) = arg.as_type() else { continue };
-                let rustc_middle::ty::Adt(adt, _) = ty.kind() else { continue };
-                if !adt.is_enum() || !seen.insert(adt.did()) {
-                    continue;
-                }
-                for variant in adt.variants() {
-                    out.push((
-                        rustc_middle::ty::print::with_no_visible_paths!(rustc_middle::ty::print::with_no_trimmed_paths!(
-                            tcx.def_path_str(variant.def_id)
-                        )),
-                        variant.fields.len(),
-                    ));
-                }
-            }
-        }
-        out.sort();
-        out
-    })
-}
-
-/// [R101.4-1] The largest callee (blocks) whose text a closure of the intent crate gets.
-const CALLEE_TEXT_BLOCKS: usize = 24;
-
-/// [R101.4-1] The canonical texts of the small callees of a body, to depth 2: the def path of
-/// each callee with a body (no intrinsic) of at most [`CALLEE_TEXT_BLOCKS`] blocks, and its
-/// canonical text with its generic parameters. The text is the generic body of the callee (for
-/// a crate outside the workspace, the MIR that the crate gives).
-fn callee_texts(body: &Body) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = Vec::new();
-    let mut todo: Vec<(Body, usize)> = vec![(body.clone(), 0)];
-    while let Some((current, depth)) = todo.pop() {
-        for block in &current.blocks {
-            let rustc_public::mir::TerminatorKind::Call { func, .. } = &block.terminator.kind else {
-                continue;
-            };
-            let Ok(ty) = func.ty(current.locals()) else { continue };
-            let TyKind::RigidTy(RigidTy::FnDef(def, _)) = ty.kind() else { continue };
-            let (path, intrinsic) = rustc_middle::ty::tls::with(|tcx| {
-                let id = rustc_public::rustc_internal::internal(tcx, def.def_id());
-                (
-                    rustc_middle::ty::print::with_no_trimmed_paths!(tcx.def_path_str(id)),
-                    tcx.intrinsic(id).is_some(),
-                )
-            });
-            if intrinsic || out.iter().any(|(known, _)| *known == path) {
-                continue;
-            }
-            let item = CrateItem(def.def_id());
-            let Some(callee) = guarded(|| if item.has_body() { item.body() } else { None }).flatten() else {
-                continue;
-            };
-            if callee.blocks.len() > CALLEE_TEXT_BLOCKS {
-                continue;
-            }
-            let Some(mut text) = guarded(|| normalize::canonical_text(&normalize::canonical_body(&callee)).text) else {
-                continue;
-            };
-            let generics = generics_text(item);
-            if !generics.is_empty()
-                && let Some(end) = text.find(" {\n")
-            {
-                text.insert_str(end, &generics);
-            }
-            out.push((path, text));
-            if depth < 1 {
-                todo.push((callee, depth + 1));
-            }
-        }
-    }
-    out
-}
-
 fn generics_text(item: CrateItem) -> String {
     let params = rustc_middle::ty::tls::with(|tcx| {
         let mut params = Vec::new();
@@ -1425,108 +1159,26 @@ fn places(body: &Body, level: Level, item: Option<rustc_public::DefId>) -> Place
     }
 }
 
-/// [R93.3-1] The names of the expanded code of an item (batch 5p), or `None` (no list).
-fn body_names(item: CrateItem) -> Option<Vec<NameRecord>> {
-    let names = parts::timed(parts::Part::Names, || {
-        guarded(|| {
-            rustc_middle::ty::tls::with(|tcx| {
-                let local = rustc_public::rustc_internal::internal(tcx, item.def_id()).as_local();
-                local.map(|local| config::names(tcx, local))
-            })
-        })
-    });
-    names.flatten().map(|names| {
-        names
-            .into_iter()
-            .map(|(name, count)| NameRecord {
-                word: name.word,
-                member: name.member,
-                qual: name.qual,
-                prefix: name.prefix,
-                mac: name.mac,
-                line: name.line,
-                count,
-                rival: name.rival,
-            })
-            .collect()
-    })
-}
-
-/// [R99.8-1] The names of a body as a part of its key (design 99.8): each name with its line
-/// relative to its item in `file`, and the lines of the place names in its rival text, relative
-/// to their items.
-fn names_key(keys: &bodykey::Keys, file: &str, names: &[NameRecord]) -> String {
-    let mut out = String::new();
-    for name in names {
-        let mut lines: Vec<String> = Vec::new();
-        let rival = name.rival.as_ref().map(|rival| {
-            let _ = anchors::text_lines(rival, &mut |file, line| {
-                lines.push(keys.relative_line(file, line));
-                None
-            });
-            anchors::text_lines(rival, &mut |_, _| Some(0)).unwrap_or_else(|| rival.clone())
-        });
-        out.push_str(&to_json(&(
-            &name.word,
-            name.member,
-            &name.qual,
-            name.prefix,
-            &name.mac,
-            name.count,
-            rival,
-            keys.relative_line(file, crate::cast::count_i64(name.line)),
-            lines,
-        )));
-        out.push('\n');
-    }
-    out
-}
-
 /// The JSON text of a part of a key.
 fn to_json<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_default()
 }
 
 /// The canonical text of a body, with the generic parameters on the first line (the
-/// signature), and the lines of the pattern constants that are not configuration-free.
-fn record_text(canonical: &Body, body: &Body, generics: &str) -> (normalize::Canonical, Vec<String>) {
+/// signature). The text names each pattern constant that is not configuration-free.
+fn record_text(canonical: &Body, body: &Body, generics: &str) -> normalize::Canonical {
     let mut printed = normalize::canonical_text(canonical);
     if !generics.is_empty()
         && let Some(end) = printed.text.find(" {\n")
     {
         printed.text.insert_str(end, generics);
     }
-    // A pattern constant that is not configuration-free has no operand: the text names it, and
-    // the body gets no term (see `config.rs`).
-    let patterns = rustc_middle::ty::tls::with(|tcx| config::pattern_lines(rustc_public::rustc_internal::internal(tcx, body.span)));
-    for line in &patterns {
-        printed.text.push_str(line);
+    // A pattern constant that is not configuration-free has no operand (see `config.rs`).
+    for line in rustc_middle::ty::tls::with(|tcx| config::pattern_lines(rustc_public::rustc_internal::internal(tcx, body.span))) {
+        printed.text.push_str(&line);
         printed.text.push('\n');
     }
-    (printed, patterns)
-}
-
-/// The term of the first body of `term_tries` that is loop-free and gives a term.
-fn first_term(term_tries: &[Body], generics: &str) -> Option<String> {
-    let mut found = None;
-    let mut previous: Option<String> = None;
-    for candidate in term_tries {
-        let canonical = normalize::canonical_body(candidate);
-        if !normalize::is_loop_free(&canonical) {
-            continue;
-        }
-        // The same body as the try before has the same (missing) term.
-        let text = normalize::canonical_text(&canonical).text;
-        if previous.as_ref() == Some(&text) {
-            continue;
-        }
-        previous = Some(text);
-        found = body_term(&canonical, generics);
-        if found.is_some() {
-            break;
-        }
-    }
-    found
+    printed
 }
 
 /// The callees of the text, then each other callee that the compiler resolves.
@@ -1539,18 +1191,8 @@ fn record_callees(mut callees: Vec<String>, canonical: &Body) -> Vec<String> {
     callees
 }
 
-/// Builds the record of a body. The term comes from the first body of `term_tries` that is
-/// loop-free and gives a term (each one has the same behavior as `body`). Without tries, the
-/// term comes from `body`.
-fn record(
-    name: String,
-    body: &Body,
-    level: Level,
-    target: &str,
-    term_tries: &[Body],
-    generics: &str,
-    item: Option<rustc_public::DefId>,
-) -> BodyRecord {
+/// Builds the record of a body.
+fn record(name: String, body: &Body, level: Level, target: &str, generics: &str, item: Option<rustc_public::DefId>) -> BodyRecord {
     let Places {
         canonical,
         order,
@@ -1558,16 +1200,7 @@ fn record(
         span,
     } = places(body, level, item);
     let text_started = std::time::Instant::now();
-    let (printed, patterns) = record_text(&canonical, body, generics);
-    let loop_free = normalize::is_loop_free(&canonical);
-    // No level uses an N0 term, so the driver does not build it.
-    let term = if level == Level::N0 || !patterns.is_empty() {
-        None
-    } else if term_tries.is_empty() {
-        loop_free.then(|| body_term(&canonical, generics)).flatten()
-    } else {
-        first_term(term_tries, generics)
-    };
+    let printed = record_text(&canonical, body, generics);
     let value = item.is_some_and(|def| matches!(CrateItem(def).kind(), rustc_public::ItemKind::Const | rustc_public::ItemKind::Static));
     parts::add(parts::Part::Text, text_started);
     let _ = &order;
@@ -1585,8 +1218,6 @@ fn record(
         text: printed.text,
         shape: normalize::shape(&canonical),
         callees: record_callees(printed.callees, &canonical),
-        loop_free,
-        term,
         span,
         target: target.to_string(),
         externals: if level == Level::N0 {
@@ -1599,36 +1230,20 @@ fn record(
         } else {
             Vec::new()
         },
-        reach_types: Vec::new(),
-        drop_types: Vec::new(),
-        drop_calls: Vec::new(),
         impl_of: Vec::new(),
-        drop_of: None,
         tm: None,
         glue: Vec::new(),
         layouts: Vec::new(),
-        live_callees: None,
-        sure_callees: None,
-        sure_ends: None,
-        inlined: Vec::new(),
-        adts: Vec::new(),
-        names: Vec::new(),
-        param_types: Vec::new(),
-        const_types: Vec::new(),
         config: printed.config,
         positions: printed.positions,
         elements,
         graph,
         q: None,
-        qx: None,
         cv: Vec::new(),
         sv: Vec::new(),
         inst: Vec::new(),
         lib: Vec::new(),
         dyn_casts: Vec::new(),
-        callee_texts: Vec::new(),
-        def_paths: Vec::new(),
-        variant_fields: Vec::new(),
     };
     parts::add_time(parts::Part::Text, text_started);
     found
@@ -1648,28 +1263,13 @@ fn add_reach(record: &mut BodyRecord, item: CrateItem, body: &Body) {
     for def_id in found.extern_values {
         let path = reach::printed_path(def_id);
         if !record.externals.iter().any(|external| external.path == path) {
-            let (krate, def) = reach::origin(def_id);
-            record.externals.push(External {
-                path,
-                badges: Vec::new(),
-                krate,
-                def,
-            });
+            record.externals.push(External { path, badges: Vec::new() });
         }
     }
     record.indirect.extend(found.gaps);
-    let refs = |found: BTreeSet<(String, String)>| found.into_iter().map(|(path, krate)| DropType { path, krate }).collect::<Vec<_>>();
-    record.reach_types = refs(found.types);
-    record.param_types = refs(found.params);
-    record.const_types = refs(found.consts);
-    record.drop_types = found.drops.into_iter().map(|(path, krate)| DropType { path, krate }).collect();
-    record.drop_calls = found.drop_calls.into_iter().map(|(path, call)| DropCall { path, call }).collect();
     record.glue = found.glue;
     match guarded(|| reach::impl_header(item.def_id())) {
-        Some((impl_of, drop_of)) => {
-            record.impl_of = impl_of;
-            record.drop_of = drop_of;
-        }
+        Some(impl_of) => record.impl_of = impl_of,
         None => record.indirect.push("the driver failed to read the impl of a body".into()),
     }
     record.tm = guarded(|| reach::trait_item(item.def_id())).flatten();
@@ -1768,21 +1368,13 @@ fn resolved_callees(body: &Body) -> Vec<String> {
     found
 }
 
-/// Returns the term text of a canonical loop-free body, with the line of the build rules first.
-fn body_term(canonical: &Body, generics: &str) -> Option<String> {
-    term::body_term(canonical, generics).map(|term| {
-        let text = normalize::stable_closure_names(&term.text);
-        format!(";rules {}\n{text}", term.rules.join(" "))
-    })
-}
-
 /// Returns the functions that N3 can inline: local, without generic parameters, with the Rust
 /// ABI, without `#[track_caller]`, not in a cycle of the call graph, and small.
 ///
 /// In the test build of a binary crate, the `main` function of the test harness has the def path
 /// of the `main` function of the user. The harness is not a candidate, and its name is not in
 /// the index: a call of `main` must find the body of the user.
-fn inline_candidates(bodies: &[(CrateItem, Body)], harness: &HashSet<rustc_public::DefId>) -> inline::Callees {
+fn inline_candidates(bodies: &[(CrateItem, Body)], harness: &HashSet<rustc_public::DefId>) -> HashMap<String, Body> {
     let names: Vec<String> = bodies
         .iter()
         .map(|(item, _)| {
@@ -1807,7 +1399,6 @@ fn inline_candidates(bodies: &[(CrateItem, Body)], harness: &HashSet<rustc_publi
     let recursive = in_cycles(&edges);
 
     let mut callees = HashMap::new();
-    let mut loop_free = HashSet::new();
     for (position, (item, body)) in bodies.iter().enumerate() {
         if recursive.contains(&position) || item.requires_monomorphization() || harness.contains(&item.def_id()) {
             continue;
@@ -1835,12 +1426,9 @@ fn inline_candidates(bodies: &[(CrateItem, Body)], harness: &HashSet<rustc_publi
         if body.blocks.len() > inline::MAX_CALLEE_BLOCKS || statements > inline::MAX_CALLEE_STATEMENTS {
             continue;
         }
-        if normalize::is_loop_free(body) {
-            loop_free.insert(names[position].clone());
-        }
         callees.insert(names[position].clone(), body.clone());
     }
-    inline::Callees { bodies: callees, loop_free }
+    callees
 }
 
 /// Returns the nodes that are in a cycle of a graph: in a strongly connected component with more
