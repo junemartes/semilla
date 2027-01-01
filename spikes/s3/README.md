@@ -2,27 +2,21 @@
 
 Question: how long does a semilla check take on a real crate, and where does the time go?
 
-This is a historical benchmark. `run.sh` uses the removed commands `step begin`,
-`step end`, `claim`, and `check`; it does not run with the current CLI. The measurements
-below describe that version. For a current measurement, follow the
-[agent loop](../../docs/agent-guide.md#the-loop) with a tree intent file and set
-`SEMILLA_TIMING=1` on `semilla step` and `semilla status --wait`.
+This is a historical benchmark. Its script used the removed commands `step begin`, `step end`,
+`claim`, and `check`, so the script is gone. The measurements below describe that version. For a
+current measurement, follow the [agent loop](../../docs/agent-guide.md#the-loop) with a tree
+intent file and set `SEMILLA_TIMING=1` on `semilla step` and `semilla status --wait`.
 
 ## Historical run
 
-```sh
-cargo build --release -p semilla -p semilla-mir
-spikes/s3/run.sh ~/.cargo/registry/src/<registry>/regex-syntax-0.8.11 /tmp/s3-regex
-```
-
-The script copies the crate into a new git repository, and measures four commands with `SEMILLA_TIMING=1`:
+The script copied the crate into a new git repository, and measured four commands with `SEMILLA_TIMING=1`:
 
 1. `semilla index` of the base tree.
 2. The first `semilla check` of a step that adds a function.
 3. The same check again (all results come from the cache).
 4. The check of a second step that changes a literal (a body differs, so N2 and N3 are necessary).
 
-The script removes the dev-dependencies and the optional dependencies, because the offline cache does not have all of them.
+The script removed the dev-dependencies and the optional dependencies, because the offline cache did not have all of them.
 
 ## Results: regex-syntax 0.8.11 (58k lines), release binaries
 
