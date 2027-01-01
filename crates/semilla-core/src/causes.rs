@@ -39,10 +39,6 @@ pub struct CompiledDifference {
     /// The dependence that names the causes, or the build input that changes.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub by: String,
-    /// [R111.9-2] For a direct difference: the entries of the body with the class "indirect"
-    /// (compiled code that changes with no edit at its place, R92.4-1).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub indirect_parts: Vec<String>,
     /// [R139-1] [R139-2] The places of the body from the records of the driver: the lines of its
     /// definition on each side where it is, and the lines of the outermost macro call of a body
     /// from a macro expansion.
@@ -144,40 +140,10 @@ impl ChangedCall {
     }
 }
 
-/// [R106.23-1] The class of a mismatch of the map check: the condition of the theory "each
-/// changed line has a syntax match, so the compiled code has no mismatch" that fails.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum MismatchClass {
-    /// A build script or a procedural macro reads an input outside the tree, or a dependency
-    /// version resolves in two ways.
-    BuildInput,
-    /// An entry "syntax only" whose compiled code changes.
-    WrongKind,
-    /// A pair of items whose compiled code fits a different partner.
-    WrongPartner,
-    /// A compiled difference with no place in the map, or two answers for one place.
-    #[default]
-    Defect,
-}
-
-/// [R106.23-1] One mismatch of the map check: the part of the check (1: outside the map, 2:
-/// inside an entry, 3: the pairing, 4: one answer for one place), the class, and the text.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Mismatch {
-    pub part: u8,
-    pub class: MismatchClass,
-    pub text: String,
-}
-
-/// The compiled differences of a step with their causes (R106.22-1), and the result of the map
-/// check (R106.23-1).
+/// The compiled differences of a step with their causes (R106.22-1).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompiledCauses {
     pub differences: Vec<CompiledDifference>,
-    /// [R106.23-1] The mismatches of the map check. A mismatch rejects nothing and changes no
-    /// entry: it is an alarm, and its normal count is zero.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub mismatches: Vec<Mismatch>,
     /// [R140-2] For a step with a tree intent file: each body with equal compiled code that a pair
     /// of a statement is inside, with its proof.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

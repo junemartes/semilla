@@ -2,7 +2,6 @@
 //!
 //! This crate is the contract between the parts of semilla:
 //! - [`anchor`]: locations in the entity tree.
-//! - [`ops`]: the category of a fact, and its compare result.
 //! - [`claim`]: steps, groups, and the change set.
 //! - [`places`]: line ranges of a file of a tree, and the places of a pair of a tree intent mapping.
 //! - [`treeform`] and [`treereview`]: checked tree intent statements and their review data.
@@ -21,7 +20,6 @@ pub mod methodflow;
 pub mod namerec;
 pub mod names;
 mod num;
-pub mod ops;
 pub mod places;
 pub mod report;
 pub mod stored;
@@ -40,7 +38,4 @@ pub mod view;
 
 pub use anchor::{Anchor, Segment};
 pub use claim::{AgentFacts, BuildCheck, ChangeSet, Group, GroupKind, IntentFile, NoClaims, Step, TypeCheck, TypeResult};
-pub use ops::{Category, Compare};
-pub use report::{
-    AstEntry, AstMap, AstState, CommentState, EntryKind, Fact, PairBodies, Position, RelatedComment, Report, SiteGroup, StepFacts, StepReport,
-};
+pub use report::{Fact, Position, Report, StepFacts, StepReport};

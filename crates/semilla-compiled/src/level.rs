@@ -30,8 +30,7 @@ pub struct Compiled {
     /// the step results, because a step result from `step_memo` writes no log.
     config_log: ConfigLog,
     /// [R96.10-1] The oracle of the checks of this command, by the build code state, the mode,
-    /// and the state "after the commit": a second check of a step (a derived identity, a
-    /// `--reason` with two `=`) reads the builds, the records, and the compares of the first one
+    /// and the state "after the commit": a second check of a step reads the builds, the records, and the compares of the first one
     /// from its memos.
     oracle: Option<(String, Arc<NormalOracle>)>,
 }

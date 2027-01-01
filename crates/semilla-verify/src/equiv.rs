@@ -284,14 +284,12 @@ pub fn type_names(text: &str) -> Vec<String> {
     out
 }
 
-/// Adds the lines of the changed instances (part B): a line under each fact that names an old
-/// type and a new type of the line (the cause), and a line in the step section.
+/// Adds the lines of the changed instances (part B): a line in the step section.
 pub(crate) fn instance_lines(outcome: &mut crate::StepOutcome, lines: &[InstanceLine]) {
     if lines.is_empty() {
         return;
     }
     let mut flow = outcome.report.flow.take().unwrap_or_default();
-    let word = |text: &str, name: &str| text.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|part| part == name);
     for line in lines {
         flow.bodies.push(semilla_core::report::FlowBody {
             name: line.body.clone(),
@@ -299,17 +297,7 @@ pub(crate) fn instance_lines(outcome: &mut crate::StepOutcome, lines: &[Instance
             line: line.text.clone(),
             details: Vec::new(),
             at: Vec::new(),
-            list: Vec::new(),
         });
-        for fact in &outcome.report.facts {
-            let text = &fact.description;
-            if line.names[0].iter().any(|name| word(text, name)) && line.names[1].iter().any(|name| word(text, name)) {
-                let found = flow.facts.entry(fact.id.clone()).or_default();
-                if !found.contains(&line.text) {
-                    found.push(line.text.clone());
-                }
-            }
-        }
     }
     outcome.report.flow = Some(flow);
 }
@@ -441,7 +429,6 @@ fn reach_lines(input: &crate::StepInput, oracle: &(impl crate::BodyOracle + ?Siz
             key,
         });
     }
-    flow.reach_stops.clone_from(&report.stops);
     outcome.report.flow = Some(flow);
 }
 

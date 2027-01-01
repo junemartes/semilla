@@ -2,22 +2,18 @@
 //!
 //! Each MIR body with a different normal form, and each body on one side only, must have an
 //! owner in the report:
-//! 1. an edit of its item (or of an item that contains it) gives the owner of that edit, a fact;
-//! 2. else a fact of the step is the cause by evidence: the callee list, a named const,
+//! 1. a fact of the step is the cause by evidence: the callee list, a named const,
 //!    an included file, an expanded macro, or a new method;
-//! 3. else each build input fact of the step that can reach the crate of the body owns the body
+//! 2. else each build input fact of the step that can reach the crate of the body owns the body
 //!    (a build script, a manifest key, a cargo or toolchain configuration file, a file that a
-//!    crate reads at build time). One reason on the cause is sufficient;
-//! 4. else a new fact "indirect change, cause not known" owns the body. It has the spotlight, so
-//!    the agent must give a reason.
+//!    crate reads at build time);
+//! 3. else a new fact "indirect change, cause not known" owns the body.
 //!
-//! The agent cannot name the affected bodies (the `affects` argument is retired). The final
-//! assertion [`check`] makes sure that no path removes a changed body from the report.
+//! The final assertion [`check`] makes sure that no path removes a changed body from the report.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 
-use semilla_core::{Anchor, Category, Fact, Step, StepFacts};
+use semilla_core::{Anchor, Fact, Step, StepFacts};
 use semilla_syntax::{ItemKind, Workspace};
 
 use crate::checks::BodyIndex;
@@ -50,7 +46,7 @@ pub struct Input<'a> {
 /// the list of the tests, so an added or a removed test does not change it.
 ///
 /// A harness with a different text on the two sides is not in this rule: its test runner
-/// changed. It goes through the usual owner rules, and it gets the spotlight with no known cause.
+/// changed. It goes through the usual owner rules, and it gets a fact with no known cause.
 fn is_harness(body: &BodyComparison) -> bool {
     crate::is_test_harness_main(&body.name) && matches!(body.status, BodyStatus::BeforeOnly | BodyStatus::AfterOnly)
 }
@@ -76,9 +72,8 @@ const CRATE_BODIES: usize = 3;
 const BODY_TEXTS: usize = 3;
 
 /// The fact of the nodes of the MIR elements with no owner in one body (design 40.3): the
-/// outermost nodes, at most `BODY_TEXTS` display texts, and the lines in a note. With
-/// `spotlight`, the fact needs a reason (a body with no edit).
-fn body_fact(report: &mut StepFacts, name: &str, nodes: &BTreeSet<(usize, crate::mirmap::Mapped)>, spotlight: bool) {
+/// outermost nodes, at most `BODY_TEXTS` display texts.
+fn body_fact(report: &mut StepFacts, name: &str, nodes: &BTreeSet<(usize, crate::mirmap::Mapped)>) {
     let anchor = Anchor::item(name);
     // The outermost nodes of each side, and a node with the same text on the two sides one time
     // (the new side).
@@ -104,198 +99,20 @@ fn body_fact(report: &mut StepFacts, name: &str, nodes: &BTreeSet<(usize, crate:
     } else {
         texts.join(", ")
     };
-    let lines = |side: usize| -> Vec<String> {
-        let mut lines: Vec<usize> = kept.iter().filter(|(found, _)| *found == side).map(|(_, node)| node.start.0).collect();
-        lines.sort_unstable();
-        lines.dedup();
-        lines.iter().map(usize::to_string).collect()
-    };
-    let (new_lines, old_lines) = (lines(1), lines(0));
-    let mut note = Vec::new();
-    if !new_lines.is_empty() {
-        note.push(format!("lines {}", new_lines.join(", ")));
-    }
-    if !old_lines.is_empty() {
-        note.push(format!("lines before the step {}", old_lines.join(", ")));
-    }
-    let why = spotlight.then(|| "an indirect change that Semilla cannot explain: give the cause as the reason".to_string());
     report.facts.push(Fact {
         id: format!("f{}", report.facts.len() + 1),
         at: Some(anchor),
         file: kept.first().map(|(_, node)| node.file.clone()),
         part: "indirect change".into(),
         description: format!("the compiled code of `{name}` changes with no edit at its place: {list}"),
-        status: "derived".into(),
-        category: Category::Indirect,
         affected: vec![name.to_string()],
-        spotlight,
-        spotlight_why: why,
-        note: Some(note.join("; ")).filter(|note| !note.is_empty()),
         ..Default::default()
     });
 }
 
-/// The cause of a body that a `macro_rules!` macro makes (batch 6a, B2).
-enum MacroCause {
-    /// The fact of a macro call that the step adds, removes, or changes, and the name of the
-    /// function that the call makes.
-    Call(usize, String),
-    /// The fact of a changed macro definition.
-    Definition(usize),
-}
-
-/// True for the item of a `macro_rules!` definition.
-pub(crate) fn is_macro_definition(item: &semilla_syntax::Item) -> bool {
-    item.kind == semilla_syntax::ItemKind::Macro && item.macro_definition
-}
-
-/// The fact of a macro call item: the fact of the call, or the fact of an added or removed
-/// module that has the call.
-fn call_fact(report: &StepFacts, item: &semilla_syntax::Item) -> Option<usize> {
-    report.facts.iter().position(|fact| {
-        let Some(at) = fact.at.as_ref().map(|at| at.item.as_str()) else {
-            return false;
-        };
-        let whole = fact.description.starts_with("added `") || fact.description.starts_with("removed `");
-        fact.part == "edit" && (at == item.path || (whole && item.path.starts_with(&format!("{at}::"))))
-    })
-}
-
-/// Finds the macro that makes a body with no source item, and the fact that is the cause.
-///
-/// - The span of the body is in the text of a `macro_rules!` definition.
-/// - A call of this macro in a module of the body has the name of the function in its text.
-/// - A call with a fact of this step (added, removed, or changed; also the fact of an added or
-///   removed module that has the call) is the cause.
-/// - If no call has a fact, a changed definition is the cause.
-fn macro_cause(input: &Input, report: &StepFacts, body: &BodyComparison, name: &str) -> Option<MacroCause> {
-    let (file, line) = body.span.as_ref()?;
-    let (ws, other) = if body.status == BodyStatus::BeforeOnly {
-        (input.before, input.after)
-    } else {
-        (input.after, input.before)
-    };
-    // The function of the body: the name with no closure part.
-    let function = name.split("::{").next()?;
-    let ident = function.rsplit("::").next()?;
-    let fact_of = |item: &semilla_syntax::Item| call_fact(report, item);
-    let definition = ws
-        .items
-        .values()
-        .find(|item| is_macro_definition(item) && item.file == *file && (item.line_start..=item.line_end).contains(line))?;
-    let macro_name = definition.path.rsplit("::").next()?.split('!').next()?;
-    let has_ident = |text: &str| text.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|word| word == ident);
-    let is_call = |item: &&semilla_syntax::Item| {
-        let last = item.path.rsplit("::").next().unwrap_or("");
-        let module = item.path.rsplit_once("::").map_or("", |(owner, _)| owner);
-        item.kind == semilla_syntax::ItemKind::Macro
-            && !is_macro_definition(item)
-            && last.split('!').next() == Some(macro_name)
-            && function.starts_with(&format!("{module}::"))
-            && has_ident(&item.source)
-    };
-    // With no place from the compiler, the text of the call gives the call (batch 6a, B2).
-    if let Some(index) = ws.items.values().filter(is_call).find_map(fact_of) {
-        return Some(MacroCause::Call(index, ident.to_string()));
-    }
-    let changed = other.items.get(&definition.path).is_none_or(|old| old.source != definition.source);
-    let index = report
-        .facts
-        .iter()
-        .position(|fact| fact.at.as_ref().is_some_and(|at| at.item == definition.path))?;
-    changed.then_some(MacroCause::Definition(index))
-}
-
-/// Gives the bodies that a macro call makes to the fact of the call, or to the fact of the
-/// changed macro definition (batch 6a, B2). Returns the bodies with no such cause.
-///
-/// - A call that the step adds, removes, or changes: the fact of the call lists the bodies.
-///   The bodies get no fact and no spotlight of their own.
-/// - A changed definition: one fact and one spotlight for the macro. The text gives the count
-///   of the bodies, the bodies that no longer exist, and the tests that no longer exist.
-fn macro_bodies<'a>(
-    input: &Input,
-    report: &mut StepFacts,
-    pending: Vec<(&'a BodyComparison, String)>,
-    owned: &mut BTreeMap<String, usize>,
-) -> Vec<(&'a BodyComparison, String)> {
-    let mut rest = Vec::new();
-    let mut made: BTreeMap<usize, (BTreeSet<String>, bool)> = BTreeMap::new();
-    let mut definitions: BTreeMap<usize, usize> = BTreeMap::new();
-    for (body, name) in pending {
-        match macro_cause(input, report, body, &name) {
-            Some(MacroCause::Call(index, function)) => {
-                record(report, index, &name);
-                let entry = made.entry(index).or_default();
-                entry.0.insert(function);
-                entry.1 |= body.status == BodyStatus::BeforeOnly;
-                owned.insert(name, index);
-            }
-            Some(MacroCause::Definition(index)) => {
-                record(report, index, &name);
-                *definitions.entry(index).or_default() += 1;
-                owned.insert(name, index);
-            }
-            None => rest.push((body, name)),
-        }
-    }
-    let list = |names: &BTreeSet<String>| {
-        let mut text = names.iter().take(5).map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
-        if names.len() > 5 {
-            let _ = write!(text, ", and {} more", names.len() - 5);
-        }
-        text
-    };
-    for (index, (names, removed)) in made {
-        if let Some(fact) = report.facts.get_mut(index) {
-            let _ = write!(fact.description, " ({}: {})", if removed { "made" } else { "makes" }, list(&names));
-        }
-    }
-    for (index, count) in definitions {
-        let Some(fact) = report.facts.get(index) else { continue };
-        // The functions of the fact: the bodies with no closure part.
-        let functions: BTreeSet<String> = fact
-            .affected
-            .iter()
-            .filter_map(|name| name.split("::{").next())
-            .map(str::to_string)
-            .collect();
-        let short = |names: Vec<&String>| {
-            names
-                .into_iter()
-                .map(|name| name.rsplit("::").next().unwrap_or(name).to_string())
-                .collect::<BTreeSet<String>>()
-        };
-        let gone = short(
-            input
-                .bodies
-                .iter()
-                .filter(|body| body.status == BodyStatus::BeforeOnly && functions.contains(&body.name))
-                .map(|body| &body.name)
-                .collect(),
-        );
-        let mut why = format!(
-            "a changed macro: the MIR of {count} {} that the macro makes changed with no edit of the text of a call",
-            if count == 1 { "body" } else { "bodies" }
-        );
-        if !gone.is_empty() {
-            let _ = write!(why, "; {} of the bodies no longer exist: {}", gone.len(), list(&gone));
-        }
-        let Some(fact) = report.facts.get_mut(index) else { continue };
-        fact.spotlight_why = Some(match fact.spotlight_why.take() {
-            Some(known) => format!("{known}; {why}"),
-            None => why,
-        });
-        if !fact.spotlight {
-            fact.spotlight = true;
-        }
-    }
-    rest
-}
-
 /// Invariant I4: the compiler and the syntax tree must read the same code. A changed body whose
 /// MIR span is in a Rust file of the tree that the loader did not parse (for example a file that
-/// `include!` reads), or in another file than its syntax item, gets a fact in the spotlight.
+/// `include!` reads), or in another file than its syntax item, gets a fact.
 pub fn source_files(input: &Input, report: &mut StepFacts) {
     for body in changed(input.bodies) {
         let Some((file, _)) = &body.span else { continue };
@@ -310,52 +127,19 @@ pub fn source_files(input: &Input, report: &mut StepFacts) {
         }
         let item = input.body_index.item_of(body);
         let name = item.clone().unwrap_or_else(|| body.name.clone());
-        let why = if !ws.parsed_files.contains(file) {
-            format!("the compiler reads `{name}` from `{file}`, a file that Semilla does not parse")
-        } else if let Some(other) = item.as_ref().and_then(|item| ws.items.get(item)).filter(|it| it.file != *file) {
-            format!("the compiler reads `{name}` from `{file}`, but the syntax item is in `{}`", other.file)
-        } else {
+        let moved = || item.as_ref().and_then(|item| ws.items.get(item)).is_some_and(|it| it.file != *file);
+        if ws.parsed_files.contains(file) && !moved() {
             continue;
-        };
+        }
         let anchor = Anchor::item(&name);
         report.facts.push(Fact {
-            expanded: Vec::new(),
-            kind: None,
-            template: None,
-            source: Vec::new(),
-            check: String::new(),
-            check_head: 0,
-            nodes: Vec::new(),
-            syntax_only: false,
-            not_stated: false,
-            order: None,
-            comments: Vec::new(),
             positions: Vec::new(),
-            build_code: None,
-            build_code_change: false,
-            causes: Vec::new(),
-            branches: None,
-            test: false,
-            unsafe_code: false,
-            other_edits: 0,
             id: format!("f{}", report.facts.len() + 1),
             at: Some(anchor),
             file: Some(file.clone()),
             part: "source file".into(),
             description: format!("the compiler reads this item from another file: `{name}` ({file})"),
-            status: "derived".into(),
-            category: Category::File,
-            compare: crate::Compare::default(),
-            pair_bodies: None,
             affected: vec![name.clone()],
-            spotlight: true,
-            rust_code: false,
-            file_cause: false,
-            spotlight_why: Some(why),
-            sites: Vec::new(),
-            content: None,
-            equal_sites: Vec::new(),
-            note: None,
         });
     }
 }
@@ -475,15 +259,7 @@ impl Evidence<'_> {
             return Some(owner);
         }
 
-        // 2. A package key fact owns the bodies that read the package data with `env!`. The other
-        //    build inputs come after the evidence, with their reach (`build_inputs`).
-        let reads_package = text.contains("CARGO_PKG_");
-        report.facts.iter().position(|fact| {
-            fact.file.as_deref().is_some_and(semilla_syntax::datafiles::is_manifest)
-                && !fact.description.ends_with(": format only")
-                && reads_package
-                && fact.description.contains("package.")
-        })
+        None
     }
 
     /// Rule 1b: a constant or a static whose initializer runs a `const fn` that has an owner
@@ -657,21 +433,12 @@ fn assoc_const(input: &Input, body: &BodyComparison) -> Option<(String, String)>
 ///
 /// A callee with the same MIR signature is not a cause: its body is not a part of the MIR of
 /// the caller, so the body gets the fact "indirect change, cause not known".
-fn changed_callee(input: &Input, name: &str, owner_map: &BTreeMap<String, usize>) -> Option<(usize, String)> {
+fn changed_callee(input: &Input, name: &str, owner_map: &BTreeMap<String, usize>) -> Option<usize> {
     let map = input.callees?;
     map.get(name)?.callees.iter().find_map(|callee| {
         let owner = owner_map.get(callee)?;
-        map.get(callee).filter(|facts| facts.signature_changed).map(|_| (*owner, callee.clone()))
+        map.get(callee).filter(|facts| facts.signature_changed).map(|_| *owner)
     })
-}
-
-/// Adds the cause of the callers to the fact of a callee with a changed MIR signature.
-fn note_signature(report: &mut StepFacts, index: usize, callee: &str) {
-    let Some(fact) = report.facts.get_mut(index) else { return };
-    let note = format!("the MIR signature of `{callee}` changed (the type behind `impl Trait`), so the MIR of each caller changed");
-    if !fact.description.contains(&note) {
-        let _ = write!(fact.description, "; {note}");
-    }
 }
 
 /// The build input facts of the step (brief 5f, B2), each with the crates that it can reach.

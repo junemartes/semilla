@@ -371,26 +371,6 @@ fn one_side_cause(before: &[String], after: &[String]) -> Option<String> {
     ))
 }
 
-/// [R85.4-4] The dependencies of each member folder, as cargo reports them: the name (the
-/// rename, if the manifest has one), and true for an optional dependency.
-fn dependencies_by_folder(metadata: &semilla_syntax::metadata::CargoMetadata) -> BTreeMap<String, BTreeMap<String, bool>> {
-    let folders: BTreeMap<String, String> = metadata.member_folders().into_iter().map(|(folder, name)| (name, folder)).collect();
-    let mut out = BTreeMap::new();
-    for package in metadata.members() {
-        let Some(folder) = folders.get(&package.name) else {
-            continue;
-        };
-        let list: &mut BTreeMap<String, bool> = out.entry(folder.clone()).or_default();
-        for dependency in &package.dependencies {
-            let name = dependency.rename.as_deref().unwrap_or(&dependency.name);
-            // A name with an optional and a plain entry (two kinds) is used by each build.
-            let entry = list.entry(name.to_string()).or_insert(dependency.optional);
-            *entry = *entry && dependency.optional;
-        }
-    }
-    out
-}
-
 /// The cause of a configuration with no check: it does not build before the step.
 pub(crate) const BEFORE_SIDE: &str = "it does not build before the step";
 
@@ -643,7 +623,6 @@ impl NormalOracle {
         let trees = [&step.tree_before, &step.tree_after];
         let truths = trees.map(|tree| self.truth(tree, base));
         let metadata = trees.map(|tree| self.metadata(tree));
-        let checked_states = trees.map(|tree| checked.iter().map(|known| self.selected(tree, &known.features)).collect::<Vec<_>>());
         let features: Vec<String> = self.feature_names(&step.tree_after).into_iter().take(MOST_FEATURES).collect();
         let sets = self.feature_sets(&[&step.tree_before, &step.tree_after])?;
         let candidates = predict::candidates(&features, sets, &checked);
@@ -659,19 +638,10 @@ impl NormalOracle {
                 }
                 predicted[side] = predict::predicted_truth(&config, &selected[side], &truths[side]);
             }
-            // The root file of each target whose `required-features` the configuration has and
-            // no checked configuration has.
-            let mut roots: [std::collections::BTreeSet<String>; 2] = Default::default();
-            for side in 0..2 {
-                let Some(data) = &metadata[side] else { continue };
-                roots[side] = predict::new_target_roots(data, &selected[side], &checked_states[side]);
-            }
             let states = selected.map(|selected| selected.by_folder());
             out.push(semilla_verify::OtherConfig {
-                name: config.name(),
                 option: semilla_repo::configs::option_of(&config),
                 truths: predicted,
-                roots,
                 states,
             });
         }
@@ -2680,24 +2650,6 @@ impl BodyOracle for NormalOracle {
 
     fn other_configs(&self, step: &Step) -> Vec<semilla_verify::OtherConfig> {
         self.predicted(step).unwrap_or_default()
-    }
-
-    fn feature_table(&self, step: &Step) -> Option<semilla_verify::FeatureTable> {
-        self.list_of(step).ok()??;
-        let checked = self.checked(step).ok()?;
-        let trees = [&step.tree_before, &step.tree_after];
-        let metadata = trees.map(|tree| self.metadata(tree));
-        let mut table = semilla_verify::FeatureTable::default();
-        for side in 0..2 {
-            let data = metadata[side].as_ref()?;
-            table.dependencies[side] = dependencies_by_folder(data);
-            for config in &checked {
-                for (folder, on) in self.selected(trees[side], &config.features).by_folder() {
-                    table.checked[side].entry(folder).or_default().extend(on);
-                }
-            }
-        }
-        Some(table)
     }
 
     fn expansions(&self, step: &Step) -> Option<std::sync::Arc<[Vec<semilla_verify::expand::ExpansionUnit>; 2]>> {

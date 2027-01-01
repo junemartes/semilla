@@ -15,7 +15,7 @@ pub struct Step {
     /// The git tree after the step.
     pub tree_after: String,
     /// [R83.1-3] True only for the check of the virtual crate of an expansion compare (design
-    /// 63): a check with no compiler data, so no fact gets a compare result. A step of the
+    /// 63): a check with no compiler data. A step of the
     /// author has no mode (design 83): each step builds the two trees and has their MIR. The
     /// field is not stored. A stored step of an earlier version can have the field `compiled`
     /// (the mode of design 50); the reader ignores it.

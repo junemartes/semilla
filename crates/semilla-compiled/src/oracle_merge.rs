@@ -182,9 +182,7 @@ impl KeyOf<'_> {
 pub(super) struct Merged {
     pub(super) spans: BTreeMap<String, (String, usize)>,
     combined: BTreeMap<BodyKey, BodyStatus>,
-    /// The configurations of each body: those that compile it, and those where it is not equal.
-    compiled: BTreeMap<BodyKey, Vec<String>>,
-    differs: BTreeMap<BodyKey, Vec<String>>,
+    /// The uses of the build configuration in each body (`BodyComparison::config`).
     configs: BTreeMap<BodyKey, BTreeSet<String>>,
     /// The MIR elements that differ, over the configurations (design 40.3). `None`: a
     /// configuration has no element data for a changed body.
@@ -304,10 +302,6 @@ impl Merged {
                 (Some(known), Some(found)) => known.merge(found),
                 _ => *entry = None,
             }
-            self.compiled.entry(key.clone()).or_default().push(name.clone());
-            if !matches!(status, BodyStatus::Equal { .. }) {
-                self.differs.entry(key.clone()).or_default().push(name.clone());
-            }
             let merged = match self.combined.remove(&key) {
                 Some(old) => combine(old, status),
                 None => status,
@@ -321,16 +315,6 @@ impl Merged {
         self.combined
             .into_iter()
             .map(|(key, status)| {
-                // The output names the configurations if the body is equal in one or more of
-                // them, and not equal in one or more (batch 5u, part A). The combined status is
-                // not `Equal`, so the note cannot make a fact neutral.
-                let all = self.compiled.remove(&key).unwrap_or_default();
-                let differs_in = self.differs.remove(&key).filter(|list| list.len() < all.len()).unwrap_or_default();
-                let equal_in = if differs_in.is_empty() {
-                    Vec::new()
-                } else {
-                    all.into_iter().filter(|config| !differs_in.contains(config)).collect()
-                };
                 let config = self.configs.remove(&key).into_iter().flatten().collect();
                 let found = self
                     .elements
@@ -354,9 +338,6 @@ impl Merged {
                     span,
                     status,
                     config,
-                    differs_in,
-                    equal_in,
-                    stopped: Vec::new(),
                     name,
                     range,
                     elements: found,

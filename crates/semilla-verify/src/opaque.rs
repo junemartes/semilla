@@ -2395,8 +2395,6 @@ impl Opaque<'_> {
             let stop = layout || self.blocked(1, new) || old.is_some_and(|old| self.blocked(0, old));
             if stop && matches!(body.status, BodyStatus::Equal { .. }) {
                 body.status = BodyStatus::Different { cfg_changed: true };
-                let causes = self.stop_causes(new, old, [&old_names, &new_names]);
-                body.stopped = causes;
             }
             if matches!(body.status, BodyStatus::Equal { .. }) {
                 continue;

@@ -1,0 +1,1639 @@
+step "The stored fact keeps seven fields: the identity, the place, the file, the changed lines, the part, the description, and the bodies that it affects. The judgment of a statement and the causes of a compiled difference read only these fields. No output shows a fact since the change of design section 167, so no other reader is left. Serde ignores an unknown key, so a stored record with the old keys still reads (design section 169, R169-1)." {
+    step "`ops.rs` goes as a whole. It held the two enums `Category` (rename, semantics, docs, layout, …) and `Compare` (code equal, code different, no compare, …), and one test of the stored names of a category. Only the texts of the fact list and the passes that this change removes read them." {
+        remove file "crates/semilla-core/src/ops.rs"
+        file "crates/semilla-core/src/lib.rs" {
+            doc file "crates/semilla-core/src/lib.rs"
+            remove mod ops
+            remove { pub use ops::{Category, Compare}; }
+        }
+        file "crates/semilla-core/src/report.rs" { remove { use crate::ops::{Category, Compare}; } }
+        file "crates/semilla-verify/src/lib.rs" {
+            in use semilla_core {
+                remove { Category }
+                remove { Compare }
+            }
+        }
+    }
+    step "`Fact` loses the fields that only the removed review read. These are the status, the category, the compare result, the pair of the two bodies, the spotlight with its causes, the sites, the content, the note, the marks for `unsafe`, for build code, for branches, and for tests, and the related comments. The entry data of design 90 goes too: the kind, the source, the check, the nodes, the order, the template, and the expanded code. The types of these fields go with them: `PairBodies`, `EntryKind`, `CommentState`, `RelatedComment`, and `SiteGroup`. The methods `section`, `counts_as_real`, `is_doc`, `names_sites`, and `folds` read only these fields and had no other caller than the removed passes." {
+        file "crates/semilla-core/src/report.rs" {
+            remove struct PairBodies
+            in struct Fact {
+                remove field status
+                remove field category
+                remove field compare
+                remove field pair_bodies
+                remove field spotlight_why
+                remove field spotlight
+                remove field rust_code
+                remove field file_cause
+                remove field sites
+                remove field content
+                remove field equal_sites
+                remove field note
+                remove field other_edits
+                remove field unsafe_code
+                remove field build_code
+                remove field build_code_change
+                remove field causes
+                remove field branches
+                remove field test
+                remove field comments
+                remove field kind
+                remove field source
+                remove field check
+                remove field check_head
+                remove field nodes
+                remove field syntax_only
+                remove field not_stated
+                remove field order
+                remove field template
+                remove field expanded
+            }
+            remove enum EntryKind
+            remove impl { EntryKind }
+            remove fn section in impl { Fact }
+            remove fn counts_as_real in impl { Fact }
+            remove enum CommentState
+            remove struct RelatedComment
+            remove { impl Fact { … pub fn folds(…) -> bool { … } } }
+            remove struct SiteGroup
+            remove const CAUSE_LIMIT
+        }
+        file "crates/semilla-core/src/lib.rs" {
+            in use report {
+                remove { CommentState }
+                remove { EntryKind }
+                remove { PairBodies }
+                remove { RelatedComment }
+                remove { SiteGroup }
+            }
+        }
+    }
+    step "`Fact::no_edit` has the same answer for each fact that exists. The old rule asked for a kind, for no node, and for a part that is not `identity`. Each fact of the check got a kind that is not `SameCode`, no fact had a node, and no fact had the part `identity`. Two conditions stay: the fact has no changed line, and it is not a fact of a file alone." {
+        file "crates/semilla-core/src/report.rs" {
+            doc fn no_edit in impl { Fact }
+            in fn no_edit in impl { Fact } {
+                replace {
+                    let file_edit = $file_edit;
+                    self.kind.is_some_and(|kind| kind != EntryKind::SameCode) && self.nodes.is_empty() && $no_line && !file_edit && self.part != "identity"
+                } => { $no_line && !($file_edit) }
+            }
+        }
+    }
+    step "`StepFacts` loses the notes of the step, the map of the syntax diff (`AstMap`, `AstEntry`, `AstState`), the counts of the MIR map (`MirMapCounts`), and the three lists of the cover check (`no_fact`, `no_fact_causes`, `equal_token_lines`, with `NoFactCause`). `CAUSES` named the causes of an element with no owner, for the counts. The verbose text of the facts printed this data, and that text went before. The docs of the fields that stay name their readers of today." {
+        file "crates/semilla-core/src/report.rs" {
+            remove struct NoFactCause
+            in struct StepReport {
+                doc field changed_lines
+                doc field names_gap
+            }
+            in struct StepFacts {
+                doc field facts
+                remove field notes
+                remove field mir_map
+                remove field ast
+                remove field no_fact
+                remove field no_fact_causes
+                remove field equal_token_lines
+            }
+            remove enum AstState
+            remove struct AstEntry
+            remove struct AstMap
+            remove struct MirMapCounts
+            remove impl { MirMapCounts }
+            remove const CAUSES
+            remove fn side in impl { DiffHunk }
+            remove fn range in impl { DiffHunk }
+            in struct Report { doc field organization }
+        }
+        file "crates/semilla-core/src/lib.rs" {
+            in use report {
+                remove { AstEntry }
+                remove { AstMap }
+                remove { AstState }
+            }
+        }
+    }
+    step "`FlowReport` keeps the bodies of the flow graphs and the bodies that a change reaches. The lines of each fact, the limits of the walk, the line of the time budget, the `reaches:` lines, the expansion lines, the graph part of each entry, the bodies with no entry, and the counts of the coverage line go. `EntryGraph`, `NoEntryGraph`, `FlowCover`, `ExpansionSite`, and `FLOW_NO_ENTRY_LINES` served only them. `FlowBody` loses `list`, the diff list of the removed Markdown part of the facts. The graph pages read `line`, `details`, and `at`, and these fields stay." {
+        file "crates/semilla-core/src/report.rs" {
+            in struct FlowReport {
+                remove field facts
+                remove field reach_stops
+                remove field equivalence_stop
+                remove field reaches
+                remove field expansion_lines
+                remove field expansions
+                remove field expansions_equal
+                remove field entries
+                remove field no_entry
+                remove field cover
+            }
+            remove struct EntryGraph
+            remove struct NoEntryGraph
+            remove const FLOW_NO_ENTRY_LINES
+            remove struct FlowCover
+            remove struct ExpansionSite
+            in struct FlowBody { remove field list }
+        }
+    }
+    step "`CompiledDifference` loses `indirect_parts`, and `CompiledCauses` loses `mismatches` with the types `Mismatch` and `MismatchClass`. The map check wrote the mismatches, and it goes in this change. The judgment of a statement reads the class, the causes, and the places of a difference, and these fields stay." {
+        file "crates/semilla-core/src/causes.rs" {
+            in struct CompiledDifference { remove field indirect_parts }
+            remove enum MismatchClass
+            remove struct Mismatch
+            doc struct CompiledCauses
+            in struct CompiledCauses { remove field mismatches }
+        }
+        file "crates/semilla-verify/src/causes_chain_tests.rs" { in fn found { remove { indirect_parts: Vec::new() } } }
+    }
+    step "`text.rs` loses the one-row form of a fact text (`flat_text` with `parts` and `one_row`) and the escape form of a name (`ascii_form`). The note about characters outside ASCII was the only user of `ascii_form`. The test of the hidden characters loses the two lines for it. `quoted` and the other functions stay." {
+        file "crates/semilla-core/src/text.rs" {
+            remove fn parts
+            remove fn one_row
+            remove fn flat_text
+            remove fn ascii_form
+            in mod tests {
+                in fn hidden_characters_show_as_escapes {
+                    remove { assert_eq!(ascii_form("сharge").as_deref(), …); }
+                    remove { assert_eq!(ascii_form("charge"), None); }
+                }
+            }
+        }
+    }
+    step "The tests of the removed record parts go: the comments of a fact, and the error for a record with no key `category`. The tests of the judgment make a fact with no compare result. Their expected values stay, because the judgment did not read that result." {
+        file "crates/semilla-core/src/report.rs" {
+            in mod tests {
+                remove fn comment
+                remove fn fact_with
+                remove fn the_record_of_a_fact_keeps_its_comments
+                remove fn an_older_record_gives_an_error
+            }
+        }
+        file "crates/semilla-core/src/treejudge.rs" {
+            in mod tests {
+                remove { use crate::Compare; }
+                in fn fact {
+                    remove { compare: Compare }
+                    remove { compare, }
+                }
+                rewrite { fact($id, Compare::CodeDifferent, $start, $end) } => { fact($id, $start, $end) }
+                rewrite { fact($id, Compare::CodeEqual, $start, $end) } => { fact($id, $start, $end) }
+            }
+        }
+    }
+}
+step "The check that each changed line has a fact goes. It gave each fact its lines from the syntax tree, made facts for the layout, the line endings, the comments, and the item order, and listed the changed lines with no fact. Only the removed review of the facts showed this data. The line diff of the step stays in the report (design section 169, R169-2)." {
+    step "The six files below `positions/` held the 14 steps of the check. `state.rs` had the start: the trees, the lines of the edits, and the first claims. `open.rs` had the open lines of a hunk and the lines of a moved item. `order.rs` had the same items in a new order. `pairs.rs` had the item pairs and the equal tokens. `places.rs` had a module whose source place changes. `facts.rs` wrote the positions, made the derived facts, and listed the lines with no fact. Only `positions.rs` called them." {
+        remove file "crates/semilla-verify/src/positions/facts.rs"
+        remove file "crates/semilla-verify/src/positions/open.rs"
+        remove file "crates/semilla-verify/src/positions/order.rs"
+        remove file "crates/semilla-verify/src/positions/pairs.rs"
+        remove file "crates/semilla-verify/src/positions/places.rs"
+        remove file "crates/semilla-verify/src/positions/state.rs"
+    }
+    step "`positions.rs` loses the data types and the helpers of these steps: the sides of a file diff with the tokens of each line, the slide of a block to the place that agrees with the tree, the claims of a line, and the item index of a file. `one_segment_use` and `count` served the derived facts." {
+        file "crates/semilla-verify/src/positions.rs" {
+            doc file "crates/semilla-verify/src/positions.rs"
+            remove { use std::collections::{BTreeMap, BTreeSet}; }
+            in use semilla_core {
+                remove { Category }
+                remove { StepFacts }
+            }
+            in use semilla_report::linediff {
+                remove { GitHunk }
+                remove { matches }
+                add { ChangedFile }
+            }
+            remove { use semilla_syntax::cover::{self, LineToken, Shape, TokenClass}; }
+            remove { use semilla_syntax::tree::Pos; }
+            remove { use semilla_syntax::{Item, ItemKind, Renames, Workspace}; }
+            remove mod facts
+            remove mod open
+            remove mod order
+            remove mod pairs
+            remove mod places
+            remove mod state
+            remove const DELIMITERS
+            remove const OLD
+            remove const NEW
+            remove struct ModulePlace
+            remove impl { ModulePlace }
+            remove struct PlaceFact
+            remove struct Side
+            remove impl { Side }
+            remove struct FileDiff
+            remove fn swap
+            remove fn hunk_start
+            remove fn pairs_of
+            remove struct Hunk
+            remove impl { FileDiff }
+            remove struct ItemIndex
+            remove impl { ItemIndex<'a> }
+            remove fn file_diffs
+            remove enum Open
+            remove type Claims
+            remove fn follows
+            remove fn claim
+            remove fn position_list
+            remove fn one_segment_use
+            remove fn equal_token
+            remove fn count unlike fn count: "a second copy of the helper; `flow.rs` had its own one before this change and keeps it"
+            remove type EqualPlaces
+            remove type ItemGroups
+            remove type ScopedItems
+            remove type ScopeFacts
+            remove type Lines
+            remove struct Words
+            remove struct Trees
+            remove struct Assign
+        }
+    }
+    step "`assign` still writes the line diff and the count of the changed lines into the report. Then it gives lines to the facts of one kind of file only: a changed file that Semilla does not parse as Rust on each side that has it. `parsed` has this rule, which was a field of the file diff. `positions` gives all changed lines of the file, from the hunks of the line diff. A fact of a parsed file gets no lines: the pair of a statement names the lines of such a file." {
+        file "crates/semilla-verify/src/positions.rs" {
+            doc fn assign
+            in fn assign {
+                replace {
+                    let StepOutcome { report, renames, .. } = outcome;
+                    let (mut diffs, lines) = file_diffs(input);
+                    if diffs.is_empty() { return; }
+                    let trees = Trees::new(input, renames);
+                    lines.report(input.step, &mut report.shown);
+                    let moves = trees.moved_items(report);
+                    Trees::slide(&mut diffs, &moves);
+                    let mut state = Assign::new(trees, report, &diffs, moves);
+                    state.changed_lines();
+                    state.move_pair_lines();
+                    state.unparsed_files();
+                    state.removed_file_attributes();
+                    state.rename_words();
+                    let list_start = |text: &str| matches!(text, "[" | "(" | ",");
+                    state.module_places(&list_start);
+                    state.open_lines();
+                    state.moved_item_lines();
+                    state.item_orders();
+                    state.item_pairs();
+                    state.equal_tree_tokens();
+                    state.pending_lines();
+                    state.fact_positions();
+                    state.place_and_scope_facts();
+                    state.layout_facts();
+                    state.ending_facts();
+                    state.comment_facts();
+                    state.no_fact_lines();
+                    state.no_fact_causes();
+                } => {
+                    $lines
+                    if lines.files.is_empty() { return; }
+                    lines.report(input.step, &mut outcome.report.shown);
+                    outcome.report.shown.changed_lines = lines.changed_lines();
+                    for changed in lines.files.iter().filter(|changed| !parsed(input, changed)) {
+                        let positions = positions(changed);
+                        for fact in outcome.report.facts.iter_mut().filter(|fact| fact.file.as_ref() == Some(changed.file)) {
+                            fact.positions.clone_from(&positions);
+                        }
+                    }
+                } { file "crates/semilla-verify/src/positions.rs" { in fn file_diffs { move { let lines = StepLines::of(input.before, input.after); } to $lines } } } unlike { fact.file.as_ref(…) }: "the loop over the facts of one file is new; `state.rs` built a table of the facts" unlike { outcome.report.facts. }: "the loop over the facts is new; the removed passes changed other fields of a fact"
+            }
+            add fn parsed
+            add fn positions
+        }
+    }
+    step "`cover.rs` of `semilla-syntax` goes. It gave the tokens of a file with their lines and the class of each token, for this check only." {
+        remove file "crates/semilla-syntax/src/cover.rs"
+        file "crates/semilla-syntax/src/lib.rs" { remove mod cover }
+    }
+}
+step "The notes, the compare result, and the spotlight of a fact go, with the passes that wrote them. No judgment reads one of them, and no output shows them. The spotlights of the pairs of a tree intent file come from a different module of `semilla-core` and stay (design section 169, R169-3)." {
+    step "Two passes go as whole files. `comparefacts.rs` gave each fact its compare result, the mark for `unsafe` code, and the count of the other edits in one body. `coreunicode.rs` wrote the escape form of a name or a literal with characters outside ASCII into the texts of a fact." {
+        remove file "crates/semilla-verify/src/comparefacts.rs"
+        remove file "crates/semilla-verify/src/coreunicode.rs"
+        file "crates/semilla-verify/src/lib.rs" {
+            remove mod comparefacts
+            remove mod coreunicode
+        }
+    }
+    step "`Input::finish` is the last pass over the facts now. It has the three jobs of `corefinish.rs` that change an output or a judgment, in the same order: the error for a changed body with no owner, the names to show for a nested function, and one copy of each equal error. It loses the compare result, the notes for code that no checked configuration compiles, the note for a manifest key, and the note about the made bodies. The list of the names was a sorted vector with no double entry, and a `BTreeSet` gives the same list. The struct `Finish` had the inputs of these notes, and the file goes with it." {
+        file "crates/semilla-verify/src/corefacts.rs" { add fn finish }
+        file "crates/semilla-verify/src/corefinish.rs" {
+            in fn apply { move { report.shown.errors.extend(…); … report.shown.errors.retain(…); } to fn finish in impl { owners::Input<'_> } in file "crates/semilla-verify/src/corefacts.rs" {
+                replace { owners::check(owner_input, report) } => { owners::check(self, report) }
+                replace {
+                    if body_index.available {
+                        report.facts.iter_mut().for_each(|fact| {
+                            let mut shown: Vec<String> = fact.affected.iter().flat_map(|item| body_index.shown_bodies(item)).collect();
+                            shown.sort();
+                            shown.dedup();
+                            fact.affected = shown;
+                        });
+                    }
+                } => {
+                    if self.body_index.available {
+                        for fact in &mut report.facts {
+                            let shown: BTreeSet<String> = fact.affected.iter().flat_map(|item| self.body_index.shown_bodies(item)).collect();
+                            fact.affected = shown.into_iter().collect();
+                        }
+                    }
+                }
+                remove { followers.notes(&mut report.facts, body_index); }
+                replace { std::collections::BTreeSet::new() } => { BTreeSet::new() }
+            } }
+        }
+        remove file "crates/semilla-verify/src/corefinish.rs"
+        file "crates/semilla-verify/src/lib.rs" { remove mod corefinish }
+    }
+    step "`corefacts.rs` loses `build_inputs`, `file_notes`, and `config_notes`. They set only the spotlight and the note of a fact. `carried` stays, because it adds the readers of an `include!` file to the affected bodies of the fact, and the causes read that list. Its filter for the spotlight goes: each fact with no place had the spotlight. Its return value had no other reader than the removed notes." {
+        file "crates/semilla-verify/src/corefacts.rs" {
+            in use super { remove { facts } }
+            remove fn build_inputs
+            remove fn file_notes
+            remove fn config_notes
+            doc fn carried
+            in fn carried {
+                remove { -> BTreeSet<String> }
+                replace {
+                    let input = self;
+                    let mut carried: BTreeSet<String> = BTreeSet::new();
+                    {
+                        let shown: BTreeSet<String> = $shown;
+                        report.facts.iter_mut().filter(|fact| fact.at.is_none() && fact.spotlight).for_each(|fact| {
+                            let Some(readers) = fact.file.as_deref().and_then(|file| owners::code_readers(input.before, input.after, file)) else { return; };
+                            readers.iter().filter(|reader| shown.contains(*reader)).for_each(|reader| {
+                                if !fact.affected.contains(reader) { fact.affected.push(reader.clone()); }
+                            });
+                            fact.affected.sort();
+                            carried.extend(readers);
+                        });
+                    }
+                    carried
+                } => {
+                    let shown: BTreeSet<String> = $shown;
+                    for fact in report.facts.iter_mut().filter(|fact| fact.at.is_none()) {
+                        let readers = fact.file.as_deref().and_then(|file| owners::code_readers(self.before, self.after, file));
+                        for reader in readers.into_iter().flatten().filter(|reader| shown.contains(reader)) {
+                            if !fact.affected.contains(&reader) { fact.affected.push(reader); }
+                        }
+                        fact.affected.sort();
+                    }
+                }
+            }
+        }
+    }
+    step "`verify_core` calls `carried` and `finish` and none of the removed passes. `Compilation` loses the four values that only these passes took: the followers, the files of each unit, the mark for the full list, and the mark for a failed build. A failed build still adds its error to the step. `from_core` loses three empty start values." {
+        file "crates/semilla-verify/src/corecheck.rs" {
+            in use super {
+                remove { BTreeSet }
+                remove { corefinish }
+                remove { coreunicode }
+                remove { files }
+            }
+            in fn verify_core {
+                replace { let corecompile::Compilation { $..names, followers, unit_files, $selections, full_list, build_failed, $..spans, } = $compile; } => { let corecompile::Compilation { $..names, $selections, $..spans, } = $compile; }
+                comment "The owner of each changed body: the evidence" => "// The definitions of the two sides, for the symbol links."
+                remove { files::compiled_files(…); }
+                remove { owner_input.build_inputs(&mut report); }
+                replace { let carried = owner_input.carried(&mut report); } => { owner_input.carried(&mut report); }
+                remove { owner_input.file_notes(…); }
+                remove { owner_input.config_notes(…); }
+                remove { coreunicode::UnicodeFacts::apply(&mut report); }
+                replace { corefinish::Finish { input, oracle, renames: &renames, owner_input: &owner_input, full_list, build_failed, followers: &followers, }.apply(&mut report); } => { owner_input.finish(&mut report); }
+            }
+            in fn from_core {
+                remove { explained: BTreeSet::new() }
+                remove { not_mapped: BTreeSet::new() }
+                remove { transforms: crate::transforms::Plan::default() }
+            }
+        }
+        file "crates/semilla-verify/src/corecompile.rs" {
+            in struct Compilation {
+                remove field followers
+                remove field unit_files
+                remove field full_list
+                remove field build_failed
+            }
+            in fn compile {
+                remove { let unit_files: [Vec<(String, BTreeSet<String>)>; 2] = …; }
+                remove { let mut build_failed = false; }
+                remove { build_failed = true; }
+                replace { let (bodies, followers) = $split; } => { let bodies = $split; }
+                replace { Compilation { $..names, followers, unit_files, $selections, full_list, build_failed, $..spans, } } => { Compilation { $..names, $selections, $..spans, } }
+            }
+        }
+    }
+    step "`facts.rs` keeps the compare of two lists with one length, which other modules use. The texts of the notes go: the names of the attributes, the note for the build configuration (`config_note`, `stop_note`), the note for characters outside ASCII (`marks`, `non_ascii_names`, `new_literals`), and the text for a body that reads a file at build time (`file_spotlight`). Only the removed passes called them." {
+        file "crates/semilla-verify/src/facts.rs" {
+            remove { use crate::checks::BodyIndex; }
+            remove fn attribute_name
+            remove const DOC_PAGE_KEYS
+            remove fn doc_attribute_name
+            remove const INACTIVE
+            remove const CONFIG_NOTE
+            remove fn config_note
+            remove fn stop_note
+            remove fn is_rival
+            remove const EQUAL_IN
+            remove const NON_ASCII
+            remove const NON_ASCII_LITERAL
+            remove const NON_ASCII_NOTE
+            remove struct Mark
+            remove fn marks
+            remove fn marks_of
+            remove fn non_ascii_names
+            remove fn with_ascii_forms
+            remove struct NewLiteral
+            remove fn new_literals
+            remove fn change_sides
+            remove fn file_spotlight
+            remove const INCLUDE_SPOTLIGHT
+            remove fn include_text
+        }
+    }
+    step "`files.rs` loses the note of a changed file that a compiled unit reads (`compiled_files` and its helpers), the text for a file that is not parsed (`not_parsed` with its constants), and the rule for a dependency version. The tests in `tests107` tested only these texts. The rule for a descriptive package key and the rule for a mode change stay, because the owners still call them." {
+        file "crates/semilla-verify/src/files.rs" {
+            remove { use std::collections::BTreeSet; }
+            remove fn dependency
+            remove fn is_dependency_version
+            remove const UNNAMED_RUST
+            remove fn not_parsed
+            remove const MANIFEST
+            remove const NOT_PARSED_START
+            remove fn unit_readers
+            remove fn unit_note
+            remove fn unit_parts
+            remove fn unit_labels
+            remove fn compiled_files
+            remove mod tests107
+        }
+    }
+    step "`uncompiled.rs` keeps the judgment of a changed token under a `cfg` attribute that the target makes false, with the token diff and the condition regions. The search for the dead edits goes, with the file `uncompiled/spotlight.rs`, which put these edits into the facts. The memo of the last file diffs, the texts of the spotlight, and the clauses that name the configuration for a check go too. The note of the step was the only output of them." {
+        remove file "crates/semilla-verify/src/uncompiled/spotlight.rs"
+        file "crates/semilla-verify/src/uncompiled.rs" {
+            doc file "crates/semilla-verify/src/uncompiled.rs"
+            remove { use crate::ConfigTruth; }
+            remove { use crate::checks::BodyIndex; }
+            remove mod spotlight
+            remove { pub(crate) use spotlight::apply; }
+            remove const START
+            remove const NO_COMPARE
+            remove const NO_CONFIGURATION
+            remove const NOT_COMPILED
+            remove const UNSEEN
+            remove struct FileDiff
+            remove const MOST_MEMO
+            remove type TextPair
+            remove { thread_local! { … } }
+            remove fn file_diff
+            remove fn file_regions
+            doc fn diff
+            remove impl { Region }
+            remove struct Dead
+            remove fn unread
+            remove fn check
+            remove fn no_option
+            remove fn whole_check
+            remove fn check_note
+            remove enum Subject
+            remove fn subject
+            remove fn uses
+            remove fn manifest_checks
+            remove fn with_check
+            remove fn dead_edits
+            remove fn dead_cause
+            remove fn spotlight_text
+            remove fn span_of
+            remove mod tests89
+        }
+    }
+    step "`records.rs` goes. It read the `unsafe` state of an item and the state of a use of the build configuration from the name record of the compiler. `comparefacts.rs` and the index of the bodies were its callers. `has_keyword` of `cfgcond.rs` was the text rule for a tree with no record. Its two tests go with it." {
+        remove file "crates/semilla-verify/src/records.rs"
+        file "crates/semilla-verify/src/lib.rs" { remove mod records }
+        file "crates/semilla-verify/src/cfgcond.rs" {
+            remove fn has_keyword
+            in mod tests {
+                remove fn a_cfg_attribute_of_the_code_is_found_at_each_depth
+                remove fn the_text_of_a_comment_or_a_string_is_not_an_attribute
+            }
+        }
+    }
+    step "`BodyIndex` loses the five maps for these notes: the statuses by item, the uses of the build configuration, the configurations with a difference, the configurations with a proof, and the causes of a stopped proof. Their getters go, and so do `changed`, `has_body`, and `status`: the removed passes and one test were the only callers. The index still finds the item of a body and the names to show." {
+        file "crates/semilla-verify/src/checks.rs" {
+            in struct BodyIndex {
+                remove field by_item
+                remove field config
+                remove field differs_in
+                remove field equal_in
+                remove field stopped
+            }
+            in fn new in impl { BodyIndex } {
+                remove { by_item: BTreeMap::new() }
+                remove { config: BTreeMap::new() }
+                remove { differs_in: BTreeMap::new() }
+                remove { equal_in: BTreeMap::new() }
+                remove { stopped: BTreeMap::new() }
+                remove { let stopped = !body.stopped.is_empty(); … if !body.differs_in.is_empty() { … } }
+                remove { if uses_config { index.config.entry(item.clone()).or_default().extend(…); } }
+                replace { index.places.insert($key, item.clone()); } => { index.places.insert($key, item); }
+                remove { index.by_item.entry(item).or_default().push(body.status.clone()); }
+            }
+            remove fn config in impl { BodyIndex }
+            remove fn differs_in in impl { BodyIndex }
+            remove fn equal_in in impl { BodyIndex }
+            remove fn stopped in impl { BodyIndex }
+            remove fn changed in impl { BodyIndex }
+            remove fn has_body in impl { BodyIndex }
+            remove fn status in impl { BodyIndex }
+        }
+    }
+    step "`BodyComparison` loses `differs_in`, `equal_in`, and `stopped`. They were the data of a note and had no part in a decision. The merge of the configurations does not collect them any more, and the combined status of a body stays the same. The passes that stop a proof still set the status `Different`, and they write no cause for a note. The uses of the build configuration in `config` stay, because the causes name them." {
+        file "crates/semilla-verify/src/lib.rs" {
+            in struct BodyComparison {
+                remove field differs_in
+                remove field equal_in
+                remove field stopped
+            }
+        }
+        file "crates/semilla-compiled/src/oracle_merge.rs" {
+            in struct Merged {
+                remove field compiled
+                remove field differs
+                doc field configs
+            }
+            in fn add_comparisons {
+                remove { self.compiled.entry(key.clone()).or_default().push(name.clone()); }
+                remove { if !matches!(status, BodyStatus::Equal { .. }) { … } }
+            }
+            in fn into_comparisons {
+                remove { let all = …; }
+                remove { let differs_in = …; }
+                remove { let equal_in = …; }
+                remove { differs_in, }
+                remove { equal_in, }
+                remove { stopped: Vec::new() }
+            }
+        }
+        file "crates/semilla-verify/src/srcconfig.rs" {
+            in fn apply {
+                remove { let causes = …; }
+                remove { for text in causes { … } }
+            }
+        }
+        file "crates/semilla-verify/src/opaque.rs" {
+            in fn apply {
+                remove { let causes = self.stop_causes(…); }
+                remove { body.stopped = causes; }
+            }
+        }
+        file "crates/semilla-verify/src/opaque/apply.rs" {
+            in use super { remove { plain_path } }
+            remove fn stop_causes
+        }
+    }
+    step "A made body that follows its item still leaves the list of the bodies, and its uses of the build configuration still go to the body of the item. The count of these bodies for each item and the text in the note go, so `Followers` has no data, `Made` has no name of the macro, and `split` returns the bodies only." {
+        file "crates/semilla-verify/src/followers.rs" {
+            doc file "crates/semilla-verify/src/followers.rs"
+            replace {
+                /// The made bodies that follow their items: by the body name of the item, the name of the macro
+                /// and the count of the bodies.
+                #[derive(Debug, Default)]
+                pub(crate) struct Followers(BTreeMap<String, (String, usize)>);
+            } => { pub(crate) struct Followers; }
+            move comment "The rule of the module text on the bodies of a step." to before { pub(crate) struct Followers(…); }
+            doc struct Made
+            in struct Made { remove field macro_name }
+            in fn of {
+                replace {
+                    let (macro_name, _) = rest.split_once("]}")?;
+                    Some(Made { item, macro_name })
+                } => { rest.contains("]}").then_some(Made { item }) }
+            }
+            in fn split {
+                replace { (Vec<BodyComparison>, Followers) } => { Vec<BodyComparison> }
+                remove { let followers = …; }
+                replace { (kept, followers) } => { kept }
+            }
+            in fn carry {
+                replace {
+                    let add = |list: &mut Vec<String>, from: &[String]| {
+                        let new: Vec<String> = from.iter().filter(|text| !list.contains(text)).cloned().collect();
+                        list.extend(new);
+                    };
+                    add(&mut item.stopped, &made.stopped);
+                    add(&mut item.config, &made.config);
+                } => {
+                    let new: Vec<String> = made.config.iter().filter(|text| !item.config.contains(text)).cloned().collect();
+                    item.config.extend(new);
+                }
+            }
+            remove { impl Followers { fn add(…) { … } … } }
+            in mod tests {
+                in fn body {
+                    remove { differs_in: Vec::new() }
+                    remove { equal_in: Vec::new() }
+                    remove { stopped: Vec::new() }
+                }
+                rename fn the_mark_of_a_made_body_names_its_item_and_its_macro => the_mark_of_a_made_body_names_its_item
+                in fn the_mark_of_a_made_body_names_its_item_and_its_macro {
+                    replace { assert_eq!((made.item, made.macro_name), ("k::tests::t", "test")); } => { assert_eq!(made.item, "k::tests::t"); }
+                }
+                in fn a_made_body_follows_its_item_unless_its_code_changes_in_a_way_that_does_not_follow_from_the_item {
+                    remove { let index = …; }
+                    replace { stopped: $uses } => { config: $uses }
+                    replace { let (kept, followers) = $split; } => { let kept = $split; }
+                    replace { kept[0].stopped } => { kept[0].config }
+                    remove { let mut fact = …; }
+                    remove { followers.note(&mut fact, &index); }
+                    remove { assert_eq!(fact.note.as_deref(), …); }
+                }
+            }
+        }
+    }
+    step "The oracle loses `feature_table`, with `FeatureTable` and the function that reads the dependencies of each package folder. Only the note for a manifest key that no checked configuration uses read the table. `OtherConfig` loses its name and the root files of its new targets, which the same notes named. The judgment of a statement still reads the option, the truths, and the feature state of each other configuration. `CORE_OTHERS` was the name of the time span of the removed pass." {
+        file "crates/semilla-verify/src/lib.rs" {
+            in struct OtherConfig {
+                remove field name
+                remove field roots
+            }
+            remove struct FeatureTable
+            remove const CORE_OTHERS
+            in trait BodyOracle { remove fn feature_table }
+        }
+        file "crates/semilla-compiled/src/guard.rs" { remove fn feature_table }
+        file "crates/semilla-compiled/src/oracle.rs" {
+            remove fn dependencies_by_folder
+            in fn predicted {
+                remove { let checked_states = …; }
+                remove { let mut roots: [std::collections::BTreeSet<String>; 2] = Default::default(); }
+                remove { for side in 0..2 { let Some(data) = &metadata[side] else { continue }; … } }
+                remove { name: config.name() }
+                remove { roots, }
+            }
+            remove fn feature_table
+        }
+        file "crates/semilla-compiled/src/oracle_predict.rs" {
+            remove { use semilla_syntax::metadata::CargoMetadata; }
+            remove fn new_target_roots
+        }
+    }
+}
+step "The map from a compiled change to a fact goes. The kinds of design 90, the control-flow map of design 98, the pairs of design 104, and the map check of design 106 gave each changed element an entry, which was a fact. The pairs of the tree intent file are the map of a step now (R140-1), and the causes of a compiled difference do not read the entries (design section 169, R169-4)." {
+    step "The files of the map go as a whole. `diffmap.rs` gave each fact its kind and its check. `diffmap/inner.rs` wrote the note for an entry with no compare of its own, and `diffmap/inner/imports.rs` found the changed definition that a `use` line names. `flowmap.rs` and `flowmap/entries.rs` gave each graph change its entry. `itempairs.rs` and `itempairs/impls.rs` made one move from the two entries of an `impl` block that goes to a different module. `links.rs` found the item of a symbol by its place. `mapcheck.rs` compared the compiled differences with the entries and wrote the mismatches. `transforms.rs` gave the nodes of an extract, an inline, or a reorder their kind. Only `verify_step_records` and these files called them." {
+        remove file "crates/semilla-verify/src/diffmap.rs"
+        remove file "crates/semilla-verify/src/diffmap/inner.rs"
+        remove file "crates/semilla-verify/src/diffmap/inner/imports.rs"
+        remove file "crates/semilla-verify/src/flowmap.rs"
+        remove file "crates/semilla-verify/src/flowmap/entries.rs"
+        remove file "crates/semilla-verify/src/itempairs.rs"
+        remove file "crates/semilla-verify/src/itempairs/impls.rs"
+        remove file "crates/semilla-verify/src/links.rs"
+        remove file "crates/semilla-verify/src/mapcheck.rs"
+        remove file "crates/semilla-verify/src/transforms.rs"
+        file "crates/semilla-verify/src/lib.rs" {
+            remove mod diffmap
+            remove mod flowmap
+            remove mod itempairs
+            remove mod links
+            remove mod mapcheck
+            remove mod transforms
+        }
+    }
+    step "The calls of these files in `verify_step_records` go, with the phase names in the timing lines. The passes that stay run in the same order: the line diff, the flow graphs, the spotlights of the pairs, the compare of the macros, and the causes. `StepOutcome` loses `explained` and `not_mapped`, which were always empty, and `transforms`. `no_compare_result` and `twin_compiled` served the compare result of a fact." {
+        file "crates/semilla-verify/src/lib.rs" {
+            in struct StepOutcome {
+                remove field explained
+                remove field not_mapped
+                remove field transforms
+                doc field flow_changes
+            }
+            in fn verify_step_records {
+                remove { no_compare_result(input.step, &mut plain.report); }
+                replace { "the positions of the facts" } => { "the line diff of the step" }
+                remove { diffmap::entries(&mut plain); }
+                remove { diffmap::inner::OwnCompare { … }.apply(&mut plain); }
+                remove { semilla_core::timing::phase(flowmap::PHASE, …); }
+                remove { semilla_core::timing::phase(itempairs::PHASE, …); }
+                comment "[R106.22-1] The cause of each compiled difference, after" => "// [R106.22-1] The cause of each compiled difference."
+                remove { semilla_core::timing::phase(mapcheck::PHASE, …); }
+            }
+            in fn macro_compare { remove { outcome.report.ast.get_or_insert_with(semilla_core::AstMap::default); } }
+            remove fn no_compare_result
+            remove fn twin_compiled
+            in fn verify_changeset_shared {
+                remove { explained: BTreeSet::new() }
+                remove { not_mapped: BTreeSet::new() }
+                remove { transforms: crate::transforms::Plan::default() }
+            }
+        }
+    }
+    step "A graph change has no anchor for an entry any more. `Element` loses `anchor`, `parts`, and `all`. The types `Anchor`, `Part`, and `Links` go, with the words of the summary of an entry and the rule for an implicit point. One part of the anchor stays as the field `macro_tokens`: the token place of a point from the expansion of a macro of the workspace. The causes find the changed macro with it. `point_tokens` and `pair_tokens` give this field with the same rule, for one point and for a pair. The text, the details, the places, and the arrows of an element stay, and the graph pages show them." {
+        file "crates/semilla-verify/src/flow.rs" {
+            doc file "crates/semilla-verify/src/flow.rs"
+            in struct Element {
+                remove field all
+                move { places: Vec<(usize, MirPlace)> } to after { pub(crate) details: Vec<String> }
+                remove field anchor
+                remove field parts
+                add field macro_tokens
+            }
+            remove struct Anchor
+            remove struct Part
+            remove fn test_element
+            remove struct Links
+            remove impl { Links }
+            remove fn implicit_point
+            rename fn point_anchor => point_tokens
+            doc fn point_anchor
+            in fn point_anchor {
+                remove { roles: &[crate::flowalign::Role] }
+                remove { links: &Links }
+                replace { -> Anchor } => { -> Vec<(usize, MirPlace)> }
+                replace { Anchor { elements: links.of(side, point).iter().map(|place| (side, place.clone())).collect(), points: graph.points[point].place().map(|place| (side, place.clone())).into_iter().collect(), implicit: implicit_point(graph, roles, point), macro_tokens: $tokens, } } => { $tokens }
+            }
+            remove fn point_word
+            remove fn summary_text
+            remove fn changed_noun
+            in fn point_element {
+                remove { anchor: Anchor }
+                remove { let (group, arrow_group) = …; }
+                remove { let mut parts = …; }
+                remove { parts.extend(…); }
+                remove { all: false }
+                replace { anchor, } => { macro_tokens: point_tokens(graph, side, point), }
+                remove { parts, }
+            }
+            in fn whole {
+                remove { let roles = …; }
+                remove { let no_links = …; }
+                remove { let anchor = …; }
+                remove { anchor, }
+            }
+            in fn mark_points { remove { if let Some(part) = element.parts.first_mut().filter(…) { … } } }
+            in fn graph_diff {
+                replace { (GraphDiff, Links, Option<String>) } => { (GraphDiff, Option<String>) }
+                remove { let places = [0usize, 1].map(…); }
+                replace { return (found, Links { places }, None); } => { return (found, None); }
+                rewrite { Links::default(), } => { }
+            }
+            doc fn graph_diff
+        }
+        file "crates/semilla-verify/src/flow/elements.rs" {
+            in use super {
+                remove { Anchor }
+                remove { Links }
+                remove { Part }
+                remove { changed_noun }
+                remove { point_anchor }
+                remove { point_word }
+                add { point_tokens }
+            }
+            remove { use crate::flowalign::{Role, roles}; }
+            in fn elements {
+                remove { symbol_links: &Links }
+                replace { DiffSides { graphs: [old, new], diff, roles: [roles(old), roles(new)], links: symbol_links, } } => { DiffSides { graphs: [old, new], diff } }
+            }
+            doc struct DiffSides
+            in struct DiffSides {
+                remove field roles
+                remove field links
+            }
+            remove fn anchor
+            remove fn pair_anchor
+            add fn pair_tokens
+            in fn single_points {
+                remove { let anchor = …; }
+                remove { anchor, }
+            }
+            in fn changed_points {
+                replace {
+                    let places = $places;
+                    let anchor = self.pair_anchor(a, b);
+                    let words = if x.short_text() == y.short_text() { format!("`{}`", y.short_text()) } else { format!("`{}` → `{}`", x.short_text(), y.short_text()) };
+                    let parts = vec![Part { group: 2, label: format!("changed {}", changed_noun(&y.kind)), text: words, }];
+                    out.push(Element { places, $..more, all: false, point: None, anchor, parts, });
+                } => { out.push(Element { places: $places, $..more, point: None, macro_tokens: self.pair_tokens(a, b), }); }
+            }
+            in fn moved_points {
+                replace {
+                    let at = $places;
+                    let anchor = self.pair_anchor(a, b);
+                    let parts = vec![Part { group: 2, label: format!("moved {}", point_word(new, b)), text: format!("`{}`", y.short_text()), }];
+                    out.push(Element { places: at, $..more, all: false, point: None, anchor, parts, });
+                } => { out.push(Element { places: $places, $..more, point: None, macro_tokens: self.pair_tokens(a, b), }); }
+            }
+        }
+    }
+    step "An arrow that is not shared has its places in one list: the end with no pair, else the two ends. The old code had the same rule in two steps, because the field `all` named the second case for the removed map." {
+        file "crates/semilla-verify/src/flow/elements.rs" {
+            in fn unshared_arrows {
+                replace {
+                    let (from, to, _) = &graph.arrows[index];
+                    let text = $text;
+                    let detail = $detail;
+                    // An arrow with an end that has no pair goes with that end. An arrow between two
+                    // points that pair goes with a fact that holds the two ends: the edit between them.
+                    let single = $single;
+                    let ends: Vec<usize> = $ends;
+                    let all = ends.is_empty();
+                    let (anchor_side, anchor_point) = $anchor;
+                    let anchor = self.anchor(anchor_side, anchor_point);
+                    let ends = if all { vec![*from, *to] } else { ends };
+                    let places = $places;
+                    let parts = vec![Part { group: if side == 1 { 3 } else { 4 }, label: "arrow".into(), text: String::new(), }];
+                    out.push(Element { places, $..more, all, point: None, anchor, parts, });
+                } => {
+                    let text = $text;
+                    let detail = $detail;
+                    // An arrow with an end that has no pair has the place of that end, else of the two.
+                    let (from, to, _) = &graph.arrows[index];
+                    let single = $single;
+                    let mut ends: Vec<usize> = $ends;
+                    if ends.is_empty() { ends = vec![*from, *to]; }
+                    let (anchor_side, anchor_point) = $anchor;
+                    out.push(Element { places: $places, $..more, point: None, macro_tokens: point_tokens(self.graphs[anchor_side], anchor_side, anchor_point), });
+                }
+            }
+        }
+    }
+    step "`BodyChanges` holds the graph changes of a body for the causes. It loses the place, the two items, the level of the normal form, the mark for the element table, and the result word, which only the control-flow map read. `BodyResult` loses the same data, and it keeps the new item for the line of the body. The diff list of a body goes with `FlowBody::list`." {
+        file "crates/semilla-verify/src/flow.rs" {
+            doc struct BodyChanges
+            in struct BodyChanges {
+                remove field place
+                remove field item
+                remove field old_item
+                remove field level
+                remove field aligned
+                remove field word
+            }
+            in struct BodyResult {
+                remove field level
+                remove field aligned
+                doc field item
+                remove field old_item
+            }
+        }
+        file "crates/semilla-verify/src/flow/graphs.rs" {
+            in fn apply_graphs {
+                replace { pass.into_result(item, old_item, edit) } => { pass.into_result(item, edit) }
+                replace { step.flow_body(result, &mut lines) } => { step.flow_body(result) }
+                comment "[R98.2-1] The graph changes of each body go" => "// [R98.2-1] The causes of the compiled differences read the graph changes of each body."
+            }
+            in fn graph_outcome {
+                replace { let (found, graph_links, cause) = $diff; } => { let (found, cause) = $diff; }
+                remove { &graph_links, }
+            }
+            in fn into_result {
+                remove { old_item: Option<String> }
+                remove { let level = …; }
+                remove { level, }
+                remove { aligned: !body.tables.is_empty() }
+                remove { old_item, }
+            }
+            in fn flow_body {
+                remove { lines: &mut Lines }
+                remove { let first = …; }
+                remove { let list = …; }
+                remove { list, }
+            }
+            remove fn places
+            in fn flow_changes {
+                remove { place: result.place.clone() }
+                remove { item: result.item.clone() }
+                remove { old_item: result.old_item.clone() }
+                remove { level: result.level.clone() }
+                remove { aligned: result.aligned }
+                remove { word: result.outcomes[0].word.clone() }
+            }
+        }
+    }
+    step "The equivalence check wrote lines under a fact and a line for its time budget. `instance_lines` keeps the line of a changed instance in the step section and loses the search for the facts that name its types. `stop_lines` wrote the texts about the budget and the safety limit, and no output shows them. The verdict `not checked` of a body keeps its cause." {
+        file "crates/semilla-verify/src/equiv.rs" {
+            doc fn instance_lines
+            in fn instance_lines {
+                remove { let word = …; }
+                remove { list: Vec::new() }
+                remove { for fact in &outcome.report.facts { … } }
+            }
+            in fn reach_lines { remove { flow.reach_stops.clone_from(&report.stops); } }
+        }
+        file "crates/semilla-verify/src/equiv/run.rs" {
+            in use super {
+                remove { BUDGET_CAUSE }
+                remove { SAFETY_CAUSE }
+            }
+            remove { run.stop_lines(…); }
+            remove fn stop_lines
+        }
+    }
+    step "The map from a MIR element to a syntax node (`MirMap`) keeps its answers. It does not count its errors and does not keep examples of them, so the memo holds an `Option` in place of a `Result` with a text. `own` gives the nodes of the changed elements directly: a jump and a `goto` at a block have no node, as before. The enum `Cause`, the struct `Ownership`, and the counts served only the removed counts of the step. The owners read only the list of the nodes (`unowned`)." {
+        file "crates/semilla-verify/src/mirmap.rs" {
+            in struct MirMap {
+                remove field errors
+                remove field examples
+                remove field counts
+                replace { Result<Mapped, String> } => { Option<Mapped> }
+                doc field found
+            }
+            remove enum Cause
+            remove impl { Cause }
+            remove const EXAMPLES
+            remove struct Ownership
+            in fn new {
+                remove { errors: 0 }
+                remove { examples: Vec::new() }
+                remove { counts: semilla_core::report::MirMapCounts::default() }
+            }
+            doc fn node
+            in fn node {
+                replace {
+                    let found = if let Some(found) = self.found.get(&key) { found.clone() } else {
+                        let found = self.find_node(side, place);
+                        if let Err(Some(_)) | Ok(_) = &found { self.found.insert(key, found.clone().map_err(std::option::Option::unwrap_or_default)); }
+                        match found { Ok(mapped) => Ok(mapped), Err(None) => return None, Err(Some(example)) => Err(example), }
+                    };
+                    match found {
+                        Ok(mapped) => Some(mapped),
+                        Err(example) => {
+                            self.errors += 1;
+                            if self.examples.len() < EXAMPLES { self.examples.push(example); }
+                            None
+                        }
+                    }
+                } => {
+                    if let Some(found) = self.found.get(&key) { return found.clone(); }
+                    let found = self.find_node(side, place);
+                    self.found.insert(key, found.clone());
+                    found
+                }
+            }
+            doc fn find_node
+            in fn find_node {
+                replace { Result<Mapped, Option<String>> } => { Option<Mapped> }
+                replace { tree.as_ref().ok_or(None)? } => { tree.as_ref()? }
+                replace {
+                    let at = tree.lines.pos((start).min(length));
+                    return Err(Some(format!("{file}:{}:{} (bytes {start}..{end})", at.0, at.1)));
+                } => { return None; }
+                rewrite { token.parent().ok_or(None)? } => { token.parent()? }
+                replace { Ok(Mapped { $..fields }) } => { Some(Mapped { $..fields }) }
+            }
+            doc fn own
+            in fn own {
+                replace { -> Ownership } => { -> BTreeSet<(usize, Mapped)> }
+                replace { let mut out = Ownership::default(); } => { let mut out = BTreeSet::new(); } unlike { let mut out = BTreeSet::new(…); }: "an empty set of a different function; `positions.rs` had one for the lines of a side"
+                replace { for element in elements { $..body } } => {
+                    // A jump with no value has no value of the source: its target follows a change at a
+                    // different place, and that change has its own elements (fix round 2).
+                    for element in elements.iter().filter(|element| !element.jump) { $..body }
+                }
+                replace {
+                    let (own, definition) = match (&element.tokens, &element.call) {
+                        (Some(tokens), Some(call)) if $inside => (Some(call), Some(tokens)),
+                        (Some(tokens), _) => (Some(tokens), None),
+                        (None, Some(call)) => (Some(call), None),
+                        (None, None) => (None, None),
+                    };
+                    let node = $node;
+                    // A glue element (a `goto`, a `return`, a `drop`) whose node is a block or the
+                    // body follows a change at a different place.
+                    let glue = element.glue && node.as_ref().is_none_or(|node| !node.block_free);
+                    // The node of the tokens of an element from a definition: a map error counts.
+                    if !element.jump && let Some(place) = definition { self.node(side, place); }
+                    // A jump with no value has no value of the source: its target follows a change
+                    // at a different place, and that change has its own elements (fix round 2).
+                    let cause = if element.jump { Cause::Jump } else if glue { Cause::Glue } else { Cause::Nothing };
+                    *out.causes.entry(cause.name()).or_default() += 1;
+                    match (cause, node) {
+                        (Cause::Jump | Cause::Glue, _) => out.glue += 1,
+                        (_, Some(node)) => { out.unowned.insert((side, node)); }
+                        (_, None) => out.lost += 1,
+                    }
+                } => {
+                    let own = match (&element.tokens, &element.call) {
+                        (Some(tokens), Some(call)) if $inside => Some(call),
+                        (tokens, call) => tokens.as_ref().or(call.as_ref()),
+                    };
+                    // A glue element (a `goto`, a `return`, a `drop`) whose node is a block or the
+                    // body follows a change at a different place.
+                    out.extend($node.filter(|node| !element.glue || node.block_free).map(|node| (side, node)));
+                }
+            }
+        }
+    }
+}
+step "The owners of the changed bodies keep the rules that can find a fact. The check of a step makes few facts now: a changed file of a host package, a body that the compiler reads from a file that Semilla does not parse, and the compiled code that changes with no known cause. The rules for a fact of an edit, of a macro call, or of a manifest key found nothing, because the check makes no fact from the syntax diff. These rules go." {
+    step "`owners.rs` loses the rule for the macro bodies (`macro_bodies`, `macro_cause`, `call_fact`, and the enum `MacroCause`). It gave a body of a macro to the fact of the call or of the definition. Such a fact has a place in the syntax tree, and no fact has such a place when the rule runs. The last rule of `Evidence::find` asked for a manifest fact with the text `package.` in its description. No description has this text, so the rule gave `None` each time." {
+        file "crates/semilla-verify/src/owners.rs" {
+            doc file "crates/semilla-verify/src/owners.rs"
+            remove { use std::fmt::Write as _; }
+            in use semilla_core { remove { Category } }
+            remove enum MacroCause
+            remove fn is_macro_definition
+            remove fn call_fact
+            remove fn macro_cause
+            remove fn macro_bodies
+            in fn find {
+                replace {
+                    // 2. A package key fact owns the bodies that read the package data with `env!`. The other
+                    //    build inputs come after the evidence, with their reach (`build_inputs`).
+                    let reads_package = text.contains("CARGO_PKG_");
+                    report.facts.iter().position(|fact| {
+                        fact.file.as_deref().is_some_and(semilla_syntax::datafiles::is_manifest)
+                            && !fact.description.ends_with(": format only")
+                            && reads_package
+                            && fact.description.contains("package.")
+                    })
+                } => { None }
+            }
+        }
+    }
+    step "`Assign` loses the owners by the text of a body (`text_owner`, `count_causes`, `fact_owner`). `fact_owner` looked for a fact that already lists the body, and no fact has a list before the evidence runs. `run` still starts with each changed body that is not a test harness, with the name of its item. The counts of the causes went into the removed counts of the MIR map, so `finish` goes too." {
+        file "crates/semilla-verify/src/owners/assign.rs" {
+            doc file "crates/semilla-verify/src/owners/assign.rs"
+            in use std::collections { remove { BTreeSet } }
+            move { use crate::{BodyComparison, BodyStatus}; } to before { use crate::mirmap::MirMap; } { remove { BodyStatus } }
+            remove type CauseCount
+            in struct Assign { remove field cause_count }
+            in fn run {
+                remove { cause_count: BTreeMap::new() }
+                replace {
+                    let mut pending: Pending = Vec::new();
+                    for body in changed(input.bodies) {
+                        if let Some(name) = assign.text_owner(body) { pending.push((body, name)); }
+                    }
+                } => {
+                    let pending: Pending = changed(input.bodies)
+                        .filter(|body| !is_harness(body))
+                        .map(|body| (body, input.body_index.item_of(body).unwrap_or_else(|| body.name.clone())))
+                        .collect();
+                }
+                remove { let pending = super::macro_bodies(…); }
+                remove { assign.cause_notes(); }
+                remove { assign.finish(); }
+            }
+            remove impl { Assign<'_> }
+        }
+        file "crates/semilla-verify/src/owners/assign/causes.rs" { remove fn finish }
+    }
+    step "A build input still owns the bodies that it can reach. The count of these bodies and the text about the possible causes go: `cause_notes` put them into the spotlight of the fact, and no output shows a spotlight of a fact. `note_signature` added the cause of the callers to the description of a fact. The description is in no output, so `changed_callee` returns only the number of the fact." {
+        file "crates/semilla-verify/src/owners/assign/causes.rs" {
+            remove { use std::fmt::Write as _; }
+            in use semilla_core { remove { Category } }
+            in use super::super { remove { note_signature } }
+            in fn evidence_owners {
+                comment "Batch 5n, A1: with no other evidence, a callee" => "// Batch 5n, A1: with no other evidence, a callee whose MIR signature changed in this\n// step is the cause.\n// Since design 44, a body with symbol data has the links: the named constants, the\n// `const fn` chain, a new callee, and a changed MIR signature are symbol links."
+                replace {
+                    let (owner, callee) = changed_callee(input, &name, &self.owner_map)?;
+                    note_signature(self.report, owner, &callee);
+                    Some(owner)
+                } => { changed_callee(input, &name, &self.owner_map) }
+                remove { if let index = owner && … { … } }
+            }
+            in fn build_input_owners {
+                remove { let entry = …; }
+                remove { entry.0 += 1; }
+                remove { entry.1 += usize::from(…); }
+                remove { entry.2.extend(…); }
+            }
+            remove fn cause_notes
+        }
+        file "crates/semilla-verify/src/owners.rs" {
+            in fn changed_callee {
+                replace { Option<(usize, String)> } => { Option<usize> }
+                replace { (*owner, callee.clone()) } => { *owner }
+            }
+            remove fn note_signature
+        }
+    }
+    step "The fact for compiled code with no known cause keeps its identity, its place, its description, and its bodies. The text that asked for a reason and the note with the lines of the nodes go. The fact for a file that Semilla does not parse keeps its two conditions. They made the text of the spotlight, and now one `if` has them. The docs do not name a reason or a spotlight of a fact any more." {
+        file "crates/semilla-verify/src/owners.rs" {
+            doc fn is_harness
+            doc fn body_fact
+            in fn body_fact {
+                remove { spotlight: bool }
+                remove { let lines = …; }
+                remove { let (new_lines, old_lines) = …; }
+                remove { let mut note = …; }
+                remove { if !new_lines.is_empty() { … } }
+                remove { if !old_lines.is_empty() { … } }
+                remove { let why = …; }
+                remove { status: "derived".into() }
+                remove { category: Category::Indirect }
+                remove { spotlight, }
+                remove { spotlight_why: why }
+                remove { note: Some(…).filter(…) }
+            }
+            doc fn source_files
+            in fn source_files {
+                replace {
+                    let why = if !ws.parsed_files.contains(file) {
+                        format!("the compiler reads `{name}` from `{file}`, a file that Semilla does not parse")
+                    } else if let Some(other) = item.as_ref().and_then(|item| ws.items.get(item)).filter(|it| it.file != *file) {
+                        format!("the compiler reads `{name}` from `{file}`, but the syntax item is in `{}`", other.file)
+                    } else { continue; };
+                } => {
+                    let moved = || item.as_ref().and_then(|item| ws.items.get(item)).is_some_and(|it| it.file != *file);
+                    if ws.parsed_files.contains(file) && !moved() { continue; }
+                }
+                replace { Fact { expanded: Vec::new(), kind: None, template: None, source: Vec::new(), check: String::new(), check_head: 0, nodes: Vec::new(), syntax_only: false, not_stated: false, order: None, comments: Vec::new(), $positions, build_code: None, build_code_change: false, causes: Vec::new(), branches: None, test: false, unsafe_code: false, other_edits: 0, $..names, status: "derived".into(), category: Category::File, compare: crate::Compare::default(), pair_bodies: None, $affected, spotlight: true, rust_code: false, file_cause: false, spotlight_why: Some(why), sites: Vec::new(), content: None, equal_sites: Vec::new(), note: None, } } => { Fact { $positions, $..names, $affected, } }
+            }
+        }
+        file "crates/semilla-verify/src/owners/assign/causes.rs" {
+            doc fn no_edit_bodies
+            in fn no_edit_bodies { replace { $nodes.unowned } => { $nodes } }
+            in fn unknown_fact {
+                replace { let (description, why) = $value; } => { let description = $value; }
+                replace { ($harness, "the function that runs the tests changed, and Semilla does not know the cause: give the cause as the reason".to_string(),) } => { $harness }
+                replace { ($indirect, "an indirect change that Semilla cannot explain: give the cause as the reason".to_string(),) } => { $indirect }
+                replace { ($unseen, "a MIR body with no source item (generated code): give the cause as the reason".to_string(),) } => { $unseen }
+                replace { Fact { expanded: Vec::new(), kind: None, template: None, source: Vec::new(), check: String::new(), check_head: 0, nodes: Vec::new(), syntax_only: false, not_stated: false, order: None, comments: Vec::new(), $positions, build_code: None, build_code_change: false, causes: Vec::new(), branches: None, test: false, unsafe_code: false, other_edits: 0, $..names, status: "derived".into(), category: Category::Indirect, compare: crate::Compare::default(), pair_bodies: None, $affected, spotlight: true, rust_code: false, file_cause: false, spotlight_why: Some(why), sites: Vec::new(), content: None, equal_sites: Vec::new(), note: None, } } => { Fact { $positions, $..names, $affected, } }
+            }
+            in fn crate_facts {
+                remove { true, }
+                remove { status: "derived".into() }
+                remove { category: Category::Indirect }
+                remove { spotlight: true }
+                remove { spotlight_why: Some(…) }
+            }
+        }
+    }
+    step "A changed file of a host package still gives one fact with the affected bodies, and the causes read it. The fact loses its category, its spotlight, and its content. The condition that stops a second fact for the same file reads the part only, because each such fact had the spotlight." {
+        file "crates/semilla-verify/src/corecalls.rs" {
+            in use super { remove { Category } }
+            in fn build_code {
+                replace { |(file, why)| $body } => { |(file, _)| $body }
+                comment "A changed file of a host package. The compiler runs" => "// A changed file of a host package. The compiler runs this code during\n// each build, as it runs a build script. The file gets one fact."
+                replace { fact.spotlight && fact.part.starts_with(&place) } => { fact.part == place }
+                remove { status: "derived".into() }
+                remove { category: Category::BuildCode }
+                remove { spotlight: true }
+                remove { spotlight_why: Some(…) }
+                remove { content: Some(…) }
+            }
+        }
+    }
+}
+step "The causes of a compiled difference keep only the rules that can name a fact. A fact has no identity of a pair, no expansion, no symbol, and no mark for a test any more, and some of this data was empty before this change. What stays is the item that defines the body, a changed callee, a fact that lists the body, and a build input (design section 169, R169-4)." {
+    step "A changed item of a fact came from a fact with the part `identity`. No code makes such a fact, so `Changed` held two empty sets for each fact. `Changed`, its field in `Causes`, the places of the items (`links::Places`), and the function `uses`, which found the items that the changed elements of a body name, go. With them go the rules for a changed symbol, for the drop glue, and for the layout of a type in `used`, and the function `changing`. Each of them compared with these empty sets. The definitions that a body names still come from `causes_defs.rs`." {
+        file "crates/semilla-verify/src/causes.rs" {
+            in struct Causes {
+                remove field changed
+                remove field places
+            }
+            remove struct Changed
+            remove impl { Changed }
+            in struct Key { remove field uses }
+            remove fn uses
+            remove fn changing
+            in fn difference {
+                remove { let mut uses = …; }
+                remove { for (side, uses) in uses.iter_mut().enumerate() { … } }
+                comment "[R124-3] A body with an equal MIR text uses each" => ""
+                remove { let constants = …; }
+                remove { for uses in &mut uses { uses.extend(constants.iter().cloned()); } }
+                remove { uses, }
+            }
+            in fn apply {
+                remove { let changed: Vec<Changed> = …; }
+                remove { changed, }
+                remove { places: crate::links::Places::new(…) }
+            }
+        }
+    }
+    step "The rules for the macro expansions in `used` read `FlowReport::expansions`, and nothing filled that list. The rule for the test harness read the mark `test` of a fact, which nothing set. They go. `macro_holders` loses the same source of macros (`expanded_macros`), and it reads the macro tokens of an element from its new field. The comparison of the macro calls in `macros.rs` has its own data and stays." {
+        file "crates/semilla-verify/src/causes.rs" {
+            doc fn used
+            in fn used {
+                remove { let real = …; }
+                remove { found.add(self.facts.iter().zip(&self.changed)…, "the body names a changed symbol",); }
+                remove { let mut add = …; }
+                remove { let ids = …; }
+                comment "[R128-11] An expansion or an edit inside the text" => "// [R128-11] An edit inside the text of a body with an equal MIR text changes none of its\n// compiled code: only the definitions that the text names can."
+                remove { add(self.flow.expansions.iter()…, "the expansion of a macro call",); }
+                remove { add(ids(…), "a macro call of the item that defines it",); }
+                replace { add(real().filter($lists)$..more, $words,); } => { found.add(self.facts.iter().filter(|fact| placed(fact)).filter($lists)$..more, $words,); }
+                remove { let harness = …; }
+                remove { add(real().filter(…)…, "the test harness lists each test of the target",); }
+                replace { add(callees.iter().map(|callee| Key { $name, $item, one_side: false, uses: Default::default(), $equal })$..more, $words,); } => { found.add(callees.iter().map(|callee| Key { $name, $item, $equal })$..more, $words,); }
+                remove { let glue = …; }
+                remove { add(self.changing(&glue), …); }
+                remove { let layouts = …; }
+                remove { add(self.changing(&layouts), …); }
+            }
+        }
+        file "crates/semilla-verify/src/causes_defs.rs" {
+            doc fn macro_holders
+            in fn macro_holders {
+                replace { &element.anchor.macro_tokens } => { &element.macro_tokens }
+                replace { by_tokens.chain(self.expanded_macros(body)).map($made) } => { by_tokens.map($made) }
+            }
+            remove fn expanded_macros
+        }
+    }
+    step "`placed` decides with `no_edit` directly if a fact has a place of its own. Before, it read the section of the entry, and the section 1 was the same condition. `cause` also asked that the compare result is not `no code`. A fact that lists a changed body always had the result `code different`, and each rule here reads the lists, so `placed` is sufficient. `own_entries` has this one filter, and the fall-back rule of `indirect` and the direct difference call it in place of a copy of the loop." {
+        file "crates/semilla-verify/src/causes.rs" {
+            doc file "crates/semilla-verify/src/causes.rs"
+            in fn placed { replace { fact.section() != Some(1) } => { !fact.no_edit() } }
+            remove fn cause
+            in fn own_entries { replace { cause(fact) } => { placed(fact) } }
+            doc fn indirect
+            in fn indirect {
+                replace { found.add(self.facts.iter().filter(|fact| cause(fact) && key.listed(fact.affected.iter())).map(|fact| fact.id.clone()).collect(), chain::FALLBACK,); } => { found.add(self.own_entries(key), chain::FALLBACK); }
+            }
+            in fn difference {
+                replace {
+                    // The entries of a direct difference are the entries of its edits; the map check
+                    // reads them (each one "syntax only" is a mismatch of part 2).
+                    found.causes = self.facts.iter().filter(|fact| placed(fact) && key.listed(fact.affected.iter())).map(|fact| fact.id.clone()).collect();
+                    found.indirect_parts = self.facts.iter().filter(|fact| fact.section() == Some(1) && key.listed(fact.affected.iter())).map(|fact| fact.id.clone()).collect();
+                } => {
+                    // The entries of a direct difference are the entries of its edits.
+                    found.causes = self.own_entries(&key);
+                }
+            }
+        }
+    }
+    step "A body of one side is a direct difference when a fact lists it. The old rule also asked for a fact that is not `syntax only`, and the import rule of the removed map set that mark for a `use` line. So the rule reads the list only, and `indirect` loses its branch for a body that only such facts list. `Key` does not need `one_side`, because `difference` computes the value where it reads it." {
+        file "crates/semilla-verify/src/causes.rs" {
+            in struct Key { remove field one_side }
+            in fn indirect { remove { if key.one_side { … } } }
+            in fn difference {
+                remove { one_side: matches!(…) }
+                replace {
+                    // [R124-2] A body of one side is added or removed with its item: it is a direct part of
+                    // each entry that lists it (the entry that adds or removes the item). An entry "syntax
+                    // only" (a macro call, R92.3-1) has no code of its own: a body that only such entries
+                    // list comes from the expansion, and the dependences below give its causes (the code of
+                    // a changed macro definition, the macro call).
+                    let own = $own;
+                    let code = self.facts.iter().any(|fact| own.contains(&fact.id) && !fact.syntax_only);
+                    if key.one_side && code { $..then }
+                } => {
+                    // [R124-2] A body of one side is added or removed with its item: it is a direct part of
+                    // each entry that lists it.
+                    let own = $own;
+                    let one_side = matches!(body.status, crate::BodyStatus::BeforeOnly | crate::BodyStatus::AfterOnly);
+                    if one_side && !own.is_empty() { $..then }
+                }
+            }
+        }
+    }
+    step "Two passes changed the facts after the causes were known. `placed_entries` took the spotlight from a fact whose bodies change only by the place of a macro call, and `caused_type_changes` corrected the compare result of a type change. The two returned the differences with no change, so `apply` writes the differences directly." {
+        file "crates/semilla-verify/src/causes.rs" {
+            in fn apply {
+                remove { let compiled = placed_entries(…); }
+                replace { Some(caused_type_changes(&mut outcome.report.facts, compiled)) } => { Some(compiled) }
+            }
+            remove fn placed_entries
+            remove fn caused_type_changes
+        }
+    }
+}
+step "The related comments of a fact go, with the code that read the comments and the anchors from the syntax tree. The comments came to the reviewer only under a fact." {
+    step "`comments.rs` of `semilla-verify` and its file `comments/pass.rs` were the last pass of a step: they gave each fact the comments of its nodes, paired the comments of the two trees, and set the state of each comment. `comments.rs` of `semilla-syntax` found the comment units of a file in the tokens of the syntax tree, for this pass only. `verify_step_records` does not call the pass any more." {
+        remove file "crates/semilla-verify/src/comments.rs"
+        remove file "crates/semilla-verify/src/comments/pass.rs"
+        remove file "crates/semilla-syntax/src/comments.rs"
+        file "crates/semilla-verify/src/lib.rs" {
+            remove mod comments
+            in fn verify_step_records { remove { semilla_core::timing::phase("the comments of the facts", …); } }
+        }
+        file "crates/semilla-syntax/src/lib.rs" { remove mod comments }
+    }
+    step "`semilla-syntax` loses the look-up of an anchor: `resolve` with its result `Resolved`, and `segment_role`. The removed passes and a test were the only callers. The free function `anchor_at` goes too: only tests called it, and the index `ItemIndex` gives the same anchor. The docs that pointed to the free function say now what the function gives." {
+        file "crates/semilla-syntax/src/lib.rs" {
+            remove fn segment_role
+            remove enum Resolved
+            remove fn resolve
+            remove { pub fn anchor_at(workspace: &Workspace, …) -> Option<Anchor> { … } }
+            doc struct ItemIndex
+            doc fn anchor_at in impl { ItemIndex<'a> }
+            doc fn anchor_in
+            in mod tests {
+                remove fn the_item_index_gives_the_anchor_of_anchor_at
+                in fn the_item_index_has_no_anchor_in_another_file { remove { assert_eq!(anchor_at(&ws, "src/other.rs", 1, None), None); } }
+                rename fn resolve_and_anchor_at => the_anchor_at_a_place_is_the_lowest_node
+                in fn resolve_and_anchor_at {
+                    replace {
+                        let anchor: Anchor = "demo::total/S1/body/S0/cond".parse().unwrap();
+                        let Some(Resolved::Node(_, node)) = resolve(&ws, &anchor) else { panic!("no node at {anchor}") };
+                        assert_eq!(node.text, "* x < max");
+                    } => { let index = ItemIndex::new(&ws); } unlike { let index = ItemIndex::new(…); }: "each test makes its own index"
+                    rewrite { anchor_at(&ws, $..place) } => { index.anchor_at($..place) }
+                }
+                in fn anchor_on_a_module_line {
+                    add { let index = ItemIndex::new(&ws); } unlike { let index = ItemIndex::new(…); }: "each test makes its own index"
+                    rewrite { anchor_at(&ws, $..place) } => { index.anchor_at($..place) }
+                }
+            }
+        }
+    }
+    step "Four small helpers lost their last caller and go. `content_change` wrote the diff text of a file that is not Rust code. `depends_on_file_path` named the macros whose result depends on the path of the file, for a module that moves, and its test loses the loop over this list. `owner`, `name`, and `twin_base` of `identity.rs` cut an item path. `signed` of `num.rs` was a conversion for the slide of a block in `positions.rs`, and `count_i64` was one for `tests70.rs`." {
+        file "crates/semilla-syntax/src/datafiles.rs" { remove fn content_change }
+        file "crates/semilla-core/src/names.rs" {
+            remove fn depends_on_file_path
+            in mod tests {
+                doc fn assert_file_views
+                in fn assert_file_views { remove { for name in ["include", "include_str", "include_bytes", "file"] { … } } }
+            }
+        }
+        file "crates/semilla-verify/src/identity.rs" {
+            remove fn owner
+            remove fn name
+            remove fn twin_base
+        }
+        file "crates/semilla-verify/src/num.rs" {
+            doc file "crates/semilla-verify/src/num.rs"
+            remove fn count_i64
+            remove fn signed
+        }
+    }
+}
+step "A loaded workspace does not list the modules of a macro input any more. The loader still finds each `mod NAME;` line in the input of a macro call, loads its file, and gives the module the same path and the same number for a twin. Only the notes of the facts read the list (design section 169, R169-5)." {
+    step "`Workspace` loses `macro_modules`, and the type `MacroModule` goes: the macro call, the file, the line, and the text of the declaration. The loader does not carry this data from `load_declared` to `child`, `load_one`, and `replay` any more. `Declaration` loses the line and the text of the `mod` token, which only this data had. The list of the files of a path holds the file and the mark for an attribute, which decide the module path and the folder of its children." {
+        file "crates/semilla-syntax/src/lib.rs" { in use load { remove { MacroModule } } }
+        file "crates/semilla-syntax/src/load.rs" {
+            in struct Workspace { remove field macro_modules }
+            remove struct MacroModule
+            in enum FileEvent {
+                doc variant Child
+                remove field made_by
+            }
+            in fn load_packages { remove { macro_modules: &mut workspace.macro_modules } }
+            doc type ModuleFile
+            in type ModuleFile { replace { (PathBuf, bool, Declaration, String) } => { (PathBuf, bool) } }
+            in struct Loader { remove field macro_modules }
+            in fn load_file { remove { None, } }
+            doc fn load_one
+            in fn load_one {
+                remove { made_by: Option<MacroModule> }
+                remove { made_by, }
+                remove { if let Some(made_by) = made_by { … } }
+            }
+            in fn child {
+                remove { made_by: Option<MacroModule> }
+                remove { made_by: made_by.clone() }
+                remove { made_by, }
+            }
+            in fn replay {
+                remove { made_by: Option<MacroModule> }
+                remove { if let Some(made_by) = made_by { … } }
+                rewrite { made_by, } => { }
+            }
+            in fn load_declared {
+                replace { Vec<(Declaration, String)> } => { Vec<Declaration> }
+                comment "The files of each path, in source order:" => "// The files of each path, in source order."
+                replace { for (declaration, call) in declared { $..body } } => { for declaration in declared { $..body } }
+                replace { list.push((found, by_attr, declaration.clone(), call.clone())); } => { list.push((found, by_attr)); }
+                replace { for (index, (found, by_attr, declaration, call)) in files.iter().enumerate() { $..body } } => { for (index, (found, by_attr)) in files.iter().enumerate() { $..body } }
+                remove { let made_by = …; }
+                remove { Some(made_by), }
+            }
+            in struct Declaration {
+                remove { #[derive(Clone)] }
+                remove field line
+                remove field text
+            }
+            in fn declarations {
+                remove { let line = …; }
+                remove { line, }
+                remove { text: tree::one_line(line_text) }
+            }
+        }
+        file "crates/semilla-syntax/src/load/items.rs" {
+            in struct ListState {
+                doc field declared
+                replace { Vec<(Declaration, String)> } => { Vec<Declaration> }
+            }
+            remove { None, }
+            replace {
+                let mut found = Vec::new();
+                declarations(tree.syntax(), &list.source.text, self.edition, &[], &mut found);
+                list.declared.extend(found.into_iter().map(|declaration| (declaration, path.clone())));
+            } => { declarations(tree.syntax(), &list.source.text, self.edition, &[], &mut list.declared); }
+        }
+    }
+    step "The stored form of a workspace and of one file has no module of a macro input. An old stored form has more bytes at this place, so the two format keys go up by one. Each file is parsed one time more after the update, and the store then has the new form." {
+        file "crates/semilla-syntax/src/stored.rs" {
+            in use crate::load { remove { MacroModule } }
+            in const FORMAT { replace { "semilla-workspace-2" } => { "semilla-workspace-3" } }
+            remove impl { Stored for MacroModule } unlike fn put: "the two functions write the fields of different types, and `MacroModule` is gone"
+            in const FILE_FORMAT { replace { "semilla-file-syntax-2" } => { "semilla-file-syntax-3" } }
+            remove { made_by, }
+            remove { made_by.put(out); }
+            remove { made_by: Stored::take(reader)? }
+            remove { workspace.macro_modules.put(&mut out); }
+            remove { macro_modules: Stored::take(reader)? }
+        }
+    }
+    step "The test of the store asked for the module `depot::d` of a macro input in the removed list. It asks now for the item `depot::d::D` of that module, so it still proves that the loader reads the file of the module." {
+        file "crates/semilla-syntax/src/load.rs" { in mod tests { replace { full.macro_modules.contains_key("depot::d") } => { full.items.contains_key("depot::d::D") } } }
+    }
+}
+step "The index of the name records loses data that no check reads. The driver does not change: it still writes each key of a record, and Serde ignores a key with no field." {
+    step "The records lose the places of the lint attributes (`l`) and five keys of a definition: the mark for a `cfg` (`c`), the item of the trait (`r`), the mark for a default of that item (`o`), the helper attributes (`h`), and the bounds of an `impl` (`b`). `Def` loses the fields that `add_def` and `link_of` made from these keys, and `NameIndex` loses the names that a false `cfg` removes. No code read these fields: only the test helper of `records.rs` wrote their keys." {
+        file "crates/semilla-core/src/namerec.rs" {
+            in struct Record { remove field l }
+            in struct RecordDef {
+                remove field c
+                remove field r
+                remove field o
+                remove field h
+                remove field b
+            }
+            in struct Def {
+                remove field under_cfg
+                remove field of
+                remove field of_default
+                remove field inert
+                remove field bounds
+            }
+            in struct NameIndex { remove field removed }
+            in fn add_unit { remove { self.link_of(record, &local); } }
+            in fn add_def {
+                remove { bounds: def.b.clone() }
+                remove { entry.under_cfg |= def.c; }
+                remove { entry.of_default |= def.o; }
+                remove { entry.inert.extend(…); }
+            }
+            remove fn link_of
+            in fn add_cfgs { remove { if !cfg.s.is_empty() { … } } }
+        }
+    }
+}
+step "The tests follow the smaller types. A test of a removed rule goes, and a test of a rule that stays keeps its expected values." {
+    step "Three test files go as a whole. `tests70.rs` tested the state of `unsafe` code and the uses of the build configuration from the name record. `tests92.rs` tested the section of a fact with no edit. `tests94.rs` tested the mark for the order of a transformation." {
+        remove file "crates/semilla-verify/src/tests70.rs"
+        remove file "crates/semilla-verify/src/tests92.rs"
+        remove file "crates/semilla-verify/src/tests94.rs"
+        file "crates/semilla-verify/src/lib.rs" {
+            remove mod tests70
+            remove mod tests92
+            remove mod tests94
+        }
+    }
+    step "The tests make a `BodyComparison` with no lists for a note, and a fact with no category and no compare result." {
+        file "crates/semilla-verify/src/tests.rs", "crates/semilla-verify/src/tests120.rs", "crates/semilla-verify/src/joint.rs" {
+            rewrite { differs_in: Vec::new(), } => { }
+            rewrite { equal_in: Vec::new(), } => { }
+            rewrite { stopped: Vec::new(), } => { }
+        }
+        file "crates/semilla-verify/src/tests.rs" {
+            in use semilla_core {
+                remove { Category }
+                remove { Compare }
+            }
+            remove { category: Category::Visibility }
+            remove { compare: Compare::CodeEqual }
+        }
+    }
+    step "The test of two items with one name under `cfg` keeps the check that each body finds its own item. The part about the status of an item goes with `BodyIndex::changed`. The test of a bad place in the MIR map keeps the two answers with no node and loses the count of the errors." {
+        file "crates/semilla-verify/src/tests.rs" {
+            rename fn each_twin_under_cfg_has_its_own_item_and_its_own_status => each_twin_under_cfg_has_its_own_item
+            in fn each_twin_under_cfg_has_its_own_item_and_its_own_status {
+                remove {
+                    assert!(index.changed("demo::cut#0") && !index.changed("demo::cut#1"));
+                    …
+                    assert!(index.changed("demo::cut") && index.changed("demo::cut#0") && !index.changed("demo::cut#1"));
+                }
+            }
+            remove { assert_eq!(map.errors, 0); }
+            rename fn a_second_look_up_of_a_bad_place_counts_a_second_map_error => a_second_look_up_of_a_bad_place_gives_no_node_too
+            remove { assert_eq!(map.errors, 2); }
+            remove { assert_eq!(map.examples.len(), 2); }
+        }
+    }
+    step "The test of the types that stop a proof reads the status of the body in place of the text of the cause. A `Drop` impl under `cfg`, a type of a different crate, and an entry with no name still give the status `Different`." {
+        file "crates/semilla-verify/src/tests.rs" {
+            replace { $proof && found.stopped.is_empty() } => { $proof }
+            comment "Part 4.1: a stop with no hard name gets the name" => ""
+            replace { assert!(stop, "{found:?}"); } => { assert!(stop && found.status == different(true), "{found:?}"); }
+            remove { assert_eq!(found.stopped, ["`demo::Held` (a type with an `impl` under `#[cfg(unix)]`)"], "{found:?}"); }
+            replace {
+                let (_, found) = run(src, &["foreign dep::Loud"]);
+                assert_eq!(found.stopped, ["`dep::Loud` (a type of a different crate, and a feature of that crate can change its parts)"], "{found:?}");
+                // An entry with no name gives no cause, and thus no note.
+                let (_, found) = run(src, &["?"]);
+                assert!(found.stopped.is_empty() && found.status == different(true), "{found:?}");
+            } => {
+                // A type of a different crate, and an entry with no name, stop the proof too.
+                for ty in ["foreign dep::Loud", "?"] {
+                    let (_, found) = run(src, &[ty]);
+                    assert!(found.status == different(true), "{found:?}");
+                }
+            }
+        }
+    }
+    step "The tests of the causes use a fact as the check makes it now: a file, and the bodies that it affects. The first test shows three cases: two facts that list the body are its possible causes, a fact of the item that defines the body is the only cause, and a fact with no edit is never a cause. The test of a changed symbol and the test of a type change go with their rules." {
+        file "crates/semilla-verify/src/tests120.rs" {
+            doc fn entry
+            in fn entry {
+                remove { compare: semilla_core::Compare }
+                replace { compare, } => { file: Some("depot/data.txt".into()), }
+            }
+            doc struct Check
+            in struct Check {
+                remove field changed
+                remove field uses
+            }
+            in fn run {
+                remove { let mut changed = …; }
+                remove { changed.resize(…); }
+                remove { changed, }
+                remove { places: crate::links::Places::new(…) }
+                remove { one_side: false }
+                remove { uses: self.uses.clone() }
+            }
+            remove fn changed
+            rename fn an_indirect_difference_names_the_entries_of_the_items_that_it_uses_and_never_an_entry_with_no_code => an_indirect_difference_names_the_entries_that_list_the_body_and_never_an_entry_with_no_edit
+            in fn an_indirect_difference_names_the_entries_of_the_items_that_it_uses_and_never_an_entry_with_no_code {
+                remove { use semilla_core::Compare; }
+                comment "The body calls `a`: only the entry of" => ""
+                add {
+                    // `f3` is the entry of compiled code that changes with no edit at its place.
+                    let no_edit = …;
+                } before { let mut check = …; } unlike { semilla_core::Anchor::item }: "the call makes the place of a new test fact"
+                replace {
+                    facts: vec![entry("f1", Compare::CodeDifferent), entry("f2", Compare::CodeDifferent), entry("f3", Compare::CodeDifferent), entry("f4", Compare::NoCode),],
+                    changed: vec![changed(Some("depot::Tool::a"), Some("depot::Tool::a"))],
+                    uses: [["depot::Tool::a".to_string()].into(), ["depot::Tool::a".to_string()].into()],
+                } => { facts: vec![entry("f1"), entry("f2"), no_edit], }
+                remove { assert_eq!(check.run(), (vec!["f1".to_string()], vec!["the body names a changed symbol"])); }
+                remove { check.facts.remove(0); }
+                remove { check.changed.clear(); }
+                replace { vec!["f2".to_string(), "f3".to_string()] } => { vec!["f1".to_string(), "f2".to_string()] }
+                add {
+                    // An entry of the item that defines the body is a nearer dependence: only it is a cause.
+                    check.facts[1].affected = vec!["depot".into()];
+                    assert_eq!(check.run(), (vec!["f2".to_string()], vec!["an edit of the item that defines it"]));
+                } after { assert_eq!(check.run(), (vec!["f2".to_string(), "f3".to_string()], …)); }
+                comment "An entry with no compiled code is no cause" => "// Negative: an entry with no edit is no cause, also when it is the only one."
+            }
+            remove fn a_symbol_of_a_changed_element_names_the_entry_that_changes_its_item_on_the_same_side
+            remove fn a_type_change_that_an_indirect_difference_names_is_never_code_equal
+        }
+    }
+    step "The tests of the graph diff read the two values that `graph_diff` and `elements` give. The expected results stay. The tests of the control-flow map in `tests98.rs` go with the map, and so do the helpers that made an entry and an outcome for them." {
+        file "crates/semilla-verify/src/tests98.rs" {
+            remove { use semilla_core::report::FlowReport; }
+            remove { use semilla_core::{EntryKind, Fact, Position}; }
+            in use crate::flow {
+                remove { Anchor }
+                remove { BodyChanges }
+                remove { Part }
+                remove { test_element }
+            }
+            rewrite { let (found, _, cause) = $diff; } => { let (found, cause) = $diff; }
+            remove fn the_summary_of_an_entry_counts_the_changes_by_kind_with_the_text_of_one_point
+            remove fn entry
+            remove fn change
+            remove fn mapped
+            remove fn verify_empty
+            remove fn apply
+            remove fn a_change_of_a_body_with_no_edit_goes_to_the_section_of_the_compiled_code_with_no_edit
+            remove fn a_change_of_a_body_with_a_changed_node_is_implicit_and_the_map_changes_no_fact
+        }
+        file "crates/semilla-verify/src/flow.rs" { in mod tests { rewrite { elements($old, $new, $found, $lines, &Links::default()) } => { elements($old, $new, $found, $lines) } } }
+        file "crates/semilla-verify/src/flow/graphs.rs" {
+            in mod tests {
+                in fn element {
+                    remove { all: false }
+                    replace { anchor: super::super::Anchor::default(), parts: Vec::new(), } => { macro_tokens: Vec::new(), }
+                }
+            }
+        }
+    }
+}
+step "The documents follow the change, and design section 169 states its rules." {
+    step "The style guide names the results that a refactor of the verifier must keep: the judgment of a statement, the compiled difference, the cause, and the spotlight. The register of the name lists loses the six rows of the constants and functions that are gone: `CAUSES`, `DOC_PAGE_KEYS`, `marks_of`, `dependency`, `DELIMITERS`, and the list in `assign`." {
+        file "docs/STYLE.md" changed {
+            replace "changes no fact,\n  no category, no compare result, no claim result, and no spotlight." => "changes no\n  judgment of a statement, no compiled difference, no cause, and no spotlight."
+        }
+        file "docs/name-lists.md" changed {
+            delete "| `crates/semilla-core/src/report.rs` | `const CAUSES` | tool | the names of the evidence rules of Semilla (its own data) |\n"
+            delete "| `crates/semilla-verify/src/facts.rs` | `const DOC_PAGE_KEYS` | tool | the keys of `doc(…)` of rustdoc that change only the doc pages |\n"
+            delete "| `crates/semilla-verify/src/facts.rs` | `fn marks_of \"r\"` | language | the prefixes of the raw and byte string literals of the Rust language |\n"
+            delete "| `crates/semilla-verify/src/files.rs` | `fn dependency \"dependencies\"` | tool | the dependency tables of cargo |\n"
+            delete "| `crates/semilla-verify/src/positions.rs` | `const DELIMITERS` | language | the delimiter tokens of the Rust language |\n"
+            delete "| `crates/semilla-verify/src/positions.rs` | `fn assign \"[\"` | language | the tokens before an expression in a list |\n"
+        }
+    }
+    step "The descriptions of the two crates and two docs do not speak of a claim or of a fact with a compare result. `Step::syntax_only` and the oracle of the checks keep their meaning. One paragraph of the docs of `semilla-verify` gets shorter lines and keeps its words." {
+        file "crates/semilla-core/Cargo.toml" changed { replace "anchors, claims, steps" => "anchors, steps" }
+        file "crates/semilla-verify/Cargo.toml" changed { replace "checks the claims of each step and the coverage of the change set." => "checks each step against its compiled code and its tree intent file." }
+        file "crates/semilla-core/src/claim.rs" { in struct Step { doc field syntax_only } }
+        file "crates/semilla-verify/src/lib.rs" { doc file "crates/semilla-verify/src/lib.rs" }
+        file "crates/semilla-compiled/src/level.rs" { in struct Compiled { doc field oracle } }
+    }
+    step "Design section 169 is new. It lists the parts of a fact that stay (R169-1), the files whose facts have lines (R169-2), the notes that go (R169-3), the map that goes (R169-4), and the stored form (R169-5). Section 166 loses an empty line between two rules of one list." {
+        file "docs/design.md" changed {
+            replace "The key `changed` stays.\n\n6. [R166-6]" => "The key `changed` stays.\n6. [R166-6]"
+            insert "\n## 169. The facts keep only what a judgment reads\n\nDate: 2027-01-01. The decision of the user of 2026-12-31 (section 166) removed the review of the facts. The compiled check still made each fact of that review, with its notes, its lines, and its category, and no output showed them.\n\n1. [R169-1] **A fact has an identity, a place, a file, its changed lines, a part, a description, and the bodies that it affects.** The category and the compare result are gone. The judgment of a statement reads the identity, the file, the lines, and the bodies.\n2. [R169-2] **Only a changed file with no parsed Rust code gives a fact with lines**: a file of the build code that runs on the computer of the build (a build script, a proc-macro crate, or a file that only such a package has). Its lines are the changed lines of the file in the line diff of the step. The facts of the layout, the line endings, the comments, and the item order are gone, with the check that each changed line has a fact (section 55).\n3. [R169-3] **The notes of the facts are gone**: a name or a literal with characters outside ASCII, a use of the build configuration, `unsafe` code, code that no checked configuration compiles, and the option that adds such a configuration. Only the review of the facts had these notes. The spotlights of the pairs of a tree intent file (R142-3) stay: they name `unsafe` code, the public API, and inactive code at a statement.\n4. [R169-4] **The map from a compiled change to a fact is gone** (sections 92, 98, and 106). The pairs of the tree intent file are the map of a step now (R140-1). The causes of a compiled difference (R106.22-1) stay. A cause is the item that defines the body, a changed callee, a fact that affects the body, or a build input.\n5. [R169-5] **The stored syntax data has no module of a macro input.** The key of the stored form is new, so each file is parsed one time more after the update.\n\n**The outputs that change.** Two rare cases of a compiled difference get a different class:\n\n- A manifest, a lock file, or a tool chain file differs only in its line endings, and a body with no other cause differs. The difference had the class \"no cause in the source\" because of the line endings fact. Now it is a mismatch of the map check, unless a record of the compiler ties the body to the file (R151-1).\n- A changed file differs only in a `use` line with the same names. The fact of this line can be a direct cause of a compiled difference. Before, it could be an indirect cause only.\n" at end
+        }
+    }
+}
+step "Register the reviewed intent of pull request 414, which merged as `d0dea3f778222e352a6679faa41e5bc5433c8ece`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "414\t.\t70a8bfb56956d83b96889ae08e3fc953a155f890\td0dea3f778222e352a6679faa41e5bc5433c8ece\t414.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 415 to the pull request." { add file "crates/semilla-transform/tests/dogfood/415.intent" }

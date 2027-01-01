@@ -1,10 +1,7 @@
 //! Unit tests of design 98: the control-flow map (L2).
 
-use semilla_core::report::FlowReport;
-use semilla_core::{EntryKind, Fact, Position};
-
 use super::*;
-use crate::flow::{Anchor, BodyChanges, FlowGraph, FlowPoint, FlowResult, Part, diff_pairs, graph_diff, test_element};
+use crate::flow::{FlowGraph, FlowPoint, FlowResult, diff_pairs, graph_diff};
 use crate::flowalign::{TableSide, align, entries_only, identity, link};
 
 fn at(start: usize, end: usize) -> MirPlace {
@@ -106,7 +103,7 @@ fn an_equal_mir_pairs_by_the_index_and_no_table_pairs_the_entries_only() {
         level: "n0".into(),
         proof: Vec::new(),
     };
-    let (found, _, cause) = graph_diff(&old, &new, &[], &equal, None);
+    let (found, cause) = graph_diff(&old, &new, &[], &equal, None);
     assert_eq!(
         (found.changed.clone(), found.result(), cause),
         (vec![(1, 1)], FlowResult::SameStructure, None)
@@ -123,9 +120,9 @@ fn an_equal_mir_pairs_by_the_index_and_no_table_pairs_the_entries_only() {
     assert_eq!(entries_only(&old, &other), vec![(0, 0)]);
     // A changed body with no table and one structure pairs by the index too; with two
     // structures, only the entries pair, and the cause says so.
-    let (found, _, cause) = graph_diff(&old, &new, &[], &BodyStatus::Different { cfg_changed: false }, None);
+    let (found, cause) = graph_diff(&old, &new, &[], &BodyStatus::Different { cfg_changed: false }, None);
     assert_eq!((found.result(), cause), (FlowResult::SameStructure, None));
-    let (found, _, cause) = graph_diff(&old, &other, &[], &BodyStatus::Different { cfg_changed: false }, None);
+    let (found, cause) = graph_diff(&old, &other, &[], &BodyStatus::Different { cfg_changed: false }, None);
     assert_eq!(found.result(), FlowResult::Changes);
     assert!(cause.is_some_and(|cause| cause.contains("no element table, and the two graphs have two structures (R98.1-2)")));
     // Two tables (two configurations with two texts): the table that fits the two graphs.
@@ -145,7 +142,7 @@ fn an_equal_mir_pairs_by_the_index_and_no_table_pairs_the_entries_only() {
         ranges: [other_ranges.clone(), other_ranges],
         ..fits.clone()
     };
-    let (found, _, cause) = graph_diff(
+    let (found, cause) = graph_diff(
         &old,
         &body(),
         &[std::sync::Arc::new(poor), std::sync::Arc::new(fits)],
@@ -180,152 +177,4 @@ fn a_changed_text_is_a_changed_point_also_with_equal_elements() {
     // The negative case: an equal text with equal elements is no change.
     let (found, ..) = graph_diff(&old, &body(), &[std::sync::Arc::new(table)], &status, None);
     assert_eq!((found.changed.clone(), found.result()), (Vec::new(), FlowResult::Same));
-}
-
-// rule+ R98.2-2
-// rule- R98.2-2
-#[test]
-fn the_summary_of_an_entry_counts_the_changes_by_kind_with_the_text_of_one_point() {
-    let part = |group: u8, label: &str, text: &str| Part {
-        group,
-        label: label.into(),
-        text: text.into(),
-    };
-    let parts = vec![
-        (part(0, "branch", "x > 0"), false),
-        (part(1, "bounds check", ""), true),
-        (part(3, "arrow", ""), false),
-        (part(3, "arrow", ""), false),
-    ];
-    assert_eq!(flowmap::summary(&parts), "+1 branch (`x > 0`), −1 bounds check (implicit), +2 arrows");
-    // The negative cases: two points of one kind have no text, and a kind with some implicit
-    // changes gives their count.
-    let parts = vec![(part(0, "branch", "a"), false), (part(0, "branch", "b"), true)];
-    assert_eq!(flowmap::summary(&parts), "+2 branches (1 implicit)");
-    let parts = vec![(part(2, "changed condition", "`v > 3` → `v >= 3`"), false)];
-    assert_eq!(flowmap::summary(&parts), "1 changed condition (`v > 3` → `v >= 3`)");
-}
-
-/// An entry of the map with a kind and a node.
-fn entry(id: &str, kind: EntryKind, nodes: Vec<usize>, affected: &[&str]) -> Fact {
-    let positions = if nodes.is_empty() {
-        Vec::new()
-    } else {
-        vec![Position {
-            file: "src/lib.rs".into(),
-            old: false,
-            start: 1,
-            end: 1,
-        }]
-    };
-    Fact {
-        id: id.into(),
-        kind: Some(kind),
-        nodes,
-        positions,
-        affected: affected.iter().map(std::string::ToString::to_string).collect(),
-        ..Default::default()
-    }
-}
-
-fn change(text: &str, elements: Vec<(usize, MirPlace)>, implicit: bool) -> crate::flow::Element {
-    test_element(
-        text,
-        Anchor {
-            elements,
-            points: Vec::new(),
-            implicit,
-            macro_tokens: Vec::new(),
-        },
-        vec![Part {
-            group: 0,
-            label: "branch".into(),
-            text: text.into(),
-        }],
-    )
-}
-
-/// The outcome of a step with three entries (a real edit, an extract, and the compiled code of
-/// the body with no edit at its place) and the graph changes of one body.
-fn mapped(elements: Vec<crate::flow::Element>, level: Option<String>) -> (StepOutcome, Vec<Fact>) {
-    let report = semilla_core::StepFacts {
-        facts: vec![
-            entry("f1", EntryKind::Replace, vec![1], &["demo::f"]),
-            entry("f2", EntryKind::Extract, vec![2], &["demo::f"]),
-            entry("f3", EntryKind::Replace, Vec::new(), &["demo::f"]),
-        ],
-        flow: Some(FlowReport::default()),
-        ..Default::default()
-    };
-    let facts = report.facts.clone();
-    let mut outcome = verify_empty();
-    outcome.report = report;
-    outcome.flow_changes = vec![BodyChanges {
-        name: "demo::f".into(),
-        shown: "demo::f".into(),
-        place: "src/lib.rs:1".into(),
-        edit: true,
-        aligned: true,
-        level,
-        word: "graph changes".into(),
-        elements,
-        ..Default::default()
-    }];
-    (outcome, facts)
-}
-
-/// An outcome with no data.
-fn verify_empty() -> StepOutcome {
-    StepOutcome {
-        macros: None,
-        report: StepFacts::default(),
-        renames: semilla_syntax::Renames::default(),
-        bodies: Vec::new(),
-        selections: Vec::new(),
-        verdicts: BTreeMap::default(),
-        explained: BTreeSet::default(),
-        not_mapped: BTreeSet::default(),
-        transforms: crate::transforms::Plan::default(),
-        flow_changes: Vec::new(),
-    }
-}
-
-fn apply(outcome: &mut StepOutcome) {
-    flowmap::apply(outcome);
-}
-
-// rule+ R98.4-1
-// rule- R98.4-1
-#[test]
-fn a_change_of_a_body_with_no_edit_goes_to_the_section_of_the_compiled_code_with_no_edit() {
-    let (mut outcome, _) = mapped(vec![change("+ branch `a`", vec![(1, at(10, 15))], false)], None);
-    outcome.flow_changes[0].edit = false;
-    // With no entry of the section for the body: a line of its own.
-    outcome.report.facts.retain(|fact| fact.id != "f3");
-    apply(&mut outcome);
-    let flow = outcome.report.flow.clone().unwrap();
-    assert_eq!(flow.no_entry.len(), 1);
-    assert_eq!(flow.cover.as_ref().map(|cover| (cover.entries, cover.no_edit)), Some((0, 1)));
-}
-
-#[test]
-fn a_change_of_a_body_with_a_changed_node_is_implicit_and_the_map_changes_no_fact() {
-    let (mut outcome, facts) = mapped(vec![change("+ branch `a`", vec![(1, at(10, 15))], false)], None);
-    apply(&mut outcome);
-    // [R98.9-1] The map gives no proof: the facts are equal before and after the pass.
-    assert_eq!(outcome.report.facts, facts);
-    let flow = outcome.report.flow.clone().unwrap();
-    // [R98.3-1] A change of a body with a changed node has the mark "implicit".
-    let list = flow.cover.map_or_else(Vec::new, |cover| cover.list);
-    assert_eq!(list, ["g1 + branch `a` in `demo::f`: in f3 (R92.4-1), implicit"]);
-    // [R98.4-1] The negative case: the change of a body with a changed node has no line of its
-    // own in the section of the compiled code with no edit.
-    assert_eq!(flow.no_entry.len(), 0);
-    // [R98.3-1] The negative case: a change of a body with no changed node, and with an owner,
-    // is not implicit.
-    let (mut outcome, _) = mapped(vec![change("+ branch `a`", vec![(1, at(10, 15))], false)], None);
-    outcome.flow_changes[0].edit = false;
-    apply(&mut outcome);
-    let list = outcome.report.flow.and_then(|flow| flow.cover).map_or_else(Vec::new, |cover| cover.list);
-    assert_eq!(list, ["g1 + branch `a` in `demo::f`: in f3 (R92.4-1)"]);
 }

@@ -2,11 +2,10 @@
 //! the bodies with no known cause.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 
-use semilla_core::{Anchor, Category, Fact};
+use semilla_core::{Anchor, Fact};
 
-use super::super::{CRATE_BODIES, NoEdit, body_fact, build_inputs, changed_callee, evidence, is_derived, note_signature, record};
+use super::super::{CRATE_BODIES, NoEdit, body_fact, build_inputs, changed_callee, evidence, is_derived, record};
 use super::{Assign, Pending};
 use crate::{BodyComparison, BodyStatus};
 
@@ -20,7 +19,7 @@ impl<'m> Assign<'m> {
             let mut rest = Vec::new();
             for (body, name) in pending {
                 // Batch 5n, A1: with no other evidence, a callee whose MIR signature changed in this
-                // step is the cause. The fact of the callee says so.
+                // step is the cause.
                 // Since design 44, a body with symbol data has the links: the named constants, the
                 // `const fn` chain, a new callee, and a changed MIR signature are symbol links.
                 let symbols = matches!(&body.elements, Some(diff) if !diff.no_symbols) && matches!(body.status, BodyStatus::Different { .. });
@@ -28,26 +27,10 @@ impl<'m> Assign<'m> {
                     if symbols {
                         return None;
                     }
-                    let (owner, callee) = changed_callee(input, &name, &self.owner_map)?;
-                    note_signature(self.report, owner, &callee);
-                    Some(owner)
+                    changed_callee(input, &name, &self.owner_map)
                 });
                 match found {
                     Some(owner) => {
-                        // A manifest key that owns a changed body is a build input (brief 5h, B3):
-                        // it has the same spotlight as each other build input, and it needs a reason
-                        // (`package.description` that `env!` reads, as `package.version`).
-                        if let index = owner
-                            && self
-                                .report
-                                .facts
-                                .get(index)
-                                .is_some_and(|fact| fact.file.as_deref().is_some_and(semilla_syntax::datafiles::is_manifest))
-                        {
-                            let entry = self.cause_count.entry(index).or_default();
-                            entry.0 += 1;
-                            entry.2.insert(index);
-                        }
                         record(self.report, owner, &name);
                         self.owner_map.insert(name, owner);
                         progress = true;
@@ -92,84 +75,21 @@ impl<'m> Assign<'m> {
             }
             for cause in &causes {
                 record(self.report, *cause, &name);
-                let entry = self.cause_count.entry(*cause).or_default();
-                entry.0 += 1;
-                entry.1 += usize::from(causes.len() > 1);
-                entry.2.extend(causes.iter().copied());
             }
             self.owner_map.insert(name, causes[0]);
         }
         rest
     }
 
-    /// The spotlight, the reason, and the cause text of each build input fact that owns bodies.
-    pub(super) fn cause_notes(&mut self) {
-        let report = &mut *self.report;
-        for (index, (count, shared, group)) in std::mem::take(&mut self.cause_count) {
-            let mut why = if count == 1 {
-                "a build input: the MIR of 1 body changed with no edit of its text, and this change can reach its crate".to_string()
-            } else {
-                format!("a build input: the MIR of {count} bodies changed with no edit of their text, and this change can reach their crates")
-            };
-            let mut causes: Vec<String> = Vec::new();
-            if group.len() > 1 {
-                let list: Vec<String> = group
-                    .iter()
-                    .filter_map(|other| report.facts.get(*other))
-                    .map(|fact| format!("`{}`", fact.description))
-                    .collect();
-                // D10 of batch 5k: the facts of one group can have different counts. A body with
-                // one possible cause (a body that reads this key with `env!`, a body of a crate
-                // that only this change can reach) is not in the count of the other facts.
-                // Design 37.14: the text shows at most `CAUSE_LIMIT` causes and a cut mark with the
-                // count of the others. The fact keeps the full list in `causes`.
-                let limit = semilla_core::report::CAUSE_LIMIT;
-                // R76.1-1: the full text of the step has the line `each cause` of the fact.
-                let short = if list.len() > limit {
-                    format!(
-                        "{}, and {} more (`{}` shows each cause)",
-                        list[..limit].join(", "),
-                        list.len() - limit,
-                        semilla_core::budget::step_text_command(report.shown.step)
-                    )
-                } else {
-                    list.join(", ")
-                };
-                if shared == count {
-                    let _ = write!(why, ". The bodies have one of these causes: {short}");
-                } else {
-                    let _ = write!(
-                        why,
-                        ". {shared} of the bodies have one of these causes: {short}. This change is the only cause of the other {}",
-                        count - shared
-                    );
-                }
-                if list.len() > limit {
-                    causes = list;
-                }
-            }
-            let Some(fact) = report.facts.get_mut(index) else { continue };
-            fact.causes = causes;
-            fact.spotlight_why = Some(match fact.spotlight_why.take() {
-                Some(known) => format!("{known}; {why}"),
-                None => why,
-            });
-            // The cause needs a reason, also when its key is on the allow list (`package.version`).
-            if !fact.spotlight {
-                fact.spotlight = true;
-            }
-        }
-    }
-
     /// The bodies with no edit and with nodes go to the list of their crate. No known cause: a new
-    /// fact with the spotlight. Two bodies of one item (a function and its closure) give one fact
+    /// fact. Two bodies of one item (a function and its closure) give one fact
     /// (batch 6b, part 1). Gives the list of each crate.
     pub(super) fn no_edit_bodies(&mut self, pending: Pending<'m>) -> NoEdit {
         let mut unknown: BTreeMap<String, usize> = BTreeMap::new();
         let mut no_edit: NoEdit = BTreeMap::new();
         for (body, name) in pending {
             let nodes = match (&body.status, &body.elements) {
-                (BodyStatus::Different { .. }, Some(diff)) => Some(self.map.own(diff).unowned).filter(|nodes| !nodes.is_empty()),
+                (BodyStatus::Different { .. }, Some(diff)) => Some(self.map.own(diff)).filter(|nodes| !nodes.is_empty()),
                 _ => None,
             };
             if let Some(nodes) = nodes {
@@ -207,61 +127,22 @@ impl<'m> Assign<'m> {
             BodyStatus::AfterOnly => "the body exists only after the step",
             _ => "the MIR changed, but the text did not",
         };
-        let (description, why) = if crate::is_test_harness_main(name) {
+        let description = if crate::is_test_harness_main(name) {
             let krate = name.split("::").next().unwrap_or(name);
-            (
-                format!("the test harness of `{krate}` changed: the test runner, or the form of the generated `main`"),
-                "the function that runs the tests changed, and Semilla does not know the cause: give the cause as the reason".to_string(),
-            )
+            format!("the test harness of `{krate}` changed: the test runner, or the form of the generated `main`")
         } else if known {
-            (
-                format!("indirect change, cause not known: `{name}` ({side})"),
-                "an indirect change that Semilla cannot explain: give the cause as the reason".to_string(),
-            )
+            format!("indirect change, cause not known: `{name}` ({side})")
         } else {
-            (
-                format!("code that Semilla does not see: `{name}` ({side})"),
-                "a MIR body with no source item (generated code): give the cause as the reason".to_string(),
-            )
+            format!("code that Semilla does not see: `{name}` ({side})")
         };
         Fact {
-            expanded: Vec::new(),
-            kind: None,
-            template: None,
-            source: Vec::new(),
-            check: String::new(),
-            check_head: 0,
-            nodes: Vec::new(),
-            syntax_only: false,
-            not_stated: false,
-            order: None,
-            comments: Vec::new(),
             positions: Vec::new(),
-            build_code: None,
-            build_code_change: false,
-            causes: Vec::new(),
-            branches: None,
-            test: false,
-            unsafe_code: false,
-            other_edits: 0,
             id: format!("f{}", self.report.facts.len() + 1),
             at: Some(anchor),
             file: body.span.as_ref().map(|(file, _)| file.clone()),
             part: "indirect change".into(),
             description,
-            status: "derived".into(),
-            category: Category::Indirect,
-            compare: crate::Compare::default(),
-            pair_bodies: None,
             affected: vec![name.to_string()],
-            spotlight: true,
-            rust_code: false,
-            file_cause: false,
-            spotlight_why: Some(why),
-            sites: Vec::new(),
-            content: None,
-            equal_sites: Vec::new(),
-            note: None,
         }
     }
 
@@ -271,7 +152,7 @@ impl<'m> Assign<'m> {
         for (krate, bodies) in no_edit {
             if bodies.len() <= CRATE_BODIES {
                 for (name, nodes) in &bodies {
-                    body_fact(self.report, name, nodes, true);
+                    body_fact(self.report, name, nodes);
                 }
                 continue;
             }
@@ -288,21 +169,9 @@ impl<'m> Assign<'m> {
                     shown.join(", "),
                     names.len() - CRATE_BODIES
                 ),
-                status: "derived".into(),
-                category: Category::Indirect,
                 affected: names,
-                spotlight: true,
-                spotlight_why: Some("an indirect change that Semilla cannot explain: give the cause as the reason".to_string()),
                 ..Default::default()
             });
         }
-    }
-
-    /// The counts of the map.
-    pub(super) fn finish(self) {
-        let Assign { report, mut map, .. } = self;
-        map.counts.errors = map.errors;
-        map.counts.examples = std::mem::take(&mut map.examples);
-        report.mir_map = map.counts;
     }
 }

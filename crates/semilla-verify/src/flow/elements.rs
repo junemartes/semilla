@@ -3,21 +3,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{
-    Anchor, Element, FlowGraph, FlowPoint, GraphDiff, Lines, Links, Part, arrow_line, changed_noun, point_anchor, point_element, point_word,
-    short_path,
-};
+use super::{Element, FlowGraph, FlowPoint, GraphDiff, Lines, arrow_line, point_element, point_tokens, short_path};
 use crate::MirPlace;
-use crate::flowalign::{Role, roles};
 
 /// The elements of a diff: each changed point and each arrow that is not shared.
-pub(super) fn elements(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff, lines: &mut Lines, symbol_links: &Links) -> Vec<Element> {
-    let sides = DiffSides {
-        graphs: [old, new],
-        diff,
-        roles: [roles(old), roles(new)],
-        links: symbol_links,
-    };
+pub(super) fn elements(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff, lines: &mut Lines) -> Vec<Element> {
+    let sides = DiffSides { graphs: [old, new], diff };
     let mut out = Vec::new();
     sides.single_points(lines, &mut out);
     sides.changed_points(lines, &mut out);
@@ -26,13 +17,10 @@ pub(super) fn elements(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff, lines
     out
 }
 
-/// The two graphs of a diff (0: old, 1: new), the roles of their points, and the links of
-/// their symbols.
+/// The two graphs of a diff (0: old, 1: new).
 struct DiffSides<'a> {
     graphs: [&'a FlowGraph; 2],
     diff: &'a GraphDiff,
-    roles: [Vec<Role>; 2],
-    links: &'a Links,
 }
 
 impl DiffSides<'_> {
@@ -41,26 +29,17 @@ impl DiffSides<'_> {
         self.graphs[side].points[point].place().cloned().map(|at| (side, at))
     }
 
-    /// The anchor of one point of one side.
-    fn anchor(&self, side: usize, point: usize) -> Anchor {
-        point_anchor(self.graphs[side], &self.roles[side], self.links, side, point)
-    }
-
     /// The places of a pair of points: the old place first.
     fn pair_places(&self, a: usize, b: usize) -> Vec<(usize, MirPlace)> {
         [self.place(0, a), self.place(1, b)].into_iter().flatten().collect()
     }
 
-    /// The anchor of a pair of points: the parts of the two anchors, the old part first. The pair
-    /// is implicit only if the two points are implicit.
-    fn pair_anchor(&self, a: usize, b: usize) -> Anchor {
-        let mut anchor = self.anchor(0, a);
-        let other = self.anchor(1, b);
-        anchor.elements.extend(other.elements);
-        anchor.points.extend(other.points);
-        anchor.macro_tokens.extend(other.macro_tokens);
-        anchor.implicit &= other.implicit;
-        anchor
+    /// The [`Element::macro_tokens`] of a pair of points: the old point first.
+    fn pair_tokens(&self, a: usize, b: usize) -> Vec<(usize, MirPlace)> {
+        [(0, a), (1, b)]
+            .into_iter()
+            .flat_map(|(side, point)| point_tokens(self.graphs[side], side, point))
+            .collect()
     }
 
     /// The elements of the added points, then of the removed points, each with its changed
@@ -72,8 +51,7 @@ impl DiffSides<'_> {
             let changed_arrows = if side == 1 { &diff.added_arrows } else { &diff.removed_arrows };
             for &point in list {
                 let arrows: Vec<usize> = changed_arrows.iter().copied().filter(|index| graph.arrows[*index].0 == point).collect();
-                let anchor = self.anchor(side, point);
-                out.push(point_element(sign, graph, side, point, arrows, lines, anchor));
+                out.push(point_element(sign, graph, side, point, arrows, lines));
             }
         }
     }
@@ -86,27 +64,13 @@ impl DiffSides<'_> {
             let places = format!("({}, {})", lines.text(0, x), lines.text(1, y));
             let text = x.changed_line(y, &places, true);
             let detail = x.changed_line(y, &places, false);
-            let places = self.pair_places(a, b);
-            let anchor = self.pair_anchor(a, b);
-            let words = if x.short_text() == y.short_text() {
-                format!("`{}`", y.short_text())
-            } else {
-                format!("`{}` → `{}`", x.short_text(), y.short_text())
-            };
-            let parts = vec![Part {
-                group: 2,
-                label: format!("changed {}", changed_noun(&y.kind)),
-                text: words,
-            }];
             out.push(Element {
-                places,
+                places: self.pair_places(a, b),
                 details: vec![detail],
                 text,
                 arrows: Vec::new(),
-                all: false,
                 point: None,
-                anchor,
-                parts,
+                macro_tokens: self.pair_tokens(a, b),
             });
         }
     }
@@ -120,22 +84,13 @@ impl DiffSides<'_> {
             let places = format!("({}, {})", lines.text(0, x), lines.text(1, y));
             let text = format!("~ moved {} `{}` {places}", y.kind, y.short_text());
             let detail = format!("~ moved {} `{}` {places}", y.kind, y.text);
-            let at = self.pair_places(a, b);
-            let anchor = self.pair_anchor(a, b);
-            let parts = vec![Part {
-                group: 2,
-                label: format!("moved {}", point_word(new, b)),
-                text: format!("`{}`", y.short_text()),
-            }];
             out.push(Element {
-                places: at,
+                places: self.pair_places(a, b),
                 details: vec![detail],
                 text,
                 arrows: Vec::new(),
-                all: false,
                 point: None,
-                anchor,
-                parts,
+                macro_tokens: self.pair_tokens(a, b),
             });
         }
     }
@@ -187,32 +142,23 @@ impl DiffSides<'_> {
                 if shown.contains(&(side, index)) {
                     continue;
                 }
-                let (from, to, _) = &graph.arrows[index];
                 let text = arrow_line(sign, graph, side, index, lines, true);
                 let detail = arrow_line(sign, graph, side, index, lines, false);
-                // An arrow with an end that has no pair goes with that end. An arrow between two
-                // points that pair goes with a fact that holds the two ends: the edit between them.
+                // An arrow with an end that has no pair has the place of that end, else of the two.
+                let (from, to, _) = &graph.arrows[index];
                 let single = if side == 1 { &diff.added } else { &diff.removed };
-                let ends: Vec<usize> = [*from, *to].into_iter().filter(|end| single.contains(end)).collect();
-                let all = ends.is_empty();
+                let mut ends: Vec<usize> = [*from, *to].into_iter().filter(|end| single.contains(end)).collect();
+                if ends.is_empty() {
+                    ends = vec![*from, *to];
+                }
                 let (anchor_side, anchor_point) = self.arrow_anchor(side, index, &paired, &partner);
-                let anchor = self.anchor(anchor_side, anchor_point);
-                let ends = if all { vec![*from, *to] } else { ends };
-                let places = ends.into_iter().filter_map(|end| self.place(side, end)).collect();
-                let parts = vec![Part {
-                    group: if side == 1 { 3 } else { 4 },
-                    label: "arrow".into(),
-                    text: String::new(),
-                }];
                 out.push(Element {
-                    places,
+                    places: ends.into_iter().filter_map(|end| self.place(side, end)).collect(),
                     details: vec![detail],
                     text,
                     arrows: vec![(side, index)],
-                    all,
                     point: None,
-                    anchor,
-                    parts,
+                    macro_tokens: point_tokens(self.graphs[anchor_side], anchor_side, anchor_point),
                 });
             }
         }

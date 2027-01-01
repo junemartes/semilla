@@ -9,14 +9,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::load::{
-    CodeFile, CrateInfo, FileEntry, FileEvent, FileLoad, FileParts, Item, ItemDisplay, ItemKind, MacroModule, Recorded, Target, Workspace,
-};
+use crate::load::{CodeFile, CrateInfo, FileEntry, FileEvent, FileLoad, FileParts, Item, ItemDisplay, ItemKind, Recorded, Target, Workspace};
 use crate::rs::Edition;
 use crate::tree::Node;
 
 /// The format key of a stored workspace. A change of this encoding needs a new key.
-pub const FORMAT: &str = "semilla-workspace-2";
+pub const FORMAT: &str = "semilla-workspace-3";
 
 /// A value with a stored form.
 trait Stored: Sized {
@@ -389,28 +387,11 @@ impl Stored for CodeFile {
     }
 }
 
-impl Stored for MacroModule {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.call.put(out);
-        self.file.put(out);
-        self.at.put(out);
-        self.text.put(out);
-    }
-    fn take(reader: &mut Reader<'_>) -> Option<MacroModule> {
-        Some(MacroModule {
-            call: Stored::take(reader)?,
-            file: Stored::take(reader)?,
-            at: Stored::take(reader)?,
-            text: Stored::take(reader)?,
-        })
-    }
-}
-
 /// The bytes of a workspace. The index of the body items and the name record are not stored:
 /// a read makes the index at its first use, and the verifier sets the name record.
 /// [R91.2-1] The format key of the stored part of one file (design 91). A change of this
 /// encoding (or of the encoding of an item) needs a new key.
-pub const FILE_FORMAT: &str = "semilla-file-syntax-2";
+pub const FILE_FORMAT: &str = "semilla-file-syntax-3";
 
 impl Stored for FileEvent {
     fn put(&self, out: &mut Vec<u8>) {
@@ -419,17 +400,11 @@ impl Stored for FileEvent {
                 out.push(0);
                 items.put(out);
             }
-            FileEvent::Child {
-                file,
-                module,
-                by_attr,
-                made_by,
-            } => {
+            FileEvent::Child { file, module, by_attr } => {
                 out.push(1);
                 file.put(out);
                 module.put(out);
                 by_attr.put(out);
-                made_by.put(out);
             }
         }
     }
@@ -440,7 +415,6 @@ impl Stored for FileEvent {
                 file: Stored::take(reader)?,
                 module: Stored::take(reader)?,
                 by_attr: Stored::take(reader)?,
-                made_by: Stored::take(reader)?,
             }),
             _ => None,
         }
@@ -517,7 +491,6 @@ pub fn encode(workspace: &Workspace) -> Vec<u8> {
     workspace.inner_attrs.put(&mut out);
     workspace.inner_attrs_display.put(&mut out);
     workspace.module_files.put(&mut out);
-    workspace.macro_modules.put(&mut out);
     workspace.parse_errors.put(&mut out);
     workspace.editions.put(&mut out);
     out
@@ -540,7 +513,6 @@ pub fn decode(bytes: &[u8]) -> Option<Workspace> {
         inner_attrs: Stored::take(reader)?,
         inner_attrs_display: Stored::take(reader)?,
         module_files: Stored::take(reader)?,
-        macro_modules: Stored::take(reader)?,
         parse_errors: Stored::take(reader)?,
         editions: Stored::take(reader)?,
         ..Workspace::default()

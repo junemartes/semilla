@@ -8,8 +8,6 @@ use crate::{BodyComparison, BodyStatus};
 
 /// Finds the MIR bodies of each item.
 pub struct BodyIndex {
-    /// The item path → the statuses of its bodies (the function and its closures).
-    by_item: BTreeMap<String, Vec<BodyStatus>>,
     /// The MIR name → the item path.
     items: BTreeMap<String, String>,
     /// The MIR name and the place → the item path. Two definitions of one name under `cfg`
@@ -17,18 +15,6 @@ pub struct BodyIndex {
     places: BTreeMap<(String, Option<(String, usize)>), String>,
     /// The MIR name → its status. With twins: a status that is not equal wins.
     statuses: BTreeMap<String, BodyStatus>,
-    /// The item path and the MIR name → the uses of the build configuration in the changed
-    /// bodies.
-    config: BTreeMap<String, std::collections::BTreeSet<String>>,
-    /// The item path and the MIR name → the configurations in which a body is not equal, if
-    /// the body is equal in a different checked configuration (batch 5s, A5).
-    differs_in: BTreeMap<String, std::collections::BTreeSet<String>>,
-    /// The item path and the MIR name → the configurations in which each body that is not
-    /// equal has a proof (batch 5u, part A). The set is empty if one body has no proof in each
-    /// configuration.
-    equal_in: BTreeMap<String, std::collections::BTreeSet<String>>,
-    /// The item path and the MIR name → the causes of a removed proof (batch 5u).
-    stopped: BTreeMap<String, Vec<String>>,
     pub available: bool,
 }
 
@@ -38,14 +24,9 @@ impl BodyIndex {
         // of each body is a search in the table, not a scan of the text before it.
         let mut lines = [LineTables::default(), LineTables::default()];
         let mut index = BodyIndex {
-            by_item: BTreeMap::new(),
             items: BTreeMap::new(),
             places: BTreeMap::new(),
             statuses: BTreeMap::new(),
-            config: BTreeMap::new(),
-            differs_in: BTreeMap::new(),
-            equal_in: BTreeMap::new(),
-            stopped: BTreeMap::new(),
             available: !bodies.is_empty(),
         };
         for body in bodies {
@@ -67,102 +48,12 @@ impl BodyIndex {
             } else {
                 find_item(body, after, lines_after).or_else(|| other(before))
             };
-            // The rules of the build configuration change no status (design 35). A body with a
-            // cause in `stopped` is a body with a text edit: its uses go to the notes.
-            let stopped = !body.stopped.is_empty();
-            let uses_config = !body.config.is_empty() && (stopped || !matches!(body.status, BodyStatus::Equal { .. }));
-            // R70.2-1 (c): the uses of the note come from the name record of the tree of the
-            // body. A use that resolves to a definition that the configuration builds gives no
-            // note. The status of the body does not change (the stop of a proof stays).
-            let trees = if body.status == BodyStatus::BeforeOnly {
-                [before, after]
-            } else {
-                [after, before]
-            };
-            let filter = |list: &[String]| -> Vec<String> {
-                list.iter()
-                    .filter_map(|entry| match &item {
-                        Some(item) => crate::records::cfg_use(trees, item, entry),
-                        None => Some(entry.clone()),
-                    })
-                    .collect()
-            };
-            let config = filter(&body.config);
-            let stopped_uses = filter(&body.stopped);
-            if uses_config {
-                index.config.entry(body.name.clone()).or_default().extend(config.iter().cloned());
-            }
-            if !matches!(body.status, BodyStatus::Equal { .. }) {
-                // The intersection: a configuration has a proof only if each body has one.
-                let equal: std::collections::BTreeSet<String> = body.equal_in.iter().cloned().collect();
-                for key in std::iter::once(&body.name).chain(item.iter()) {
-                    match index.equal_in.get_mut(key) {
-                        Some(old) => old.retain(|config| equal.contains(config)),
-                        None => {
-                            index.equal_in.insert(key.clone(), equal.clone());
-                        }
-                    }
-                }
-            }
-            if stopped {
-                for key in std::iter::once(&body.name).chain(item.iter()) {
-                    let list = index.stopped.entry(key.clone()).or_default();
-                    list.extend(stopped_uses.iter().filter(|text| !list.contains(text)).cloned().collect::<Vec<_>>());
-                }
-            }
-            if !body.differs_in.is_empty() {
-                index
-                    .differs_in
-                    .entry(body.name.clone())
-                    .or_default()
-                    .extend(body.differs_in.iter().cloned());
-                if let Some(item) = &item {
-                    index.differs_in.entry(item.clone()).or_default().extend(body.differs_in.iter().cloned());
-                }
-            }
             if let Some(item) = item {
-                if uses_config {
-                    index.config.entry(item.clone()).or_default().extend(config.iter().cloned());
-                }
                 index.items.insert(body.name.clone(), item.clone());
-                index.places.insert((body.name.clone(), body.span.clone()), item.clone());
-                index.by_item.entry(item).or_default().push(body.status.clone());
+                index.places.insert((body.name.clone(), body.span.clone()), item);
             }
         }
         index
-    }
-
-    /// The uses of the build configuration in the changed bodies of an item (or a MIR name):
-    /// the text of each macro call. Empty for a body that is equal on the two sides.
-    #[must_use]
-    pub fn config(&self, name: &str) -> Vec<String> {
-        self.config.get(name).into_iter().flatten().cloned().collect()
-    }
-
-    /// The configurations in which a body of an item (or a MIR name) is not equal, if the body
-    /// is equal in a different checked configuration.
-    #[must_use]
-    pub fn differs_in(&self, name: &str) -> Vec<String> {
-        self.differs_in.get(name).into_iter().flatten().cloned().collect()
-    }
-
-    /// The configurations in which each body of an item (or a MIR name) that is not equal has
-    /// a proof. `None`: the item has no body that is not equal.
-    #[must_use]
-    pub fn equal_in(&self, name: &str) -> Option<&std::collections::BTreeSet<String>> {
-        self.equal_in.get(name)
-    }
-
-    /// The causes of a removed proof of a body of an item (or a MIR name) (batch 5u).
-    pub fn stopped(&self, name: &str) -> &[String] {
-        self.stopped.get(name).map_or(&[][..], Vec::as_slice)
-    }
-
-    /// True if the body of an item (or a MIR name) differs in the step.
-    #[must_use]
-    pub fn changed(&self, name: &str) -> bool {
-        let item = self.status(name).is_some_and(|status| !matches!(status, BodyStatus::Equal { .. }));
-        item || self.statuses.get(name).is_some_and(|status| !matches!(status, BodyStatus::Equal { .. }))
     }
 
     /// The names to show for an affected item (batch 5x, part E). A nested function is its own
@@ -203,42 +94,6 @@ impl BodyIndex {
             .get(&(body.name.clone(), body.span.clone()))
             .or_else(|| self.items.get(&body.name))
             .cloned()
-    }
-
-    /// True if at least one MIR body belongs to the item: a checked configuration compiles it.
-    #[must_use]
-    pub fn has_body(&self, item: &str) -> bool {
-        self.by_item.contains_key(item)
-    }
-
-    /// The combined status of all bodies of an item: equal only if all are equal.
-    #[must_use]
-    pub fn status(&self, item: &str) -> Option<BodyStatus> {
-        let statuses = self.by_item.get(item)?;
-        let mut cfg_changed = false;
-        let mut different = false;
-        let mut level = "n0".to_string();
-        let mut proof = Vec::new();
-        for status in statuses {
-            match status {
-                BodyStatus::Equal { level: found, proof: rules } => {
-                    if found > &level {
-                        level.clone_from(found);
-                    }
-                    proof.extend(rules.iter().cloned());
-                }
-                BodyStatus::Different { cfg_changed: changed } => {
-                    different = true;
-                    cfg_changed |= changed;
-                }
-                BodyStatus::BeforeOnly | BodyStatus::AfterOnly => different = true,
-            }
-        }
-        Some(if different {
-            BodyStatus::Different { cfg_changed }
-        } else {
-            BodyStatus::Equal { level, proof }
-        })
     }
 }
 

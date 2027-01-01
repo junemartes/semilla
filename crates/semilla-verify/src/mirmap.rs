@@ -45,52 +45,11 @@ struct FileTree {
 pub struct MirMap<'a> {
     sides: [&'a Workspace; 2],
     trees: [BTreeMap<String, Option<FileTree>>; 2],
-    /// The count of the map errors, and the first examples.
-    pub errors: usize,
-    pub examples: Vec<String>,
-    /// The counts of the step (design 40.3).
-    pub counts: semilla_core::report::MirMapCounts,
     /// [R86.1-6] The result of each look-up of [`MirMap::node`], by the side and the place: a
-    /// second look-up of a place gives the first result (a map error counts again).
-    found: std::collections::HashMap<(usize, MirPlace), Result<Mapped, String>>,
+    /// second look-up of a place gives the first result.
+    found: std::collections::HashMap<(usize, MirPlace), Option<Mapped>>,
     /// [R112.1-5] The macro calls that only move: their elements are no elements with no owner.
     moved: Option<crate::moves::MovedCalls>,
-}
-
-/// The cause of a changed element (design 45; the names of `report::CAUSES`): a kept rule (a
-/// jump with no value, glue at the end of a block), or no cause.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Cause {
-    Jump,
-    Glue,
-    Nothing,
-}
-
-impl Cause {
-    fn name(self) -> String {
-        let index = match self {
-            Cause::Jump => 0,
-            Cause::Glue => 1,
-            Cause::Nothing => 2,
-        };
-        semilla_core::report::CAUSES[index].to_string()
-    }
-}
-
-/// The most examples of map errors that the report keeps.
-const EXAMPLES: usize = 5;
-
-/// The result of the owner rule for one body.
-#[derive(Clone, Debug, Default)]
-pub struct Ownership {
-    /// The nodes of the elements that differ with no owner, with their side (0: old, 1: new).
-    pub unowned: BTreeSet<(usize, Mapped)>,
-    /// The count of the elements that differ with no owner and no node.
-    pub lost: usize,
-    /// The count of the `goto` elements with no owner (they need no owner).
-    pub glue: usize,
-    /// The count of the changed elements by their cause (design 45).
-    pub causes: BTreeMap<String, usize>,
 }
 
 impl<'a> MirMap<'a> {
@@ -99,9 +58,6 @@ impl<'a> MirMap<'a> {
         MirMap {
             sides: [before, after],
             trees: [BTreeMap::new(), BTreeMap::new()],
-            errors: 0,
-            examples: Vec::new(),
-            counts: semilla_core::report::MirMapCounts::default(),
             found: std::collections::HashMap::default(),
             moved: None,
         }
@@ -114,37 +70,19 @@ impl<'a> MirMap<'a> {
     }
 
     /// The node of a source range on one side. `None` for a file that the side does not have,
-    /// and for a map error (counted).
+    /// and for a map error.
     pub fn node(&mut self, side: usize, place: &MirPlace) -> Option<Mapped> {
         let key = (side, place.clone());
-        let found = if let Some(found) = self.found.get(&key) {
-            found.clone()
-        } else {
-            let found = self.find_node(side, place);
-            if let Err(Some(_)) | Ok(_) = &found {
-                self.found.insert(key, found.clone().map_err(std::option::Option::unwrap_or_default));
-            }
-            match found {
-                Ok(mapped) => Ok(mapped),
-                Err(None) => return None,
-                Err(Some(example)) => Err(example),
-            }
-        };
-        match found {
-            Ok(mapped) => Some(mapped),
-            Err(example) => {
-                self.errors += 1;
-                if self.examples.len() < EXAMPLES {
-                    self.examples.push(example);
-                }
-                None
-            }
+        if let Some(found) = self.found.get(&key) {
+            return found.clone();
         }
+        let found = self.find_node(side, place);
+        self.found.insert(key, found.clone());
+        found
     }
 
-    /// The look-up of [`MirMap::node`]. `Err(None)`: the side has no such file; `Err(Some)`: a
-    /// map error, with its example text.
-    fn find_node(&mut self, side: usize, place: &MirPlace) -> Result<Mapped, Option<String>> {
+    /// The look-up of [`MirMap::node`].
+    fn find_node(&mut self, side: usize, place: &MirPlace) -> Option<Mapped> {
         let (file, start, end) = (&place.0, place.1, place.2);
         let ws = self.sides[side];
         let tree = self.trees[side].entry(file.clone()).or_insert_with(|| {
@@ -156,7 +94,7 @@ impl<'a> MirMap<'a> {
                 root: parsed.syntax().clone(),
             })
         });
-        let tree = tree.as_ref().ok_or(None)?;
+        let tree = tree.as_ref()?;
         let length = tree.lines.text().len();
         let boundary = |offset: usize| -> bool {
             if offset == 0 || offset == length {
@@ -189,8 +127,7 @@ impl<'a> MirMap<'a> {
             _ => (start, end),
         };
         if end > length || start > end || !boundary(start) || !boundary(end) {
-            let at = tree.lines.pos((start).min(length));
-            return Err(Some(format!("{file}:{}:{} (bytes {start}..{end})", at.0, at.1)));
+            return None;
         }
         let range = TextRange::new(crate::num::text_size(start), crate::num::text_size(end));
         // An empty range (the end of a block, the unit value of an `if` with no `else`) belongs
@@ -200,10 +137,10 @@ impl<'a> MirMap<'a> {
             .flatten()
             .filter(|token| !token.kind().is_trivia() && token.text_range().end() == range.start());
         let node = match left {
-            Some(token) => token.parent().ok_or(None)?,
+            Some(token) => token.parent()?,
             None => match tree.root.covering_element(range) {
                 rs::NodeOrToken::Node(node) => node,
-                rs::NodeOrToken::Token(token) => token.parent().ok_or(None)?,
+                rs::NodeOrToken::Token(token) => token.parent()?,
             },
         };
         let block_free = node.kind() != rs::SyntaxKind::STMT_LIST && !node.descendants().any(|inner| inner.kind() == rs::SyntaxKind::STMT_LIST);
@@ -215,7 +152,7 @@ impl<'a> MirMap<'a> {
             (start, end)
         };
         let text = semilla_syntax::tree::short(&rs::display_syntax(&node), 60);
-        Ok(Mapped {
+        Some(Mapped {
             file: file.clone(),
             start: tree.lines.pos(from),
             end: tree.lines.pos(to),
@@ -224,50 +161,30 @@ impl<'a> MirMap<'a> {
         })
     }
 
-    /// The cause of each element that differs in a body. The map of the owner rule has no
-    /// changed node, so an element has the cause of a kept rule (a jump, glue) or no cause.
-    pub fn own(&mut self, diff: &MirDiff) -> Ownership {
+    /// The nodes of the elements that differ in a body and that no kept rule explains, with their
+    /// side (0: old, 1: new).
+    pub fn own(&mut self, diff: &MirDiff) -> BTreeSet<(usize, Mapped)> {
         let kept = self.moved.as_ref().and_then(|moved| moved.kept(diff));
         let diff = kept.as_ref().unwrap_or(diff);
-        let mut out = Ownership::default();
+        let mut out = BTreeSet::new();
         for (side, elements) in [&diff.old, &diff.new].into_iter().enumerate() {
-            for element in elements {
+            // A jump with no value has no value of the source: its target follows a change at a
+            // different place, and that change has its own elements (fix round 2).
+            for element in elements.iter().filter(|element| !element.jump) {
                 // The place of the element in the body: its tokens if they are in the body
                 // (a macro input), else the outermost macro call.
                 let inside = |tokens: &MirPlace, call: &MirPlace| tokens.0 == call.0 && call.1 <= tokens.1 && tokens.2 <= call.2;
-                let (own, definition) = match (&element.tokens, &element.call) {
-                    (Some(tokens), Some(call)) if !inside(tokens, call) => (Some(call), Some(tokens)),
-                    (Some(tokens), _) => (Some(tokens), None),
-                    (None, Some(call)) => (Some(call), None),
-                    (None, None) => (None, None),
+                let own = match (&element.tokens, &element.call) {
+                    (Some(tokens), Some(call)) if !inside(tokens, call) => Some(call),
+                    (tokens, call) => tokens.as_ref().or(call.as_ref()),
                 };
-                let node = own.and_then(|place| self.node(side, place));
                 // A glue element (a `goto`, a `return`, a `drop`) whose node is a block or the
                 // body follows a change at a different place.
-                let glue = element.glue && node.as_ref().is_none_or(|node| !node.block_free);
-                // The node of the tokens of an element from a definition: a map error counts.
-                if !element.jump
-                    && let Some(place) = definition
-                {
-                    self.node(side, place);
-                }
-                // A jump with no value has no value of the source: its target follows a change
-                // at a different place, and that change has its own elements (fix round 2).
-                let cause = if element.jump {
-                    Cause::Jump
-                } else if glue {
-                    Cause::Glue
-                } else {
-                    Cause::Nothing
-                };
-                *out.causes.entry(cause.name()).or_default() += 1;
-                match (cause, node) {
-                    (Cause::Jump | Cause::Glue, _) => out.glue += 1,
-                    (_, Some(node)) => {
-                        out.unowned.insert((side, node));
-                    }
-                    (_, None) => out.lost += 1,
-                }
+                out.extend(
+                    own.and_then(|place| self.node(side, place))
+                        .filter(|node| !element.glue || node.block_free)
+                        .map(|node| (side, node)),
+                );
             }
         }
         out

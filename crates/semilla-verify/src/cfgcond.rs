@@ -228,19 +228,6 @@ fn scan(stream: TokenStream, out: &mut Vec<TokenStream>) {
     }
 }
 
-/// R70.1-1 (the text rule of the fall-back; batch 10u, R68.1-1): true if a token text has the
-/// keyword `unsafe` as a token. A comment or a string with the word is not a token. `None` if the text does not parse as tokens.
-pub(crate) fn has_keyword(text: &str, word: &str) -> Option<bool> {
-    fn walk(stream: TokenStream, word: &str) -> bool {
-        stream.into_iter().any(|tree| match tree {
-            TokenTree::Ident(ident) => ident == word,
-            TokenTree::Group(group) => walk(group.stream(), word),
-            _ => false,
-        })
-    }
-    Some(walk(text.parse::<TokenStream>().ok()?, word))
-}
-
 /// Each condition in a token list (the tokens between the parentheses of `cfg(…)`).
 pub(crate) fn conditions(stream: TokenStream) -> Vec<TokenStream> {
     let mut out = Vec::new();
@@ -849,21 +836,6 @@ mod tests {
         assert_eq!(
             parse(&"version(\"1.0\")".parse::<TokenStream>().unwrap().into_iter().collect::<Vec<_>>()),
             Pred::Other
-        );
-    }
-
-    // rule+ R70.1-1
-    #[test]
-    fn a_cfg_attribute_of_the_code_is_found_at_each_depth() {
-        assert_eq!(has_keyword("fn f() { unsafe { g() } }", "unsafe"), Some(true));
-    }
-
-    // rule- R70.1-1
-    #[test]
-    fn the_text_of_a_comment_or_a_string_is_not_an_attribute() {
-        assert_eq!(
-            has_keyword("/// It is not unsafe.\nfn f() { // unsafe\n g(\"unsafe\") }", "unsafe"),
-            Some(false)
         );
     }
 }

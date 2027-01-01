@@ -42,8 +42,8 @@ instruction per sentence.
 - Never change the iteration order over a map or set that feeds a hash, a stored
   record, a JSON text, or printed output.
 - Keep early-return and side-effect order when a loop becomes an iterator chain.
-- Keep the verifier result for each input: a refactor of the verifier changes no fact,
-  no category, no compare result, no claim result, and no spotlight.
+- Keep the verifier result for each input: a refactor of the verifier changes no
+  judgment of a statement, no compiled difference, no cause, and no spotlight.
 - Keep the text of each printed line: the facts, the notes, the warnings, the result
   line, and the error messages. Agents and tests read them.
 - Keep the CLI commands, flags, and exit codes, the MCP tool names and fields, the JSON
