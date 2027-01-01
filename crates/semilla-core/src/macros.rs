@@ -66,6 +66,8 @@ pub struct Region {
 /// The index file of a unit.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct Index {
+    /// The version of the format. Each index has it, so a text with no version is not an index.
+    pub v: u32,
     #[serde(default)]
     pub f: Vec<String>,
     #[serde(default)]
