@@ -99,13 +99,12 @@ fn line(value: &serde_json::Value) -> String {
         .map(|item| item.as_str().unwrap_or("").to_string())
         .collect();
     format!(
-        "{}:{} {} {} [{}] {} `{}` outer={} uses={:?} items={:?}",
+        "{}:{} {} {} [{}] `{}` outer={} uses={:?} items={:?}",
         value["file"].as_str().unwrap_or(""),
         value["line"],
         value["kind"].as_str().unwrap_or(""),
         value["name"].as_str().unwrap_or(""),
         value["def"].as_str().unwrap_or(""),
-        value["form"].as_str().unwrap_or(""),
         text,
         value["outer"],
         uses,
@@ -145,28 +144,28 @@ fn each_macro_call_has_its_expansion_with_the_definition_the_items_and_the_chain
         let all = lines.join("\n");
         // R63.2-1: a function-like macro with two arms gives one record for each call, with
         // the text of its arm.
-        assert!(has("src/lib.rs:18 bang pick [src/lib.rs:1] expr `v + 1`"), "{all}");
-        assert!(has("src/lib.rs:18 bang pick [src/lib.rs:1] expr `v * 2`"), "{all}");
+        assert!(has("src/lib.rs:18 bang pick [src/lib.rs:1] `v + 1`"), "{all}");
+        assert!(has("src/lib.rs:18 bang pick [src/lib.rs:1] `v * 2`"), "{all}");
         // R63.2-1: a nested macro: the outer call has the full text and the chain; the inner
         // call has a record with the outer call.
         assert!(
-            has("src/lib.rs:20 bang fee [src/lib.rs:7] expr `(v + 10) * 2` outer=null uses=[\"base@src/lib.rs:6\"]"),
+            has("src/lib.rs:20 bang fee [src/lib.rs:7] `(v + 10) * 2` outer=null uses=[\"base@src/lib.rs:6\"]"),
             "{all}"
         );
         assert!(
-            has("bang base [src/lib.rs:6] expr `v + 10` outer=") && !has("bang base [src/lib.rs:6] expr `v + 10` outer=null"),
+            has("bang base [src/lib.rs:6] `v + 10` outer=") && !has("bang base [src/lib.rs:6] `v + 10` outer=null"),
             "{all}"
         );
         // R63.2-1 and R63.2-6: a call in an impl block makes a method of the impl.
         assert!(
             has(
-                "src/lib.rs:28 bang field_get [src/lib.rs:9] assoc `pub fn total(&self) -> u32 { self.sum }` outer=null uses=[] items=[\"probe::Cart::total\"]"
+                "src/lib.rs:28 bang field_get [src/lib.rs:9] `pub fn total(&self) -> u32 { self.sum }` outer=null uses=[] items=[\"probe::Cart::total\"]"
             ),
             "{all}"
         );
         // R63.2-1 and R63.2-3: a derive of the standard library has a record with its impls.
         assert!(
-            has("derive PartialEq [crate core] items `#[automatically_derived] impl ::core::marker::StructuralPartialEq for Point { }"),
+            has("derive PartialEq [crate core] `#[automatically_derived] impl ::core::marker::StructuralPartialEq for Point { }"),
             "{all}"
         );
         assert!(
@@ -175,23 +174,23 @@ fn each_macro_call_has_its_expansion_with_the_definition_the_items_and_the_chain
         );
         // R63.2-1: an attribute macro of a proc macro crate of the workspace makes two items.
         assert!(
-            has("attr probe_macros::twice [macros/src/lib.rs:5] items `pub fn once(x: u32) -> u32 { x } pub fn twice(x: u32) -> u32 { x * 2 }`"),
+            has("attr probe_macros::twice [macros/src/lib.rs:5] `pub fn once(x: u32) -> u32 { x } pub fn twice(x: u32) -> u32 { x * 2 }`"),
             "{all}"
         );
         assert!(has("items=[\"probe::once\", \"probe::twice\"]"), "{all}");
         // R63.2-1: `$crate` is the crate.
-        assert!(has("bang make_zero [src/lib.rs:12] expr `crate::zero()`"), "{all}");
+        assert!(has("bang make_zero [src/lib.rs:12] `crate::zero()`"), "{all}");
         // R63.2-4: the local `x` of the macro and the parameter `x` of the caller have two
         // texts. The negative case: a name with one context has no mark (`v` above).
         assert!(
-            has("bang shadow [src/lib.rs:14] expr `{ let x = 1; x\u{b7}1 - x }`")
-                || has("bang shadow [src/lib.rs:14] expr `{ let x\u{b7}1 = 1; x - x\u{b7}1 }`"),
+            has("bang shadow [src/lib.rs:14] `{ let x = 1; x\u{b7}1 - x }`")
+                || has("bang shadow [src/lib.rs:14] `{ let x\u{b7}1 = 1; x - x\u{b7}1 }`"),
             "{all}"
         );
         // R65.2-1 (it replaces R63.2-3): `format!` of the standard library has a record too, and
         // its inner `format_args!` is a record inside it.
         assert!(
-            has("src/lib.rs:38 bang format [crate alloc] expr") && has("bang $crate::__export::format_args [crate core]"),
+            has("src/lib.rs:38 bang format [crate alloc]") && has("bang $crate::__export::format_args [crate core]"),
             "{all}"
         );
         // R63.2-5: the check of the expanded `$v + 10` has the expanded text. The negative

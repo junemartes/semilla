@@ -1,0 +1,183 @@
+step "The record of a unit has only the data that Semilla reads (design section 178). The driver still wrote the data of the property claims, of the rules of the build configuration, and of readers that #417 to #421 removed." {
+    step "The unit record has no definitions with the symbols that they name (`defs`, design 44) and no identity of the crate (R178-1). The function that walked the definitions goes with its visitor and its flags. The symbols that the elements of a body name stay: the compare of a body reads them." {
+        file "crates/semilla-mir/src/main.rs" {
+            in struct UnitRecord {
+                remove field identity
+                remove field defs
+            }
+            in fn unit_record {
+                remove { identity: … }
+                remove { defs: None }
+            }
+            in fn after_analysis_work in impl { Callbacks } { remove { if level == Level::N0 { unit.unit.defs = …; } } }
+        }
+        file "crates/semilla-mir/src/symbols.rs" {
+            doc file "crates/semilla-mir/src/symbols.rs"
+            remove const EVALUATED
+            remove const BODY
+            remove const SELF_TYPE
+            remove const USE_TARGET
+            remove const USE_NAME
+            remove fn name in impl { Table }
+            remove struct Defs
+            remove fn defs
+            remove struct DefPaths
+            remove impl { HirVisitor<'tcx> for DefPaths<'tcx> }
+        }
+    }
+    step "A definition of the name record loses five members that no fact reads (R178-2): the state of a `cfg` on it or on a parent, the trait or the trait item that it is of, the mark of a default, the attributes with no meaning for the compiler, and the bounds of the head of an impl." {
+        file "crates/semilla-mir/src/names.rs" {
+            doc file "crates/semilla-mir/src/names.rs"
+            in struct Def {
+                remove field c
+                remove field r
+                remove field o
+                remove field h
+                remove field b
+            }
+            remove fn under_cfg
+            in fn note_definition in impl { Table<'tcx> } {
+                remove { let (trait_ref, of, default) = self.trait_parts(def_id, kind); }
+                remove { let mut inert: Vec<String> = …; }
+                remove { inert.sort(); }
+                remove { inert.dedup(); }
+                remove { entry.h = inert; }
+                remove { entry.c = under_cfg(tcx, local); }
+                remove { entry.r = of; }
+                remove { entry.o = default; }
+                remove { entry.b = …; }
+            }
+        }
+    }
+    step "The new function `implementation` gives the one part of `trait_parts` that a fact reads: the trait reference of an impl of a trait, or the self type of an inherent impl. It prints the two with `printed`, which has the same three print settings. `trait_parts` also put the trait and the trait item into the record, so a definition of another crate is there now only when a name of the source resolves to it." {
+        file "crates/semilla-mir/src/names.rs" {
+            add fn implementation unlike { tcx . impl_trait_ref ( def_id ) }: "The new function takes this expression and the self type from `trait_parts`. The rest of that function made the members that go."
+            remove fn trait_parts in impl { Table<'tcx> }
+            in fn note_definition in impl { Table<'tcx> } { replace { entry.t = trait_ref; } => { entry.t = implementation(tcx, def_id, kind); } }
+        }
+    }
+    step "The name record has no places of the lint level attributes, and a false `cfg` has no name of the item that it removes. The order of the `cfg` entries uses the members that stay." {
+        file "crates/semilla-mir/src/names.rs" {
+            in struct Cfg { remove field s }
+            in struct Names { remove field l }
+            in fn collect {
+                replace { (a.r, &a.t, &a.s, a.k) } => { (a.r, &a.t, a.k) }
+                replace { (b.r, &b.t, &b.s, b.k) } => { (b.r, &b.t, b.k) }
+                replace { a.r == b.r && a.t == b.t && a.s == b.s && a.k == b.k } => { a.r == b.r && a.t == b.t && a.k == b.k }
+                remove { table.names.l.sort_unstable(); }
+                remove { table.names.l.dedup(); }
+            }
+            doc fn note_cfgs in impl { Table<'tcx> }
+            in fn note_cfgs in impl { Table<'tcx> } {
+                remove { Attribute::Parsed(AttributeKind::LintCheck(lints)) => { … } }
+                remove { s: String::new() }
+                remove { s: item.ident.name.to_string() }
+            }
+            remove fn note_lint_levels in impl { Table<'tcx> }
+        }
+    }
+}
+step "The record of a macro call has no last column, no word for the kind of its code, and no header of the block that has the code (R178-3)." {
+    step "The walk does not print the header of an impl or of a trait any more. It keeps the text of the self type, because the names of the made items need it. `place` gives the last line with no column." {
+        file "crates/semilla-mir/src/expand.rs" {
+            doc file "crates/semilla-mir/src/expand.rs"
+            in struct Expansion {
+                doc field file
+                remove field end_col
+                remove field form
+                remove field container
+            }
+            in struct Open { remove field container }
+            in struct Walk { remove field container }
+            in fn root in impl { Walk<'_> } { remove { container: self.container.clone() } }
+            in fn visit_item {
+                replace { let saved = (self.container.clone(), self.self_ty.clone()); } => { let saved = self.self_ty.clone(); }
+                comment "The header is a copy of the item" => "// Only a block with a member from an expansion needs the text of its type."
+                rewrite { self.container = header(item); } => { }
+                replace { (self.container, self.self_ty) = saved; } => { self.self_ty = saved; }
+            }
+            doc fn place
+            in fn place {
+                replace { (String, [i64; 2], usize, usize, usize, usize) } => { (String, [i64; 2], usize, usize, usize) }
+                replace { (String::new(), [0, 0], 0, 0, 0, 0) } => { (String::new(), [0, 0], 0, 0, 0) }
+                replace { (files.remove(0), [start, end], lo.line, lo.col.0, hi.line, hi.col.0) } => { (files.remove(0), [start, end], lo.line, lo.col.0, hi.line) }
+            }
+        }
+    }
+    step "The word for the kind of the code also chose the text between two nodes: a blank line between items, a new line between statements. Now the kind of the first node chooses it directly. The expanded text is the same." {
+        file "crates/semilla-mir/src/expand/collect.rs" {
+            in fn collect { remove { container: String::new() } }
+            in fn expansion in impl { Collect<'_> } {
+                replace { let form = match open.nodes.first() { Some(Node::Item(_)) => "items", Some(Node::Assoc(_)) => "assoc", Some(Node::Stmt(_)) => "stmts", Some(Node::Expr(_)) => "expr", Some(Node::Pat(_)) => "pat", Some(Node::Ty(_)) => "ty", None => return None, }; } => { let separator = match open.nodes.first()? { Node::Item(_) | Node::Assoc(_) => "\n\n", Node::Stmt(_) | Node::Expr(_) | Node::Pat(_) | Node::Ty(_) => "\n", }; }
+                remove { let separator = if form == "items" || form == "assoc" { "\n\n" } else { "\n" }; }
+                replace { let (file, r, line, col, end_line, end_col) = place(tcx, at); } => { let (file, r, line, col, end_line) = place(tcx, at); }
+                replace { end_line, end_col, outer } => { end_line, outer }
+                remove { form }
+                remove { container: if form == "assoc" { open.container.clone() } else { String::new() } }
+            }
+        }
+    }
+    step "The expansion test compares each record as one line of text. This line has no word for the kind of the code." {
+        file "crates/semilla-normal/tests/expand.rs" {
+            in fn line {
+                replace { "{}:{} {} {} [{}] {} `{}` outer={} uses={:?} items={:?}" } => { "{}:{} {} {} [{}] `{}` outer={} uses={:?} items={:?}" }
+                remove { value["form"].as_str().unwrap_or("") }
+            }
+            in fn each_macro_call_has_its_expansion_with_the_definition_the_items_and_the_chain {
+                replace { "src/lib.rs:18 bang pick [src/lib.rs:1] expr `v + 1`" } => { "src/lib.rs:18 bang pick [src/lib.rs:1] `v + 1`" }
+                replace { "src/lib.rs:18 bang pick [src/lib.rs:1] expr `v * 2`" } => { "src/lib.rs:18 bang pick [src/lib.rs:1] `v * 2`" }
+                replace { "src/lib.rs:20 bang fee [src/lib.rs:7] expr `(v + 10) * 2` outer=null uses=[\"base@src/lib.rs:6\"]" } => { "src/lib.rs:20 bang fee [src/lib.rs:7] `(v + 10) * 2` outer=null uses=[\"base@src/lib.rs:6\"]" }
+                replace { "bang base [src/lib.rs:6] expr `v + 10` outer=" } => { "bang base [src/lib.rs:6] `v + 10` outer=" }
+                replace { "bang base [src/lib.rs:6] expr `v + 10` outer=null" } => { "bang base [src/lib.rs:6] `v + 10` outer=null" }
+                replace { "src/lib.rs:28 bang field_get [src/lib.rs:9] assoc `pub fn total(&self) -> u32 { self.sum }` outer=null uses=[] items=[\"probe::Cart::total\"]" } => { "src/lib.rs:28 bang field_get [src/lib.rs:9] `pub fn total(&self) -> u32 { self.sum }` outer=null uses=[] items=[\"probe::Cart::total\"]" }
+                replace { "derive PartialEq [crate core] items `#[automatically_derived] impl ::core::marker::StructuralPartialEq for Point { }" } => { "derive PartialEq [crate core] `#[automatically_derived] impl ::core::marker::StructuralPartialEq for Point { }" }
+                replace { "attr probe_macros::twice [macros/src/lib.rs:5] items `pub fn once(x: u32) -> u32 { x } pub fn twice(x: u32) -> u32 { x * 2 }`" } => { "attr probe_macros::twice [macros/src/lib.rs:5] `pub fn once(x: u32) -> u32 { x } pub fn twice(x: u32) -> u32 { x * 2 }`" }
+                replace { "bang make_zero [src/lib.rs:12] expr `crate::zero()`" } => { "bang make_zero [src/lib.rs:12] `crate::zero()`" }
+                replace { "bang shadow [src/lib.rs:14] expr `{ let x = 1; x\u{b7}1 - x }`" } => { "bang shadow [src/lib.rs:14] `{ let x = 1; x\u{b7}1 - x }`" }
+                replace { "bang shadow [src/lib.rs:14] expr `{ let x\u{b7}1 = 1; x - x\u{b7}1 }`" } => { "bang shadow [src/lib.rs:14] `{ let x\u{b7}1 = 1; x - x\u{b7}1 }`" }
+                replace { "src/lib.rs:38 bang format [crate alloc] expr" } => { "src/lib.rs:38 bang format [crate alloc]" }
+            }
+        }
+    }
+}
+step "The graph of a body has no counts of the parts that are not in the graph (R178-4)." {
+    step "`Counts` goes, with the counts of the unwind arrows, the cleanup blocks, the drops, the arrows to `unreachable`, and the checks and the branches on a known value. The points and the arrows of the graph are the same: a place that only counted an arrow with no target now does nothing." {
+        file "crates/semilla-mir/src/graph.rs" {
+            doc file "crates/semilla-mir/src/graph.rs"
+            in struct Graph { remove field n }
+            remove struct Counts
+            remove fn is_zero
+        }
+        file "crates/semilla-mir/src/graph/build.rs" {
+            replace { use rustc_public::mir::{Body, TerminatorKind, UnwindAction}; } => { use rustc_public::mir::Body; }
+            in fn build_with { remove { build.count_unwinds(); } }
+            in fn walk in impl { Build<'_, '_> } { remove { self.out.graph.n.cleanup = …; } }
+            in fn entry_arrow in impl { Build<'_, '_> } {
+                replace { match self.blocks.resolve(0, None) { Some(first) => $push, None => self.out.graph.n.unreachable += usize::from(!self.blocks.raws.is_empty()), } } => { if let Some(first) = self.blocks.resolve(0, None) { $push; } }
+            }
+            in fn loop_arrows in impl { Build<'_, '_> } {
+                replace { match target { Some(target) => $push, None => self.out.graph.n.unreachable += 1, } } => { if let Some(target) = target { $push; } }
+            }
+            in fn point_arrows in impl { Build<'_, '_> } {
+                replace { Target::Block(block) => match blocks.resolve(*block, None) { Some(to) => $push, None => out.graph.n.unreachable += 1, }, } => { Target::Block(block) => { if let Some(to) = blocks.resolve(*block, None) { $push; } } }
+            }
+            in fn construct_walk in impl { Build<'_, '_> } { replace { Raw::End => { out.graph.n.unreachable += 1; break; } } => { Raw::End => break, } }
+            remove fn count_unwinds in impl { Build<'_, '_> }
+        }
+        file "crates/semilla-mir/src/graph/raw.rs" {
+            remove { graph.n.folded_branches += 1; }
+            remove { graph.n.folded_checks += 1; }
+        }
+    }
+}
+step "The design document has the new section 178 with the four rules." {
+    file "docs/design.md" changed { insert "\n## 178. The unit record has only data that Semilla reads\n\nDate: 2027-01-01. This section does for the record of a unit what sections 176 and 177 do for the other records of the driver.\n\n1. [R178-1] **The unit record has no definitions with the symbols that they name (`defs`, design 44) and no identity of the crate** (R78.1-2). The symbols of the elements of a body (`el`) stay.\n2. [R178-2] **The name record (R70.1-1) has no state of a definition that no fact reads**: the `cfg` state (`c`), the trait or the trait item that it is of (`r`), the default (`o`), the attributes with no meaning for the compiler (`h`, R70.2-1 (f)), and the bounds of the head of an impl (`b`, R122-1). It has no places of the lint level attributes (`l`, R123-7), and a false `cfg` has no name of the item that it removes (`s`). A definition of another crate is in the record only when a name of the source resolves to it.\n3. [R178-3] **The record of a macro call has no last column, no kind of its code, and no header of the block that has the code** (`end_col`, `form`, `container`; R63.1-1).\n4. [R178-4] **The graph of a body has no counts** (`n`, R60.2-4). Section 173 removed their reader.\n\n**No result of a check changes.** As with section 176, the first run of this version builds its records one time more.\n" at end }
+}
+
+step "Register the reviewed intent of pull request 424, which merged as `4777ca0f98a8af92cb2b126b8b0c1449c554acaa`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "424\t.\t30ba31dd6267fc90c7e34f535cb5dd20abd382c5\t4777ca0f98a8af92cb2b126b8b0c1449c554acaa\t424.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 425 to the pull request." { add file "crates/semilla-transform/tests/dogfood/425.intent" }

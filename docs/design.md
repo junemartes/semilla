@@ -18652,3 +18652,14 @@ Date: 2027-01-01. Section 173 removed the readers of some members of a body reco
 4. [R177-4] **The level N3 has only its text.** The inliner has one set of limits, and no second and third try with smaller callees for a term.
 
 **No result of a check changes.** As with section 176, the first run of this version builds its records one time more.
+
+## 178. The unit record has only data that Semilla reads
+
+Date: 2027-01-01. This section does for the record of a unit what sections 176 and 177 do for the other records of the driver.
+
+1. [R178-1] **The unit record has no definitions with the symbols that they name (`defs`, design 44) and no identity of the crate** (R78.1-2). The symbols of the elements of a body (`el`) stay.
+2. [R178-2] **The name record (R70.1-1) has no state of a definition that no fact reads**: the `cfg` state (`c`), the trait or the trait item that it is of (`r`), the default (`o`), the attributes with no meaning for the compiler (`h`, R70.2-1 (f)), and the bounds of the head of an impl (`b`, R122-1). It has no places of the lint level attributes (`l`, R123-7), and a false `cfg` has no name of the item that it removes (`s`). A definition of another crate is in the record only when a name of the source resolves to it.
+3. [R178-3] **The record of a macro call has no last column, no kind of its code, and no header of the block that has the code** (`end_col`, `form`, `container`; R63.1-1).
+4. [R178-4] **The graph of a body has no counts** (`n`, R60.2-4). Section 173 removed their reader.
+
+**No result of a check changes.** As with section 176, the first run of this version builds its records one time more.

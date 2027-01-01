@@ -665,11 +665,6 @@ impl Callbacks {
                 if level == Level::N0 {
                     unit.unit.names = guarded(|| names::collect(tcx));
                 }
-                if level == Level::N0 {
-                    unit.unit.defs = rustc_middle::ty::print::with_resolve_crate_name!(rustc_middle::ty::print::with_no_trimmed_paths!(guarded(
-                        || symbols::defs(tcx)
-                    )));
-                }
                 unit
             })
         });
@@ -748,15 +743,9 @@ struct UnitRecord {
     root: String,
     /// The target triple.
     triple: String,
-    /// [R78.1-2] The identity of the crate (`StableCrateId`, 16 hex digits).
-    identity: String,
-
     /// The expansion of each macro call (batch 10c, design 63). At n0 only.
     #[serde(skip_serializing_if = "Option::is_none")]
     expansions: Option<Vec<expand::Expansion>>,
-    /// The definitions of the crate and the symbols that each one names (design 44). At n0 only.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    defs: Option<symbols::Defs>,
     /// The name record of the crate (design 70, R70.1-1): each definition, each resolved name,
     /// each `unsafe` block, and each evaluated `cfg`. At n0 and at the level `ex`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -838,9 +827,7 @@ fn unit_record(tcx: TyCtxt<'_>, target: &str) -> UnitRecord {
         files: files.into_iter().collect(),
         root,
         triple: tcx.sess.opts.target_triple.to_string(),
-        identity: format!("{:016x}", tcx.stable_crate_id(rustc_span::def_id::LOCAL_CRATE).as_u64()),
         expansions: None,
-        defs: None,
         names: None,
     }
 }

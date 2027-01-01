@@ -23,7 +23,6 @@ pub(crate) fn collect(tcx: TyCtxt<'_>) -> Vec<Expansion> {
         index: HashMap::new(),
         stack: Vec::new(),
         module: Vec::new(),
-        container: String::new(),
         self_ty: String::new(),
         names: HashMap::new(),
         seen: crate::HashSet::default(),
@@ -87,17 +86,11 @@ impl Collect<'_> {
                 visit_node(&mut Texts(texts), node);
             }
         }
-        let form = match open.nodes.first() {
-            Some(Node::Item(_)) => "items",
-            Some(Node::Assoc(_)) => "assoc",
-            Some(Node::Stmt(_)) => "stmts",
-            Some(Node::Expr(_)) => "expr",
-            Some(Node::Pat(_)) => "pat",
-            Some(Node::Ty(_)) => "ty",
-            None => return None,
+        let separator = match open.nodes.first()? {
+            Node::Item(_) | Node::Assoc(_) => "\n\n",
+            Node::Stmt(_) | Node::Expr(_) | Node::Pat(_) | Node::Ty(_) => "\n",
         };
         let items = self.items(&open);
-        let separator = if form == "items" || form == "assoc" { "\n\n" } else { "\n" };
         let text: Vec<String> = open.nodes.iter().map(print_node).collect();
         let text = stable_paths(&text.join(separator).replace("$crate", "crate"));
         let (placeless, context) = self.context_text(&open, &data, separator);
@@ -112,7 +105,7 @@ impl Collect<'_> {
         let call_site = data.call_site;
         let outer = self.outer(call_site);
         let (at, via) = self.call_place(call_site, outer);
-        let (file, r, line, col, end_line, end_col) = place(tcx, at);
+        let (file, r, line, col, end_line) = place(tcx, at);
         let call = clip(flat(&tcx.sess.source_map().span_to_snippet(call_site).unwrap_or_default()));
         Some(Expansion {
             file,
@@ -120,7 +113,6 @@ impl Collect<'_> {
             line,
             col,
             end_line,
-            end_col,
             outer,
             name: name.to_string(),
             kind: match kind {
@@ -129,8 +121,6 @@ impl Collect<'_> {
                 MacroKind::Derive => "derive",
             },
             def: def_text,
-            form,
-            container: if form == "assoc" { open.container.clone() } else { String::new() },
             call,
             text,
             items,

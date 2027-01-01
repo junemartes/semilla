@@ -29,8 +29,8 @@
 //!
 //! An arrow goes from a point to the next point along the normal MIR edges. A chain of blocks
 //! with no point is not in the graph. The unwind arrows, the cleanup blocks, and the arrows to
-//! `unreachable` are not in the graph; the record has their counts. The record has no block number, no local number, and no hash, so two runs give the
-//! same graph.
+//! `unreachable` are not in the graph. The record has no block number, no local number, and no hash,
+//! so two runs give the same graph.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -55,8 +55,6 @@ pub(crate) struct Graph {
     pub a: Vec<(u32, u32, String)>,
     /// The files of the places (relative to the workspace root).
     pub f: Vec<String>,
-    /// The counts of the parts that are not in the graph.
-    pub n: Counts,
     /// True for the body of a coroutine (an `async` body) whose MIR before the coroutine
     /// transform the driver does not have (R76.2-1): the MIR of the driver is then the state
     /// machine after the transform, not the source, and the graph has only its entry.
@@ -94,34 +92,6 @@ pub(crate) struct Point {
     /// The span of the terminator of the point (not in the record).
     #[serde(skip)]
     pub s: Option<Span>,
-}
-
-/// The counts of the parts that are not in the graph (design 60, A4).
-#[derive(serde::Serialize, Default)]
-pub(crate) struct Counts {
-    /// The unwind arrows of the points and the drops that the walk reaches.
-    #[serde(skip_serializing_if = "is_zero")]
-    pub unwind: usize,
-    /// The blocks that the walk from the entry does not reach (the cleanup blocks).
-    #[serde(skip_serializing_if = "is_zero")]
-    pub cleanup: usize,
-    /// The `drop` terminators that the walk reaches.
-    #[serde(skip_serializing_if = "is_zero")]
-    pub drops: usize,
-    /// The arrows to an `unreachable` terminator.
-    #[serde(skip_serializing_if = "is_zero")]
-    pub unreachable: usize,
-    /// The checks whose condition is a known value: they can never fail, so they are not points
-    /// (design 61, A1).
-    #[serde(skip_serializing_if = "is_zero")]
-    pub folded_checks: usize,
-    /// The branches on a known value: the walk follows the one arrow that the value selects.
-    #[serde(skip_serializing_if = "is_zero")]
-    pub folded_branches: usize,
-}
-
-fn is_zero<T: Default + PartialEq>(value: &T) -> bool {
-    *value == T::default()
 }
 
 /// What a block gives to the graph.

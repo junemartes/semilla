@@ -6,14 +6,14 @@
 //!
 //! - `d`: each definition of the crate (and each definition of another crate that the record
 //!   names): the def path, the name, the kind, the place of the definition and of its name, the
-//!   effective visibility, the `unsafe` state, the `cfg` state, for an impl its trait and its self
-//!   type, for an item of a trait impl the item of the trait that it gives.
+//!   effective visibility, the `unsafe` state, the type of a declaration, and for an impl its
+//!   trait reference or its self type.
 //! - `p`: each name of the source that the compiler resolves: the place of the name and the
 //!   definition (`-1`: a local binding). A name in a `use` line resolves too.
 //! - `u`: each `unsafe` block that the author wrote.
 //! - `c`: each `cfg` and `cfg_attr` attribute that the compiler evaluated: its place, its value,
-//!   and the text of its condition. A `cfg` that is false removes its item: the place of the
-//!   condition, and the name of the item (`s`).
+//!   and the text of its condition. A `cfg` that is false removes its item: the place is the
+//!   place of the condition.
 //!
 //! A definition under a `cfg` that the configuration turns off is not in the record.
 
@@ -51,32 +51,12 @@ pub(crate) struct Def {
     /// True for an `unsafe fn`, an `unsafe impl`, and an `unsafe trait`.
     #[serde(skip_serializing_if = "is_false")]
     pub u: bool,
-    /// True if a `cfg` attribute is on the definition or on a parent.
-    #[serde(skip_serializing_if = "is_false")]
-    pub c: bool,
     /// An impl of a trait: the trait reference with the self type (`<X as core::ops::Add>`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub t: Option<String>,
-    /// An impl of a trait: the index of the trait. An item of a trait impl: the index of the
-    /// item of the trait.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub r: Option<usize>,
-    /// An item of a trait impl: true if the item of the trait has a default. An item of a
-    /// trait: true if it has a default.
-    #[serde(skip_serializing_if = "is_false")]
-    pub o: bool,
-    /// The last name of each attribute that the compiler keeps on the definition with no
-    /// meaning of its own (a derive helper attribute, a tool attribute): no macro call
-    /// (R70.2-1 (f)). An attribute macro is not on the definition after the expansion.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub h: Vec<String>,
     /// [R120.7-1] [R123-9] The type of a declaration by the compiler (`declared_type`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub y: Option<String>,
-    /// [R122-1] An impl: the bounds of its head (`clauses_of`), each one printed by its
-    /// definition paths, in the order of their text, joined by `, `.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub b: Option<String>,
 }
 
 fn is_false<T: Default + PartialEq>(value: &T) -> bool {
@@ -94,9 +74,6 @@ pub(crate) struct Cfg {
     pub k: &'static str,
     /// The text of the condition.
     pub t: String,
-    /// A false `cfg`: the name of the item that it removes.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub s: String,
 }
 
 /// The name record of a crate.
@@ -112,11 +89,6 @@ pub(crate) struct Names {
     /// of a binary), when the crate has one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub e: Option<usize>,
-    /// [R123-7] The place of each attribute that the compiler parses as a lint level
-    /// attribute (`AttributeKind::LintCheck`: `allow`, `warn`, `deny`, `forbid`, `expect`).
-    /// The lint pass reads it for the level of a lint, and no other pass reads it.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub l: Vec<[i64; 3]>,
     /// [R123-8] Each name that a `use` item gives: the file, the start and the end of the
     /// item, the start and the end of the name (the name after `as` when the line has one; the
     /// path of a glob), and the index of the definition in `d`. A name of two namespaces (a
@@ -249,23 +221,15 @@ fn declared_type(tcx: TyCtxt<'_>, def_id: DefId, kind: DefKind) -> Option<String
     Some(format!("<{}> {found}", generics.join(", ")))
 }
 
-/// True if a `cfg` attribute is on the definition or on a parent: the definition exists only
-/// in some configurations. A `cfg_attr` does not decide if the definition exists.
-fn under_cfg(tcx: TyCtxt<'_>, def: LocalDefId) -> bool {
-    let mut hir_id = tcx.local_def_id_to_hir_id(def);
-    loop {
-        if tcx
-            .hir_attrs(hir_id)
-            .iter()
-            .any(|item| matches!(item, Attribute::Parsed(AttributeKind::CfgTrace(..))))
-        {
-            return true;
-        }
-        if hir_id == rustc_hir::CRATE_HIR_ID {
-            return false;
-        }
-        hir_id = tcx.parent_hir_id(hir_id);
-    }
+/// The trait reference of an impl of a trait (`<X as core::ops::Add>`), or the self type of an
+/// inherent impl (`<shop::W<u8>>`, R72.1-1 (b)). `None` for a definition that is not an impl.
+fn implementation(tcx: TyCtxt<'_>, def_id: DefId, kind: DefKind) -> Option<String> {
+    let DefKind::Impl { of_trait } = kind else { return None };
+    Some(if of_trait {
+        printed(tcx.impl_trait_ref(def_id).instantiate_identity().skip_norm_wip())
+    } else {
+        format!("<{}>", printed(tcx.type_of(def_id).instantiate_identity().skip_norm_wip()))
+    })
 }
 
 /// The effective visibility of a definition (R70.2-1 (b)).
@@ -318,14 +282,12 @@ pub(crate) fn collect(tcx: TyCtxt<'_>) -> Names {
     tcx.hir_visit_all_item_likes_in_crate(&mut visitor);
     table.note_cfgs();
     table.note_entry();
-    table.names.c.sort_by(|a, b| (a.r, &a.t, &a.s, a.k).cmp(&(b.r, &b.t, &b.s, b.k)));
-    table.names.c.dedup_by(|a, b| a.r == b.r && a.t == b.t && a.s == b.s && a.k == b.k);
+    table.names.c.sort_by(|a, b| (a.r, &a.t, a.k).cmp(&(b.r, &b.t, b.k)));
+    table.names.c.dedup_by(|a, b| a.r == b.r && a.t == b.t && a.k == b.k);
     table.names.p.sort_unstable();
     table.names.p.dedup();
     table.names.u.sort_unstable();
     table.names.u.dedup();
-    table.names.l.sort_unstable();
-    table.names.l.dedup();
     table.names.g.sort_unstable();
     table.names.g.dedup();
     table.names
@@ -375,68 +337,17 @@ impl<'tcx> Table<'tcx> {
             DefKind::Trait => tcx.trait_def(def_id).safety.is_unsafe(),
             _ => false,
         };
-        let (trait_ref, of, default) = self.trait_parts(def_id, kind);
-        let mut inert: Vec<String> = tcx
-            .hir_attrs(tcx.local_def_id_to_hir_id(local))
-            .iter()
-            .filter_map(|attr| match attr {
-                Attribute::Unparsed(item) => item.path.segments.last().map(std::string::ToString::to_string),
-                Attribute::Parsed(_) => None,
-            })
-            .collect();
-        inert.sort();
-        inert.dedup();
         let entry = &mut self.names.d[at];
-        entry.h = inert;
         entry.s = s;
         entry.i = i;
         entry.v = visibility(tcx, local).to_string();
         entry.u = unsafe_def;
-        entry.c = under_cfg(tcx, local);
-        entry.t = trait_ref;
-        entry.r = of;
-        entry.o = default;
+        entry.t = implementation(tcx, def_id, kind);
         entry.y = declared_type(tcx, def_id, kind);
-        entry.b = matches!(kind, DefKind::Impl { .. }).then(|| clauses(tcx, def_id));
     }
 
-    /// The trait reference (or the self type of an inherent impl), the trait or the trait
-    /// item that the definition is of, and true for an item with a default.
-    fn trait_parts(&mut self, def_id: DefId, kind: DefKind) -> (Option<String>, Option<usize>, bool) {
-        let tcx = self.tcx;
-        let mut trait_ref = None;
-        let mut of = None;
-        let mut default = false;
-        if let DefKind::Impl { of_trait: true } = kind {
-            let header = tcx.impl_trait_ref(def_id).instantiate_identity().skip_norm_wip();
-            trait_ref = Some(ty::print::with_no_visible_paths!(ty::print::with_resolve_crate_name!(
-                ty::print::with_no_trimmed_paths!(format!("{header}"))
-            )));
-            of = Some(self.def(header.def_id));
-        }
-        // R72.1-1 (b): an inherent impl is identified by its self type (`<shop::W<u8>>`), as an
-        // impl of a trait by its trait reference.
-        if let DefKind::Impl { of_trait: false } = kind {
-            let self_ty = tcx.type_of(def_id).instantiate_identity().skip_norm_wip();
-            trait_ref = Some(ty::print::with_no_visible_paths!(ty::print::with_resolve_crate_name!(
-                ty::print::with_no_trimmed_paths!(format!("<{self_ty}>"))
-            )));
-        }
-        if matches!(kind, DefKind::AssocFn | DefKind::AssocConst | DefKind::AssocTy) {
-            let item = tcx.associated_item(def_id);
-            if let Some(trait_item) = item.trait_item_def_id() {
-                of = Some(self.def(trait_item));
-                default = tcx.defaultness(trait_item).has_value();
-            } else if item.trait_container(tcx).is_some() {
-                // An item of a trait: true if it has a default.
-                default = tcx.defaultness(def_id).has_value();
-            }
-        }
-        (trait_ref, of, default)
-    }
-
-    /// The `cfg` and `cfg_attr` attributes that the compiler evaluated, the items that a `cfg`
-    /// removed, and the places of the lint level attributes (R123-7).
+    /// The `cfg` and `cfg_attr` attributes that the compiler evaluated, and the `cfg` of
+    /// each item that it removed.
     fn note_cfgs(&mut self) {
         let tcx = self.tcx;
         for owner in tcx.hir_crate_items(()).owners() {
@@ -445,10 +356,6 @@ impl<'tcx> Table<'tcx> {
                     let (list, kind) = match attr {
                         Attribute::Parsed(AttributeKind::CfgTrace(list)) => (list, "cfg"),
                         Attribute::Parsed(AttributeKind::CfgAttrTrace(list)) => (list, "cfg_attr"),
-                        Attribute::Parsed(AttributeKind::LintCheck(lints)) => {
-                            self.note_lint_levels(lints);
-                            continue;
-                        }
                         _ => continue,
                     };
                     for (entry, span) in list {
@@ -461,7 +368,6 @@ impl<'tcx> Table<'tcx> {
                                 v: value,
                                 k: kind,
                                 t: cfg_text(entry),
-                                s: String::new(),
                             });
                         }
                     }
@@ -476,7 +382,6 @@ impl<'tcx> Table<'tcx> {
                     v: false,
                     k: "cfg",
                     t: cfg_text(entry),
-                    s: item.ident.name.to_string(),
                 });
             }
         }
@@ -526,17 +431,6 @@ impl<'tcx> Table<'tcx> {
         self.names
             .g
             .extend(targets.into_iter().map(|target| [file, place[1], place[2], start, end, target, glob]));
-    }
-
-    /// [R123-7] Records the place of a lint level attribute. The compiler gives one entry for
-    /// each lint of the attribute, each with the place of the full attribute.
-    fn note_lint_levels(&mut self, lints: &[rustc_attr_ir::lint::LintCheck]) {
-        let places: Vec<[i64; 3]> = lints
-            .iter()
-            .filter(|lint| !lint.attr_span.from_expansion())
-            .filter_map(|lint| self.range(lint.attr_span))
-            .collect();
-        self.names.l.extend(places);
     }
 }
 
