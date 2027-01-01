@@ -34,6 +34,9 @@ exit: 2
 === stderr
 error: load the workspace of tree <TREE>: stream did not contain valid UTF-8
 === command semilla verify
-exit: 2
-=== stderr
-error: load the workspace of tree <TREE>: stream did not contain valid UTF-8
+exit: 0
+verify: no base commit, 0 steps, the session of this folder (not a commit)
+result: accepted · 0 steps · 0 statements
+
+~ change set
+

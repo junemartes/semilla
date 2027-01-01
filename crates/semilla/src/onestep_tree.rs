@@ -249,8 +249,12 @@ impl TreeStep<'_> {
             .map_or_default(|notice| format!("{notice}\n"))
     }
 
-    /// Stores the step with the text of the intent file, and puts it in its group.
+    /// Stores the step with the text of the intent file, and puts it in its group. Each reader of a
+    /// stored step loads the syntax data of its two trees, so a step with a tree that does not load
+    /// (a Rust file that is not UTF-8) is an error, and nothing is stored (R168-6).
     fn accept(self, app: &mut App, check: &TreeCheck, compiled: Compiled, mut text: String) -> Result<(String, bool)> {
+        app.shared_workspace(&self.before)?;
+        app.shared_workspace(&self.trees.tree)?;
         let mut session = self.trees.session.clone();
         session.open = Some(OpenStep {
             intent: self.request.intent.clone(),
