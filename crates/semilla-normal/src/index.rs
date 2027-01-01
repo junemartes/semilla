@@ -3,8 +3,9 @@
 //! The driver writes one JSON line for each body and each level. The index of a record file has,
 //! for each line: the place of the form of the equivalence check (`q`), a digest of the text, the
 //! paths that the text names, and the other members of the line as one JSON object (the small
-//! members that the passes over all bodies read). The index also has the unit settings of the file. Semilla makes the index from the record file, so the
-//! driver does not change. A read of the index needs no scan of the record file.
+//! members that the passes over all bodies read). The index also has the unit settings of the
+//! file. Semilla makes the index from the record file, so the driver does not change. A read of the
+//! index needs no scan of the record file.
 //!
 //! [R88.2-1] The index gives the records of the file: each record is equal to the record of a
 //! full read (`read_records`).

@@ -106,9 +106,9 @@ impl<'de> Deserialize<'de> for LazyText {
 }
 
 /// The parts of a record line: a JSON object with each member but the form `q`, which loads on its
-/// first read, and the range of the text `q` in the line (`None` for a line with no such text). The result is
-/// `None` if the line does not have the plain form, if it has two members `q`, or if `q` is not a
-/// text: then the full parse reads the line, with its errors.
+/// first read, and the range of the text `q` in the line (`None` for a line with no such text). The
+/// result is `None` if the line does not have the plain form, if it has two members `q`, or if `q`
+/// is not a text: then the full parse reads the line, with its errors.
 #[must_use]
 pub fn parts(line: &[u8]) -> Option<(Vec<u8>, Option<std::ops::Range<usize>>)> {
     let members = members(line)?;
