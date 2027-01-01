@@ -1630,4 +1630,10 @@ step "The documents follow the change, and design section 169 states its rules."
         }
     }
 }
+step "Register the reviewed intent of pull request 414, which merged as `d0dea3f778222e352a6679faa41e5bc5433c8ece`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "414\t.\t70a8bfb56956d83b96889ae08e3fc953a155f890\td0dea3f778222e352a6679faa41e5bc5433c8ece\t414.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 415 to the pull request." { add file "crates/semilla-transform/tests/dogfood/415.intent" }
