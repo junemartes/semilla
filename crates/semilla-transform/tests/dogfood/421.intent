@@ -731,6 +731,10 @@ step "The documents tell the new rules." {
         }
     }
 }
-step "This intent file describes the change." {
-    add file "crates/semilla-transform/tests/dogfood/421.intent"
+step "Register the reviewed intent of pull request 420, which merged as `1537c8d1369c8ffbb7281d49a80c0e32720aaf71`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "420\t.\t2deb0d236aa799554aa6908db7b014a66fd5e06c\t1537c8d1369c8ffbb7281d49a80c0e32720aaf71\t420.intent\topen\n" at end
+    }
 }
+
+step "Add the reviewed intent of pull request 421 to the pull request." { add file "crates/semilla-transform/tests/dogfood/421.intent" }
