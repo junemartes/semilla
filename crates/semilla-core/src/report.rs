@@ -280,13 +280,10 @@ pub struct ConfigNote {
     /// dependencies that they enable (G6).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub features_not_checked: Vec<String>,
-    /// The checked configurations that Semilla added for a joint state (batch 5u, part C).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub added: Vec<ConfigAdded>,
     /// The configurations of the default list that Semilla checked only in some steps (batch
     /// 5y, C4.4). In each other step, a different configuration has the same feature state.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub in_steps: Vec<ConfigAdded>,
+    pub in_steps: Vec<ConfigInSteps>,
     /// The configurations of the default list that are not in the list of a step: a different
     /// configuration has the same feature state (batch 5y, C4.4). Only the `dev` names: the
     /// `release` configurations have the same relation.
@@ -323,14 +320,12 @@ pub struct ConfigSame {
     pub steps: Vec<usize>,
 }
 
-/// A checked configuration that Semilla added for a joint state: a compare of a step needs a
-/// feature state that no configuration of the default list has.
+/// A configuration of the default list that Semilla checked only in some steps.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct ConfigAdded {
+pub struct ConfigInSteps {
     /// The name of the configuration.
     pub name: String,
-    /// The steps with this configuration. Empty: each compared step has it.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// The steps with this configuration.
     pub steps: Vec<usize>,
 }
 
@@ -370,35 +365,9 @@ impl ConfigNote {
             Some(short) => format!("`{short}` (libraries and binaries only: the other targets do not build)"),
             None => format!("`{name}`"),
         };
-        // An added configuration has a mark (batch 5u, part C). A configuration that only
-        // some steps have is not in `checked`: the mark names the steps.
-        let mark = |added: &ConfigAdded| match added.steps.len() {
-            0 => " (added for a joint state)".to_string(),
-            1 => format!(" (added for a joint state in step {})", added.steps[0]),
-            _ => format!(
-                " (added for a joint state in steps {})",
-                added.steps.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")
-            ),
-        };
-        let mut list: Vec<String> = self
-            .checked
-            .iter()
-            .map(|name| {
-                format!(
-                    "{}{}",
-                    show(name),
-                    self.added.iter().find(|added| added.name == *name).map_or_default(mark)
-                )
-            })
-            .collect();
-        list.extend(
-            self.added
-                .iter()
-                .filter(|added| !self.checked.contains(&added.name))
-                .map(|added| format!("{}{}", show(&added.name), mark(added))),
-        );
+        let mut list: Vec<String> = self.checked.iter().map(show).collect();
         // A configuration of the default list that only some steps have (batch 5y, C4.4).
-        let steps = |entry: &ConfigAdded| match entry.steps.len() {
+        let steps = |entry: &ConfigInSteps| match entry.steps.len() {
             1 => format!(" (only in step {})", entry.steps[0]),
             _ => format!(
                 " (only in steps {})",
@@ -818,7 +787,7 @@ mod config_note_tests {
     #[test]
     fn the_lines_of_the_configurations_name_each_gap_and_at_most_eight_conditions() {
         let note = assert_gap_and_condition_lines();
-        assert_scope_and_added_lines(note);
+        assert_scope_lines(note);
         assert_part_and_older_records();
     }
 
@@ -826,13 +795,6 @@ mod config_note_tests {
         ConfigGap {
             name: name.into(),
             cause: "it does not build before the step: error: no".into(),
-            steps: steps.to_vec(),
-        }
-    }
-
-    fn added(name: &str, steps: &[usize]) -> ConfigAdded {
-        ConfigAdded {
-            name: name.into(),
             steps: steps.to_vec(),
         }
     }
@@ -892,8 +854,8 @@ mod config_note_tests {
         note
     }
 
-    /// Checks the line of the scope, the smaller build, and the added configurations.
-    fn assert_scope_and_added_lines(note: ConfigNote) {
+    /// Checks the line of the scope and the line of a smaller build.
+    fn assert_scope_lines(note: ConfigNote) {
         // No gap and no condition: one line, and the line of the scope (design 35.5).
         let note = ConfigNote {
             not_checked: Vec::new(),
@@ -912,21 +874,6 @@ mod config_note_tests {
             note.checked_line(),
             "checked configurations (target `x86_64-unknown-linux-gnu`): `dev`, `dev, no default features` (libraries and binaries only: the other targets do not build)"
         );
-        // An added configuration (batch 5u, part C) has a mark. A configuration that only some
-        // steps have is not in `checked`: the mark names the steps.
-        let note = ConfigNote {
-            checked: vec!["dev".into(), "dev, features fa".into()],
-            added: vec![
-                added("dev, features fa", &[]),
-                added("dev, features fb", &[1]),
-                added("dev, features fc", &[0, 2]),
-            ],
-            ..note
-        };
-        assert_eq!(
-            note.checked_line(),
-            "checked configurations (target `x86_64-unknown-linux-gnu`): `dev`, `dev, features fa` (added for a joint state), `dev, features fb` (added for a joint state in step 1), `dev, features fc` (added for a joint state in steps 0, 2)"
-        );
     }
 
     /// Checks a report of an older version and a configuration of only some steps.
@@ -938,7 +885,10 @@ mod config_note_tests {
         let part = ConfigNote {
             target: "t".into(),
             checked: vec!["dev".into()],
-            in_steps: vec![added("dev, all features", &[1])],
+            in_steps: vec![ConfigInSteps {
+                name: "dev, all features".into(),
+                steps: vec![1],
+            }],
             same: vec![
                 ConfigSame {
                     name: "dev, no default features".into(),
@@ -962,6 +912,6 @@ mod config_note_tests {
             "not in the list, because the features are the same (also for `release`): `dev, no default features` = `dev`, `dev, all features` = `dev` in step 0"
         );
         let note: ConfigNote = serde_json::from_str(r#"{"target":"t","checked":["dev"],"not_checked":[],"not_covered":[]}"#).unwrap();
-        assert_eq!(note.added, [] as [crate::report::ConfigAdded; 0]);
+        assert_eq!(note.in_steps, []);
     }
 }

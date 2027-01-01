@@ -65,10 +65,6 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         self.code.host_files(step)
     }
 
-    fn set_selections(&self, step: &Step, selections: &[semilla_verify::Selection]) -> Result<bool> {
-        self.on(step).map_or(Ok(false), |inner| inner.set_selections(step, selections))
-    }
-
     fn full_list(&self, step: &Step) -> bool {
         self.on(step).is_none_or(|inner| inner.full_list(step))
     }

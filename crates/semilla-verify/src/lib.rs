@@ -378,17 +378,6 @@ pub trait BodyOracle {
         Ok(None)
     }
 
-    /// Sets the feature selections that the oracle adds to the checked configurations of a
-    /// step (batch 5u, part C). The list replaces the list of an earlier call. Each later
-    /// call for the step uses the configurations of the list also. False: the oracle adds no
-    /// configuration.
-    ///
-    /// # Errors
-    /// Returns an error when the oracle cannot keep the selections.
-    fn set_selections(&self, _step: &Step, _selections: &[Selection]) -> anyhow::Result<bool> {
-        Ok(false)
-    }
-
     /// [R85.4-1] True if the list of the build configurations of the step is the full list of
     /// design 8.12 (design 85). Then no line names an option that checks more.
     fn full_list(&self, _step: &Step) -> bool {
@@ -474,19 +463,6 @@ pub enum NameState {
     /// No data and no cause (an oracle of a test, a virtual crate).
     None,
 }
-
-/// A feature selection that Semilla adds for a proof (batch 5u, part C): a build with these
-/// features is a checked configuration of the step, in the two profiles.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
-pub struct Selection {
-    /// True: the default features are off (`--no-default-features`).
-    pub no_default: bool,
-    /// The features of the list (`--features a,b`), in order.
-    pub features: Vec<String>,
-}
-
-/// The highest number of feature selections that Semilla adds for the proofs of one step.
-pub const MOST_SELECTIONS: usize = 4;
 
 /// An oracle that proves nothing. Every check gives "not proved".
 pub struct NoOracle;

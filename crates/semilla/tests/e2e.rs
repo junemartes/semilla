@@ -3420,7 +3420,7 @@ fn a_registry_crate_with_a_build_script_and_a_proc_macro_builds_in_the_sandbox()
 
 const FEES: &str = "pub mod cart;\n\npub const BASE_FEE: u64 = 25;\n\npub fn charge(amount: u64, rate: u64) -> u64 {\n    BASE_FEE + percent(amount, rate)\n}\n\npub fn percent(amount: u64, rate: u64) -> u64 {\n    amount * rate / 100\n}\n\npub fn scaled(amount: u64, rate: u64) -> u64 {\n    debug_assert!(rate <= 100);\n    amount * rate / 100\n}\n\npub fn withdraw(cents: u64, amount: u64) -> u64 {\n    let fee = charge(amount, 1);\n    let cost = amount + fee;\n    cents - cost\n}\n";
 
-/// The functions of the test of the opaque rule (batch 5v, part B). One kind of value: a name,
+/// The functions of the test of the macros whose value comes from the build. One kind of value: a name,
 /// the type, the macro call, the tests of the value that are true in the check build, and the
 /// arms of a `match` (the first arm is the arm of the check build).
 const MACRO_VALUES: [(&str, &str, &str, &[&str], &str); 9] = [
@@ -4059,7 +4059,7 @@ fn other_crates_and_aliases(repo: &Path, base: &str, percent: &str, step: &impl 
 /// A static with a literal, a call of a function with no configuration, and a variant under
 /// `cfg` that changes the set of the values of a type.
 fn no_note_and_variants(repo: &Path, base: &str, step: &impl Fn(&str, &str) -> String, probe: &impl Fn(&str, &str) -> String) {
-    // The module `tests` under `#[cfg(test)]` does not make `helper` opaque.
+    // The module `tests` under `#[cfg(test)]` has no effect on the result.
     let out = probe("if OFF { return 0; }", "\nstatic OFF: bool = false;\n");
     assert!(a_proof_holds_for_each_build_configuration_differs(&out, "shop_core::percent"), "{out}");
     let out = probe("if !helper() { return 0; }", "");

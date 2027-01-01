@@ -66,7 +66,7 @@ impl NoteParts<'_> {
         if self.note.target.is_empty() {
             self.note.target.clone_from(&configs.target);
         }
-        self.add_checked(step, configs);
+        self.add_checked(configs);
         self.add_same(step, configs);
         self.add_gaps(step, configs);
         if let (Some(before), Some(after)) = (self.trees.get(&step.tree_before), self.trees.get(&step.tree_after)) {
@@ -86,23 +86,13 @@ impl NoteParts<'_> {
         }
     }
 
-    /// Counts the checked configurations of the step, and adds the ones that Semilla added.
-    fn add_checked(&mut self, step: &Step, configs: &StepConfigs) {
+    /// Counts the checked configurations of the step.
+    fn add_checked(&mut self, configs: &StepConfigs) {
         for name in &configs.checked {
             if !self.order.contains(name) {
                 self.order.push(name.clone());
             }
             *self.count.entry(name.clone()).or_default() += 1;
-            // A configuration that Semilla added for a proof of this step (batch 5u, part C).
-            if configs.added.contains(name) {
-                match self.note.added.iter_mut().find(|added| added.name == *name) {
-                    Some(added) => added.steps.push(step.index),
-                    None => self.note.added.push(semilla_core::report::ConfigAdded {
-                        name: name.clone(),
-                        steps: vec![step.index],
-                    }),
-                }
-            }
         }
     }
 
@@ -188,11 +178,7 @@ impl NoteParts<'_> {
         let compared = self.compared;
         // Batch 5y, C4.4. A configuration of the default list that only some steps have: the
         // output names it with its steps. Before, no output of the reviewer had it.
-        for name in self
-            .order
-            .iter()
-            .filter(|name| self.count.get(*name) != Some(&compared) && !self.note.added.iter().any(|added| added.name == **name))
-        {
+        for name in self.order.iter().filter(|name| self.count.get(*name) != Some(&compared)) {
             let steps = set
                 .steps
                 .iter()
@@ -202,14 +188,10 @@ impl NoteParts<'_> {
                 })
                 .map(|step| step.index)
                 .collect();
-            self.note.in_steps.push(semilla_core::report::ConfigAdded { name: name.clone(), steps });
+            self.note.in_steps.push(semilla_core::report::ConfigInSteps { name: name.clone(), steps });
         }
         let count = &self.count;
         self.note.checked = self.order.into_iter().filter(|name| count.get(name) == Some(&compared)).collect();
-        // An added configuration of each compared step needs no step list.
-        for added in self.note.added.iter_mut().filter(|added| added.steps.len() == compared) {
-            added.steps.clear();
-        }
         self.note.not_covered = self.conditions.into_iter().collect();
         self.note.features_not_checked = self.features_off.into_iter().collect();
         self.found.then_some(self.note)

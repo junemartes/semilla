@@ -1,0 +1,236 @@
+step "The checked configurations of a step are the configurations of its list (design section 175, R175-1 and R175-2). The rules of the build configuration asked for more configurations, and pull request 421 removed the rules. The code that kept the answer, built it, and gave it a mark goes here." {
+    step "The interface of the compiled level loses the call for more configurations: the function `set_selections` of `BodyOracle`, its two implementations, and its argument type `Selection` with the limit `MOST_SELECTIONS`. Nothing called the function." {
+        file "crates/semilla-verify/src/lib.rs" {
+            in trait BodyOracle { remove fn set_selections }
+            remove struct Selection
+            remove const MOST_SELECTIONS
+        }
+        file "crates/semilla-compiled/src/guard.rs" {
+            remove fn set_selections
+        }
+        file "crates/semilla-compiled/src/oracle.rs" {
+            remove fn set_selections
+        }
+    }
+    step "The file `added-configurations.json` goes. It had the feature selections that the last step added, so that the next step built them early. The constant of its name, the reader, the writer, the function that put its selections after the list, and the test of a file with a bad form go." {
+        file "crates/semilla-compiled/src/oracle.rs" {
+            remove { use checked::with_hint; }
+            remove const HINT_FILE
+            remove fn parse_hint
+            remove fn hint_text
+            in mod tests { remove fn a_hint_with_a_bad_form_gives_no_selection }
+        }
+        file "crates/semilla-compiled/src/oracle_checked.rs" {
+            doc file "crates/semilla-compiled/src/oracle_checked.rs"
+            remove { use std::ops::ControlFlow; }
+            remove fn with_hint
+            replace { use super::{HINT_FILE, NormalOracle, StepConfigs, parse_hint}; } => { use super::{NormalOracle, StepConfigs}; }
+            replace { use semilla_host::cargo::{Configuration, Features}; } => { use semilla_host::cargo::Configuration; }
+        }
+    }
+    step "The results in memory have a true name. `Added` held the added selections next to the results of a step. Now it holds only results, so its name is `Memos`, and the field of the oracle is `memos`. The memo of the checked configurations is a map from the two trees of a step: one step has one result, with no list of added selections in its key." {
+        file "crates/semilla-compiled/src/oracle.rs" {
+            rename struct Added => Memos
+            in struct NormalOracle { rename field added => memos doc field added }
+            doc struct Added
+            in struct Added {
+                remove field selections
+                remove field hinted
+                rename field memo => checked
+                doc field memo
+            }
+            replace { Vec<((String, String), Vec<Features>, Vec<Configuration>, StepConfigs)> } => { BTreeMap<(String, String), (Vec<Configuration>, StepConfigs)> }
+            doc type ConfigMemo
+            in fn sides_now { rename local added => memos }
+            rewrite { self.added } => { self.memos }
+        }
+        file "crates/semilla-compiled/src/oracle_tree.rs" {
+            rewrite { self.added } => { self.memos }
+            rename local added => memos
+        }
+        file "crates/semilla-compiled/src/level.rs" {
+            rewrite { added: Mutex::default() } => { memos: Mutex::default() }
+            rewrite { added: std::sync::Mutex::default() } => { memos: std::sync::Mutex::default() }
+        }
+    }
+    step "The two functions that make a list of configurations return the configurations only. Each entry had a flag that was true for an added configuration. `configurations_with` also had the added selections as an argument, and each call gave an empty list. Its new name is `full_configurations`: it makes the full list. The type `DistinctConfigs` names the result of the two functions." {
+        file "crates/semilla-compiled/src/oracle.rs" {
+            add type DistinctConfigs
+            rename fn configurations_with => full_configurations
+            doc fn configurations_with
+            doc fn configurations_of
+            in fn configurations_with {
+                remove { #[allow(clippy::type_complexity)] }
+                remove { extra: &[Features] }
+                replace { (Vec<(Configuration, bool)>, Vec<(String, String)>) } => { DistinctConfigs }
+                replace { vec![(Features::Default, false), (Features::NoDefault, false), (Features::All, false)] } => { vec![Features::Default, Features::NoDefault, Features::All] }
+                replace { |set| (Features::Listed(set), false) } => { Features::Listed }
+                remove { selections.extend(extra.iter().map(|features| (features.clone(), true))); }
+                rewrite { (selection, added) } => { selection }
+                replace { if !added { $push; } } => { $push; }
+                replace { |(features, added)| [false, true].map(|release| (Configuration::new(release, features.clone()), added)) } => { |features| [false, true].map(|release| Configuration::new(release, features.clone())) } unlike { [ false , true ] . }: "The function of the file made the two profiles of a selection in the same way. This closure was here before, and it only loses the flag."
+            }
+            in fn configurations_of {
+                remove { #[allow(clippy::type_complexity)] }
+                replace { (Vec<(Configuration, bool)>, Vec<(String, String)>) } => { DistinctConfigs }
+                replace { (config.clone(), false) } => { config.clone() }
+            }
+            rewrite { self.configurations_with($before, $after, &[]) } => { self.full_configurations($before, $after) }
+            in fn check_list {
+                replace { list.into_iter().map(|(config, _)| $name) } => { list.iter().map(|config| $name) }
+            }
+            in fn read_old_side {
+                replace { $configs.into_iter().map(|(config, _)| config).collect() } => { $configs }
+            }
+        }
+        file "crates/semilla-compiled/src/oracle_checked.rs" {
+            rewrite { self.configurations_with($before, $after, &[]) } => { self.full_configurations($before, $after) }
+            in fn none_checked {
+                replace { list.into_iter().map(|(config, _)| $name) } => { list.iter().map(|config| $name) }
+            }
+            in fn stored_units {
+                replace { $configs.into_iter().map(|(config, _)| config).collect() } => { $configs }
+            }
+        }
+    }
+    step "The check of a step uses the list with no more builds. `checked_now` first looks for a result in memory with the new function `known_checked`, the part of `added_and_hint` that stays. Then it builds the configurations of the list only. The builds of the file ran in the same call, and their results and errors had no use. Without them, `build_all` is the only caller of `build_each`, so the two are one function. The first error in the order of the list is still the result." {
+        file "crates/semilla-compiled/src/oracle.rs" {
+            in fn checked_now {
+                add { if let Some(known) = self.known_checked(&key) { return Ok(known); } }
+                comment "[R85.1-1] The list of the step (design 85). With a list that is not the full list," => "// [R85.1-1] The list of the step (design 85)."
+                remove { let (extra, hint) = …; }
+                replace { self.configurations_with(&step.tree_before, &step.tree_after, &extra) } => { self.full_configurations(&step.tree_before, &step.tree_after) }
+                replace { let (listed, one_sided): $t = listed.into_iter().partition(|(config, _)| $test); } => { let (configs, one_sided): $t = listed.into_iter().partition(|config| $test); }
+                remove { let configs: Vec<Configuration> = …; }
+                remove { let all = with_hint(&configs, hint); }
+                remove { let mut built = self.build_each(step, &all); }
+                remove { built.truncate(configs.len()); }
+                replace { let built: Vec<Option<String>> = built.into_iter().collect::<Result<_>>()?; } => { let built = self.build_all(step, &configs)?; }
+                replace { self.record_checked(step, listed, $..rest) } => { self.record_checked(step, configs, $..rest) }
+                replace { for (config, _) in &one_sided $body } => { for config in &one_sided $body }
+                replace { $memos.memo.push((key, extra, checked.clone(), log)) } => { $memos.checked.insert(key, (checked.clone(), log)) }
+            }
+            in fn build_all {
+                comment "The first error in the order of the list, so that the output is stable." => ""
+                replace { self.build_each(step, configs).into_iter().collect() } => {
+                    let built: Vec<Result<Option<String>>> = $work;
+                    // The first error in the order of the list, so that the output is stable.
+                    built.into_iter().collect()
+                } {
+                    file "crates/semilla-compiled/src/oracle.rs" { in fn build_each { move { std::thread::scope(…) } to $work } }
+                }
+            }
+            remove fn build_each
+        }
+        file "crates/semilla-compiled/src/oracle_checked.rs" {
+            remove fn added_and_hint
+            add fn known_checked
+            in fn record_checked {
+                replace { Vec<(Configuration, bool)> } => { Vec<Configuration> }
+                replace { ((config, added), error) } => { (config, error) }
+                remove { if added { log.added.push(config.name()); } }
+            }
+        }
+    }
+}
+step "The output does not know an added configuration (R175-3). The text \"(added for a joint state)\" had no source after pull request 421." {
+    step "The data of a step (`StepConfigs`) loses the names of its added configurations, and the note of the configurations does not collect them. A configuration that only some steps have goes to `in_steps` with no test for an added one." {
+        file "crates/semilla-compiled/src/oracle.rs" {
+            in struct StepConfigs { remove field added }
+        }
+        file "crates/semilla-compiled/src/confignote.rs" {
+            in fn add_step { replace { self.add_checked(step, configs) } => { self.add_checked(configs) } }
+            doc fn add_checked
+            in fn add_checked {
+                remove { step: &Step }
+                remove { if configs.added.contains(name) { … } }
+            }
+            in fn finish {
+                replace { self.count.get(*name) != Some(&compared) && !self.note.added.iter().any(|added| added.name == **name) } => { self.count.get(*name) != Some(&compared) }
+                replace { semilla_core::report::ConfigAdded { name: name.clone(), steps } } => { semilla_core::report::ConfigInSteps { name: name.clone(), steps } }
+                remove { for added in self.note.added.iter_mut().filter(|added| added.steps.len() == compared) { … } }
+            }
+        }
+    }
+    step "The form of the note loses the key `added`. A report of an earlier version with this key still loads, because serde ignores a key with no field. The type of an entry of `in_steps` was `ConfigAdded`. Its new name is `ConfigInSteps`, and its steps are never empty, so the list of the steps is always in the JSON text." {
+        file "crates/semilla-core/src/report.rs" {
+            in struct ConfigNote { remove field added }
+            rename struct ConfigAdded => ConfigInSteps
+            doc struct ConfigAdded
+            in struct ConfigAdded {
+                doc field steps
+                remove { #[serde(default, skip_serializing_if = "Vec::is_empty")] }
+            }
+        }
+    }
+    step "The line of the checked configurations shows each name with no mark for an added one." {
+        file "crates/semilla-core/src/report.rs" {
+            in fn checked_line {
+                remove { let mark = …; }
+                replace { self.checked.iter().map(|name| { format!("{}{}", show(name), self.added.iter().find(|added| added.name == *name).map_or_default(mark)) }).collect() } => { self.checked.iter().map(show).collect() }
+                remove { list.extend(self.added.iter().$..rest); }
+            }
+        }
+    }
+    step "The test of the lines loses the part with the added configurations. The part with a configuration of only some steps makes its entry with the new name of the type." {
+        file "crates/semilla-core/src/report.rs" {
+            in mod config_note_tests {
+                rename fn assert_scope_and_added_lines => assert_scope_lines
+                doc fn assert_scope_and_added_lines
+                remove fn added
+                in fn assert_scope_and_added_lines {
+                    remove {
+                        let note = ConfigNote {
+                            checked: vec!["dev".into(), "dev, features fa".into()],
+                            …
+                        };
+                        assert_eq!(note.checked_line(), "checked configurations (target `x86_64-unknown-linux-gnu`): `dev`, `dev, features fa` (added for a joint state), `dev, features fb` (added for a joint state in step 1), `dev, features fc` (added for a joint state in steps 0, 2)");
+                    }
+                }
+                in fn assert_part_and_older_records {
+                    replace { added("dev, all features", &[1]) } => { ConfigInSteps { name: "dev, all features".into(), steps: vec![1], } }
+                    replace { assert_eq!(note.added, [] as [crate::report::ConfigAdded; 0]); } => { assert_eq!(note.in_steps, []); }
+                }
+            }
+        }
+    }
+}
+step "The reader of a body record takes no list of types and no list of names (R175-4). Only the rules of the build configuration read `adts` and `names`. The type `NameUse` was the form of an entry of `names`. The driver still writes the two lists, and serde ignores them." {
+    step "The form of the record loses the two lists, and the type of an entry of `names` goes." {
+        file "crates/semilla-normal/src/lib.rs" {
+            in struct BodyRecord {
+                remove field adts
+                remove field names
+            }
+            remove struct NameUse
+        }
+    }
+    step "The helper of the tests that makes a record does not fill the two lists." {
+        file "crates/semilla-normal/src/tests.rs" {
+            in fn record {
+                remove { adts: Vec::new() }
+                remove { names: Vec::new() }
+            }
+        }
+    }
+}
+step "Two comments of the end-to-end tests name the removed rule of the opaque names. They now say what each test has: functions with a macro whose value comes from the build, and a test module with no effect on the result." {
+    file "crates/semilla/tests/e2e.rs" {
+        doc const MACRO_VALUES
+        in fn no_note_and_variants {
+            comment "The module `tests` under `#[cfg(test)]` does not make `helper` opaque." => "// The module `tests` under `#[cfg(test)]` has no effect on the result."
+        }
+    }
+}
+step "The design document gets section 175 at its end, with the rules of this change." {
+    file "docs/design.md" changed {
+            insert "\n## 175. Nothing records an added configuration\n\nDate: 2027-01-01. Section 174 removed the one part that asked for a configuration outside the list of a step. This section removes the parts that kept the answer.\n\n1. [R175-1] **The checked configurations of a step are the configurations of its list.** The oracle has no function that sets more feature selections, and one result for the two trees of a step stays in memory.\n2. [R175-2] **Semilla writes and reads no file `added-configurations.json`.** The file had the selections of the last step, so that the builds of the next step started early. A file of an earlier version in the cache folder has no effect.\n3. [R175-3] **The note of the configurations has no key `added`.** A stored report of an earlier version with this key still loads, and the key has no effect. The text \"(added for a joint state)\" is gone. The configurations that only some steps have stay in `in_steps`.\n4. [R175-4] **The reader of a body record takes no list of types and no list of names** (`adts`, `names`). Only the rules of the build configuration read them. The driver still writes the two lists: its record format does not change.\n" at end
+    }
+}
+step "Register the reviewed intent of pull request 421, which merged as `6153890777b1b09aaa7389ced62e4649efa93cb0`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "421\t.\t1537c8d1369c8ffbb7281d49a80c0e32720aaf71\t6153890777b1b09aaa7389ced62e4649efa93cb0\t421.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 422 to the pull request." { add file "crates/semilla-transform/tests/dogfood/422.intent" }
