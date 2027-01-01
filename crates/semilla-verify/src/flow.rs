@@ -271,7 +271,7 @@ impl GraphDiff {
 /// check does not know if it changes.
 pub const CANNOT_COMPARE: &str = "reads a constant that the check cannot compare";
 
-/// [R98.1-1] The diff of two graphs from the point pairs of the alignment (`flowalign::align`).
+/// [R98.1-1] The diff of two graphs from the point pairs of the alignment (`flowalign::align_with`).
 /// [R98.6-2] A pair with a different text, mark, or callees is a changed point, also when its
 /// MIR elements are equal (a renamed local in a condition, a changed value of an operand that
 /// an element with no point computes): the check of a transformation explains it (R98.6-1).
@@ -621,9 +621,6 @@ fn whole(graph: &FlowGraph, side: usize, lines: &mut Lines) -> Vec<Element> {
         .collect()
 }
 
-/// The most `control flow:` lines under one fact (design 60, C1).
-pub const FACT_LINES: usize = 3;
-
 /// [R98.2-1] The graph changes of one body (the first result, the worst configuration), for the
 /// causes of the compiled differences.
 #[derive(Clone, Debug, Default)]
@@ -856,7 +853,7 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &(impl crate::BodyOracle +
 }
 
 /// [R98.1-1] The diff of the two graphs of a body (design 98), and the cause when the pairs do not come from the element table:
-/// - with the element table of the body pair: the pairs of the alignment (`flowalign::align`),
+/// - with the element table of the body pair: the pairs of the alignment (`flowalign::align_with`),
 ///   with a reason for each pair of two texts when `reasons` is given (R125-6);
 /// - [R98.1-2] with no table (a body whose MIR is equal, a body pair with no element data): the
 ///   points pair by their index when the two graphs have one structure;

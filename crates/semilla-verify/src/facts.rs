@@ -1,6 +1,5 @@
-//! The attributes of an item (the `derive` list, the name of an attribute, the attributes of a
-//! new item), the words of the facts of inactive code, and the note of the
-//! configuration of a body.
+//! The attributes of an item: the `derive` list, the name of an attribute, and the attributes of
+//! a new item.
 
 use semilla_syntax::tt::{Delimiter, TokenStream, TokenTree};
 

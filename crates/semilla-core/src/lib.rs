@@ -13,7 +13,6 @@ pub mod anchor;
 pub mod budget;
 pub mod causes;
 pub mod claim;
-pub mod front;
 pub mod macros;
 pub mod matcher;
 pub mod methodflow;

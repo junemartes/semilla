@@ -228,13 +228,6 @@ fn scan(stream: TokenStream, out: &mut Vec<TokenStream>) {
     }
 }
 
-/// Each condition in a token list (the tokens between the parentheses of `cfg(…)`).
-pub(crate) fn conditions(stream: TokenStream) -> Vec<TokenStream> {
-    let mut out = Vec::new();
-    scan(stream, &mut out);
-    out
-}
-
 /// The units of one tree.
 #[derive(Debug, Default, Clone)]
 struct Side {

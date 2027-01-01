@@ -1,9 +1,8 @@
 //! The cause of each compiled difference of a step (design 106.22, R106.22-1).
 //!
-//! The pass reads only the data that the step has after the map: the compared bodies, the
-//! graph changes of each body, the entries, and the dependence data (the bodies of each entry,
-//! the reverse call graph). It searches
-//! for no new cause, and it changes no entry and no owner.
+//! The pass reads only the data that the step has after the owners: the compared bodies, the
+//! graph changes of each body, the facts, and the dependence data (the bodies of each fact, the
+//! reverse call graph). It changes no fact and no owner.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -71,13 +70,13 @@ impl Key<'_> {
     }
 }
 
-/// True for an entry with a place in the source: not the entry of the section "compiled code
-/// that changes with no edit" (R92.4-1), and not a change of a build input.
+/// True for a fact with a place in the source: not the compiled code of a body that changes with
+/// no edit, and not a change of a build input.
 fn placed(fact: &Fact) -> bool {
     !fact.no_edit() && !build_input(fact)
 }
 
-/// True for the entry of a manifest, a lock file, or a tool chain file.
+/// True for the fact of a manifest, a lock file, or a tool chain file.
 fn build_input(fact: &Fact) -> bool {
     fact.file.as_deref().is_some_and(semilla_syntax::datafiles::is_manifest)
 }

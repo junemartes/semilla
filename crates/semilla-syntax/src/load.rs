@@ -187,51 +187,35 @@ pub struct Workspace {
     /// verifier sets it at the start of the check of a step.
     #[serde(skip)]
     pub names: NameCell,
-    /// [R112.2-1] The front end record of the compiler for this tree (design 112). The verifier
-    /// sets it at the start of the check of a step.
-    #[serde(skip)]
-    pub front: FrontCell,
 }
 
-/// A record of the compiler for a tree, or none: the verifier sets it at the start of the check
+/// The name record of a tree (design 70), or none: the verifier sets it at the start of the check
 /// of a step, and each rule of the step reads it.
-pub struct RecordCell<T>(std::sync::RwLock<Option<std::sync::Arc<T>>>);
+#[derive(Default)]
+pub struct NameCell(std::sync::RwLock<Option<std::sync::Arc<semilla_core::namerec::NameIndex>>>);
 
-/// The name record of a tree (design 70): the index of the records of the compiler, or none.
-pub type NameCell = RecordCell<semilla_core::namerec::NameIndex>;
-
-/// [R112.2-1] The front end record of a tree (design 112), or none: no data (a test, a virtual
-/// crate).
-pub type FrontCell = RecordCell<semilla_core::front::FrontState>;
-
-impl<T> Default for RecordCell<T> {
-    fn default() -> Self {
-        RecordCell(std::sync::RwLock::new(None))
-    }
-}
-
-impl<T> RecordCell<T> {
-    /// The record, or `None`: the step has no record of the compiler for this tree.
-    pub fn get(&self) -> Option<std::sync::Arc<T>> {
+impl NameCell {
+    /// The index of the record, or `None`: the step has no record of the compiler for this tree.
+    pub fn get(&self) -> Option<std::sync::Arc<semilla_core::namerec::NameIndex>> {
         self.0.read().map_or(None, |cell| cell.clone())
     }
 
-    pub fn set(&self, index: Option<std::sync::Arc<T>>) {
+    pub fn set(&self, index: Option<std::sync::Arc<semilla_core::namerec::NameIndex>>) {
         if let Ok(mut cell) = self.0.write() {
             *cell = index;
         }
     }
 }
 
-impl<T> Clone for RecordCell<T> {
+impl Clone for NameCell {
     fn clone(&self) -> Self {
-        RecordCell(std::sync::RwLock::new(self.get()))
+        NameCell(std::sync::RwLock::new(self.get()))
     }
 }
 
-impl<T> std::fmt::Debug for RecordCell<T> {
+impl std::fmt::Debug for NameCell {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "RecordCell({})", if self.get().is_some() { "a record" } else { "no record" })
+        write!(f, "NameCell({})", if self.get().is_some() { "a record" } else { "no record" })
     }
 }
 
@@ -343,8 +327,10 @@ pub trait FileSyntaxStore {
 }
 
 /// The type of a load with no store: a load that parses each file.
+#[cfg(any(test, feature = "cargo-load"))]
 pub(crate) enum NoStore {}
 
+#[cfg(any(test, feature = "cargo-load"))]
 impl FileSyntaxStore for NoStore {
     fn get(&self, _context: &str, _text: &str) -> Option<Vec<u8>> {
         match *self {}
@@ -453,17 +439,11 @@ impl Workspace {
     /// dependency), gives code files. The caller runs `cargo metadata`: a tree for which cargo
     /// fails has no workspace, and the error of cargo names the cause.
     ///
-    /// # Errors
-    /// Returns an error when a source file cannot be read.
-    pub fn load_with_metadata(root: &Path, metadata: &CargoMetadata) -> Result<Workspace> {
-        Workspace::load_with_store(root, metadata, None::<&NoStore>)
-    }
-
-    /// [`Workspace::load_with_metadata`] with the store of the syntax data of each file
-    /// (R91.2-1): a file with a stored part for its text and its context is not parsed.
+    /// `store` has the syntax data of each file (R91.2-1): a file with a stored part for its
+    /// text and its context is not parsed.
     ///
     /// # Errors
-    /// Returns the errors of [`Workspace::load_with_metadata`].
+    /// Returns an error when a source file cannot be read.
     pub fn load_with_store<S: FileSyntaxStore + ?Sized>(root: &Path, metadata: &CargoMetadata, store: Option<&S>) -> Result<Workspace> {
         let real_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         let meta_root = Path::new(&metadata.workspace_root);
@@ -623,14 +603,6 @@ impl Workspace {
     pub fn is_rust_file(&self, file: &str) -> bool {
         file.as_bytes().ends_with(b".rs") || self.parsed_files.contains(file) || self.code_files.contains_key(file)
     }
-
-    /// Finds the function whose body contains a file position.
-    pub fn item_at(&self, file: &str, line: usize) -> Option<&Item> {
-        self.items
-            .values()
-            .filter(|item| item.file == file && item.line_start <= line && line <= item.line_end)
-            .min_by_key(|item| item.line_end - item.line_start)
-    }
 }
 
 #[cfg(any(test, feature = "cargo-load"))]
@@ -642,7 +614,7 @@ impl Workspace {
     ///
     /// # Errors
     /// Returns the error of cargo when it cannot read the manifests, and the errors of
-    /// [`Workspace::load_with_metadata`].
+    /// [`Workspace::load_with_store`].
     pub fn load_for_tests(root: &Path) -> Result<Workspace> {
         Workspace::load_for_tests_with(root, None::<&NoStore>)
     }
@@ -1635,8 +1607,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
     /// `mod` line, and the parent is the module of the call. A declaration with no file gives
     /// no module. Two declarations of one path with one file give one module. Two files of one
     /// path are twin modules (`NAME#0`, `NAME#1`), as for `cfg_attr(…, path = …)`. A name of a
-    /// plain `mod` line of the same list gives no module here: the plain line has the module,
-    /// and a different file keeps its `file` fact.
+    /// plain `mod` line of the same list gives no module here: the plain line has the module.
     fn load_declared(&mut self, items: &[ast::Item], module: &str, source: &Source, dir: &Path, declared: Vec<Declaration>) -> Result<()> {
         if declared.is_empty() {
             return Ok(());

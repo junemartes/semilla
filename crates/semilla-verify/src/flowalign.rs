@@ -347,16 +347,7 @@ fn check_panic(graph: &FlowGraph, check: usize) -> Option<usize> {
         .map(|(_, to, _)| *to)
 }
 
-/// [R98.1-1] The point pairs of two graphs through the pairs of the alignment (old element, new
-/// element). The kinds of a pair are equal.
-#[must_use]
-pub fn align(graphs: [&FlowGraph; 2], links: [&Linked; 2], pairs: &[(usize, usize, bool)]) -> Vec<(usize, usize)> {
-    let mut partner = voted(graphs, links, pairs, |_, _| true);
-    derived(graphs, &mut partner);
-    partner[0].iter().enumerate().filter_map(|(a, b)| b.map(|b| (a, b))).collect()
-}
-
-/// [R125-6] The point pairs of [`align`] with a reason from pass A (`reason`: old point, new
+/// [R125-6] The point pairs of [`align_with`] with a reason from pass A (`reason`: old point, new
 /// point). A pair of two points with two texts that `reason` refuses is a removed point and an
 /// added point. Then two points with no pair, of one kind and one callee name, pair when
 /// `reason` accepts them and each one is the only such partner of the other (`repair`). The

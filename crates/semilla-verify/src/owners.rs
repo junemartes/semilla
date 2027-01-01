@@ -5,7 +5,7 @@
 //! 1. a fact of the step is the cause by evidence: the callee list, a named const,
 //!    an included file, an expanded macro, or a new method;
 //! 2. else each build input fact of the step that can reach the crate of the body owns the body
-//!    (a build script, a manifest key, a cargo or toolchain configuration file, a file that a
+//!    (a build script, a manifest, a cargo or toolchain configuration file, a file that a
 //!    crate reads at build time);
 //! 3. else a new fact "indirect change, cause not known" owns the body.
 //!
@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_core::{Anchor, Fact, Step, StepFacts};
+use semilla_core::{Anchor, Fact, StepFacts};
 use semilla_syntax::{ItemKind, Workspace};
 
 use crate::checks::BodyIndex;
@@ -23,16 +23,11 @@ mod assign;
 
 /// The inputs of the owner assignment.
 pub struct Input<'a> {
-    pub step: &'a Step,
     pub bodies: &'a [BodyComparison],
     pub body_index: &'a BodyIndex,
     pub before: &'a Workspace,
     pub after: &'a Workspace,
     pub callees: Option<&'a BTreeMap<String, ItemFacts>>,
-    /// The definitions of the two sides (design 44), for the symbol links.
-    pub defs: &'a [crate::DefMap; 2],
-    /// The old path → the new path of each item that N1 maps.
-    pub renames: &'a BTreeMap<String, String>,
     /// The changed expansions of the macro calls (the compiled mode, R73.2-1).
     pub expansions: &'a [crate::expand::Link],
 }
@@ -224,15 +219,16 @@ impl Evidence<'_> {
         // 0. The compiler reads the body from a changed file that the loader does not parse (a file
         //    that `include!` reads): the file fact owns it.
         if let Some((file, _)) = &body.span
-            && let Some(index) = report.facts.iter().position(|fact| {
-                fact.file.as_deref() == Some(file.as_str()) && fact.at.is_none() && !crate::files::is_mode_fact(input.before, input.after, fact)
-            })
+            && let Some(index) = report
+                .facts
+                .iter()
+                .position(|fact| fact.file.as_deref() == Some(file.as_str()) && fact.at.is_none())
         {
             return Some(index);
         }
 
         // 1. A named const or static whose MIR changed: its value is inside this body. Since design
-        //    44, only for a body with no symbol data (rules 1, 1b, and 4 are symbol links).
+        //    44, only for a body with no symbol data.
         for (other, owner) in owned.iter().filter(|_| !symbols) {
             let kind = input
                 .after
@@ -311,13 +307,13 @@ impl Evidence<'_> {
 
     /// Rule 2: an included file that changed: `include_str!`, `include_bytes!`, `include!`.
     fn included_owner(&self, item: &semilla_syntax::Item) -> Option<usize> {
-        let Evidence { input, report, .. } = *self;
+        let report = self.report;
         for file in included_files(&item.text, &item.file) {
-            if let Some(index) = report.facts.iter().position(|fact| {
-                fact.file.as_deref() == Some(file.as_str())
-                    && fact.part != "indirect change"
-                    && !crate::files::is_mode_fact(input.before, input.after, fact)
-            }) {
+            if let Some(index) = report
+                .facts
+                .iter()
+                .position(|fact| fact.file.as_deref() == Some(file.as_str()) && fact.part != "indirect change")
+            {
                 return Some(index);
             }
         }
@@ -326,7 +322,6 @@ impl Evidence<'_> {
         if let Some(index) = report.facts.iter().position(|fact| {
             fact.at.is_none()
                 && fact.part != "indirect change"
-                && !crate::files::is_mode_fact(input.before, input.after, fact)
                 && fact
                     .file
                     .as_deref()
@@ -366,23 +361,21 @@ impl Evidence<'_> {
                     vec![file.clone()]
                 };
                 for changed in files {
-                    if let Some(index) = report.facts.iter().position(|fact| {
-                        fact.file.as_deref() == Some(changed.as_str())
-                            && fact.at.is_none()
-                            && fact.part != "indirect change"
-                            && !crate::files::is_mode_fact(input.before, input.after, fact)
-                    }) {
+                    if let Some(index) = report
+                        .facts
+                        .iter()
+                        .position(|fact| fact.file.as_deref() == Some(changed.as_str()) && fact.at.is_none() && fact.part != "indirect change")
+                    {
                         return Some(index);
                     }
                 }
             }
             for file in &link.reads {
-                if let Some(index) = report.facts.iter().position(|fact| {
-                    fact.file.as_deref() == Some(file.as_str())
-                        && fact.at.is_none()
-                        && fact.part != "indirect change"
-                        && !crate::files::is_mode_fact(input.before, input.after, fact)
-                }) {
+                if let Some(index) = report
+                    .facts
+                    .iter()
+                    .position(|fact| fact.file.as_deref() == Some(file.as_str()) && fact.at.is_none() && fact.part != "indirect change")
+                {
                     return Some(index);
                 }
             }
@@ -445,9 +438,8 @@ fn changed_callee(input: &Input, name: &str, owner_map: &BTreeMap<String, usize>
 /// `None` is each crate. This is an allow list of fact kinds (invariant I3): a fact of another
 /// kind is not a cause, and the body gets the fact "indirect change, cause not known".
 ///
-/// - A manifest key that is not a descriptive package key: the package and the crates that depend
-///   on it. A workspace manifest, `Cargo.lock`, a cargo configuration file, and a toolchain file
-///   reach each crate.
+/// - A manifest of a package: the package and the crates that depend on it. A workspace
+///   manifest, `Cargo.lock`, a cargo configuration file, and a toolchain file reach each crate.
 /// - A build script: its package and the crates that depend on it.
 /// - A file that a crate reads at build time: that crate and the crates that depend on it.
 fn build_inputs(input: &Input, report: &StepFacts) -> Vec<(usize, Option<BTreeSet<String>>)> {
@@ -481,17 +473,8 @@ fn build_inputs(input: &Input, report: &StepFacts) -> Vec<(usize, Option<BTreeSe
         let Some(file) = fact.file.as_deref().filter(|_| fact.at.is_none() && fact.part != "indirect change") else {
             continue;
         };
-        // A file mode changes no body (batch 6a, B4).
-        if crate::files::is_mode_fact(input.before, input.after, fact) {
-            continue;
-        }
         let name = file.rsplit('/').next().unwrap_or(file);
         if semilla_syntax::datafiles::is_manifest(file) {
-            let key = fact.part.split_once(':').map_or("", |(_, key)| key);
-            let read = crate::files::package_key_reader(input.before, input.after, key).is_some();
-            if fact.description.ends_with(": format only") || !(crate::files::is_build_key(&fact.part) || read) {
-                continue;
-            }
             match package(file).filter(|_| name == "Cargo.toml") {
                 Some(krate) => out.push((index, Some(dependents(krate)))),
                 None => out.push((index, None)),

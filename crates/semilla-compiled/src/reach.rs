@@ -25,7 +25,7 @@ const MAX_CLOSURE: usize = 20_000;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ConfigReach {
     /// The names that each check must inline: the start set and each body of the reverse
-    /// closure that the walk did not prove equivalent. Both the old and the new names.
+    /// closure. Both the old and the new names.
     pub must_inline: Arc<BTreeSet<String>>,
     /// The trait method of each impl method of the start set and of the closure: a call of the
     /// trait method through a type parameter or `dyn` can resolve to it.

@@ -3,14 +3,14 @@
 //! A compiled difference is one body whose compiled code differs between the two versions: a
 //! changed body, an added body, or a removed body. Each difference has one class:
 //!
-//! 1. direct: an edit of the step is in the body, so an entry of the map has its region;
-//! 2. indirect: the body has no edit, and the dependence data of the step names the entries
+//! 1. direct: an edit of the step is in the body;
+//! 2. indirect: the body has no edit, and the dependence data of the step names the changes
 //!    that can cause it (a changed callee, a changed symbol, a changed macro);
-//! 3. no cause in the source: the body has no edit, no entry can cause it, and a build input
+//! 3. no cause in the source: the body has no edit, no change of the source can cause it, and a build input
 //!    changes (a manifest, a lock file, a tool chain file, the build configuration).
 //!
-//! A difference that is in none of the three classes has the mark "no class": it is a defect
-//! of the map, and its count must be zero.
+//! A difference that is in none of the three classes has the mark "no class": it is a mismatch of
+//! the map check, and its count must be zero.
 
 use serde::{Deserialize, Serialize};
 

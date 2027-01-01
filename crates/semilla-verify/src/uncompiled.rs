@@ -172,11 +172,9 @@ struct Region {
     end: At,
     /// The range of the attribute itself. The parent compiles these tokens.
     attr: (At, At),
-    /// The conditions. An attribute has one. The input of a macro call can have more.
-    preds: Vec<Pred>,
-    /// True for the input of a macro call: Semilla cannot see which code a condition selects.
-    macro_input: bool,
-    /// The text of the attribute (or the name of the macro) for a message.
+    /// The condition.
+    pred: Pred,
+    /// The text of the attribute for a message.
     text: String,
 }
 
@@ -224,7 +222,7 @@ fn condition(content: &[TokenTree]) -> Option<(Pred, String)> {
 /// expression, …). An inner attribute of the file applies to the full file. An inner attribute
 /// of a module, a function, or a block applies to that node.
 fn regions(text: &str) -> Vec<Region> {
-    use semilla_syntax::rs::{AstNode, Lines, SyntaxKind, ast, code_range};
+    use semilla_syntax::rs::{AstNode, Lines, SyntaxKind, code_range};
     let parsed = [
         semilla_syntax::rs::Edition::Edition2021,
         semilla_syntax::rs::Edition::Edition2024,
@@ -275,54 +273,8 @@ fn regions(text: &str) -> Vec<Region> {
                 start,
                 end,
                 attr: span(&node),
-                preds: vec![pred],
-                macro_input: false,
+                pred,
                 text: shown,
-            });
-            continue;
-        }
-        // The syntax tree does not go into the input of a macro call. A `cfg` condition in
-        // the input can remove a part of it.
-        let (first, tree, name) = if let Some(call) = ast::MacroCall::cast(node.clone()) {
-            let name = call
-                .path()
-                .and_then(|path| path.segment())
-                .and_then(|segment| segment.name_ref())
-                .map_or_default(|name| name.text().to_string());
-            (call.path().map(|path| path.syntax().text_range().start()), call.token_tree(), name)
-        } else if let Some(definition) = ast::MacroRules::cast(node.clone()) {
-            (
-                definition.macro_rules_token().map(|token| token.text_range().start()),
-                definition.token_tree(),
-                "macro_rules".to_string(),
-            )
-        } else {
-            continue;
-        };
-        let (Some(first), Some(tree)) = (first, tree) else { continue };
-        let input: TokenStream = TokenStream::from_node(tree.syntax())
-            .into_iter()
-            .flat_map(|tree| match tree {
-                TokenTree::Group(group) => group.stream(),
-                _ => TokenStream::new(),
-            })
-            .collect();
-        let mut preds: Vec<Pred> = Vec::new();
-        for condition in cfgcond::conditions(input) {
-            let pred = cfgcond::parse(&condition.into_iter().collect::<Vec<_>>());
-            if !preds.contains(&pred) {
-                preds.push(pred);
-            }
-        }
-        if !preds.is_empty() {
-            let (start, end) = (pos(usize::from(first)), pos(usize::from(tree.syntax().text_range().end())));
-            out.push(Region {
-                start,
-                end,
-                attr: ((0, 0), (0, 0)),
-                preds,
-                macro_input: true,
-                text: name,
             });
         }
     }
@@ -382,14 +334,11 @@ pub fn target_hidden(sides: [&Workspace; 2], host: &BTreeSet<String>) -> Vec<Tar
         let Some(new) = tokens(text) else { continue };
         let old = old.and_then(|old| tokens(old)).unwrap_or_default();
         let (_, changed) = diff(&old, &new);
-        let regions: Vec<Region> = regions(text)
-            .into_iter()
-            .filter(|region| !region.macro_input && region.preds.len() == 1)
-            .collect();
+        let regions = regions(text);
         for (token, _) in new.iter().zip(&changed).filter(|(_, flag)| **flag) {
             let inside = |range: (At, At)| range.0 <= token.at && token.at < range.1;
             for region in regions.iter().filter(|region| inside((region.start, region.end)) && !inside(region.attr)) {
-                if target_value(&region.preds[0], host) != Some(false) {
+                if target_value(&region.pred, host) != Some(false) {
                     continue;
                 }
                 let line = region.attr.0.0;

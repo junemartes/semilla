@@ -124,17 +124,6 @@ pub struct Sym {
     pub place: Option<MirPlace>,
 }
 
-/// The definitions of one side of a step (design 44), by the def path of each definition.
-pub type DefMap = BTreeMap<String, Def>;
-
-/// A definition of a record (design 44): its place, and the symbols that it names with the
-/// flags of the driver (its module `symbols`).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Def {
-    pub place: Option<MirPlace>,
-    pub named: Vec<(Sym, u8)>,
-}
-
 /// The MIR elements that differ in a changed body, in each checked configuration together.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MirDiff {
@@ -405,8 +394,8 @@ pub trait BodyOracle {
 
     /// The changed files of the step that are build code by the dependency graph (design 28): a
     /// file of a host package (a proc macro crate, or a crate that a proc macro crate or a build
-    /// script uses). Each entry is the path and the cause. The syntax does not show this role.
-    fn build_code_files(&self, _step: &Step) -> Vec<(String, String)> {
+    /// script uses). Each entry is the path. The syntax does not show this role.
+    fn build_code_files(&self, _step: &Step) -> Vec<String> {
         Vec::new()
     }
 
@@ -425,15 +414,6 @@ pub trait BodyOracle {
     /// the true configurations (R61.15-2). `None`: no guess (no build runs).
     fn truths_guess(&self, _step: &Step) -> Option<[Vec<ConfigTruth>; 2]> {
         None
-    }
-
-    /// The definitions of the workspace before the step and after it (design 44): each
-    /// definition with the symbols that it names. Empty: no data.
-    ///
-    /// # Errors
-    /// Returns an error when the oracle cannot read the definitions.
-    fn defs(&self, _step: &Step) -> anyhow::Result<[DefMap; 2]> {
-        Ok(Default::default())
     }
 
     /// The MIR facts of the bodies after a step. `None` when the MIR is not available (phase 1).
@@ -508,17 +488,9 @@ pub trait BodyOracle {
 
     /// [R119-8] The units of the two trees of the step with their macro records (design 117):
     /// the units of the expansions, or, for a step that the command does not build, the units
-    /// of the store by the key of the front end record (R112.2-6). `None`: no data.
+    /// of the store by the key of the name record (R112.2-6). `None`: no data.
     fn macro_units(&self, step: &Step) -> Option<std::sync::Arc<[Vec<expand::ExpansionUnit>; 2]>> {
         self.expansions(step)
-    }
-
-    /// [R112.2-1] The front end records of the two trees of the step (design 112): the records
-    /// of the units of the expansion records. `None`: no data (an oracle of a test, a virtual
-    /// crate).
-    fn front(&self, step: &Step) -> Option<[semilla_core::front::FrontState; 2]> {
-        let units = self.expansions(step)?;
-        Some([0, 1].map(|side| expand::ExpansionUnit::front_state(&units[side])))
     }
 
     /// The name records of the two trees of the step (design 70, R70.1-1): the records of the
@@ -717,12 +689,6 @@ pub fn verify_step(input: &StepInput, bodies: &impl BodyOracle) -> StepOutcome {
         // No data and no cause: the workspaces keep their state (a virtual crate has none).
         NameState::None => None,
     };
-    // [R163-1] The front end records of the two trees: the exported names of each library. No
-    // data: the workspaces keep their state.
-    if let Some([old, new]) = bodies.front(input.step) {
-        input.before.front.set(Some(std::sync::Arc::new(old)));
-        input.after.front.set(Some(std::sync::Arc::new(new)));
-    }
     let mut outcome = verify_step_records(input, bodies, &guessed);
     outcome.report.shown.names_gap = names_gap;
     outcome

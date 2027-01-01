@@ -1,4 +1,4 @@
-//! Unit tests for `compare` and `suggest_renames`.
+//! Unit tests for `compare`.
 
 use super::*;
 
@@ -136,10 +136,6 @@ fn content_hash_gives_n1_without_a_claim() {
     // Without the rename map, the renamed function itself is uncovered.
     assert_eq!(status_of(&results, "k::helper"), &BodyStatus::BeforeOnly);
     assert_eq!(status_of(&results, "k::add_one"), &BodyStatus::AfterOnly);
-    assert_eq!(
-        suggest_renames(&before, &after),
-        vec![("k::helper".to_string(), "k::add_one".to_string())]
-    );
 }
 
 #[test]
@@ -201,7 +197,6 @@ fn content_hash_sees_a_changed_callee() {
     // Without the rename map, the hashes differ, so the caller is not equal.
     let results = compare(&before, &after, &no_renames());
     assert!(matches!(status_of(&results, "k::f"), BodyStatus::Different { .. }));
-    assert_eq!(suggest_renames(&before, &after), [] as [(std::string::String, std::string::String); 0]);
 }
 
 #[test]
@@ -1350,9 +1345,9 @@ fn a_configuration_with_other_records_has_its_own_compare_in_a_thread() {
 fn a_shared_record_list_is_one_list_in_memory() {
     let records = Records::from(vec![record("k::f", "n0", "a", &[])]);
     let reader = records.clone();
-    assert!(reader.same_list(&records));
+    assert!(std::sync::Arc::ptr_eq(&reader.0, &records.0));
     let levels = Levels::from([("n0".to_string(), records.clone())]);
-    assert!(levels["n0"].same_list(&records));
+    assert!(std::sync::Arc::ptr_eq(&levels["n0"].0, &records.0));
 }
 
 // rule- R86.3-2
@@ -1361,7 +1356,7 @@ fn a_change_of_a_shared_list_copies_it_and_leaves_the_other_reader() {
     let records = Records::from(vec![record("k::f", "n0", "a", &[])]);
     let mut changed = records.clone();
     changed.make_mut()[0].text = "b".to_string();
-    assert!(!changed.same_list(&records));
+    assert!(!std::sync::Arc::ptr_eq(&changed.0, &records.0));
     assert_eq!(records[0].text, "a");
     assert_eq!(changed[0].text, "b");
 }

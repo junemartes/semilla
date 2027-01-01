@@ -83,7 +83,7 @@ impl<B: BodyOracle> CompileInputs<'_, '_, B> {
             renames.items.extend(kept.map(|(from, to)| (from.clone(), to.clone())));
         }
         let renames = renames;
-        let body_renames = tree_renames.unwrap_or_else(|| checks::body_renames_read(&renames.items, input.before, input.after, [read(0), read(1)]));
+        let body_renames = tree_renames.unwrap_or_else(|| checks::body_renames(&renames.items, input.before, input.after, [read(0), read(1)]));
         let settled = Comparison {
             input,
             bodies,
@@ -126,7 +126,7 @@ impl<B: BodyOracle> CompileInputs<'_, '_, B> {
 
     fn restore(raw: &std::cell::RefCell<Vec<(String, BodyStatus)>>, bodies: &mut [BodyComparison]) {
         // The rules of the build configuration change no compare result. Each body gets
-        // its raw status again. The data of the rules (`config`, `stopped`) stays for the notes.
+        // its raw status again. The data of the rules (`config`) stays for the causes.
         // An equal result above N1 is not a result of this compare.
         let raw = raw.borrow();
         let same = raw.len() == bodies.len() && raw.iter().zip(bodies.iter()).all(|((name, _), body)| *name == body.name);

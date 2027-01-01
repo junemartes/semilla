@@ -508,16 +508,16 @@ pub struct BuildCode {
 }
 
 impl BuildCode {
-    /// The changed files of a step that are files of a host package: the path and the cause.
+    /// The changed files of a step that are files of a host package.
     #[must_use]
-    pub fn host_files(&self, step: &semilla_core::Step) -> Vec<(String, String)> {
+    pub fn host_files(&self, step: &semilla_core::Step) -> Vec<String> {
         let Some(code) = self.steps.iter().find(|code| code.index == step.index) else {
             return Vec::new();
         };
         code.parts
             .iter()
             .filter(|part| part.why == HOST_FILE)
-            .map(|part| (part.path.clone(), part.why.clone()))
+            .map(|part| part.path.clone())
             .collect()
     }
 

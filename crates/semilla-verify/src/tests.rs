@@ -82,7 +82,6 @@ fn each_twin_under_cfg_has_its_own_item() {
 fn the_final_assertion_finds_a_changed_body_with_no_owner() {
     // Invariant I1, checked on a result that a defect in the verifier could make.
     let (_d, ws) = load("pub fn g() -> u32 {\n    1\n}\n");
-    let step = step();
     let bodies = vec![BodyComparison {
         calls: Vec::new(),
         graphs: Vec::new(),
@@ -97,14 +96,11 @@ fn the_final_assertion_finds_a_changed_body_with_no_owner() {
     }];
     let index = checks::BodyIndex::new(&bodies, &ws, &ws);
     let input = owners::Input {
-        step: &step,
         bodies: &bodies,
         body_index: &index,
         before: &ws,
         after: &ws,
         callees: None,
-        defs: &Default::default(),
-        renames: &BTreeMap::new(),
         expansions: &[],
     };
     let mut report = StepFacts::default();
@@ -1201,18 +1197,18 @@ fn a_rename_key_with_a_twin_number_gets_the_name_of_the_body() {
     );
     let map = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> { pairs.iter().map(|(old, new)| (old.to_string(), new.to_string())).collect() };
     let renames = map(&[("demo::encode::max_len", "demo::encode::max_len_x"), ("demo::plain", "demo::plain_x")]);
-    assert_eq!(checks::body_renames(&renames, &before, &after), renames);
+    assert_eq!(checks::body_renames(&renames, &before, &after, [None, None]), renames);
     // A twin of a `cfg` with a number and a plain path in one key: the number goes.
     let renames = map(&[("demo::twin#1", "demo::twin#1")]);
     let (_c, one) = load_files(&[("Cargo.toml", MANIFEST), ("src/lib.rs", "pub fn twin() -> u8 {\n    1\n}\n")]);
     assert_eq!(
-        checks::body_renames(&map(&[("demo::twin", "demo::twin")]), &one, &one),
+        checks::body_renames(&map(&[("demo::twin", "demo::twin")]), &one, &one, [None, None]),
         map(&[("demo::twin", "demo::twin")])
     );
     // Two twins have one body name (`demo::twin`): the key is not unique, and it stays as it is.
-    assert_eq!(checks::body_renames(&renames, &before, &before), renames);
+    assert_eq!(checks::body_renames(&renames, &before, &before, [None, None]), renames);
     let renames = map(&[("demo::twin#0", "demo::twin_x")]);
-    assert_eq!(checks::body_renames(&renames, &before, &before), renames);
+    assert_eq!(checks::body_renames(&renames, &before, &before, [None, None]), renames);
     assert_eq!(checks::no_twin_numbers("a::b#0::c#12.d"), "a::b::c.d");
     assert_eq!(checks::no_twin_numbers("a::use#0x::b#"), "a::use#0x::b#");
 }
@@ -1434,10 +1430,10 @@ fn a_rename_in_twin_module_files_maps_the_checked_twin() {
         ("demo::sys#1::page_size", "demo::sys#1::page_bytes"),
     ]);
     // With no list of the read files, each twin can give the body: the keys stay.
-    assert_eq!(checks::body_renames(&renames, &before, &after), renames);
+    assert_eq!(checks::body_renames(&renames, &before, &after, [None, None]), renames);
     let read: BTreeSet<String> = ["src/lib.rs", "src/sys/unix.rs"].iter().map(std::string::ToString::to_string).collect();
     assert_eq!(
-        checks::body_renames_read(&renames, &before, &after, [Some(&read), Some(&read)]),
+        checks::body_renames(&renames, &before, &after, [Some(&read), Some(&read)]),
         map(&[
             ("demo::sys::page_size", "demo::sys::page_bytes"),
             ("demo::sys#1::page_size", "demo::sys#1::page_bytes")
@@ -1453,12 +1449,10 @@ fn a_body_range_finds_its_item_on_a_line_with_two_items() {
     let src = "pub fn a() -> u32 { 1 } pub fn b() -> u32 { 2 }\n";
     let (_d, ws) = load(src);
     let start = src.find("pub fn b").unwrap();
-    assert_eq!(
-        checks::find_item_by_range("src/lib.rs", (start, src.len() - 1), &ws).as_deref(),
-        Some("demo::b")
-    );
-    assert_eq!(checks::find_item_by_range("src/lib.rs", (0, 23), &ws).as_deref(), Some("demo::a"));
-    assert_eq!(checks::find_item_by_range("src/other.rs", (0, 23), &ws), None);
+    let found = |file: &str, range| checks::find_item_in(file, range, &ws, &mut checks::LineTables::default());
+    assert_eq!(found("src/lib.rs", (start, src.len() - 1)).as_deref(), Some("demo::b"));
+    assert_eq!(found("src/lib.rs", (0, 23)).as_deref(), Some("demo::a"));
+    assert_eq!(found("src/other.rs", (0, 23)), None);
 }
 
 // Batch 8f (design 44): the symbol links.

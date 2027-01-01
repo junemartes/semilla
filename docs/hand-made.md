@@ -210,7 +210,7 @@ proof that each listed helper remains reachable in the current product.
 
 | Id | The function of the row (its caller) |
 |---|---|
-| N2 | `identity::OwnPaths` (`checks::body_renames_read`), `one_item`, `head_change` (`identity_api_change`, the public API line of a pair) |
+| N2 | `identity::OwnPaths` (`checks::body_renames`), `one_item`, `head_change` (`identity_api_change`, the public API line of a pair) |
 | N3 | `sites::sure_binding` (`checks::check_rename_local`): claims only |
 | N4 | `identity::target_in`, `use_names` (`sites::Scope::in_module`; claims only), `module_of` (`reexport::given`) |
 | N5 | `srcconfig::Scan::call`, `Scan::workspace_macro` (`srcconfig::apply`, from `verify_core`) |
@@ -228,7 +228,7 @@ proof that each listed helper remains reachable in the current product.
 | C11 | `semilla-ui` `summary::is_test_item` (`summary::tests_label`) |
 | F2 | `load::walk_includes`, `mod_files_with` (`load::load_packages`: the load of each tree) |
 | F4 | `datafiles::is_inert_file` (`buildcode_scan::other_parts`) |
-| F5 | `load::compiled_path` (`checks::body_renames_read`, from `verify_core` when the oracle gives no map of the pairs), `target_root` (`load::load_packages`) |
+| F5 | `load::compiled_path` (`checks::body_renames`, from `verify_core` when the oracle gives no map of the pairs), `target_root` (`load::load_packages`) |
 | F6 | `cargo::unit_name`, `failed_units`, `outside_files` (`cargo::built_units`, `build_check`) |
 | F7 | `inputs.rs` (the package of a file and the packages of `Cargo.lock`: the build input facts of `verify_core`) |
 | F8 | `buildcode::is_plain_manifest_key`, `package_of` (`buildcode_scan::manifest_key_parts`, `buildcode::state_digest`) |
@@ -254,7 +254,7 @@ proof that each listed helper remains reachable in the current product.
 | I6 | `Side::replacer` (`semilla-normal` `hashed_texts`, each compare of the bodies) |
 | L1 | `tt::lex`, `TokenStream::from_str`, `joins` (the token streams of `cfgcond.rs`, `srcconfig.rs`, `opaque.rs`, and `records.rs`) |
 | L2 | `sites::places`, `block_uses`, `lex` of `semilla-syntax` (`sites::Scope`, `sure_binding`): claims only |
-| L3 | `srcconfig::KEYWORDS`, `opaque::WORDS` (the opaque inputs of `verify_core`), `checks::declares` (`body_renames_read`) |
+| L3 | `srcconfig::KEYWORDS`, `opaque::WORDS` (the opaque inputs of `verify_core`), `checks::declares` (`body_renames`) |
 | L4 | `names::attribute_no_mir`, `attribute_no_cfg` (the attribute facts) |
 | L5 | `names::STD_CRATES` (`opaque::own_cfg`) |
 

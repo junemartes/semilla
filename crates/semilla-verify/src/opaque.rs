@@ -1598,12 +1598,6 @@ pub(crate) struct Opaque<'a> {
     type_uses: RefCell<[BTreeMap<String, BTreeSet<String>>; 2]>,
     /// The items under `cfg` that each item uses, by the driver, for each side.
     cfg_uses: RefCell<[BTreeMap<String, BTreeSet<String>>; 2]>,
-    /// For each item of each side: the entries of the driver that stop a proof, as texts
-    /// with the name of the type or the item and the cause (batch 7b, part 4.1).
-    stop_uses: RefCell<[BTreeMap<String, BTreeSet<String>>; 2]>,
-    /// The result of `part_cause` for each type name. The search reads each item of the two
-    /// sides, and a build gives the same name many times.
-    part_causes: RefCell<BTreeMap<String, String>>,
     /// The lists that `note` and `names` got for each item of each side (design 37.20). The
     /// records of two configurations give equal lists for most bodies. An equal list adds
     /// nothing: each result is a set or a maximum.
@@ -2125,75 +2119,6 @@ impl Opaque<'_> {
         })
     }
 
-    /// The text of an entry of the driver that stops the proof of the reader: the name of the
-    /// type or the item, and the cause (batch 7b, part 4.1). `None`: the entry does not stop
-    /// the proof, or it has no name.
-    fn stop_text(&self, reader: (usize, &str), entry: &str) -> Option<String> {
-        if entry == "?" || !self.stops(Some(reader), std::slice::from_ref(&entry.to_string())) {
-            return None;
-        }
-        let (kind, rest) = match entry.split_once(' ') {
-            Some((kind, rest)) if ["alias", "foreign", "cfg", "std", "touch"].contains(&kind) => (kind, rest),
-            _ => ("", entry),
-        };
-        let name = rest.split('<').next().unwrap_or(rest).trim();
-        let cause = match kind {
-            "alias" => "a type alias, and the build configuration can select its type".to_string(),
-            "foreign" => "a type of a different crate, and a feature of that crate can change its parts".to_string(),
-            "cfg" => self
-                .hard
-                .get(last_name(name))
-                .and_then(|causes| causes.first())
-                .map_or_else(|| "an item under `cfg`".to_string(), |cause| cause.text.clone()),
-            "std" => "a trait `impl` under `cfg` for this type".to_string(),
-            _ => self.part_cause(name),
-        };
-        Some(format!("`{name}` ({cause})"))
-    }
-
-    /// The cause text for a type with a part that the build configuration selects (batch 7b,
-    /// part 4.1). The text names the condition where the source shows it: an `impl` under
-    /// `cfg` for the type, or a `cfg` attribute in the declaration of the type.
-    fn part_cause(&self, name: &str) -> String {
-        if let Some(known) = self.part_causes.borrow().get(name) {
-            return known.clone();
-        }
-        let cause = self.find_part_cause(name);
-        self.part_causes.borrow_mut().insert(name.to_string(), cause.clone());
-        cause
-    }
-
-    fn find_part_cause(&self, name: &str) -> String {
-        let short = last_name(name);
-        let shown = |attr: &str| format!("`{}`", compact(attr).replace('`', "").chars().take(80).collect::<String>());
-        let condition = |attrs: &[String]| attrs.iter().find(|attr| compact(attr).starts_with("#[cfg")).map(|attr| shown(attr));
-        for side in [1, 0] {
-            let items = || self.sides[side].items.values();
-            let mut under = items().filter(|item| {
-                item.kind == ItemKind::Impl && self.roots[side].contains_key(&item.path) && impl_parts(item).head.as_deref() == Some(short)
-            });
-            if let Some(found) = under.find_map(|item| condition(&item.attrs)) {
-                return format!("a type with an `impl` under {found}");
-            }
-            let own = items().filter(|item| matches!(item.kind, ItemKind::Struct | ItemKind::Enum) && plain_path(&item.path) == name);
-            let inner = own.filter_map(|item| {
-                // The attributes of the item are before its declaration. An attribute in the
-                // declaration is an attribute of a field or of a variant.
-                let body = item.text.find('{').or_else(|| item.text.find('(')).map(|at| &item.text[at..])?;
-                let start = body.find("#[cfg")?;
-                let end = body[start..].find(")]")?;
-                Some(shown(&body[start..start + end + 2]))
-            });
-            if let Some(found) = inner.into_iter().next() {
-                return format!("a type with a part under {found}");
-            }
-        }
-        match self.hard.get(short).and_then(|causes| causes.first()) {
-            Some(cause) => format!("a type; {}", cause.text),
-            None => "a type with a part under `cfg`".to_string(),
-        }
-    }
-
     /// True if the use of the item `path` under `cfg` stops the proof of the reader.
     fn cfg_stops(&self, reader: Option<(usize, &str)>, path: &str) -> bool {
         let path = path.split('<').next().unwrap_or(path).trim();
@@ -2259,9 +2184,6 @@ impl Opaque<'_> {
                     .or_default()
                     .insert(rest.split('<').next().unwrap_or(rest).trim().to_string());
             }
-            if let Some(text) = self.stop_text((side, &path), entry) {
-                self.stop_uses.borrow_mut()[side].entry(path.clone()).or_default().insert(text);
-            }
         }
     }
 
@@ -2276,8 +2198,6 @@ impl Opaque<'_> {
             if let Some(path) = &path {
                 let found = types.iter().filter_map(|entry| entry.strip_prefix("alias ")).map(str::to_string);
                 self.aliases.borrow_mut()[side].entry(path.clone()).or_default().extend(found);
-                let texts: Vec<String> = types.iter().filter_map(|entry| self.stop_text((side, path), entry)).collect();
-                self.stop_uses.borrow_mut()[side].entry(path.clone()).or_default().extend(texts);
             }
             self.layouts.borrow_mut()[side].extend(path);
             return true;
@@ -2542,8 +2462,6 @@ impl<'a> Opaque<'a> {
             entries: RefCell::default(),
             type_uses: RefCell::default(),
             cfg_uses: RefCell::default(),
-            stop_uses: RefCell::default(),
-            part_causes: RefCell::default(),
             noted: RefCell::default(),
             named: RefCell::default(),
         }

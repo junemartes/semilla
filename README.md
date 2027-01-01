@@ -155,7 +155,7 @@ feature-sets = [["serde"], ["std", "unicode"]]
 
 Code that no checked configuration compiles keeps its line, and the line names the option that checks it: "no checked configuration compiles the changed code (`#[cfg(feature = "std")]` at src/lib.rs:3; `--features std` checks it)". A condition of the target says "not on this target".
 
-A fact is `code equal` only if each of its bodies is equal in each checked configuration. Semilla checks one target: the target of this machine. Each reviewer output shows the list near the base line, and it says one time: "Each compare result holds for the checked configurations."
+A body has equal compiled code only if it is equal in each checked configuration. Semilla checks one target: the target of this machine. Each reviewer output shows the list near the base line, and it says one time: "Each compare result holds for the checked configurations."
 
 ```
 checked configurations (target `x86_64-unknown-linux-gnu`): `dev`, `release`, `dev, all features`, `release, all features`
@@ -245,8 +245,7 @@ For each step, the verifier:
 6. Compares the expanded code of each macro call of the two trees (design 118, 119):
    `semilla expand --macros` prints each call whose expanded code differs.
 7. Compares the compiled code in each checked configuration (design 35.4 and 35.5). A result
-   holds only for the checked configurations, and each output names them. A changed body that
-   uses a condition that is not covered (`cfg!`, a `cfg` attribute, `option_env!`) gets a note.
+   holds only for the checked configurations, and each output names them.
    An equal compare that uses more than one covered condition needs each joint state of the
    conditions: Semilla adds a configuration with that state (at most 4 for one step). Code that
    no checked configuration compiles has no compare, and the output names the option that

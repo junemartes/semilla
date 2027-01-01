@@ -41,7 +41,7 @@ use params::param_names;
 use transforms::transforms;
 
 pub use cargo::{
-    Built, front_file, macros_file, run_cargo_check, run_cargo_check_delta, run_cargo_check_delta_config, run_cargo_check_delta_features,
+    Built, macros_file, run_cargo_check, run_cargo_check_delta, run_cargo_check_delta_config, run_cargo_check_delta_features,
     run_cargo_check_with_trait_table,
 };
 
@@ -410,12 +410,6 @@ impl Records {
     pub fn make_mut(&mut self) -> &mut Vec<BodyRecord> {
         std::sync::Arc::make_mut(&mut self.0)
     }
-
-    /// True if the two values are one list in memory (no copy).
-    #[must_use]
-    pub fn same_list(&self, other: &Records) -> bool {
-        std::sync::Arc::ptr_eq(&self.0, &other.0)
-    }
 }
 
 impl std::ops::Deref for Records {
@@ -509,10 +503,6 @@ pub struct UnitRecord {
     /// The identity of the crate (`StableCrateId`, 16 hex digits; design 78.1).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub identity: String,
-    /// The definitions of the crate and the symbols that each one names (design 44). At n0
-    /// only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub defs: Option<elements::RecordDefs>,
 }
 
 #[derive(Deserialize)]
@@ -1209,39 +1199,6 @@ fn erase_lifetimes(path: &str) -> String {
         out.push(c);
     }
     out
-}
-
-/// Returns rename hints: pairs of a "before" body and an "after" body with the same N1 content
-/// hash, where the "before" name is missing after and the "after" name is missing before. They
-/// are only hints.
-#[must_use]
-pub fn suggest_renames(before: &Levels, after: &Levels) -> Vec<(String, String)> {
-    let level = ["n0", "n2", "n3"]
-        .into_iter()
-        .find(|level| before.contains_key(*level) && after.contains_key(*level));
-    let Some(level) = level else {
-        return Vec::new();
-    };
-    let before_groups = group_by_name(before[level].iter(), &[], false);
-    let after_groups = group_by_name(after[level].iter(), &[], false);
-    let before_hashes = hash::content_hashes(&hash_input(&before_groups, &BTreeSet::new()));
-    let after_hashes = hash::content_hashes(&hash_input(&after_groups, &BTreeSet::new()));
-    let mut by_hash: BTreeMap<&String, Vec<&String>> = BTreeMap::new();
-    for (new, hash) in &after_hashes {
-        if !before_groups.contains_key(new) {
-            by_hash.entry(hash).or_default().push(new);
-        }
-    }
-    let mut pairs = Vec::new();
-    for (old, hash) in &before_hashes {
-        if after_groups.contains_key(old) {
-            continue;
-        }
-        for new in by_hash.get(hash).into_iter().flatten() {
-            pairs.push((old.clone(), (*new).clone()));
-        }
-    }
-    pairs
 }
 
 /// The distinct records of one name at one level. The rename map is applied already. Each map

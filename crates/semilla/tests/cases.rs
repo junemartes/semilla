@@ -648,6 +648,21 @@ fn record_folders(cache: &Path) -> BTreeMap<String, Vec<PathBuf>> {
     out
 }
 
+/// A rename map for two trees: each body that only the old tree has, with a body that only the new
+/// tree has and that has the same content hash.
+fn equal_bodies(old: &[semilla_normal::BodyRecord], new: &[semilla_normal::BodyRecord]) -> BTreeMap<String, String> {
+    let [old, new] = [old, new].map(semilla_normal::body_hashes);
+    let added: BTreeMap<&String, &String> = new
+        .iter()
+        .filter(|(name, _)| !old.contains_key(*name))
+        .map(|(name, hash)| (hash, name))
+        .collect();
+    old.iter()
+        .filter(|(name, _)| !new.contains_key(*name))
+        .filter_map(|(name, hash)| Some((name.clone(), (*added.get(hash)?).clone())))
+        .collect()
+}
+
 /// The records of a record folder with the facts of the index of each file (the read of the
 /// store), in the order of the full read.
 fn index_records(folder: &Path) -> Result<Vec<semilla_normal::BodyRecord>, String> {
@@ -715,7 +730,7 @@ fn index_problems(cache: &Path) -> Vec<String> {
                 }
                 let levels = |records: &Vec<semilla_normal::BodyRecord>| semilla_normal::group_levels(records.iter().cloned());
                 let (old_full_levels, new_full_levels) = (levels(old_full), levels(new_full));
-                let suggested: BTreeMap<String, String> = semilla_normal::suggest_renames(&old_full_levels, &new_full_levels).into_iter().collect();
+                let suggested = equal_bodies(old_full, new_full);
                 INDEX_PAIRS.fetch_add(1, Ordering::SeqCst);
                 for renames in [BTreeMap::new(), suggested] {
                     let full = semilla_normal::compare(&old_full_levels, &new_full_levels, &renames);
