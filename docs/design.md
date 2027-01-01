@@ -18537,9 +18537,12 @@ Date: 2027-01-01. The decision of the user of 2026-12-31 (section 166) removed t
 Date: 2027-01-01. The decision of the user of 2026-12-31 (section 166) removed the review of the facts. The compiled check still made each fact of that review, with its notes, its lines, and its category, and no output showed them.
 
 1. [R169-1] **A fact has an identity, a place, a file, its changed lines, a part, a description, and the bodies that it affects.** The category and the compare result are gone. The judgment of a statement reads the identity, the file, the lines, and the bodies.
-2. [R169-2] **Only a changed file with no parsed Rust code gives a fact with lines**: the build code, a manifest, a file that `include!` reads. Its lines are the changed lines of the file in the line diff of the step. The facts of the layout, the line endings, the comments, and the item order are gone, with the check that each changed line has a fact (section 55).
+2. [R169-2] **Only a changed file with no parsed Rust code gives a fact with lines**: a file of the build code that runs on the computer of the build (a build script, a proc-macro crate, or a file that only such a package has). Its lines are the changed lines of the file in the line diff of the step. The facts of the layout, the line endings, the comments, and the item order are gone, with the check that each changed line has a fact (section 55).
 3. [R169-3] **The notes of the facts are gone**: a name or a literal with characters outside ASCII, a use of the build configuration, `unsafe` code, code that no checked configuration compiles, and the option that adds such a configuration. Only the review of the facts had these notes. The spotlights of the pairs of a tree intent file (R142-3) stay: they name `unsafe` code, the public API, and inactive code at a statement.
 4. [R169-4] **The map from a compiled change to a fact is gone** (sections 92, 98, and 106). The pairs of the tree intent file are the map of a step now (R140-1). The causes of a compiled difference (R106.22-1) stay. A cause is the item that defines the body, a changed callee, a fact that affects the body, or a build input.
 5. [R169-5] **The stored syntax data has no module of a macro input.** The key of the stored form is new, so each file is parsed one time more after the update.
 
-**No output changes.**
+**The outputs that change.** Two rare cases of a compiled difference get a different class:
+
+- A manifest, a lock file, or a tool chain file differs only in its line endings, and a body with no other cause differs. The difference had the class "no cause in the source" because of the line endings fact. Now it is a mismatch of the map check, unless a record of the compiler ties the body to the file (R151-1).
+- A changed file differs only in a `use` line with the same names. The fact of this line can be a direct cause of a compiled difference. Before, it could be an indirect cause only.
