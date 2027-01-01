@@ -16,7 +16,7 @@
   </nav>
   <div class="search">
     <input id="search" type="search" autocomplete="off" spellcheck="false"
-           placeholder="Search ( / )  total · &quot;qty &gt;= max&quot; · category:semantics · compare:code-different · kind:panic · callers:Cart::total · path:main -> Cart::total"
+           placeholder="Search ( / )  total · &quot;qty &gt;= max&quot; · changed:fn · kind:panic · callers:Cart::total · path:main -> Cart::total"
            aria-label="Search">
     <div id="search-results" class="search-results" hidden></div>
   </div>
@@ -32,8 +32,8 @@
       <button type="button" id="tree-changed">Show only changes</button>
       <span class="legend">
         <span class="m added">+</span> added <span class="m removed">−</span> removed <span class="m changed">~</span> changed
-        <span class="m moved">→</span> moved or renamed <span class="m extracted">⤴</span> extracted or inlined
-        <span class="m same">≡</span> unchanged <span class="m uncovered">✗</span> uncovered
+        <span class="m moved">→</span> moved or renamed
+        <span class="m same">≡</span> unchanged
       </span>
     </div>
     <div id="tree"></div>

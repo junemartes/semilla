@@ -134,8 +134,7 @@ fn no_file_of_the_graph_page_hides_a_file_of_the_report() {
 #[tokio::test]
 async fn the_graph_page_and_the_report_share_one_server() {
     let (feed, _sender) = GraphFeed::new(data(DataFolder::First, "").packed().unwrap());
-    let review = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("graph-review-{}.json", std::process::id()));
-    let app = semilla_ui::router(semilla_ui::fixture::demo_data(), review).merge(router(feed));
+    let app = semilla_ui::router(semilla_ui::fixture::demo_data()).merge(router(feed));
     let page = GRAPH_PAGE.text.as_bytes();
     assert_eq!(Reply::of(&app, "/", false).await.body, page);
     let report = Reply::of(&app, "/report/", false).await;

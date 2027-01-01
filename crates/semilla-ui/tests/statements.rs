@@ -115,6 +115,7 @@ fn form() -> TreeForm {
         ..StatementReview::default()
     };
     TreeForm {
+        statements: vec![1, 2],
         project: ProjectFlow {
             statement_files: [(1, ["src/lib.rs".into(), "src/util.rs".into()].into())].into(),
             items: vec![declaration("src/b.rs", "fn f"), declaration("src/other.rs", "fn far")],
@@ -157,8 +158,7 @@ fn data() -> UiData {
 
 #[tokio::test]
 async fn the_changeset_data_gives_each_statement_with_its_lines_and_its_judgment() {
-    let review = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("statements-{}.json", std::process::id()));
-    let app = semilla_ui::router(data(), review);
+    let app = semilla_ui::router(data());
     let request = Request::builder().uri("/api/changeset").body(Body::empty()).unwrap();
     let response = app.oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
@@ -275,10 +275,9 @@ fn the_page_script_shows_the_statements_first_with_their_lines() {
     ] {
         assert!(js.contains(field), "the page script does not show `{field}`");
     }
-    // The section of the statements comes before the facts and the groups of the change set.
+    // The section of the statements comes before the groups of the change set.
     let at = |text: &str| js.find(text).unwrap_or(usize::MAX);
     assert!(at("renderStatements(cs.statements") < at("for (const group of cs.groups) root.appendChild(renderGroup(group));"));
-    assert!(at("renderStatements(cs.statements") < at("root.appendChild(h('h3', {}, 'Derived facts'));"));
     // Negative: the script reads no field of a line from its text.
     assert!(!js.contains("line.sign") && !js.contains("line.text"));
 }
@@ -303,6 +302,8 @@ fn the_markdown_has_each_statement_with_its_lines_in_a_diff_block() {
     }
     // The review of the statements comes before the groups.
     assert!(md.find("## Review by statement") < md.find("## Groups"), "{md}");
+    // The result line and the summary table count the statements.
+    assert!(md.contains(" · 2 statements\n") && md.contains("| Statements | 2 |"), "{md}");
     // Negative: data with no tree intent file has no part of the review by statement.
     assert!(!semilla_ui::export::render_markdown(&demo_data(), false).contains("Review by statement"));
 }

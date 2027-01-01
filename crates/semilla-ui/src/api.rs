@@ -3,32 +3,24 @@
 //! Node IDs contain `::` and `/`. The routes accept them URL-encoded (`%2F`) and also plain,
 //! because the node routes take the rest of the path.
 
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::get;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use semilla_core::view::TreeNode;
 
 use crate::ctx::{Ctx, item_of};
-use crate::review::{self, ReviewFile};
-use crate::{assets, graph, search, summary};
+use crate::summary::ChangeSetSummary;
+use crate::{assets, graph, search};
 
-struct AppState {
-    ctx: Ctx,
-    review: Mutex<ReviewFile>,
-    review_file: PathBuf,
-}
-
-type Shared = Arc<AppState>;
+type Shared = Arc<Ctx>;
 
 /// A JSON response (batch 5k, A2). The JSON escape is sufficient for a control character. The
 /// response also gives each other hidden character (a bidirectional control, a zero-width
@@ -73,41 +65,20 @@ fn not_found(what: impl std::fmt::Display) -> ApiError {
 
 type ApiResult = Result<Json<Value>, ApiError>;
 
-pub(crate) fn router(ctx: Ctx, review_file: PathBuf) -> Router {
-    let review = ReviewFile::load(&review_file);
-    let state = Arc::new(AppState {
-        ctx,
-        review: Mutex::new(review),
-        review_file,
-    });
+pub(crate) fn router(ctx: Ctx) -> Router {
     Router::new()
         .route("/api/changeset", get(changeset))
-        .route("/api/group/{id}", get(group))
         .route("/api/search", get(search_handler))
         .route("/api/node/{*rest}", get(node))
         .route("/api/path", get(path))
         .route("/api/source/{*id}", get(source))
         .route("/api/tree", get(tree))
-        .route("/api/review", get(review_state))
-        .route("/api/review/{*target}", post(review_mark).delete(review_unmark))
         .fallback(static_file)
-        .with_state(state)
+        .with_state(Arc::new(ctx))
 }
 
-fn review_of(state: &AppState) -> std::sync::MutexGuard<'_, ReviewFile> {
-    state.review.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-async fn changeset(State(state): State<Shared>) -> ApiResult {
-    let review = review_of(&state);
-    Ok(Json(serde_json::to_value(summary::changeset(&state.ctx, &review)).unwrap_or(Value::Null)))
-}
-
-async fn group(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult {
-    let review = review_of(&state);
-    summary::group_detail(&state.ctx, &review, &id)
-        .map(Json)
-        .ok_or_else(|| not_found(format!("group {id}")))
+async fn changeset(State(ctx): State<Shared>) -> ApiResult {
+    Ok(Json(serde_json::to_value(ChangeSetSummary::of(&ctx)).unwrap_or(Value::Null)))
 }
 
 #[derive(Deserialize)]
@@ -116,8 +87,8 @@ struct SearchParams {
     q: String,
 }
 
-async fn search_handler(State(state): State<Shared>, Query(params): Query<SearchParams>) -> ApiResult {
-    Ok(Json(serde_json::to_value(search::search(&state.ctx, &params.q)).unwrap_or(Value::Null)))
+async fn search_handler(State(ctx): State<Shared>, Query(params): Query<SearchParams>) -> ApiResult {
+    Ok(Json(serde_json::to_value(search::search(&ctx, &params.q)).unwrap_or(Value::Null)))
 }
 
 /// A tree node without its children, with the number of children.
@@ -127,41 +98,27 @@ fn shallow(node: &TreeNode) -> Value {
         "label": node.label,
         "status": node.status,
         "marker": node.status.marker(),
-        "category": node.category,
-        "compare": node.compare,
-        "build_code": node.build_code,
-        "claims": node.claims,
-        "diff": node.diff,
         "summary": node.summary,
         "child_count": node.children.len(),
     })
 }
 
-async fn node(State(state): State<Shared>, Path(rest): Path<String>) -> ApiResult {
+async fn node(State(ctx): State<Shared>, Path(rest): Path<String>) -> ApiResult {
     let rest = rest.trim_start_matches('/');
     if let Some(id) = rest.strip_suffix("/children") {
-        return node_children(&state.ctx, id);
+        return node_children(&ctx, id);
     }
     if let Some(id) = rest.strip_suffix("/neighbors") {
-        return node_neighbors(&state.ctx, id);
+        return node_neighbors(&ctx, id);
     }
-    let review = review_of(&state);
-    node_info(&state.ctx, &review, rest)
+    node_info(&ctx, rest)
 }
 
-fn node_info(ctx: &Ctx, review: &ReviewFile, id: &str) -> ApiResult {
+fn node_info(ctx: &Ctx, id: &str) -> ApiResult {
     let graph_node = ctx.graph_node(id);
     let tree_node = ctx.tree_node(id);
     let source = ctx.data.sources.get(id);
-    let claims: Vec<Value> = ctx
-        .all_claims()
-        .filter(|(_, claim)| {
-            claim.at.as_ref().is_some_and(|at| crate::ctx::contains(id, &at.to_string()))
-                || tree_node.is_some_and(|node| node.claims.contains(&claim.id))
-        })
-        .map(|(_, claim)| serde_json::to_value(summary::claim_view(ctx, review, claim)).unwrap_or(Value::Null))
-        .collect();
-    if graph_node.is_none() && tree_node.is_none() && source.is_none() && claims.is_empty() {
+    if graph_node.is_none() && tree_node.is_none() && source.is_none() {
         return Err(not_found(format!("node {id}")));
     }
     let (source_key, pair) = ctx.source(id).map_or((None, None), |(key, pair)| (Some(key.to_string()), Some(pair)));
@@ -181,13 +138,8 @@ fn node_info(ctx: &Ctx, review: &ReviewFile, id: &str) -> ApiResult {
         "label": label,
         "kind": kind,
         "status": graph_node.map(|node| node.status).or(tree_node.map(|node| node.status)),
-        "category": tree_node.and_then(|node| node.category),
-        "compare": tree_node.and_then(|node| node.compare),
-        // Design 28, I6: the step whose build code change the compare used.
-        "build_code": tree_node.and_then(|node| node.build_code),
         "graph": graph_node,
         "tree": tree_node.map(shallow),
-        "claims": claims,
         "source": {
             "key": source_key,
             "before": pair.is_some_and(|pair| pair.before.is_some()),
@@ -195,7 +147,7 @@ fn node_info(ctx: &Ctx, review: &ReviewFile, id: &str) -> ApiResult {
         },
         "parent": parent,
         "breadcrumb": ctx.graph_ancestors(item_of(id)),
-        "module": summary::module_of(ctx, item_of(id)),
+        "module": ctx.module_of(item_of(id)),
         "file": ctx.item_file(item_of(id)),
     })))
 }
@@ -276,8 +228,8 @@ struct PathParams {
     tests: Option<String>,
 }
 
-async fn path(State(state): State<Shared>, Query(params): Query<PathParams>) -> ApiResult {
-    let ctx = &state.ctx;
+async fn path(State(ctx): State<Shared>, Query(params): Query<PathParams>) -> ApiResult {
+    let ctx = &*ctx;
     let Some(to_text) = params.to.filter(|to| !to.trim().is_empty()) else {
         return Err(ApiError(StatusCode::BAD_REQUEST, "the parameter `to` is necessary".to_string()));
     };
@@ -308,8 +260,7 @@ struct SourceParams {
     v: Option<String>,
 }
 
-async fn source(State(state): State<Shared>, Path(id): Path<String>, Query(params): Query<SourceParams>) -> ApiResult {
-    let ctx = &state.ctx;
+async fn source(State(ctx): State<Shared>, Path(id): Path<String>, Query(params): Query<SourceParams>) -> ApiResult {
     let id = id.trim_start_matches('/');
     let version = params.v.unwrap_or_else(|| "after".to_string());
     if version != "before" && version != "after" {
@@ -324,19 +275,7 @@ async fn source(State(state): State<Shared>, Path(id): Path<String>, Query(param
         let text = pick(pair.before.as_ref(), pair.after.as_ref());
         return Ok(Json(json!({ "id": id, "version": version, "key": id, "from": "sources", "text": text })));
     }
-    // 2. The text of a claim at this anchor.
-    let claim = ctx
-        .all_claims()
-        .filter(|(_, claim)| claim.at.as_ref().is_some_and(|at| at.to_string() == id))
-        .filter_map(|(_, claim)| ctx.results.get(&claim.id))
-        .find(|result| result.before.is_some() || result.after.is_some());
-    if let Some(result) = claim {
-        let text = pick(result.before.as_ref(), result.after.as_ref());
-        return Ok(Json(
-            json!({ "id": id, "version": version, "key": id, "from": "claim", "claim": result.claim, "text": text }),
-        ));
-    }
-    // 3. The item of the anchor.
+    // 2. The item of the anchor.
     if let Some((key, pair)) = ctx.source(id) {
         let text = pick(pair.before.as_ref(), pair.after.as_ref());
         return Ok(Json(json!({ "id": id, "version": version, "key": key, "from": "item", "text": text })));
@@ -344,85 +283,8 @@ async fn source(State(state): State<Shared>, Path(id): Path<String>, Query(param
     Err(not_found(format!("source of {id}")))
 }
 
-async fn tree(State(state): State<Shared>) -> ApiResult {
-    Ok(Json(serde_json::to_value(&state.ctx.data.tree).unwrap_or(Value::Null)))
-}
-
-async fn review_state(State(state): State<Shared>) -> ApiResult {
-    let review = review_of(&state);
-    let ctx = &state.ctx;
-    let claims: BTreeMap<&str, review::ReviewState> = ctx
-        .all_claims()
-        .map(|(_, claim)| {
-            (
-                claim.id.as_str(),
-                review.state(&claim.id, ctx.claim_hashes.get(&claim.id).map(String::as_str)),
-            )
-        })
-        .collect();
-    Ok(Json(json!({ "file": state.review_file.display().to_string(), "claims": claims })))
-}
-
-/// The claims of a review target: a claim, a group, or a subgroup, in this order.
-fn target_claims(ctx: &Ctx, target: &str) -> Option<(&'static str, Vec<String>)> {
-    if ctx.claim(target).is_some() {
-        return Some(("claim", vec![target.to_string()]));
-    }
-    if ctx.group(target).is_some() {
-        let mut claims = ctx.group_claims(target);
-        for subgroup in ctx.subgroups.iter().filter(|subgroup| subgroup.subgroup.group == target) {
-            for claim in &subgroup.subgroup.claims {
-                if !claims.contains(claim) && ctx.claim(claim).is_some() {
-                    claims.push(claim.clone());
-                }
-            }
-        }
-        return Some(("group", claims));
-    }
-    ctx.subgroup(target).map(|subgroup| {
-        (
-            "subgroup",
-            subgroup
-                .subgroup
-                .claims
-                .iter()
-                .filter(|claim| ctx.claim(claim).is_some())
-                .cloned()
-                .collect(),
-        )
-    })
-}
-
-async fn review_mark(State(state): State<Shared>, Path(target): Path<String>) -> ApiResult {
-    review_change(&state, &target, true)
-}
-
-async fn review_unmark(State(state): State<Shared>, Path(target): Path<String>) -> ApiResult {
-    review_change(&state, &target, false)
-}
-
-fn review_change(state: &AppState, target: &str, mark: bool) -> ApiResult {
-    let ctx = &state.ctx;
-    let target = target.trim_start_matches('/');
-    let (kind, claims) = target_claims(ctx, target).ok_or_else(|| not_found(format!("claim, group, or subgroup {target}")))?;
-    let mut review = review_of(state);
-    let now = review::now();
-    for claim in &claims {
-        if mark {
-            if let Some(hash) = ctx.claim_hashes.get(claim) {
-                review.mark(claim, hash, now);
-            }
-        } else {
-            review.unmark(claim);
-        }
-    }
-    review.save(&state.review_file).map_err(|error| {
-        ApiError(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("cannot write {}: {error}", state.review_file.display()),
-        )
-    })?;
-    Ok(Json(json!({ "target": target, "kind": kind, "claims": claims, "reviewed": mark })))
+async fn tree(State(ctx): State<Shared>) -> ApiResult {
+    Ok(Json(serde_json::to_value(&ctx.data.tree).unwrap_or(Value::Null)))
 }
 
 async fn static_file(uri: Uri) -> Response {

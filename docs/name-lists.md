@@ -113,7 +113,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-verify/src/srcconfig.rs` | `const LOCAL` | language | the path keywords of the Rust language (`crate`, `self`, `super`) |
 | `crates/semilla-report/src/views.rs` | `fn text_report_lists "partial"` | tool | the names of the proof kinds of Semilla (its own data) |
 | `crates/semilla-report/src/words.rs` | `const RESULT_WORDS` | tool | the result words of a check of Semilla (its own data) |
-| `crates/semilla/src/background.rs` | `const OLD` | tool | the old names of the categories of Semilla, for old stores |
 | `crates/semilla/src/app_treeform.rs` | `const NO_CODE` | tool | the kinds of statement of the tree intent file that write only comments and docs (`comment`, `text`, `doc`): their pairs are never the place of a compiled difference (design 140, R140-2) |
 | `crates/semilla-repo/src/buildcode.rs` | `fn is_plain_manifest_key "opt-level"` | tool | the keys of a cargo profile |
 | `crates/semilla-repo/src/git.rs` | `const EMPTY_TREES` | tool | the hashes of the empty tree of git (SHA-1 and SHA-256) |

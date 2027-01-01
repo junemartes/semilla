@@ -178,14 +178,14 @@ semilla --fresh status HEAD            # read no cache: compute each record agai
 semilla status HEAD --verbose          # the same, with each fact of each step
 semilla review HEAD                    # the review of each statement on the terminal, then the review UI on http://127.0.0.1:7878: the graph page, with the report at `/report/`
 semilla review HEAD --graph graph.html # the graph page as one file that works offline, also on a phone
-semilla review HEAD --md review.md     # a short Markdown report: the result, each statement with its lines, its judgment, and its quality notes, the groups with their facts; the terminal shows only the summary lines and the path (`--print` also prints the review of each statement)
-semilla review HEAD --md review.md --full   # also each removed line, the change tree, the public API changes, and all sources
+semilla review HEAD --md review.md     # a short Markdown report: the result, each statement with its lines, its judgment, and its quality notes, the groups with their steps; the terminal shows only the summary lines and the path (`--print` also prints the review of each statement)
+semilla review HEAD --md review.md --full   # also each removed line, the change tree, and all sources
 semilla review HEAD --md review.md --folded # the short form of the review of each statement: large new code, long doc texts, and tables fold
 semilla review HEAD --html review.html # a self-contained HTML report (works offline), with the same review of each statement
 semilla load HEAD && semilla ui        # load the commit, then open its review UI
 ```
 
-The UI shows first each statement of each step with a tree intent file, with the lines of the review view of the library under it (each field of a line comes from the data of the library), the outline of a new Rust file followed by its lines, its judgment, and its quality notes; then the change set by group and subgroup, the change tree, and search. The details of a function show its callers, its callees, and each function that can reach it. The graph page shows the control flow and the map of the change. The change tree is one diff from the base to the head of the change set; a node shows the steps that changed it. The review state is in the cache folder of the user (`review.json`), and it follows the claims, not the lines.
+The UI shows first each statement of each step with a tree intent file, with the lines of the review view of the library under it (each field of a line comes from the data of the library), the outline of a new Rust file followed by its lines, its judgment, and its quality notes; then each group with its steps and their errors, the change tree, and search. The details of a function show its callers, its callees, and each function that can reach it. The graph page shows the control flow and the map of the change. The change tree has each step with its statements.
 
 ## What Semilla trusts
 
@@ -213,7 +213,7 @@ A result for a reviewer has a commit: it is each output of `review <commit>`, `s
   meaning of step titles, comments, and reasons. A quoted reason is not a proved assertion.
 
 - **The tools are outside the repository folder.** These are `git`, `cargo`, the pinned toolchain, and the MIR driver. If a tool is in the repository folder, the result has a warning line.
-- **The cache is outside the repository folder.** The MIR records, the stored results, and the review state are in `$SEMILLA_CACHE_DIR`, or `$XDG_CACHE_HOME/semilla`, or `~/.cache/semilla`. If Semilla cannot write the folder, it works with no cache and prints one note.
+- **The cache is outside the repository folder.** The MIR records and the stored results are in `$SEMILLA_CACHE_DIR`, or `$XDG_CACHE_HOME/semilla`, or `~/.cache/semilla`. If Semilla cannot write the folder, it works with no cache and prints one note.
 - **`--fresh` reads no cache.** It computes each record again in a temporary folder. Use it when the agent could write outside the repository folder.
 - **Each check build runs in a sandbox** with three limits (design 27.6, 27.12, 27.13). Each process of the build has them: `cargo`, the compiler, each build script, and each proc macro.
   - **The write limit** (Landlock, Linux 6.2 or later). The build writes only its target folder and its records folder in the cache.

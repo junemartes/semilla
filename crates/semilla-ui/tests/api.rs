@@ -1,8 +1,6 @@
 //! Integration tests: build the router with the demo data and call every endpoint.
 
 use std::fmt::Write as _;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::Router;
 use axum::body::Body;
@@ -29,18 +27,8 @@ fn enc(text: &str) -> String {
     out
 }
 
-/// A new review file path in the target directory of the tests.
-fn review_path() -> PathBuf {
-    static COUNTER: AtomicUsize = AtomicUsize::new(0);
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("semilla-ui-tests");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(format!("review-{}-{}.json", std::process::id(), COUNTER.fetch_add(1, Ordering::SeqCst)));
-    let _ = std::fs::remove_file(&path);
-    path
-}
-
 fn app() -> Router {
-    router(demo_data(), review_path())
+    router(demo_data())
 }
 
 struct Reply {
@@ -55,8 +43,8 @@ impl Reply {
     }
 }
 
-async fn call(app: &Router, method: &str, uri: &str) -> Reply {
-    let request = Request::builder().method(method).uri(uri).body(Body::empty()).unwrap();
+async fn call(app: &Router, uri: &str) -> Reply {
+    let request = Request::builder().uri(uri).body(Body::empty()).unwrap();
     let response = app.clone().oneshot(request).await.unwrap();
     let status = response.status();
     let content_type = response
@@ -68,7 +56,7 @@ async fn call(app: &Router, method: &str, uri: &str) -> Reply {
 }
 
 async fn get(app: &Router, uri: &str) -> Value {
-    let reply = call(app, "GET", uri).await;
+    let reply = call(app, uri).await;
     assert_eq!(reply.status, StatusCode::OK, "GET {uri}: {}", String::from_utf8_lossy(&reply.body));
     assert!(reply.content_type.starts_with("application/json"), "GET {uri}: {}", reply.content_type);
     reply.json()
@@ -83,190 +71,76 @@ fn ids(values: &Value) -> Vec<String> {
         .collect()
 }
 
-fn group<'a>(changeset: &'a Value, id: &str) -> &'a Value {
-    changeset["groups"].as_array().unwrap().iter().find(|group| group["id"] == id).unwrap()
-}
-
-fn subgroup<'a>(group: &'a Value, title: &str) -> &'a Value {
-    group["subgroups"].as_array().unwrap().iter().find(|sub| sub["title"] == title).unwrap()
-}
-
 // ------------------------------------------------------------------ change set
 
 #[tokio::test]
-async fn changeset_summary() {
-    let app = app();
-    let cs = get(&app, "/api/changeset").await;
-    let report = demo_data().report;
-    // Brief 5f, D1: no score. The summary has the fact counts.
-    assert!(cs.get("coverage").is_none() && cs.get("score").is_none(), "{cs}");
-    // Design 35.6: the counts of the compare results and of the categories.
-    let counts = report.fact_counts();
-    assert_eq!(cs["fact_counts"]["total"], counts.total);
-    assert_eq!(cs["fact_counts"]["text"], report.facts_text());
-    assert_eq!(cs["fact_counts"]["compare"].as_array().unwrap().len(), counts.compare.len());
-    assert_eq!(cs["fact_counts"]["category"].as_array().unwrap().len(), counts.category.len());
-    assert!(
-        cs["fact_counts"].get("neutral").is_none() && cs["fact_counts"].get("read").is_none(),
-        "{cs}"
-    );
-    assert_eq!(cs["accepted"], false);
-    assert_eq!(cs["group_count"], 3);
-    assert_eq!(cs["step_count"], 7);
-    assert_eq!(cs["counts"]["claims"], 18);
-    assert_eq!(cs["counts"]["verified"], 17);
-    assert_eq!(cs["counts"]["refuted"], 1);
-    assert!(cs["counts"].get("unproved").is_none());
-    assert_eq!(cs["counts"]["uncovered"], 1);
-    assert_eq!(cs["counts"]["reviewed"], 0);
-    assert_eq!(cs["api_level"], "major");
-    // Before: run has one unwrap, legacy_total has one expect. After: none.
-    assert_eq!(cs["panic_delta"], -2);
-    assert_eq!(cs["warnings"].as_array().unwrap().len(), 1);
-}
-
-#[tokio::test]
-async fn groups_by_risk_then_dependency() {
-    let app = app();
-    let cs = get(&app, "/api/changeset").await;
-    let order = ids(&cs["groups"]);
-    // G2 has the highest risk, but it uses Cart::total, which G1 creates (the rename).
-    assert_eq!(order, ["G1", "G2", "G3"]);
-    let g1 = group(&cs, "G1");
-    let g2 = group(&cs, "G2");
-    let g3 = group(&cs, "G3");
-    assert!(g2["risk_score"].as_u64() > g1["risk_score"].as_u64());
-    // Design 35.7: the verified claims of G1 add no point. The refuted claim of G3 adds 2.
-    assert_eq!(g1["risk_score"], 0);
-    assert_eq!(g3["risk_score"], 2);
-    assert_eq!(g2["risk_score"], 3);
-    assert_eq!(g2["risk"], 2);
-    assert_eq!(g2["depends_on"], serde_json::json!(["G1"]));
-    assert_eq!(g3["depends_on"], serde_json::json!(["G1"]));
-    assert!(g2["risk_reasons"].as_array().unwrap().iter().any(|reason| reason == "public API"));
-    assert_eq!(g2["uncovered"].as_array().unwrap().len(), 1);
-    assert_eq!(g2["panic_delta"], -2);
-}
-
-#[tokio::test]
-async fn subgroups_in_role_order() {
-    let app = app();
-    let cs = get(&app, "/api/changeset").await;
-    let roles: Vec<&str> = group(&cs, "G1")["subgroups"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|sub| sub["role"].as_str().unwrap())
-        .collect();
-    assert_eq!(roles, ["core", "custom", "tests", "mechanical"]);
-    let roles: Vec<&str> = group(&cs, "G2")["subgroups"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|sub| sub["role"].as_str().unwrap())
-        .collect();
-    assert_eq!(roles, ["interface", "core", "config", "propagation"]);
-    // Claim results are joined in.
-    let core = subgroup(group(&cs, "G1"), "Return early for an empty cart");
-    let claim = &core["claims"][0];
-    assert_eq!(claim["id"], "c3");
-    assert_eq!(claim["status"], "verified");
-    assert_eq!(claim["category"], "semantics");
-    assert_eq!(claim["result"]["proof"], "shape");
-    assert_eq!(claim["review"], "not_reviewed");
-}
-
-#[tokio::test]
-async fn fold_state_follows_contents() {
-    let app = app();
-    let cs = get(&app, "/api/changeset").await;
-    let g1 = group(&cs, "G1");
-    let g2 = group(&cs, "G2");
-    let g3 = group(&cs, "G3");
-    // Design 35.7: a subgroup with a claim is open. No result folds a claim.
-    assert_eq!(subgroup(g1, "Renames")["folded"], false);
-    assert_eq!(subgroup(g3, "Extract and move line_total")["folded"], false);
-    assert_eq!(subgroup(g1, "Quantity limit")["folded"], false);
-    assert_eq!(subgroup(g2, "Call sites")["folded"], false);
-    assert_eq!(subgroup(g3, "Discount check")["folded"], false);
-    // Badges for custom subgroups, and the agent marker.
-    assert_eq!(subgroup(g1, "Quantity limit")["badges"], serde_json::json!(["1 semantics"]));
-    assert_eq!(subgroup(g1, "Quantity limit")["edited"], true);
-    assert_eq!(subgroup(g3, "Discount check")["badges"], serde_json::json!(["1 unknown"]));
-    assert_eq!(subgroup(g1, "Renames")["badges"], serde_json::json!([]));
-    assert_eq!(group(&cs, "G3")["all_equal"], false);
-    // The location strip.
-    assert_eq!(subgroup(g2, "Call sites")["locations"], serde_json::json!(["shop_cli/src/main.rs"]));
-    assert_eq!(subgroup(g1, "Renames")["locations"], serde_json::json!(["shop_core/src/cart.rs"]));
-    // A move shows the old and the new file.
+async fn the_change_set_has_its_result_its_counts_and_its_problems() {
+    let cs = get(&app(), "/api/changeset").await;
+    assert_eq!((&cs["accepted"], &cs["not_complete"]), (&Value::Bool(false), &Value::Bool(false)));
+    assert_eq!((&cs["step_count"], &cs["statement_count"]), (&Value::from(7), &Value::from(0)));
     assert_eq!(
-        subgroup(g3, "Extract and move line_total")["locations"],
-        serde_json::json!(["shop_core/src/cart.rs", "shop_core/src/billing.rs"])
+        cs["warnings"],
+        serde_json::json!(["the item `shop_core::report::summary` has a new default"])
+    );
+    assert_eq!(cs["organization"], serde_json::json!([]));
+}
+
+#[tokio::test]
+async fn the_groups_have_the_order_of_their_first_step() {
+    let cs = get(&app(), "/api/changeset").await;
+    // The change set has the list G1, G2, G3. G3 has the steps 4 and 5, and G2 has 6 and 7.
+    assert_eq!(ids(&cs["groups"]), ["G1", "G3", "G2"]);
+    let g3 = &cs["groups"][1];
+    assert_eq!(
+        (&g3["title"], &g3["synthetic"]),
+        (&"Extract pricing into billing module".into(), &Value::Bool(false))
     );
     assert_eq!(
-        subgroup(g2, "Dependency for the error type")["locations"],
-        serde_json::json!(["shop_core/Cargo.toml"])
+        g3["steps"],
+        serde_json::json!([
+            { "index": 4, "intent": "Extract the price of a line", "errors": [] },
+            {
+                "index": 5,
+                "intent": "Move line_total to the billing module",
+                "errors": ["the intent file does not make the tree of the step: `shop_core/src/billing.rs` differs"]
+            }
+        ])
     );
 }
 
 #[tokio::test]
-async fn fold_state_ignores_the_label() {
+async fn the_order_of_the_groups_is_the_order_of_the_numbers() {
     let mut data = demo_data();
-    // Put a `semantics` claim into a Mechanical subgroup, and only neutral claims into a Core subgroup.
-    for sub in &mut data.changeset.subgroups {
-        if sub.title == "Renames" {
-            sub.claims.push("c4".into());
-        }
-        if sub.title == "Quantity limit" {
-            sub.claims.clear();
-        }
-        if sub.title == "Return early for an empty cart" {
-            sub.role = semilla_core::Role::Core;
-            sub.claims = vec!["c6".into()];
-        }
-    }
-    for sub in &mut data.changeset.subgroups {
-        if sub.title == "Extract and move line_total" {
-            sub.claims.retain(|claim| claim != "c6");
-        }
-    }
-    let app = router(data, review_path());
-    let cs = get(&app, "/api/changeset").await;
-    let g1 = group(&cs, "G1");
-    let renames = subgroup(g1, "Renames");
-    assert_eq!(renames["folded"], false);
-    // Design 35.7: the role is a label with no rule. A subgroup with a claim is open.
-    assert!(renames["label_mismatch"].is_null(), "{renames}");
-    let core = subgroup(g1, "Return early for an empty cart");
-    assert_eq!(core["folded"], false, "{core}");
-    // A subgroup with no claim is folded.
-    assert_eq!(subgroup(g1, "Quantity limit")["folded"], true);
-    // c3 has no subgroup now: the UI puts it into a synthetic subgroup.
-    let loose = g1["subgroups"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|sub| sub["synthetic"] == true)
-        .expect("a synthetic subgroup");
-    assert_eq!(ids(&loose["claims"]), ["c3"]);
+    // The IDs G1, G10, G3 have a different order as text.
+    data.changeset.groups[1].id = "G10".into();
+    data.changeset.groups[1].steps = vec![10];
+    let cs = get(&router(data), "/api/changeset").await;
+    assert_eq!(ids(&cs["groups"]), ["G1", "G3", "ungrouped", "G10"]);
 }
 
 #[tokio::test]
-async fn group_endpoint() {
-    let app = app();
-    let g2 = get(&app, "/api/group/G2").await;
-    assert_eq!(g2["id"], "G2");
-    // The kind comes from the facts, not from the stored label `api` (batch 5k, A3).
-    assert_eq!(g2["kind"], "change");
-    let steps = g2["step_details"].as_array().unwrap();
-    assert_eq!(steps.len(), 2);
-    assert_eq!(steps[1]["index"], 7);
-    assert_eq!(steps[1]["accepted"], false);
-    assert_eq!(steps[1]["uncovered"][0]["at"], "shop_core::report::summary/S0/init");
-    assert_eq!(call(&app, "GET", "/api/group/G9").await.status, StatusCode::NOT_FOUND);
+async fn a_step_with_no_group_is_in_a_group_of_semilla() {
+    let mut data = demo_data();
+    data.changeset.groups.retain(|group| group.id != "G3");
+    let cs = get(&router(data), "/api/changeset").await;
+    let loose = &cs["groups"][1];
+    assert_eq!((&loose["id"], &loose["synthetic"]), (&"ungrouped".into(), &Value::Bool(true)));
+    let steps: Vec<&Value> = loose["steps"].as_array().unwrap().iter().map(|step| &step["index"]).collect();
+    assert_eq!(steps, [4, 5]);
+    // Negative: with each step in a group, Semilla makes no group.
+    let whole = get(&app(), "/api/changeset").await;
+    assert!(whole["groups"].as_array().unwrap().iter().all(|group| group["synthetic"] == false));
 }
 
 // ------------------------------------------------------------------ nodes, paths, sources
+
+#[tokio::test]
+async fn an_item_with_no_node_in_the_graph_has_the_module_of_its_path() {
+    let mut data = demo_data();
+    data.graph.nodes.retain(|node| node.id != TOTAL);
+    let node = get(&router(data), &format!("/api/node/{}", enc(TOTAL))).await;
+    assert_eq!(node["module"], "shop_core::cart");
+}
 
 #[tokio::test]
 async fn node_endpoints_accept_encoded_ids() {
@@ -277,11 +151,6 @@ async fn node_endpoints_accept_encoded_ids() {
     assert_eq!(node["status"], "changed");
     assert_eq!(node["tree"]["child_count"], 5);
     assert_eq!(node["breadcrumb"], serde_json::json!(["shop_core", "shop_core::cart", TOTAL]));
-    // All the claims inside the function.
-    let claims = ids(&node["claims"]);
-    for id in ["c1", "c3", "c4", "c10", "c11", "c13", "c14"] {
-        assert!(claims.contains(&id.to_string()), "{id} is missing in {claims:?}");
-    }
 
     // A statement anchor, encoded and plain.
     let statement = format!("{TOTAL}/S2/body/S0/cond");
@@ -291,7 +160,6 @@ async fn node_endpoints_accept_encoded_ids() {
     assert_eq!(encoded, plain);
     assert_eq!(encoded["kind"], "statement");
     assert_eq!(encoded["file"], "shop_core/src/cart.rs");
-    assert_eq!(ids(&encoded["claims"]), ["c4"]);
     assert_eq!(encoded["parent"], format!("{TOTAL}/S2/body/S0"));
 
     let children = get(&app, &format!("/api/node/{}/children", enc(TOTAL))).await;
@@ -312,8 +180,8 @@ async fn node_endpoints_accept_encoded_ids() {
     let crate_neighbors = get(&app, "/api/node/shop_cli/neighbors").await;
     assert_eq!(ids(&crate_neighbors["depends_on"]), ["shop_core"]);
 
-    assert_eq!(call(&app, "GET", "/api/node/nope%3A%3Anothing").await.status, StatusCode::NOT_FOUND);
-    assert_eq!(call(&app, "GET", "/api/node/nope/neighbors").await.status, StatusCode::NOT_FOUND);
+    assert_eq!(call(&app, "/api/node/nope%3A%3Anothing").await.status, StatusCode::NOT_FOUND);
+    assert_eq!(call(&app, "/api/node/nope/neighbors").await.status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -342,8 +210,8 @@ async fn path_endpoint() {
             .iter()
             .any(|path| path[0] == "shop_core::cart::tests::empty_cart_total")
     );
-    assert_eq!(call(&app, "GET", "/api/path?from=main").await.status, StatusCode::BAD_REQUEST);
-    assert_eq!(call(&app, "GET", "/api/path?to=nothing_here").await.status, StatusCode::NOT_FOUND);
+    assert_eq!(call(&app, "/api/path?from=main").await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(call(&app, "/api/path?to=nothing_here").await.status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -362,17 +230,15 @@ async fn source_endpoint() {
     // An exact statement key.
     let cond = get(&app, &format!("/api/source/{}?v=after", enc(&format!("{TOTAL}/S2/body/S0/cond")))).await;
     assert_eq!(cond["text"], "item.qty >= MAX_QTY");
-    // A claim text, then the item.
-    let claim = get(&app, &format!("/api/source/{}?v=after", enc(&format!("{TOTAL}/S0")))).await;
-    assert_eq!(claim["from"], "claim");
+    // A statement with no source of its own has the source of its item.
     let item = get(&app, "/api/source/shop_cli%3A%3Arun%2FS2?v=after").await;
     assert_eq!(item["from"], "item");
     assert_eq!(item["key"], "shop_cli::run");
     assert_eq!(
-        call(&app, "GET", &format!("/api/source/{}?v=middle", enc(TOTAL))).await.status,
+        call(&app, &format!("/api/source/{}?v=middle", enc(TOTAL))).await.status,
         StatusCode::BAD_REQUEST
     );
-    assert_eq!(call(&app, "GET", "/api/source/nothing?v=after").await.status, StatusCode::NOT_FOUND);
+    assert_eq!(call(&app, "/api/source/nothing?v=after").await.status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -423,26 +289,8 @@ async fn search_filters() {
     assert!(!changed.contains(&"shop_cli::main".to_string()));
     assert!(!changed.contains(&"shop_core::cart".to_string()));
 
-    // Design 42: a saved search with an old name finds the `semantics` facts.
-    let control = hit_ids(&search(&app, "category:control-flow").await);
-    assert!(control.contains(&TOTAL.to_string()));
-    for query in ["category:semantics", "category:logic", "category:value"] {
-        assert_eq!(hit_ids(&search(&app, query).await), control, "{query}");
-    }
-    let equal = hit_ids(&search(&app, "compare:code-equal changed:fn").await);
-    assert!(equal.contains(&"shop_core::cart::Cart::len".to_string()));
-    assert!(!equal.contains(&TOTAL.to_string()));
-
-    let step = hit_ids(&search(&app, "step:7").await);
-    assert!(step.contains(&"shop_cli::run".to_string()));
-    assert!(!step.contains(&"shop_core::billing::line_total".to_string()));
-
-    let g3 = hit_ids(&search(&app, "group:G3 changed:fn").await);
-    assert!(g3.contains(&"shop_core::billing::line_total".to_string()));
-    assert!(!g3.contains(&"shop_cli::run".to_string()));
-
     // Fuzzy and a filter together.
-    let combined = hit_ids(&search(&app, "line group:G3").await);
+    let combined = hit_ids(&search(&app, "line changed:fn").await);
     assert_eq!(combined[0], "shop_core::billing::line_total");
 }
 
@@ -495,149 +343,11 @@ async fn search_graph_terms() {
 #[tokio::test]
 async fn search_errors() {
     let app = app();
-    for query in [
-        "category:huge",
-        "compare:neutral",
-        "step:x",
-        "kind:leak",
-        "path:main",
-        "callers:no_such_fn",
-        "\"open quote",
-    ] {
+    for query in ["kind:leak", "path:main", "callers:no_such_fn", "\"open quote"] {
         let result = search(&app, query).await;
         assert!(!result["query"]["errors"].as_array().unwrap().is_empty(), "no error for {query}");
     }
     assert_eq!(hit_ids(&search(&app, "callers:no_such_fn").await), [] as [std::string::String; 0]);
-}
-
-// ------------------------------------------------------------------ review state
-
-fn claim_states(review: &Value) -> std::collections::BTreeMap<String, String> {
-    review["claims"]
-        .as_object()
-        .unwrap()
-        .iter()
-        .map(|(key, value)| (key.clone(), value.as_str().unwrap().to_string()))
-        .collect()
-}
-
-#[tokio::test]
-async fn review_marks_claims_groups_and_subgroups() {
-    let file = review_path();
-    let app = router(demo_data(), file.clone());
-
-    let reply = call(&app, "POST", "/api/review/c4").await;
-    assert_eq!(reply.status, StatusCode::OK);
-    assert_eq!(reply.json()["kind"], "claim");
-    assert_eq!(claim_states(&get(&app, "/api/review").await)["c4"], "reviewed");
-
-    // A group marks all its claims.
-    let reply = call(&app, "POST", "/api/review/G1").await.json();
-    assert_eq!(reply["kind"], "group");
-    assert_eq!(reply["claims"].as_array().unwrap().len(), 5);
-    let cs = get(&app, "/api/changeset").await;
-    assert_eq!(group(&cs, "G1")["reviewed"], true);
-    assert_eq!(cs["counts"]["reviewed"], 5);
-
-    // Unmark one claim: the group is not reviewed now, but its other subgroups are.
-    assert_eq!(call(&app, "DELETE", "/api/review/c3").await.status, StatusCode::OK);
-    let cs = get(&app, "/api/changeset").await;
-    let g1 = group(&cs, "G1");
-    assert_eq!(g1["reviewed"], false);
-    assert_eq!(subgroup(g1, "Renames")["reviewed"], true);
-    assert_eq!(subgroup(g1, "Return early for an empty cart")["reviewed"], false);
-
-    // A subgroup by its ID.
-    let mechanical = subgroup(group(&cs, "G3"), "Extract and move line_total")["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let reply = call(&app, "POST", &format!("/api/review/{}", enc(&mechanical))).await.json();
-    assert_eq!(reply["kind"], "subgroup");
-    assert_eq!(reply["claims"], serde_json::json!(["c6", "c7"]));
-    let cs = get(&app, "/api/changeset").await;
-    assert_eq!(subgroup(group(&cs, "G3"), "Extract and move line_total")["reviewed"], true);
-    assert_eq!(group(&cs, "G3")["reviewed"], false);
-
-    assert_eq!(call(&app, "POST", "/api/review/nothing").await.status, StatusCode::NOT_FOUND);
-
-    // The file has one hash for each reviewed claim.
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-    let mut stored: Vec<&String> = saved["claims"].as_object().unwrap().keys().collect();
-    stored.sort();
-    assert_eq!(stored, ["c1", "c2", "c4", "c5", "c6", "c7"]);
-    assert_eq!(saved["claims"]["c1"]["hash"].as_str().unwrap().len(), 64);
-
-    // A new router reads the same state.
-    let again = router(demo_data(), file);
-    assert_eq!(get(&again, "/api/changeset").await["counts"]["reviewed"], 6);
-}
-
-#[tokio::test]
-async fn review_state_follows_the_claims() {
-    let file = review_path();
-    let app = router(demo_data(), file.clone());
-    for target in ["G1", "G3"] {
-        assert_eq!(call(&app, "POST", &format!("/api/review/{target}")).await.status, StatusCode::OK);
-    }
-    let states = claim_states(&get(&app, "/api/review").await);
-    for id in ["c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8"] {
-        assert_eq!(states[id], "reviewed", "{id}");
-    }
-
-    // The agent changes its work: c4 gets other arguments, and the source of line_total changes
-    // (that is the item of c8). It also adds a new step: the claims move, but they keep their
-    // content.
-    let mut data: UiData = demo_data();
-    let c4 = data
-        .changeset
-        .steps
-        .iter_mut()
-        .flat_map(|step| step.claims.iter_mut())
-        .find(|claim| claim.id == "c4")
-        .unwrap();
-    c4.args.insert("to".into(), Value::String(">".into()));
-    data.sources.get_mut("shop_core::billing::line_total").unwrap().after = Some("pub fn line_total(item: &Item) -> u32 { 0 }".into());
-    data.changeset.steps.rotate_left(1);
-    let changed = router(data, file.clone());
-    let states = claim_states(&get(&changed, "/api/review").await);
-    assert_eq!(states["c4"], "changed");
-    assert_eq!(states["c8"], "changed");
-    for id in ["c1", "c2", "c3", "c5", "c6", "c7"] {
-        assert_eq!(states[id], "reviewed", "{id} must keep its state");
-    }
-    let cs = get(&changed, "/api/changeset").await;
-    assert_eq!(group(&cs, "G1")["reviewed"], false);
-    assert_eq!(cs["counts"]["reviewed"], 6);
-    let quantity = subgroup(group(&cs, "G1"), "Quantity limit");
-    assert_eq!(quantity["claims"][0]["review"], "changed");
-
-    // A changed claim text in the report also counts.
-    let mut data = demo_data();
-    for step in &mut data.report.steps {
-        for result in &mut step.claims {
-            if result.claim == "c1" {
-                result.after = Some("fn total(&self) -> u64".into());
-            }
-        }
-    }
-    let states = claim_states(&get(&router(data, file.clone()), "/api/review").await);
-    assert_eq!(states["c1"], "changed");
-
-    // The original data gives the original state again.
-    let states = claim_states(&get(&router(demo_data(), file), "/api/review").await);
-    assert_eq!(states["c4"], "reviewed");
-}
-
-#[tokio::test]
-async fn bad_review_file_starts_empty() {
-    let file = review_path();
-    std::fs::write(&file, "this is not JSON").unwrap();
-    let app = router(demo_data(), file.clone());
-    assert_eq!(get(&app, "/api/changeset").await["counts"]["reviewed"], 0);
-    assert_eq!(call(&app, "POST", "/api/review/c1").await.status, StatusCode::OK);
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-    assert!(saved["claims"]["c1"].is_object());
 }
 
 // ------------------------------------------------------------------ static files
@@ -655,14 +365,14 @@ async fn page_and_assets() {
         ("/favicon.svg", "image/svg+xml"),
     ];
     for (path, kind) in cases {
-        let reply = call(&app, "GET", path).await;
+        let reply = call(&app, path).await;
         assert_eq!(reply.status, StatusCode::OK, "{path}");
         assert!(reply.content_type.starts_with(kind), "{path}: {}", reply.content_type);
         assert!(!reply.body.is_empty(), "{path}");
     }
-    let missing = call(&app, "GET", "/nothing.js").await;
+    let missing = call(&app, "/nothing.js").await;
     assert_eq!(missing.status, StatusCode::NOT_FOUND);
-    let api_missing = call(&app, "GET", "/api/nothing").await;
+    let api_missing = call(&app, "/api/nothing").await;
     assert_eq!(api_missing.status, StatusCode::NOT_FOUND);
     assert!(api_missing.json()["error"].is_string());
 }
@@ -670,12 +380,12 @@ async fn page_and_assets() {
 #[tokio::test]
 async fn page_works_offline() {
     let app = app();
-    let html = String::from_utf8(call(&app, "GET", "/").await.body).unwrap();
+    let html = String::from_utf8(call(&app, "/").await.body).unwrap();
     for script in ["/source-text.js", "/review-places.js", "/app.js"] {
         assert!(html.contains(&format!("src=\"{script}\"")), "{script}");
     }
-    let js = String::from_utf8(call(&app, "GET", "/app.js").await.body).unwrap();
-    let css = String::from_utf8(call(&app, "GET", "/app.css").await.body).unwrap();
+    let js = String::from_utf8(call(&app, "/app.js").await.body).unwrap();
+    let css = String::from_utf8(call(&app, "/app.css").await.body).unwrap();
     for (name, text) in [("index.html", &html), ("app.js", &js), ("app.css", &css)] {
         assert!(!text.contains("http://") && !text.contains("https://"), "{name} refers to a remote URL");
     }
@@ -729,33 +439,6 @@ fn the_page_has_each_element_that_its_script_reads() {
 }
 
 #[test]
-fn the_page_script_shows_each_build_code_mark() {
-    // Design 28, I6. The data of the UI has the mark of each proof (the e2e tests check the
-    // data). The page script must show each mark field. This test reads the text of the script.
-    let js = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/app.js"));
-    for field in [
-        "cs.fact_counts.text",
-        "c.marked_text",
-        "c.partial_marked_text",
-        "fact.mark",
-        "fact.part_mark",
-        "fact.build_code_change",
-        "group.mark",
-        "group.kind_mark",
-        "claim.mark",
-        "node.build_code",
-        "info.build_code",
-        "hit.build_code",
-    ] {
-        assert!(js.contains(field), "the page script does not show `{field}`");
-    }
-    assert!(
-        js.contains("' (with the build code of step ' + buildCode + ')'"),
-        "the fact label has the mark"
-    );
-}
-
-#[test]
 fn ui_data_json_round_trip() {
     let data = demo_data();
     let text = serde_json::to_string(&data).unwrap();
@@ -779,130 +462,12 @@ async fn empty_data_works() {
         "tree": { "id": "w", "label": "workspace", "status": "same" },
     }))
     .unwrap();
-    let app = router(data, review_path());
+    let app = router(data);
     let cs = get(&app, "/api/changeset").await;
     assert_eq!(cs["groups"], serde_json::json!([]));
-    assert_eq!(cs["api_level"], "none");
-    assert_eq!(cs["panic_delta"], 0);
+    assert_eq!(cs["accepted"], true);
     assert_eq!(
         search(&app, "total").await["results"].as_array().unwrap().as_slice(),
         [] as [serde_json::Value; 0]
     );
-}
-
-#[tokio::test]
-async fn locations_fall_back_to_modules() {
-    let mut data = demo_data();
-    for node in &mut data.graph.nodes {
-        node.file = None;
-    }
-    let app = router(data, review_path());
-    let cs = get(&app, "/api/changeset").await;
-    assert_eq!(subgroup(group(&cs, "G2"), "Call sites")["locations"], serde_json::json!(["shop_cli"]));
-    assert_eq!(
-        subgroup(group(&cs, "G3"), "Extract and move line_total")["locations"],
-        serde_json::json!(["shop_core::cart", "shop_core::billing"])
-    );
-}
-
-#[tokio::test]
-async fn subgroup_ids_and_new_claims() {
-    let app = app();
-    let cs = get(&app, "/api/changeset").await;
-    let g1 = group(&cs, "G1");
-    // The ID of the data.
-    assert_eq!(subgroup(g1, "Renames")["id"], "G1:mechanical");
-    // No ID in the data: the fallback `<group>:<n>` (the third subgroup of G1 in the change set).
-    assert_eq!(subgroup(g1, "Quantity limit")["id"], "G1:2");
-    let reply = call(&app, "POST", "/api/review/G1:core").await.json();
-    assert_eq!(reply["kind"], "subgroup");
-    assert_eq!(reply["claims"], serde_json::json!(["c3"]));
-    assert_eq!(call(&app, "POST", "/api/review/G1%3A2").await.json()["claims"], serde_json::json!(["c4"]));
-
-    // The engine added c18 after the agent's edit.
-    let core = subgroup(group(&cs, "G2"), "Return errors for bad quantities");
-    assert_eq!(core["edited"], true);
-    assert_eq!(core["new_claims"], serde_json::json!(["c18"]));
-    let claims = core["claims"].as_array().unwrap();
-    let flag = |id: &str| claims.iter().find(|claim| claim["id"] == id).unwrap()["new_in_subgroup"].clone();
-    assert_eq!(flag("c18"), true);
-    assert_eq!(flag("c11"), false);
-    assert_eq!(subgroup(g1, "Renames")["new_claims"], serde_json::json!([]));
-}
-
-#[tokio::test]
-async fn duplicate_subgroup_ids_stay_unique() {
-    let mut data = demo_data();
-    for sub in &mut data.changeset.subgroups {
-        if sub.group == "G3" {
-            sub.id = "G3:same".into();
-        }
-    }
-    let app = router(data, review_path());
-    let cs = get(&app, "/api/changeset").await;
-    let mut found: Vec<String> = ids(&group(&cs, "G3")["subgroups"]);
-    found.sort();
-    assert_eq!(found, ["G3:1", "G3:same"]);
-}
-
-#[tokio::test]
-async fn panic_delta_comes_from_the_report() {
-    let mut data = demo_data();
-    // The sources do not change. Only the verifier values change.
-    for step in &mut data.report.steps {
-        step.panic_delta = match step.step {
-            2 => 3,
-            7 => -1,
-            _ => 0,
-        };
-    }
-    data.report.finish();
-    let app = router(data, review_path());
-    let cs = get(&app, "/api/changeset").await;
-    assert_eq!(cs["panic_delta"], 2);
-    let g1 = group(&cs, "G1");
-    assert_eq!(g1["panic_delta"], 3);
-    assert!(g1["risk_reasons"].as_array().unwrap().iter().any(|reason| reason == "panics +3"));
-    assert_eq!(group(&cs, "G2")["panic_delta"], -1);
-    assert_eq!(group(&cs, "G3")["panic_delta"], 0);
-}
-
-// ------------------------------------------------------------------ property claims
-
-#[tokio::test]
-async fn a_property_claim_is_a_checked_fact() {
-    let plain = get(&app(), "/api/changeset").await;
-    let mut data = demo_data();
-    let group_id = data.changeset.groups[0].id.clone();
-    let step = data.changeset.groups[0].steps[0];
-    let at = "shop_core::cart::Cart::total";
-    data.changeset.steps[step].claims.push(semilla_core::Claim {
-        id: "c99".into(),
-        op: "no-unsafe".into(),
-        at: at.parse().ok(),
-        args: serde_json::Map::default(),
-    });
-    let report = data.report.steps.iter_mut().find(|s| s.step == step).unwrap();
-    report.claims.push(semilla_core::ClaimResult {
-        build_code: None,
-        claim: "c99".into(),
-        step,
-        status: semilla_core::ClaimStatus::Verified { proof: "syntax".into() },
-        category: None,
-        effect: None,
-        witness: None,
-        hint: None,
-        before: None,
-        after: Some(format!("no unsafe code in `{at}`")),
-        affected: Vec::new(),
-        complete_calls: Vec::new(),
-    });
-    data.report.finish();
-    let app = router(data, review_path());
-    let cs = get(&app, "/api/changeset").await;
-    // The word `unsafe` in the op and in its result is not unsafe code.
-    assert_eq!(group(&cs, &group_id)["risk_reasons"], group(&plain, &group_id)["risk_reasons"]);
-    let g = get(&app, &format!("/api/group/{group_id}")).await;
-    let text = g.to_string();
-    assert!(text.contains("\"property\":true"), "{text}");
 }

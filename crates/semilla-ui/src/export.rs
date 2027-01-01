@@ -7,50 +7,39 @@
 //!   works offline.
 //! - [`render_markdown`]: Markdown for a pull request or a terminal.
 //!
-//! The order is the review order of the UI: the groups and subgroups come from
-//! [`summary::changeset`], with the same fold rule and risk.
+//! The groups and their order come from [`ChangeSetSummary::of`], as in the UI.
 //!
 //! All text in the data comes from source code. The HTML renderer escapes all of it. The
 //! Markdown renderer escapes inline text and puts code into code spans and code blocks.
 
-use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use serde::Serialize;
+use semilla_core::{Report, text};
 
-use semilla_core::{Report, Uncovered, text};
-
-use crate::ctx::{Ctx, category_label, contains, item_of};
-use crate::review::ReviewFile;
-use crate::summary::{self, ChangeSetSummary, ClaimView, Counts, GroupSummary, SubgroupSummary};
+use crate::ctx::{Ctx, contains, item_of};
+use crate::summary::{ChangeSetSummary, GroupSummary, StepLine};
 use crate::{SourcePair, UiData};
 
-mod fact_item;
-mod html_facts;
-mod md_facts;
 mod md_review;
 
-use fact_item::fact_items_where;
-use html_facts::html_facts;
-use md_facts::md_facts;
 use md_review::MdReview;
 
 const CSS: &str = r#"
 :root {
   color-scheme: light dark;
-  --bg: #fbfaf7; --fg: #1f2328; --muted: #646d76; --panel: #ffffff; --panel-2: #f3f1ec;
+  --bg: #fbfaf7; --fg: #1f2328; --muted: #646d76; --panel: #ffffff;
   --border: #d9d5cc; --accent: #4d7a1f; --code-bg: #f1efe9;
   --added: #1f883d; --added-bg: #dcf5e1; --removed: #c62828; --removed-bg: #fde2e1;
-  --changed: #b06d00; --changed-bg: #fff1c9; --uncovered: #d00000; --uncovered-bg: #ffd2d2;
+  --changed: #b06d00; --changed-bg: #fff1c9;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #14171a; --fg: #e4e6e8; --muted: #9aa3ab; --panel: #1c2024; --panel-2: #23282d;
+    --bg: #14171a; --fg: #e4e6e8; --muted: #9aa3ab; --panel: #1c2024;
     --border: #353c43; --accent: #8fc24e; --code-bg: #23282d;
     --added: #56d364; --added-bg: #1d3a24; --removed: #ff7b72; --removed-bg: #47201f;
-    --changed: #e3b341; --changed-bg: #3d3115; --uncovered: #ff5c5c; --uncovered-bg: #4d1717;
+    --changed: #e3b341; --changed-bg: #3d3115;
   }
 }
 * { box-sizing: border-box; }
@@ -80,37 +69,12 @@ dl.facts dt { font-size: 0.75rem; color: var(--muted); }
 dl.facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 section.group { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem; margin: 1rem 0; }
 .group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.6rem; }
-.kind { font-family: var(--mono); font-size: 0.8rem; color: var(--accent); text-transform: uppercase; }
-.risk { color: var(--changed); letter-spacing: 0.1em; }
 .group p { margin: 0.35rem 0; }
-details.subgroup { border-top: 1px solid var(--border); margin-top: 0.5rem; padding-top: 0.5rem; }
-details.subgroup > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; }
-details.subgroup > summary::before { content: "▸"; color: var(--muted); }
-details.subgroup[open] > summary::before { content: "▾"; }
-details.subgroup > summary::-webkit-details-marker { display: none; }
-details.subgroup > summary { list-style: none; }
-.role { font-weight: 600; }
-.files { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); overflow-wrap: anywhere; }
-ul.claims { list-style: none; padding: 0; margin: 0.5rem 0 0; }
-li.claim { border-left: 3px solid var(--border); padding: 0.25rem 0 0.25rem 0.6rem; margin: 0.5rem 0; }
-li.claim.verified { border-color: var(--added); }
-li.claim.pending { border-color: var(--changed); }
-li.claim.refuted, li.claim.empty, li.claim.malformed { border-color: var(--removed); }
-.claim-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; }
-.claim-meta { font-size: 0.85rem; color: var(--muted); }
-.icon { font-weight: 700; }
-.verified .icon { color: var(--added); }
-.pending .icon { color: var(--changed); }
-.refuted .icon, .empty .icon, .malformed .icon { color: var(--removed); }
-.hint { font-size: 0.88rem; }
 ul.steps { margin: 0.35rem 0; padding-left: 1.2rem; font-size: 0.9rem; }
 ul.steps li { margin: 0.15rem 0; }
-.new-code > p { margin: 0.35rem 0 0; font-size: 0.85rem; color: var(--muted); }
 pre.diff span { display: block; }
 pre.diff .add { background: var(--added-bg); }
 pre.diff .del { background: var(--removed-bg); }
-ul.uncovered li { margin: 0.4rem 0; }
-.uncovered-mark { color: var(--uncovered); font-weight: 700; }
 .source > summary { cursor: pointer; overflow-wrap: anywhere; }
 @media (max-width: 600px) {
   body { font-size: 14px; }
@@ -127,16 +91,10 @@ pub fn render_html(data: &UiData) -> String {
     out.push_str("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n");
     out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
     out.push_str("<meta name=\"color-scheme\" content=\"light dark\">\n");
-    let _ = writeln!(out, "<title>{}</title>", esc(&Model::title()));
+    let _ = writeln!(out, "<title>{TITLE}</title>");
     let _ = writeln!(out, "<style>{CSS}</style>\n</head>\n<body>\n<main>");
-    let _ = writeln!(out, "<h1>{}</h1>", esc(&Model::title()));
+    let _ = writeln!(out, "<h1>{TITLE}</h1>");
     let _ = writeln!(out, "<p class=\"muted\">{}</p>", esc(text::AGENT_TEXT_NOTE));
-    // An uncovered change is an internal error. The report shows the part only when one exists.
-    let uncovered = if model.uncovered().is_empty() {
-        ""
-    } else {
-        "<a href=\"#uncovered\">Uncovered changes</a>"
-    };
     let statements = if MdReview::any(&model) {
         "<a href=\"#statements\">Review by statement</a>"
     } else {
@@ -144,16 +102,15 @@ pub fn render_html(data: &UiData) -> String {
     };
     let _ = writeln!(
         out,
-        "<nav class=\"toc\"><a href=\"#summary\">Summary</a>{statements}<a href=\"#groups\">Groups</a>{uncovered}\
+        "<nav class=\"toc\"><a href=\"#summary\">Summary</a>{statements}<a href=\"#groups\">Groups</a>\
          <a href=\"#tree\">Change tree</a><a href=\"#sources\">Sources</a></nav>"
     );
     html_summary(&mut out, &model);
     // [R152-4] The review of each statement with its lines comes before the groups.
     MdReview::all_html(&mut out, &model);
     html_groups(&mut out, &model);
-    html_uncovered(&mut out, &model);
     out.push_str("<h2 id=\"tree\">Change tree</h2>\n");
-    let _ = writeln!(out, "<pre class=\"tree\">{}</pre>", esc_block(model.ctx.data.tree.render().trim_end()));
+    let _ = writeln!(out, "<pre class=\"tree\">{}</pre>", esc_block(data.tree.render().trim_end()));
     html_sources(&mut out, &model);
     out.push_str("</main>\n");
     out.push_str("</body>\n</html>\n");
@@ -162,31 +119,23 @@ pub fn render_html(data: &UiData) -> String {
 
 /// Renders the report as Markdown.
 ///
-/// The default report is short (brief 5f, D2): the summary table, then the groups with each fact
-/// one time, in the order of design 35.7. No compare result hides a fact or its diff.
-///
-/// The full report (`full`) has the same content as [`render_html`]: it adds the public API
-/// changes, the change tree, and all sources.
+/// The default report is short: the summary table, the review of each statement, and the groups.
+/// The full report (`full`) has the same content as [`render_html`]: it adds the change tree and
+/// all sources.
 #[must_use]
 pub fn render_markdown(data: &UiData, full: bool) -> String {
     let model = Model::new(data);
     let mut out = String::new();
-    let _ = writeln!(out, "# {}\n", md(&Model::title()));
+    let _ = writeln!(out, "# {}\n", md(TITLE));
     let _ = writeln!(out, "{}\n", md(text::AGENT_TEXT_NOTE));
-    md_summary(&mut out, &model, full);
+    md_summary(&mut out, &model);
     // [R152-4] The review of each statement with its lines comes before the groups.
     MdReview::all(&mut out, &model);
     md_groups(&mut out, &model, full);
-    md_uncovered(&mut out, &model);
     if full {
         out.push_str("## Change tree\n\n");
-        out.push_str(&fence("text", model.ctx.data.tree.render().trim_end(), ""));
+        out.push_str(&fence("text", data.tree.render().trim_end()));
         out.push('\n');
-    }
-    md_control_flow(&mut out, &model);
-    md_expansions(&mut out, &model);
-    md_reached(&mut out, &model);
-    if full {
         md_sources(&mut out, &model);
     } else {
         out.push_str("The change tree and all sources: `semilla review --md FILE --full`.\n");
@@ -197,104 +146,50 @@ pub fn render_markdown(data: &UiData, full: bool) -> String {
 // ---------------------------------------------------------------------------------------------
 // The model: the data in the review order.
 
-/// One uncovered change, with the group of its step.
-struct UncoveredItem<'a> {
-    group: Option<String>,
-    uncovered: &'a Uncovered,
-}
+const TITLE: &str = "Semilla review report";
 
 struct Model<'a> {
     data: &'a UiData,
-    ctx: Ctx,
     summary: ChangeSetSummary,
-    /// The anchors in `data.sources` with a changed text, in the review order. A source that
-    /// contains a smaller changed part of the same item is not in the list.
-    sources: Vec<String>,
+    /// The anchors in `data.sources` with a changed text. A source that contains a smaller
+    /// changed part of the same item is not in the list.
+    sources: Vec<&'a str>,
 }
 
 impl<'a> Model<'a> {
     fn new(data: &'a UiData) -> Model<'a> {
-        let ctx = Ctx::new(data.clone());
-        let summary = summary::changeset(&ctx, &ReviewFile::default());
-        let views: Vec<&ClaimView> = summary
-            .groups
+        let changed: Vec<&str> = data
+            .sources
             .iter()
-            .flat_map(|group| group.subgroups.iter())
-            .flat_map(|sub| sub.claims.iter())
+            .filter(|(_, pair)| pair.before != pair.after)
+            .map(|(key, _)| key.as_str())
             .collect();
-
-        // The sources: first in the order of the claims, then the others. Only changed texts.
-        let mut sources: Vec<String> = Vec::new();
-        let mut seen: BTreeSet<String> = BTreeSet::new();
-        let keys = views
-            .iter()
-            .filter_map(|view| view.at.as_deref())
-            .filter_map(|at| ctx.source(at).map(|(key, _)| key.to_string()));
-        for key in keys.chain(data.sources.keys().cloned()) {
-            if seen.insert(key.clone()) && data.sources.get(&key).is_some_and(|pair| pair.before != pair.after) {
-                sources.push(key);
-            }
-        }
         // Only the smallest changed parts: a source goes out when a changed part of the same
         // item is inside it (for example `f/S0/cond` is inside `f`).
-        let changed = sources.clone();
-        sources.retain(|key| {
-            !changed
+        let inner = |key: &str| {
+            changed
                 .iter()
-                .any(|other| other != key && item_of(other) == item_of(key) && contains(key, other))
-        });
-        Model { data, ctx, summary, sources }
+                .any(|other| *other != key && item_of(other) == item_of(key) && contains(key, other))
+        };
+        let sources = changed.iter().copied().filter(|key| !inner(key)).collect();
+        Model {
+            data,
+            summary: ChangeSetSummary::of(&Ctx::new(data.clone())),
+            sources,
+        }
     }
 
     fn report(&self) -> &Report {
         &self.data.report
     }
 
-    fn title() -> String {
-        "Semilla review report".to_string()
-    }
-
-    /// The uncovered changes in the group order, then the changes of steps without a group.
-    fn uncovered(&self) -> Vec<UncoveredItem<'a>> {
-        let report = &self.data.report;
-        let mut out = Vec::new();
-        let mut placed: BTreeSet<usize> = BTreeSet::new();
-        for group in &self.summary.groups {
-            let Some(steps) = self.ctx.group(&group.id).map(|group| group.steps.clone()) else {
-                continue;
-            };
-            for step in report.steps.iter().filter(|step| steps.contains(&step.step)) {
-                if !placed.insert(step.step) {
-                    continue;
-                }
-                out.extend(step.uncovered.iter().map(|uncovered| UncoveredItem {
-                    group: Some(group.id.clone()),
-                    uncovered,
-                }));
-            }
-        }
-        for step in report.steps.iter().filter(|step| !placed.contains(&step.step)) {
-            out.extend(step.uncovered.iter().map(|uncovered| UncoveredItem { group: None, uncovered }));
-        }
-        out
-    }
-
-    /// The spotlight items of all steps, as `(step, text)`.
-    fn spotlight(&self) -> Vec<(usize, &str)> {
+    /// True if a notice has the scope of the compare results: the notice with the list of the
+    /// checked configurations says it.
+    fn scope_shown(&self) -> bool {
         self.report()
-            .steps
+            .notices
             .iter()
-            .flat_map(|step| step.spotlight.iter().map(move |text| (step.step, text.as_str())))
-            .collect()
-    }
-
-    /// The public API changes of all steps, as `(step, text)`.
-    fn api_changes(&self) -> Vec<(usize, &str)> {
-        self.report()
-            .steps
-            .iter()
-            .flat_map(|step| step.api_changes.iter().map(move |text| (step.step, text.as_str())))
-            .collect()
+            .any(|notice| notice.contains(semilla_core::report::CONFIG_SCOPE))
     }
 
     /// A notice for a phase 1 report.
@@ -302,134 +197,46 @@ impl<'a> Model<'a> {
         (self.report().phase == "syntax").then_some("Phase 1 only: each compare result is pending.")
     }
 
-    fn phase_label(&self) -> String {
+    fn phase_label(&self) -> &str {
         match self.report().phase.as_str() {
-            "" => "unknown".to_string(),
-            "syntax" => "1 (syntax)".to_string(),
-            // Design 50: a change set with no compiled step has no phase 2.
-            "full"
-                if self.report().steps.iter().any(|step| !step.facts.is_empty())
-                    && self.report().steps.iter().flat_map(|step| &step.facts).all(|fact| fact.compare.is_off()) =>
-            {
-                "syntax tree (no compiled check)".to_string()
-            }
-            "full" => "2 (full)".to_string(),
-            other => other.to_string(),
+            "" => "unknown",
+            "syntax" => "1 (syntax)",
+            "full" => "2 (full)",
+            other => other,
         }
     }
 
-    /// The facts of the summary as `(label, value)`.
-    fn facts(&self) -> Vec<(&'static str, String)> {
+    /// The rows of the summary table as `(label, value)`.
+    fn rows(&self) -> Vec<(&'static str, String)> {
         let summary = &self.summary;
-        let report = self.report();
-        let api = if report.api_level.is_some() {
-            summary.api_level.to_string()
-        } else {
-            format!("{} (estimate)", summary.api_level)
-        };
-        let mut facts = vec![
-            (
-                "Result",
-                (if summary.not_complete {
-                    "not complete"
-                } else if summary.accepted {
-                    "accepted"
-                } else {
-                    "rejected"
-                })
-                .to_string(),
-            ),
-            ("Facts", summary.fact_counts.text.clone()),
-            ("Phase", self.phase_label()),
+        vec![
+            ("Result", summary.result_word().to_string()),
+            ("Phase", self.phase_label().to_string()),
             ("Groups", summary.groups.len().to_string()),
             ("Steps", summary.step_count.to_string()),
-            ("Claims", summary.counts.claims.to_string()),
-            ("API level", api),
-            ("Panic delta", signed(summary.panic_delta)),
-        ];
-        if !self.uncovered().is_empty() {
-            facts.push(("Uncovered changes (an internal error)", self.uncovered().len().to_string()));
-        }
-        if report.pending > 0 {
-            facts.push(("Pending claims", report.pending.to_string()));
-        }
-        if let Some(lines) = report.lines_text() {
-            facts.push(("Changed lines", lines.trim_start_matches("lines: ").to_string()));
-        }
-        facts.push(("Base tree", short_hash(&summary.base_tree)));
-        facts.push(("Head tree", short_hash(&summary.head_tree)));
-        facts
+            ("Statements", summary.statement_count.to_string()),
+            ("Base tree", short_hash(&summary.base_tree)),
+            ("Head tree", short_hash(&summary.head_tree)),
+        ]
     }
 
-    /// The count of the items that are not stated (design 54.5) and the count of the comments
-    /// with no edit (design 58.8), each one if the change set has one.
-    fn count_lines(&self) -> Vec<String> {
-        self.report().gap_line().into_iter().chain(self.report().comment_count_line()).collect()
+    /// The problems of the change set, each list with its title.
+    fn problems(&self) -> [(&'static str, &[String]); 2] {
+        [
+            ("Organization errors", &self.report().organization),
+            ("Warnings", &self.report().warnings),
+        ]
     }
 
-    /// The source of a claim anchor: the same anchor, else the first changed part inside it,
-    /// else the source of its item.
-    fn source_index(&self, at: &str) -> Option<usize> {
-        self.sources
-            .iter()
-            .position(|source| source == at)
-            .or_else(|| self.sources.iter().position(|source| contains(at, source)))
-            .or_else(|| {
-                let (key, _) = self.ctx.source(at)?;
-                self.sources.iter().position(|source| source == key)
-            })
-    }
-
-    /// The steps of a group, with their intents and claims.
-    fn steps(&self, group: &GroupSummary) -> Vec<StepLine> {
-        group
-            .steps
-            .iter()
-            .map(|index| {
-                let step = self.data.changeset.steps.iter().find(|step| step.index == *index);
-                let report = self.data.report.steps.iter().find(|report| report.step == *index);
-                StepLine {
-                    index: *index,
-                    intent: step
-                        .map(|step| step.intent.clone())
-                        .filter(|intent| !intent.is_empty())
-                        .or_else(|| report.map(|report| report.intent.clone()))
-                        .unwrap_or_default(),
-                    claims: step.map_or_default(|step| step.claims.iter().map(|claim| claim.id.clone()).collect()),
-                    errors: report.map_or_default(|report| report.errors.clone()),
-                }
-            })
-            .collect()
-    }
-
-    /// The code that a claim adds: the source of a new item (`add-item`, `extract-function`),
-    /// or the code at the anchor after an `inline-function`.
-    fn new_code(&self, view: &ClaimView) -> Option<NewCode> {
-        let at = view.at.as_deref()?;
-        let item = item_of(at);
-        let (label, key) = match view.op.as_str() {
-            "add-item" => ("new item", item.to_string()),
-            "extract-function" => ("new function", full_path(item, view.args.get("new")?.as_str()?)),
-            "inline-function" => ("code after the inline", at.to_string()),
-            _ => return None,
-        };
-        // A later `move-item` can move the new item. Then its source is at the new place.
-        let moved = self.ctx.all_claims().find_map(|(_, claim)| {
-            (claim.op == "move-item" && claim.at.as_ref().is_some_and(|at| at.path.is_empty() && at.item == key))
-                .then(|| claim.arg_str("to").map(|to| full_path(&key, to)))
-                .flatten()
-        });
-        let found = |key: &str| match self.data.sources.get_key_value(key) {
-            Some((key, pair)) => Some((key.as_str(), pair)),
-            None => self.ctx.source(key),
-        };
-        let (key, pair) = found(&key).or_else(|| moved.as_deref().and_then(found))?;
-        let text = pair.after.as_deref().filter(|text| !text.trim().is_empty())?;
-        Some(NewCode {
-            label,
-            key: key.to_string(),
-            text: text.to_string(),
-        })
+    /// The text of the result line after the result word: the count of the steps and of the
+    /// statements, as in the result line of `semilla tag`.
+    fn counts_text(&self) -> String {
+        let count = |count: usize, noun: &str| format!("{count} {noun}{}", if count == 1 { "" } else { "s" });
+        format!(
+            "{} · {}",
+            count(self.summary.step_count, "step"),
+            count(self.summary.statement_count, "statement")
+        )
     }
 
     fn source(&self, key: &str) -> &SourcePair {
@@ -437,232 +244,80 @@ impl<'a> Model<'a> {
     }
 }
 
-/// The status of a claim as text parts: the name and the detail (the proof or the reason).
-/// It reads the status through serde, so a new status also shows as text.
-struct StatusText {
-    name: String,
-    detail: Option<String>,
-    /// The mark of changed build code for a verified claim (design 28, I6), or an empty text.
-    mark: String,
-}
-
-impl StatusText {
-    fn of(view: &ClaimView) -> StatusText {
-        let Some(result) = &view.result else {
-            return StatusText {
-                name: "no result".to_string(),
-                detail: None,
-                mark: String::new(),
-            };
-        };
-        let value = serde_json::to_value(&result.status).unwrap_or_default();
-        let name = value.get("status").and_then(|name| name.as_str()).unwrap_or(view.status).to_string();
-        let detail = if let Some(proof) = value.get("proof").and_then(|proof| proof.as_str()) {
-            Some(format!("proof {proof}"))
-        } else {
-            let parts: Vec<String> = value
-                .as_object()
-                .into_iter()
-                .flatten()
-                .filter(|(key, _)| key.as_str() != "status")
-                .filter_map(|(_, value)| value.as_str().map(str::to_string))
-                .collect();
-            (!parts.is_empty()).then(|| parts.join("; "))
-        };
-        StatusText {
-            name,
-            detail,
-            mark: result.mark(),
+impl GroupSummary {
+    /// The steps of the group for its title, for example `steps 4–5` or `step 2`.
+    fn steps_label(&self) -> String {
+        let mut sorted: Vec<usize> = self.steps.iter().map(|step| step.index).collect();
+        sorted.sort_unstable();
+        match sorted.as_slice() {
+            [] => "no steps".to_string(),
+            [one] => format!("step {one}"),
+            [first, .., last] if last - first + 1 == sorted.len() => format!("steps {first}–{last}"),
+            all => format!("steps {}", all.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")),
         }
     }
 
-    /// The CSS class: the status name, or `other` for an unknown name.
-    fn css(&self) -> &str {
-        match self.name.as_str() {
-            "verified" | "refuted" | "empty" | "malformed" | "pending" => &self.name,
-            _ => "other",
-        }
+    /// The title or the `why` of the group: the words of the agent, in quote marks. A group that
+    /// the report makes (the steps with no group) has text of Semilla.
+    fn agent_text(&self, words: &str) -> String {
+        if self.synthetic { words.to_string() } else { text::quoted(words) }
     }
 
-    fn icon(&self) -> &'static str {
-        match self.name.as_str() {
-            "verified" => "✓",
-            "refuted" => "✗",
-            "empty" => "∅",
-            "malformed" => "!",
-            "pending" => "…",
-            "no result" => "·",
-            _ => "•",
-        }
+    /// True if the one step of the group says only the title of the group again.
+    fn repeats_title(&self) -> bool {
+        matches!(self.steps.as_slice(), [step] if step.intent == self.title && step.errors.is_empty())
     }
 
-    /// For example `verified (proof N1)` or `pending: waits for the MIR`.
-    fn text(&self) -> String {
-        match (&self.detail, self.name.as_str()) {
-            (None, _) => format!("{}{}", self.name, self.mark),
-            (Some(detail), "verified") => format!("verified ({detail}){}", self.mark),
-            (Some(detail), _) => format!("{}: {detail}", self.name),
+    /// The group with its steps as a section of the HTML report.
+    fn html(&self, out: &mut String) {
+        let _ = writeln!(
+            out,
+            "<section class=\"group\" id=\"group-{0}\" data-group=\"{0}\">\n<div class=\"group-head\"><code>{0}</code> <span class=\"muted\">{1}</span><h3>{2}</h3></div>",
+            esc(&self.id),
+            esc(&self.steps_label()),
+            esc(&self.agent_text(&self.title)),
+        );
+        if !self.why.is_empty() {
+            let _ = writeln!(out, "<p>{}</p>", esc(&self.agent_text(&self.why)));
+        }
+        if !self.steps.is_empty() {
+            out.push_str("<ul class=\"steps\">\n");
+            self.steps.iter().for_each(|step| step.html(out));
+            out.push_str("</ul>\n");
+        }
+        out.push_str("</section>\n");
+    }
+
+    /// The group with its steps as a section of the Markdown report. The short report does not
+    /// repeat the title of the group as the text of its one step.
+    fn markdown(&self, out: &mut String, full: bool) {
+        let (id, steps, title) = (code(&self.id), md(&self.steps_label()), md(&self.agent_text(&self.title)));
+        let _ = writeln!(out, "### {id} · {steps} · {title}\n");
+        if !self.why.is_empty() {
+            let _ = writeln!(out, "{}\n", md(&self.agent_text(&self.why)));
+        }
+        if !self.steps.is_empty() && (full || !self.repeats_title()) {
+            out.push_str("Steps:\n\n");
+            self.steps.iter().for_each(|step| step.markdown(out));
+            out.push('\n');
         }
     }
 }
 
-/// One step of a group.
-struct StepLine {
-    index: usize,
-    intent: String,
-    claims: Vec<String>,
-    errors: Vec<String>,
-}
-
-/// The code that a claim adds, with its source key.
-struct NewCode {
-    label: &'static str,
-    key: String,
-    text: String,
-}
-
-impl NewCode {
-    /// False if the claim diff already shows the same text.
-    fn adds_to(&self, view: &ClaimView) -> bool {
-        view.result
-            .as_ref()
-            .and_then(|result| result.after.as_deref())
-            .is_none_or(|after| after.trim() != self.text.trim())
+impl StepLine {
+    /// The step with its errors as one item of an HTML list.
+    fn html(&self, out: &mut String) {
+        let _ = write!(out, "<li data-step=\"{0}\">step {0}: {1}", self.index, esc(&text::quoted(&self.intent)));
+        for error in &self.errors {
+            let _ = write!(out, "<div class=\"notice bad\">error: {}</div>", esc(error));
+        }
+        out.push_str("</li>\n");
     }
-}
 
-/// The most lines of a new-code block.
-const NEW_CODE_LINES: usize = 40;
-
-/// The text with at most `NEW_CODE_LINES` lines.
-fn short_block(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    if lines.len() <= NEW_CODE_LINES {
-        return text.trim_end().to_string();
-    }
-    format!("{}\n… {} more lines", lines[..NEW_CODE_LINES].join("\n"), lines.len() - NEW_CODE_LINES)
-}
-
-/// The full path of a name next to an item, as the verifier resolves it.
-fn full_path(item: &str, name: &str) -> String {
-    if name.contains("::") {
-        return name.to_string();
-    }
-    match item.rsplit_once("::") {
-        Some((parent, _)) => format!("{parent}::{name}"),
-        None => name.to_string(),
-    }
-}
-
-/// `old → new` for a rename, from the texts of the claim result. Only single-line texts.
-fn rename_text(view: &ClaimView) -> Option<(String, String)> {
-    if !matches!(view.op.as_str(), "rename" | "rename-local") {
-        return None;
-    }
-    let result = view.result.as_ref()?;
-    let (before, after) = (result.before.as_deref()?.trim(), result.after.as_deref()?.trim());
-    (!before.contains('\n') && !after.contains('\n')).then(|| (before.to_string(), after.to_string()))
-}
-
-/// The steps of a group for its title (C11), for example `steps 4–5` or `step 2`: the reports sort
-/// the groups by risk, so the title gives the order of the work.
-fn steps_label(steps: &[usize]) -> String {
-    let mut sorted = steps.to_vec();
-    sorted.sort_unstable();
-    match sorted.as_slice() {
-        [] => "no steps".to_string(),
-        [one] => format!("step {one}"),
-        [first, .., last] if last - first + 1 == sorted.len() => format!("steps {first}–{last}"),
-        all => format!("steps {}", all.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")),
-    }
-}
-
-/// The source and the target of a move claim (C12).
-fn move_text(view: &ClaimView) -> Option<(String, String)> {
-    if view.op != "move-item" {
-        return None;
-    }
-    Some((view.at.clone()?, view.args.get("to")?.as_str()?.to_string()))
-}
-
-/// The result word of the change set. A step with no check gives `not complete` (design 28):
-/// the first notice gives the steps and the cause.
-fn result_word(summary: &crate::summary::ChangeSetSummary) -> &'static str {
-    if summary.accepted {
-        "accepted"
-    } else if summary.not_complete {
-        "not complete"
-    } else {
-        "rejected"
-    }
-}
-
-/// The result line of the summary (design 35.6), with the same parts as the result line of
-/// `semilla tag`: the result word, the steps, the facts by compare result, the claims.
-fn result_line(model: &Model) -> String {
-    let summary = &model.summary;
-    let steps = if summary.step_count == 1 {
-        "1 step".to_string()
-    } else {
-        format!("{} steps", summary.step_count)
-    };
-    format!(
-        "result: {} · {steps} · {} · {}",
-        result_word(summary),
-        summary.fact_counts.text,
-        counts_text(&summary.counts)
-    )
-}
-
-/// True if a notice of the report has the line of the scope of the compare results (it comes
-/// with the list of the checked configurations).
-fn config_scope_shown(report: &Report) -> bool {
-    report.notices.iter().any(|notice| notice.contains(semilla_core::report::CONFIG_SCOPE))
-}
-
-/// The counts as text, for example `3 claims: 2 verified, 1 refuted`.
-fn counts_text(counts: &Counts) -> String {
-    // I6: a count of proofs says how many used changed build code.
-    let (verified, partial) = (
-        format!("verified{}", counts.marked_text),
-        format!("partial{}", counts.partial_marked_text),
-    );
-    let parts: Vec<String> = [
-        (counts.verified, verified.as_str()),
-        (counts.partial, partial.as_str()),
-        (counts.refuted, "refuted"),
-        (counts.empty, "empty"),
-        (counts.malformed, "malformed"),
-        (counts.pending, "pending"),
-        (counts.not_checked, "not checked"),
-        (counts.no_result, "no result"),
-    ]
-    .iter()
-    .filter(|(count, _)| *count > 0)
-    .map(|(count, label)| format!("{count} {label}"))
-    .collect();
-    let claims = if counts.claims == 1 {
-        "1 claim".to_string()
-    } else {
-        format!("{} claims", counts.claims)
-    };
-    if parts.is_empty() {
-        claims
-    } else {
-        format!("{claims}: {}", parts.join(", "))
-    }
-}
-
-fn risk_dots(risk: u8) -> String {
-    let risk = usize::from(risk.min(3));
-    format!("{}{}", "●".repeat(risk), "○".repeat(3 - risk))
-}
-
-fn signed(value: i64) -> String {
-    match value {
-        0 => "0".to_string(),
-        value if value > 0 => format!("+{value}"),
-        value => format!("−{}", value.unsigned_abs()),
+    /// The step with its errors as one item of a Markdown list.
+    fn markdown(&self, out: &mut String) {
+        let _ = writeln!(out, "- step {}: {}", self.index, md(&text::quoted(&self.intent)));
+        md_list(out, "  - error: ", &self.errors);
     }
 }
 
@@ -672,82 +327,6 @@ fn short_hash(hash: &str) -> String {
     } else {
         hash.chars().take(12).collect()
     }
-}
-
-/// The serde name of an enum value, for example `ctrl_flow` or `api`.
-fn serde_name<T: Serialize>(value: &T) -> String {
-    serde_json::to_value(value)
-        .ok()
-        .and_then(|value| value.as_str().map(str::to_string))
-        .unwrap_or_default()
-}
-
-/// The parts of a group line: the steps, the counts, the risk reasons, and the dependencies.
-fn group_meta(group: &GroupSummary) -> Vec<String> {
-    let mut meta = Vec::new();
-    if !group.steps.is_empty() {
-        let steps: Vec<String> = group.steps.iter().map(usize::to_string).collect();
-        meta.push(format!("steps {}", steps.join(", ")));
-    }
-    meta.push(counts_text(&group.counts));
-    if group.counts.uncovered > 0 {
-        meta.push(format!("{} uncovered", group.counts.uncovered));
-    }
-    if group.panic_delta != 0 {
-        meta.push(format!("panics {}", signed(group.panic_delta)));
-    }
-    if !group.depends_on.is_empty() {
-        meta.push(format!("uses {}", group.depends_on.join(", ")));
-    }
-    if group.all_equal {
-        meta.push(format!("{}{}", crate::summary::ALL_EQUAL, group.mark));
-    }
-    meta
-}
-
-fn risk_text(group: &GroupSummary) -> String {
-    if group.risk_reasons.is_empty() {
-        format!("risk {} ({}/3)", risk_dots(group.risk), group.risk)
-    } else {
-        format!("risk {} ({}/3): {}", risk_dots(group.risk), group.risk, group.risk_reasons.join(", "))
-    }
-}
-
-fn subgroup_marks(sub: &SubgroupSummary) -> Vec<String> {
-    let mut marks = Vec::new();
-    if sub.edited {
-        marks.push("edited by agent".to_string());
-    }
-    if !sub.new_claims.is_empty() {
-        marks.push(format!("new claims: {}", sub.new_claims.join(", ")));
-    }
-    marks.extend(sub.badges.iter().cloned());
-    marks
-}
-
-/// The claim details as `(label, value)`: the category, the step, the effect, the witness, the file.
-fn claim_meta(view: &ClaimView) -> Vec<(&'static str, String)> {
-    let category = if view.property {
-        "property".to_string()
-    } else {
-        category_label(view.category).to_string()
-    };
-    let mut meta = vec![("category", category)];
-    if let Some(step) = view.step {
-        meta.push(("step", step.to_string()));
-    }
-    if let Some(result) = &view.result {
-        if let Some(effect) = &result.effect {
-            meta.push(("effect hint", serde_name(effect)));
-        }
-        if let Some(witness) = &result.witness {
-            meta.push(("witness", witness.clone()));
-        }
-    }
-    if let Some(file) = &view.file {
-        meta.push(("file", file.clone()));
-    }
-    meta
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -821,18 +400,18 @@ fn diff_text(before: &str, after: &str) -> String {
     out.trim_end_matches('\n').to_string()
 }
 
+/// The two header lines of the diff of a source pair, as in a unified diff.
+fn diff_header(key: &str, pair: &SourcePair) -> [String; 2] {
+    let side = |mark: &str, name: &str, text: &Option<String>| match text {
+        Some(_) => format!("{mark} {name}: {key}"),
+        None => format!("{mark} (does not exist {name})"),
+    };
+    [side("---", "before", &pair.before), side("+++", "after", &pair.after)]
+}
+
 /// The source pair as a diff, with headers as in a unified diff.
 fn source_diff(key: &str, pair: &SourcePair) -> String {
-    let before = if pair.before.is_some() {
-        format!("--- before: {key}")
-    } else {
-        "--- (does not exist before)".to_string()
-    };
-    let after = if pair.after.is_some() {
-        format!("+++ after: {key}")
-    } else {
-        "+++ (does not exist after)".to_string()
-    };
+    let [before, after] = diff_header(key, pair);
     let body = diff_text(pair.before.as_deref().unwrap_or(""), pair.after.as_deref().unwrap_or(""));
     format!("{before}\n{after}\n{body}")
 }
@@ -866,18 +445,6 @@ fn html_escape(text: &str) -> String {
     out
 }
 
-/// The line under the title "Spotlight" (batch 5w, D4). The section and the summary count
-/// different things, so the line gives the two counts and says what each one is.
-fn spotlight_counts(lines: usize, facts: usize) -> String {
-    let (line_noun, fact_noun) = (
-        if lines == 1 { "line names" } else { "lines name" },
-        if facts == 1 { "fact" } else { "facts" },
-    );
-    format!(
-        "{lines} {line_noun} sensitive code that a step changed. The summary counts a different thing: {facts} {fact_noun} with a spotlight. Each such fact shows its spotlight and its reason in its group."
-    )
-}
-
 fn html_list(out: &mut String, class: &str, items: &[String]) {
     let _ = writeln!(out, "<ul class=\"{class}\">");
     for item in items {
@@ -886,16 +453,12 @@ fn html_list(out: &mut String, class: &str, items: &[String]) {
     out.push_str("</ul>\n");
 }
 
-fn html_diff(out: &mut String, before: &str, after: &str, header: Option<(&str, &str)>) {
+fn html_diff(out: &mut String, key: &str, pair: &SourcePair) {
     out.push_str("<pre class=\"diff\">");
-    if let Some((old, new)) = header {
-        let _ = write!(
-            out,
-            "<span class=\"muted\">{}\n</span><span class=\"muted\">{}\n</span>",
-            esc(old),
-            esc(new)
-        );
+    for line in diff_header(key, pair) {
+        let _ = write!(out, "<span class=\"muted\">{}\n</span>", esc(&line));
     }
+    let (before, after) = (pair.before.as_deref().unwrap_or(""), pair.after.as_deref().unwrap_or(""));
     for (kind, line) in line_diff(before, after) {
         let (class, mark) = match kind {
             Line::Same => ("ctx", ' '),
@@ -909,81 +472,36 @@ fn html_diff(out: &mut String, before: &str, after: &str, header: Option<(&str, 
 }
 
 fn html_summary(out: &mut String, model: &Model) {
-    let summary = &model.summary;
-    let report = model.report();
-    for notice in &report.notices {
+    for notice in &model.report().notices {
         let _ = writeln!(out, "<p class=\"notice\">{}</p>", esc(notice));
     }
     out.push_str("<h2 id=\"summary\">Summary</h2>\n");
-    let verdict = result_word(summary);
+    let verdict = model.summary.result_word();
     let class = match verdict {
         "accepted" => "ok",
         "not complete" => "warn",
         _ => "bad",
     };
-    let line = result_line(model);
     let _ = writeln!(
         out,
-        "<p class=\"verdict\">result: <span class=\"chip {class}\">{verdict}</span>{}</p>",
-        esc(line.trim_start_matches(&format!("result: {verdict}")))
+        "<p class=\"verdict\">result: <span class=\"chip {class}\">{verdict}</span> · {}</p>",
+        esc(&model.counts_text())
     );
-    for line in model.count_lines() {
-        let _ = writeln!(out, "<p class=\"note\">{}</p>", esc(&line));
-    }
     if let Some(notice) = model.phase_notice() {
         let _ = writeln!(out, "<p class=\"notice\">{}</p>", esc(notice));
     }
-    if !config_scope_shown(report) {
+    if !model.scope_shown() {
         let _ = writeln!(out, "<p class=\"note\">{}</p>", esc(semilla_core::report::CONFIG_SCOPE));
     }
-    if !summary.fact_counts.category.is_empty() {
-        out.push_str("<table class=\"categories\">\n<tr><th>Category</th><th>Facts</th></tr>\n");
-        for row in &summary.fact_counts.category {
-            let _ = writeln!(out, "<tr><td>{}</td><td>{}</td></tr>", esc(row.name), row.count);
-        }
-        out.push_str("</table>\n");
-    }
     out.push_str("<dl class=\"facts\">\n");
-    for (label, value) in model.facts() {
+    for (label, value) in model.rows() {
         let _ = writeln!(out, "<div><dt>{}</dt><dd>{}</dd></div>", esc(label), esc(&value));
     }
     out.push_str("</dl>\n");
-    if !report.organization.is_empty() {
-        out.push_str("<h3>Organization errors</h3>\n");
-        html_list(out, "organization", &report.organization);
+    for (title, items) in model.problems().iter().filter(|(_, items)| !items.is_empty()) {
+        let _ = writeln!(out, "<h3>{title}</h3>");
+        html_list(out, &title.to_lowercase().replace(' ', "-"), items);
     }
-    if !report.warnings.is_empty() {
-        out.push_str("<h3>Warnings</h3>\n");
-        html_list(out, "warnings", &report.warnings);
-    }
-    let facts = fact_items_of(model, None);
-    if !facts.is_empty() {
-        out.push_str("<h3>Derived facts</h3>\n");
-        html_fact_list(out, &facts);
-    }
-    let spotlight = model.spotlight();
-    if !spotlight.is_empty() {
-        out.push_str("<h3>Spotlight</h3>\n");
-        let _ = writeln!(
-            out,
-            "<p class=\"note\">{}</p>",
-            esc(&spotlight_counts(spotlight.len(), model.summary.fact_counts.spotlight))
-        );
-        let items: Vec<String> = spotlight.iter().map(|(step, text)| format!("step {step}: {text}")).collect();
-        html_list(out, "spotlight", &items);
-    }
-    let api_changes = model.api_changes();
-    if !api_changes.is_empty() {
-        out.push_str("<h3>Public API changes</h3>\n");
-        let items: Vec<String> = api_changes.iter().map(|(step, text)| format!("step {step}: {text}")).collect();
-        html_list(out, "api-changes", &items);
-    }
-}
-
-/// The title or the `why` of a group: the words of the agent, in quote marks (batch 5k, A3).
-/// A group that the report makes (the steps with no group) has text of Semilla.
-fn agent_text(group: &GroupSummary, words: &str) -> String {
-    if group.synthetic { words.to_string() } else { text::quoted(words) }
 }
 
 fn html_groups(out: &mut String, model: &Model) {
@@ -991,230 +509,7 @@ fn html_groups(out: &mut String, model: &Model) {
     if model.summary.groups.is_empty() {
         out.push_str("<p class=\"muted\">No groups.</p>\n");
     }
-    for group in &model.summary.groups {
-        let _ = writeln!(
-            out,
-            "<section class=\"group\" id=\"group-{}\" data-group=\"{}\">",
-            esc(&group.id),
-            esc(&group.id)
-        );
-        let _ = writeln!(
-            out,
-            "<div class=\"group-head\"><span class=\"kind\">{}</span><code>{}</code> <span class=\"muted\">{}</span><h3>{}</h3><span class=\"risk\" title=\"{}\">{}</span></div>",
-            esc(&format!("{}{}", serde_name(&group.kind), group.kind_mark)),
-            esc(&group.id),
-            esc(&steps_label(&group.steps)),
-            esc(&agent_text(group, &group.title)),
-            esc(&risk_text(group)),
-            risk_dots(group.risk),
-        );
-        if !group.why.is_empty() {
-            let _ = writeln!(out, "<p>{}</p>", esc(&agent_text(group, &group.why)));
-        }
-        let _ = writeln!(
-            out,
-            "<p class=\"muted\">{} · {}</p>",
-            esc(&risk_text(group)),
-            esc(&group_meta(group).join(" · "))
-        );
-        // Design 28.3: the build code changes of the group come first, each with its diff.
-        let code = fact_items(model, Some(&group.steps), true, Some(true));
-        if !code.is_empty() {
-            let _ = writeln!(out, "<h4 class=\"build-code\">{}</h4>", esc(&build_code_title(code.len())));
-            html_fact_list(out, &code);
-        }
-        html_steps(out, model, group);
-        html_facts(out, model, &group.steps);
-        // Design 54.7: the note of the child mark, one time in the report.
-        if out.contains(text::CHILD_MARK) && !out.contains(text::CHILD_NOTE) {
-            let _ = writeln!(out, "<p class=\"muted\">Note: {}</p>", esc(text::CHILD_NOTE));
-        }
-        if let Some(hint) = &group.split_hint {
-            let _ = writeln!(out, "<p class=\"notice\">{}</p>", esc(hint));
-        }
-        if group.counts.uncovered > 0 {
-            let _ = writeln!(
-                out,
-                "<p class=\"notice bad\"><a href=\"#uncovered\">{} uncovered change(s)</a> in this group.</p>",
-                group.counts.uncovered
-            );
-        }
-        for sub in &group.subgroups {
-            html_subgroup(out, model, sub);
-        }
-        out.push_str("</section>\n");
-    }
-}
-
-fn html_steps(out: &mut String, model: &Model, group: &GroupSummary) {
-    let steps = model.steps(group);
-    if steps.is_empty() {
-        return;
-    }
-    out.push_str("<ul class=\"steps\">\n");
-    for step in &steps {
-        let _ = write!(
-            out,
-            "<li data-step=\"{}\">step {}: {}",
-            step.index,
-            step.index,
-            esc(&text::quoted(&step.intent))
-        );
-        if !step.claims.is_empty() {
-            let links: Vec<String> = step
-                .claims
-                .iter()
-                .map(|id| format!("<a href=\"#claim-{0}\"><code>{0}</code></a>", esc(id)))
-                .collect();
-            let _ = write!(out, " — {}", links.join(", "));
-        }
-        for error in &step.errors {
-            let _ = write!(out, "<div class=\"notice bad\">error: {}</div>", esc(error));
-        }
-        out.push_str("</li>\n");
-    }
-    out.push_str("</ul>\n");
-}
-
-fn html_subgroup(out: &mut String, model: &Model, sub: &SubgroupSummary) {
-    let open = if sub.folded { "" } else { " open" };
-    let folded = if sub.folded { " folded" } else { "" };
-    let _ = writeln!(out, "<details class=\"subgroup{folded}\" data-subgroup=\"{}\"{open}>", esc(&sub.id));
-    out.push_str("<summary>");
-    let _ = write!(
-        out,
-        "<span class=\"role\">{}</span> <span>{}</span>",
-        esc(sub.role_label),
-        esc(&sub.title)
-    );
-    for mark in subgroup_marks(sub) {
-        let class = if mark == "edited by agent" || mark.starts_with("new claims") {
-            "chip warn"
-        } else {
-            "chip"
-        };
-        let _ = write!(out, " <span class=\"{class}\">{}</span>", esc(&mark));
-    }
-    let _ = write!(out, " <span class=\"muted\">{}</span>", esc(&counts_text(&sub.counts)));
-    if sub.folded {
-        let _ = write!(out, " <span class=\"chip ok\">folded: {}</span>", esc(&sub.fold_reason));
-    }
-    out.push_str("</summary>\n");
-    if !sub.locations.is_empty() {
-        let _ = writeln!(out, "<p class=\"files\">{}</p>", esc(&sub.locations.join(" · ")));
-    }
-    if !sub.why.is_empty() {
-        let _ = writeln!(out, "<p>{}</p>", esc(&sub.why));
-    }
-    if let Some(mismatch) = &sub.label_mismatch {
-        let _ = writeln!(out, "<p class=\"notice\">{}</p>", esc(mismatch));
-    }
-    out.push_str("<ul class=\"claims\">\n");
-    for view in &sub.claims {
-        html_claim(out, model, view);
-    }
-    out.push_str("</ul>\n</details>\n");
-}
-
-fn html_claim(out: &mut String, model: &Model, view: &ClaimView) {
-    let status = StatusText::of(view);
-    let _ = writeln!(
-        out,
-        "<li class=\"claim {}\" id=\"claim-{}\" data-claim=\"{}\">",
-        esc(status.css()),
-        esc(&view.id),
-        esc(&view.id)
-    );
-    let _ = write!(
-        out,
-        "<div class=\"claim-head\"><span class=\"icon\" title=\"{}\">{}</span><code>{}</code><code>{}</code>",
-        esc(&status.name),
-        status.icon(),
-        esc(&view.id),
-        esc(&view.op)
-    );
-    if let Some(at) = &view.at {
-        let _ = write!(out, "<code>{}</code>", esc(at));
-    }
-    if let Some((_, to)) = move_text(view) {
-        let _ = write!(out, " → <code>{}</code>", esc(&to));
-    }
-    if view.new_in_subgroup {
-        out.push_str("<span class=\"chip warn\">new</span>");
-    }
-    out.push_str("</div>\n");
-    if !view.summary.is_empty() {
-        let _ = writeln!(out, "<div>{}</div>", esc(&view.summary));
-    }
-    let mut meta: Vec<String> = vec![esc(&status.text())];
-    meta.extend(claim_meta(view).iter().map(|(label, value)| format!("{label}: {}", esc(value))));
-    if let Some(index) = view.at.as_deref().and_then(|at| model.source_index(at)) {
-        meta.push(format!("<a href=\"#source-{index}\">source</a>"));
-    }
-    let _ = writeln!(out, "<div class=\"claim-meta\">{}</div>", meta.join(" · "));
-    if let Some(hint) = view.result.as_ref().and_then(|result| result.hint.as_ref()) {
-        let _ = writeln!(out, "<p class=\"hint\">Hint: {}</p>", esc(hint));
-    }
-    if let Some(checked) = view.result.as_ref().and_then(|result| result.after.as_deref()).filter(|_| view.property) {
-        let _ = writeln!(out, "<p class=\"checked\">Checked: {}</p>", esc(checked));
-    } else if let Some((before, after)) = rename_text(view) {
-        let _ = writeln!(
-            out,
-            "<div class=\"rename\"><code>{}</code> → <code>{}</code></div>",
-            esc(&before),
-            esc(&after)
-        );
-    } else if let Some(result) = &view.result
-        && (result.before.is_some() || result.after.is_some())
-    {
-        html_diff(out, result.before.as_deref().unwrap_or(""), result.after.as_deref().unwrap_or(""), None);
-    }
-    if let Some(new) = model.new_code(view).filter(|new| new.adds_to(view)) {
-        let _ = writeln!(
-            out,
-            "<div class=\"new-code\"><p>{} <code>{}</code></p><pre><code>{}</code></pre></div>",
-            esc(new.label),
-            esc(&new.key),
-            esc_block(&short_block(&new.text))
-        );
-    }
-    out.push_str("</li>\n");
-}
-
-fn html_uncovered(out: &mut String, model: &Model) {
-    let items = model.uncovered();
-    if items.is_empty() {
-        return;
-    }
-    out.push_str("<h2 id=\"uncovered\">Uncovered changes</h2>\n");
-    let _ = writeln!(
-        out,
-        "<p class=\"notice bad\">An internal error: {} change(s) have no fact. Semilla rejects the change set.</p>",
-        items.len()
-    );
-    out.push_str("<ul class=\"uncovered\">\n");
-    for item in &items {
-        let uncovered = item.uncovered;
-        out.push_str("<li class=\"uncovered-change\"><span class=\"uncovered-mark\">✗</span> ");
-        let _ = write!(out, "{}", esc(&uncovered.description));
-        let mut meta = vec![format!("step {}", uncovered.step), format!("view {}", serde_name(&uncovered.view))];
-        if let Some(group) = &item.group {
-            meta.push(format!("group {group}"));
-        }
-        let _ = write!(out, "<div class=\"claim-meta\">{}", esc(&meta.join(" · ")));
-        if let Some(at) = &uncovered.at {
-            let _ = write!(out, " · at <code>{}</code>", esc(&at.to_string()));
-        }
-        if let Some(file) = &uncovered.file {
-            let _ = write!(out, " · file <code>{}</code>", esc(file));
-        }
-        out.push_str("</div>");
-        if let Some(hint) = &uncovered.hint {
-            let _ = write!(out, "<p class=\"hint\">Hint: {}</p>", esc(hint));
-        }
-        out.push_str("</li>\n");
-    }
-    out.push_str("</ul>\n");
+    model.summary.groups.iter().for_each(|group| group.html(out));
 }
 
 fn html_sources(out: &mut String, model: &Model) {
@@ -1226,22 +521,7 @@ fn html_sources(out: &mut String, model: &Model) {
         let pair = model.source(key);
         let _ = writeln!(out, "<details class=\"source\" id=\"source-{index}\" data-source=\"{}\" open>", esc(key));
         let _ = writeln!(out, "<summary><code>{}</code></summary>", esc(key));
-        let old = if pair.before.is_some() {
-            format!("--- before: {key}")
-        } else {
-            "--- (does not exist before)".to_string()
-        };
-        let new = if pair.after.is_some() {
-            format!("+++ after: {key}")
-        } else {
-            "+++ (does not exist after)".to_string()
-        };
-        html_diff(
-            out,
-            pair.before.as_deref().unwrap_or(""),
-            pair.after.as_deref().unwrap_or(""),
-            Some((&old, &new)),
-        );
+        html_diff(out, key, pair);
         out.push_str("</details>\n");
     }
 }
@@ -1331,18 +611,13 @@ fn code(text: &str) -> String {
     format!("{ticks}{pad}{text}{pad}{ticks}")
 }
 
-/// A fenced code block. Each line has the indent, so the block can be part of a list item.
-fn fence(lang: &str, body: &str, indent: &str) -> String {
+/// A fenced code block.
+fn fence(lang: &str, body: &str) -> String {
     let body = &text::block(body);
     let ticks = "`".repeat(longest_run(body, '`').max(2) + 1);
-    let mut out = format!("{indent}{ticks}{lang}\n");
-    for line in body.lines() {
-        out.push_str(indent);
-        out.push_str(line);
-        out.push('\n');
-    }
-    let _ = writeln!(out, "{indent}{ticks}");
-    out
+    let lines: Vec<&str> = body.lines().collect();
+    let end = if lines.is_empty() { "" } else { "\n" };
+    format!("{ticks}{lang}\n{}{end}{ticks}\n", lines.join("\n"))
 }
 
 fn longest_run(text: &str, c: char) -> usize {
@@ -1354,204 +629,38 @@ fn longest_run(text: &str, c: char) -> usize {
     best
 }
 
-/// One line for each derived fact (design 22.5, 35): the description, the category and the
-/// compare result, the forced edits,
-/// the affected bodies, the spotlight with its reason, and the content change of a file fact.
-fn fact_items_of(model: &Model, steps: Option<&[usize]>) -> Vec<(String, Option<String>)> {
-    fact_items(model, steps, true, None)
-}
-
-/// The title of the list of the build code changes of a group (design 28.3). The list comes
-/// before the other facts of the group, and each item has its diff.
-fn build_code_title(count: usize) -> String {
-    format!("Build code changes ({count}): read these changes first")
-}
-
-/// The fact items of the full report (the content of each fact), or of the short report (the
-/// content of each fact that is no derived rename or move). The order is the order of design
-/// 35.7: the spotlight facts, the facts with the mismatch mark, then the compare results. `code`
-/// selects the build code changes (`Some(true)`), the other facts (`Some(false)`), or each fact
-/// (`None`). A build code change has its diff in each report (design 28.3).
-fn fact_items(model: &Model, steps: Option<&[usize]>, full: bool, code: Option<bool>) -> Vec<(String, Option<String>)> {
-    fact_items_where(model, steps, full, code, &|_| true)
-}
-
-/// The group of a fact in the output (design 54.5). [R92.8-1] An entry of the map of the diff is
-/// in its section of the one list (design 90, R90.5-1).
-fn fact_group(view: &crate::summary::FactView) -> usize {
-    view.fact.section().unwrap_or_else(|| view.fact.filled_group())
-}
-
-/// [R92.8-1] True if the steps have entries of the map of the diff (design 90): the review
-/// shows the sections of the one list, as the step output does.
-fn sectioned(reports: &[&semilla_core::report::StepReport]) -> bool {
-    reports.iter().any(|step| step.facts.iter().any(|fact| fact.section().is_some()))
-}
-
-/// [R92.8-1] The groups of the list of the facts that Semilla gives: the sections of the one list
-/// (design 90, 92), or the groups of a record of an earlier version.
-fn fact_groups(reports: &[&semilla_core::report::StepReport]) -> (&'static [&'static str], &'static str) {
-    if sectioned(reports) {
-        (semilla_core::report::ENTRY_SECTIONS, "Entries of the map of the diff")
-    } else {
-        (semilla_core::report::FILLED_GROUPS, "Derived facts")
+/// Each item on its own line after `mark`.
+fn md_list(out: &mut String, mark: &str, items: &[String]) {
+    for item in items {
+        let _ = writeln!(out, "{mark}{}", md_with_code(item));
     }
 }
 
-/// True if the step of the fact has a tag (design 55.3): the fact shows in the group of its tag.
-fn in_tagged_step(model: &Model, view: &crate::summary::FactView) -> bool {
-    model.report().steps.iter().any(|step| step.step == view.step && !step.tags.is_empty())
-}
-
-/// The largest count of positions that a gap line of the Markdown review shows. A gap with
-/// more positions has them in `semilla status --verbose`.
-const GAP_POSITIONS_MAX: usize = 6;
-
-/// The lines of the cover check of the steps that need the reader (design 55.4): the changed
-/// lines with no fact.
-fn no_fact_lines(reports: &[&semilla_core::report::StepReport]) -> Vec<String> {
-    reports
-        .iter()
-        .flat_map(|step| step.no_fact_lines().into_iter().map(move |line| format!("{} (step {})", line, step.step)))
-        .collect()
-}
-
-/// Batch 5y, C2. In one step, the second fact with an equal diff block does not show the
-/// block again: its text names the first fact. The Markdown report and the HTML report use
-/// this list.
-fn without_equal_diffs(items: Vec<(usize, &str, String, Option<String>)>) -> Vec<(String, Option<String>)> {
-    // The step, the id, the diff block, the text with no id, and the position in the result.
-    let mut shown: Vec<(usize, &str, Option<String>, String, usize)> = Vec::new();
-    let mut result: Vec<(String, Option<String>)> = Vec::new();
-    for (step, id, text, content) in items {
-        // The text of a fact with no id: two facts with the same text say the same thing.
-        let plain = text.replacen(&format!(" {id} "), " ", 1);
-        // Batch 7b, part 5.8, and design 38.9 (the merge of the text output): the same text
-        // with the same diff block (or with no block) shows one time. The first fact names the
-        // second fact.
-        if let Some((_, _, _, _, position)) = shown
-            .iter()
-            .find(|(known, _, block, text, _)| *known == step && *block == content && *text == plain)
-        {
-            let _ = write!(result[*position].0, "; also {id}");
-            continue;
-        }
-        let first = content.as_ref().and_then(|content| {
-            shown
-                .iter()
-                .find(|(known, _, block, _, _)| *known == step && block.as_ref() == Some(content))
-        });
-        if let Some((_, first, _, _, _)) = first {
-            result.push((format!("{text}; the same diff as {first}"), None));
-        } else {
-            shown.push((step, id, content.clone(), plain, result.len()));
-            result.push((text, content));
-        }
-    }
-    result
-}
-
-/// The Markdown list of fact items: each content change is a fenced block in its list item.
-fn md_fact_list(out: &mut String, items: &[(String, Option<String>)]) {
-    md_fact_items(out, items, "");
-    out.push('\n');
-}
-
-/// [R92.8-1] A name of a section with a capital first letter.
-fn capitalized(name: &str) -> String {
-    let mut chars = name.chars();
-    chars.next().map_or_default(|first| first.to_uppercase().chain(chars).collect())
-}
-
-/// The list items of [`md_fact_list`] at an indent.
-fn md_fact_items(out: &mut String, items: &[(String, Option<String>)], indent: &str) {
-    for (text, content) in items {
-        let _ = writeln!(out, "{indent}- {}", md_with_code(text));
-        if let Some(content) = content {
-            out.push('\n');
-            out.push_str(&fence("diff", content, &format!("{indent}  ")));
-        }
-    }
-}
-
-/// The HTML list of fact items: each content change is a `pre` block in its list item.
-fn html_fact_list(out: &mut String, items: &[(String, Option<String>)]) {
-    out.push_str("<ul class=\"derived-facts\">\n");
-    for (text, content) in items {
-        let _ = write!(out, "<li>{}", esc(text));
-        if let Some(content) = content {
-            let _ = write!(out, "<pre class=\"diff\">{}</pre>", esc_block(content));
-        }
-        out.push_str("</li>\n");
-    }
-    out.push_str("</ul>\n");
-}
-
-fn md_summary(out: &mut String, model: &Model, full: bool) {
-    let summary = &model.summary;
-    let report = model.report();
+fn md_summary(out: &mut String, model: &Model) {
     // The base commit and its Semilla check come first (design 25.2).
-    for notice in &report.notices {
+    for notice in &model.report().notices {
         let _ = writeln!(out, "> {}\n", md_with_code(notice));
     }
-    out.push_str("## Summary\n\n");
-    let verdict = result_word(summary);
     let _ = writeln!(
         out,
-        "{}\n",
-        md(&result_line(model)).replacen(&format!("result: {verdict}"), &format!("result: **{verdict}**"), 1)
+        "## Summary\n\nresult: **{}** · {}\n",
+        model.summary.result_word(),
+        md(&model.counts_text())
     );
-    for line in model.count_lines() {
-        let _ = writeln!(out, "{}\n", md(&line));
-    }
     if let Some(notice) = model.phase_notice() {
         let _ = writeln!(out, "> **{}**\n", md(notice));
     }
-    if !config_scope_shown(report) {
+    if !model.scope_shown() {
         let _ = writeln!(out, "{}\n", md(semilla_core::report::CONFIG_SCOPE));
     }
-    if !summary.fact_counts.category.is_empty() {
-        out.push_str("| Category | Facts |\n|---|---|\n");
-        for row in &summary.fact_counts.category {
-            let _ = writeln!(out, "| {} | {} |", md(row.name), row.count);
-        }
-        out.push('\n');
-    }
-    out.push_str("| Fact | Value |\n|---|---|\n");
-    for (label, value) in model.facts() {
+    out.push_str("| Part | Value |\n|---|---|\n");
+    for (label, value) in model.rows() {
         let _ = writeln!(out, "| {} | {} |", md(label), md(&value));
     }
     out.push('\n');
-    // Each fact shows one time, in its group (D2). The public API changes repeat facts: they
-    // are in the full report only.
-    let lists: [(&str, Vec<String>); 4] = [
-        ("Organization errors", report.organization.clone()),
-        ("Warnings", report.warnings.clone()),
-        (
-            "Spotlight",
-            model.spotlight().iter().map(|(step, text)| format!("step {step}: {text}")).collect(),
-        ),
-        (
-            "Public API changes",
-            model
-                .api_changes()
-                .iter()
-                .filter(|_| full)
-                .map(|(step, text)| format!("step {step}: {text}"))
-                .collect(),
-        ),
-    ];
-    for (title, items) in lists {
-        if items.is_empty() {
-            continue;
-        }
+    for (title, items) in model.problems().iter().filter(|(_, items)| !items.is_empty()) {
         let _ = writeln!(out, "### {title}\n");
-        if title == "Spotlight" {
-            let _ = writeln!(out, "{}\n", md(&spotlight_counts(items.len(), model.summary.fact_counts.spotlight)));
-        }
-        for item in items {
-            let _ = writeln!(out, "- {}", md_with_code(&item));
-        }
+        md_list(out, "- ", items);
         out.push('\n');
     }
 }
@@ -1561,376 +670,7 @@ fn md_groups(out: &mut String, model: &Model, full: bool) {
     if model.summary.groups.is_empty() {
         out.push_str("No groups.\n\n");
     }
-    for group in &model.summary.groups {
-        let _ = writeln!(
-            out,
-            "### {} · {} · {} · {}\n",
-            code(&group.id),
-            md(&steps_label(&group.steps)),
-            md(&format!("{}{}", serde_name(&group.kind), group.kind_mark)),
-            md(&agent_text(group, &group.title))
-        );
-        if !group.why.is_empty() {
-            let _ = writeln!(out, "{}\n", md(&agent_text(group, &group.why)));
-        }
-        let _ = writeln!(out, "{} · {}\n", md(&risk_text(group)), md(&group_meta(group).join(" · ")));
-        // The short report does not repeat the title of the group as the text of its one step.
-        let steps = model.steps(group);
-        let repeat = steps.len() == 1 && steps[0].intent == group.title && steps[0].errors.is_empty();
-        // Design 28.3: the build code changes of the group come first, each with its diff.
-        let code = fact_items(model, Some(&group.steps), full, Some(true));
-        if !code.is_empty() {
-            let _ = writeln!(out, "#### {}\n", build_code_title(code.len()));
-            md_fact_list(out, &code);
-        }
-        if full || !repeat {
-            md_steps(out, model, group);
-        }
-        // The facts of the steps of the group, as visible as its claims (design 54.5).
-        md_facts(out, model, &group.steps, full);
-        if let Some(hint) = &group.split_hint {
-            let _ = writeln!(out, "> {}\n", md(hint));
-        }
-        if group.counts.uncovered > 0 {
-            let _ = writeln!(
-                out,
-                "> **{} uncovered change(s)** in this group. See [Uncovered changes](#uncovered-changes).\n",
-                group.counts.uncovered
-            );
-        }
-        for sub in &group.subgroups {
-            md_subgroup(out, model, sub);
-        }
-    }
-    // A step with no group: its facts show here, so that each fact shows one time.
-    let grouped: BTreeSet<usize> = model.summary.groups.iter().flat_map(|group| group.steps.iter().copied()).collect();
-    let free: Vec<usize> = model
-        .report()
-        .steps
-        .iter()
-        .map(|step| step.step)
-        .filter(|step| !grouped.contains(step))
-        .collect();
-    let (code, facts) = (
-        fact_items(model, Some(&free), full, Some(true)),
-        fact_items(model, Some(&free), full, Some(false)),
-    );
-    if !code.is_empty() || !facts.is_empty() {
-        out.push_str("### Steps with no group\n\n");
-    }
-    if !code.is_empty() {
-        let _ = writeln!(out, "#### {}\n", build_code_title(code.len()));
-        md_fact_list(out, &code);
-    }
-    md_facts(out, model, &free, full);
-}
-
-fn md_steps(out: &mut String, model: &Model, group: &GroupSummary) {
-    let steps = model.steps(group);
-    if steps.is_empty() {
-        return;
-    }
-    out.push_str("Steps:\n\n");
-    for step in &steps {
-        let mut line = format!("- step {}: {}", step.index, md(&text::quoted(&step.intent)));
-        if !step.claims.is_empty() {
-            let ids: Vec<String> = step.claims.iter().map(|id| code(id)).collect();
-            let _ = write!(line, " — {}", ids.join(", "));
-        }
-        let _ = writeln!(out, "{line}");
-        for error in &step.errors {
-            let _ = writeln!(out, "  - error: {}", md_with_code(error));
-        }
-    }
-    out.push('\n');
-}
-
-/// The code that a claim adds, as a list line and an indented code block.
-fn md_new_code(out: &mut String, new: &NewCode, indent: &str) {
-    let _ = writeln!(out, "{indent}- {}: {}\n", md(new.label), code(&new.key));
-    out.push_str(&fence("rust", &short_block(&new.text), &format!("{indent}  ")));
-}
-
-fn md_subgroup(out: &mut String, model: &Model, sub: &SubgroupSummary) {
-    let marks = subgroup_marks(sub);
-    let marks = if marks.is_empty() {
-        String::new()
-    } else {
-        format!(" · _{}_", md(&marks.join(" · ")))
-    };
-    if sub.folded {
-        // A folded subgroup is one line with the counts. It has no claim (design 35.7).
-        let ids: Vec<String> = sub.claims.iter().map(|view| code(&view.id)).collect();
-        let ids = if ids.is_empty() {
-            String::new()
-        } else {
-            format!(" — {}", ids.join(", "))
-        };
-        let _ = writeln!(
-            out,
-            "- ▸ **{}** · {}{marks} · folded: {} ({}){ids}",
-            md(sub.role_label),
-            md(&sub.title),
-            md(&counts_text(&sub.counts)),
-            md(&sub.fold_reason)
-        );
-        out.push('\n');
-        return;
-    }
-    let _ = writeln!(out, "#### ▾ {} · {}{marks}\n", md(sub.role_label), md(&sub.title));
-    let mut lines = Vec::new();
-    // A location is a file, or a module or a crate when the item has no file (a removed item).
-    let is_file = |location: &&String| location.contains('/') || location.contains('.');
-    let files: Vec<String> = sub.locations.iter().filter(is_file).map(|location| code(location)).collect();
-    let modules: Vec<String> = sub
-        .locations
-        .iter()
-        .filter(|location| !is_file(location))
-        .map(|location| code(location))
-        .collect();
-    if !files.is_empty() {
-        lines.push(format!("Files: {}", files.join(" · ")));
-    }
-    if !modules.is_empty() {
-        lines.push(format!("Modules: {}", modules.join(" · ")));
-    }
-    lines.push(md(&counts_text(&sub.counts)));
-    if !sub.why.is_empty() {
-        lines.push(md(&sub.why));
-    }
-    let _ = writeln!(out, "{}\n", lines.join("  \n"));
-    if let Some(mismatch) = &sub.label_mismatch {
-        let _ = writeln!(out, "> {}\n", md(mismatch));
-    }
-    for view in &sub.claims {
-        md_claim(out, model, view);
-    }
-    out.push('\n');
-}
-
-fn md_claim(out: &mut String, model: &Model, view: &ClaimView) {
-    let status = StatusText::of(view);
-    let mut head = format!("- {} **{}** {}", status.icon(), md(&view.id), code(&view.op));
-    if let Some(at) = &view.at {
-        let _ = write!(head, " at {}", code(at));
-    }
-    if let Some((_, to)) = move_text(view) {
-        let _ = write!(head, " → {}", code(&to));
-    }
-    if view.new_in_subgroup {
-        head.push_str(" · _new_");
-    }
-    if !view.summary.is_empty() {
-        let _ = write!(head, " — {}", code(&view.summary));
-    }
-    let _ = writeln!(out, "{head}");
-    let mut meta = vec![md(&status.text())];
-    for (label, value) in claim_meta(view) {
-        meta.push(if label == "witness" || label == "file" {
-            format!("{label}: {}", code(&value))
-        } else {
-            format!("{label}: {}", md(&value))
-        });
-    }
-    let _ = writeln!(out, "  - {}", meta.join(" · "));
-    if let Some(hint) = view.result.as_ref().and_then(|result| result.hint.as_ref()) {
-        let _ = writeln!(out, "  - Hint: {}", md(hint));
-    }
-    if let Some(checked) = view.result.as_ref().and_then(|result| result.after.as_deref()).filter(|_| view.property) {
-        let _ = writeln!(out, "  - checked: {}", md(checked));
-    } else if let Some((before, after)) = rename_text(view) {
-        let _ = writeln!(out, "  - rename: {} → {}", code(&before), code(&after));
-    } else if let Some(result) = &view.result
-        && (result.before.is_some() || result.after.is_some())
-    {
-        let diff = diff_text(result.before.as_deref().unwrap_or(""), result.after.as_deref().unwrap_or(""));
-        out.push('\n');
-        out.push_str(&fence("diff", &diff, "  "));
-    }
-    if let Some(new) = model.new_code(view).filter(|new| new.adds_to(view)) {
-        out.push('\n');
-        md_new_code(out, &new, "  ");
-    }
-}
-
-fn md_uncovered(out: &mut String, model: &Model) {
-    let items = model.uncovered();
-    if items.is_empty() {
-        return;
-    }
-    out.push_str("## Uncovered changes\n\n");
-    let _ = writeln!(
-        out,
-        "**An internal error: {} change(s) have no fact.** Semilla rejects the change set.\n",
-        items.len()
-    );
-    for item in &items {
-        let uncovered = item.uncovered;
-        let mut meta = vec![format!("step {}", uncovered.step), format!("view {}", md(&serde_name(&uncovered.view)))];
-        if let Some(group) = &item.group {
-            meta.push(format!("group {}", code(group)));
-        }
-        if let Some(at) = &uncovered.at {
-            meta.push(format!("at {}", code(&at.to_string())));
-        }
-        if let Some(file) = &uncovered.file {
-            meta.push(format!("file {}", code(file)));
-        }
-        let _ = writeln!(out, "- ✗ {}", code(&uncovered.description));
-        let _ = writeln!(out, "  - {}", meta.join(" · "));
-        if let Some(hint) = &uncovered.hint {
-            let _ = writeln!(out, "  - Hint: {}", md(hint));
-        }
-    }
-    out.push('\n');
-}
-
-/// The control flow changes of the compiled check (design 60, C4): a section for each body
-/// whose graph changes, with the diff list. A link goes to the line in the repository (relative
-/// to its root).
-fn md_control_flow(out: &mut String, model: &Model) {
-    fn changed(line: &str) -> bool {
-        line.starts_with("graph changes") || line.starts_with("graph added") || line.starts_with("graph removed")
-    }
-    let mut bodies: Vec<(usize, &semilla_core::report::FlowBody)> = Vec::new();
-    for step in &model.report().steps {
-        for body in step.flow.iter().flat_map(|flow| flow.bodies.iter()).filter(|body| changed(&body.line)) {
-            bodies.push((step.step, body));
-        }
-    }
-    if bodies.is_empty() {
-        return;
-    }
-    out.push_str("## Control flow changes\n\n");
-    for (step, body) in bodies {
-        let _ = writeln!(out, "### {} (step {step})\n", code(&body.name));
-        let _ = writeln!(out, "{}\n", md(&format!("{} ({})", body.line, body.place)));
-        for (place, text) in &body.list {
-            let _ = writeln!(out, "- {}: {}", line_link(place), md_with_code(text));
-        }
-        out.push('\n');
-    }
-}
-
-/// The most calls with a diff in the section "Macro expansions" (design 63, R63.5-3). The
-/// other calls have one line each.
-const EXPANSION_PARTS: usize = 20;
-
-/// The section "Macro expansions" (design 63, R63.5-3): a part for each changed expansion with
-/// the call (a link), the definition, and the diff of the expanded code. Calls with an equal
-/// change fold into one part with the list of the calls. A long diff has a cut and points to
-/// `semilla expand`.
-fn md_expansions(out: &mut String, model: &Model) {
-    let mut parts: Vec<(usize, &str, Vec<&semilla_core::report::ExpansionSite>)> = Vec::new();
-    for step in &model.report().steps {
-        for site in step.flow.iter().flat_map(|flow| flow.expansions.iter()) {
-            match parts
-                .iter_mut()
-                .find(|(known, key, list)| *known == step.step && *key == site.key && list[0].diff == site.diff)
-            {
-                Some((_, _, list)) => list.push(site),
-                None => parts.push((step.step, site.key.as_str(), vec![site])),
-            }
-        }
-    }
-    if parts.is_empty() {
-        return;
-    }
-    out.push_str("## Macro expansions\n\n");
-    for (index, (step, _, list)) in parts.iter().enumerate() {
-        let first = list[0];
-        let calls: Vec<String> = list
-            .iter()
-            .map(|site| format!("{} at {} ({})", md_with_code(&site.call), code(&site.at), line_link(&site.place)))
-            .collect();
-        if index >= EXPANSION_PARTS {
-            // R76.1-1: a part with no diff names the command that prints it.
-            let _ = writeln!(
-                out,
-                "- step {step}: {}: {} ({})",
-                calls.join(", "),
-                md(&first.result),
-                code(&semilla_core::budget::expansion_command(&first.place, *step))
-            );
-            continue;
-        }
-        let title = if list.len() == 1 {
-            calls[0].clone()
-        } else {
-            format!("{} calls of {}", list.len(), md_with_code(&first.definition))
-        };
-        let _ = writeln!(out, "### {title} (step {step})\n");
-        if list.len() > 1 {
-            for call in &calls {
-                let _ = writeln!(out, "- {call}");
-            }
-            out.push('\n');
-        }
-        let _ = writeln!(out, "{}\n", md_with_code(&format!("{}; definition: {}", first.result, first.definition)));
-        for fact in &first.facts {
-            let _ = writeln!(out, "- {}", md_with_code(fact));
-        }
-        if !first.cause.is_empty() {
-            let _ = writeln!(out, "- cause: {}", md_with_code(&first.cause));
-        }
-        out.push('\n');
-        if !first.diff.is_empty() {
-            out.push_str(&fence("diff", &first.diff.join("\n"), ""));
-            out.push('\n');
-        }
-    }
-    if parts.len() > EXPANSION_PARTS {
-        let _ = writeln!(
-            out,
-            "{}\n",
-            md(&format!(
-                "The parts after the first {EXPANSION_PARTS} have no diff: the command of each part prints it."
-            ))
-        );
-    }
-}
-
-/// A reached function: the order of its fact, its path, and its links.
-type Reached<'a> = (usize, &'a String, &'a Vec<(String, String)>);
-
-/// The reached public functions of each fact (design 61.10, A5): a section with a list for
-/// each fact whose body is in the start set of the walk, with a link to each function.
-fn md_reached(out: &mut String, model: &Model) {
-    let mut items: Vec<Reached<'_>> = Vec::new();
-    for step in &model.report().steps {
-        for (id, (_, links)) in step.flow.iter().flat_map(|flow| flow.reaches.iter()) {
-            if !links.is_empty() {
-                items.push((step.step, id, links));
-            }
-        }
-    }
-    if items.is_empty() {
-        return;
-    }
-    out.push_str(
-        "## Reached callers
-
-",
-    );
-    for (step, id, links) in items {
-        let list: Vec<String> = links
-            .iter()
-            .map(|(name, place)| format!("{} ({})", code(name), line_link(place)))
-            .collect();
-        let _ = writeln!(out, "- step {step}, {id}: {}", list.join(", "));
-    }
-    out.push('\n');
-}
-
-/// A link to a line of the repository: `src/lib.rs:12` → `[src/lib.rs:12](src/lib.rs#L12)`. A
-/// line of the old tree (`src/lib.rs:-12`) has no link: the repository has the new tree.
-fn line_link(place: &str) -> String {
-    match place.rsplit_once(':') {
-        Some((file, line)) if !line.starts_with('-') && line.bytes().all(|b| b.is_ascii_digit()) && !line.is_empty() => {
-            format!("[{}]({file}#L{line})", md(place))
-        }
-        _ => code(place),
-    }
+    model.summary.groups.iter().for_each(|group| group.markdown(out, full));
 }
 
 fn md_sources(out: &mut String, model: &Model) {
@@ -1940,7 +680,7 @@ fn md_sources(out: &mut String, model: &Model) {
     }
     for key in &model.sources {
         let _ = writeln!(out, "### {}\n", code(key));
-        out.push_str(&fence("diff", &source_diff(key, model.source(key)), ""));
+        out.push_str(&fence("diff", &source_diff(key, model.source(key))));
         out.push('\n');
     }
 }
@@ -1962,7 +702,7 @@ mod tests {
         assert_eq!(md("a <b> *c*"), "a &lt;b&gt; \\*c\\*");
         assert_eq!(code("x`y"), "``x`y``");
         assert_eq!(code("`x"), "`` `x ``");
-        assert!(fence("text", "```\nin", "").starts_with("````text\n"));
+        assert!(fence("text", "```\nin").starts_with("````text\n"));
     }
 
     #[test]
@@ -2000,103 +740,10 @@ mod tests {
         // A code span and a code fence are longer than each run of backticks in the content. A
         // line break cannot end a code span. A fence keeps its line breaks.
         assert_eq!(code("a\n```\nb"), "````a\\n```\\nb````");
-        let block = fence("diff", "+ a\u{1b}[8m\r\n````\n+ b\u{202e}", "");
+        let block = fence("diff", "+ a\u{1b}[8m\r\n````\n+ b\u{202e}");
         assert_eq!(block, "`````diff\n+ a\\u{1b}[8m\\r\n````\n+ b\\u{202e}\n`````\n");
         // The HTML report: the same escapes, then the HTML escape.
         assert_eq!(esc("a\n<b>\u{1b}"), "a\\n&lt;b&gt;\\u{1b}");
         assert_eq!(esc_block("a\n<b>\u{1b}"), "a\n&lt;b&gt;\\u{1b}");
-    }
-
-    // rule+ R92.8-1
-    // rule- R92.8-1
-    #[test]
-    fn the_review_shows_the_sections_of_the_one_list() {
-        use semilla_core::report::{EntryKind, Fact, StepReport};
-        let entry = |id: &str, kind: Option<EntryKind>| Fact {
-            id: id.into(),
-            kind,
-            nodes: vec![1],
-            ..Default::default()
-        };
-        let step = StepReport {
-            facts: vec![entry("f1", Some(EntryKind::Replace))],
-            ..Default::default()
-        };
-        assert!(sectioned(&[&step]));
-        assert_eq!(
-            fact_groups(&[&step]),
-            (semilla_core::report::ENTRY_SECTIONS, "Entries of the map of the diff")
-        );
-        assert_eq!(
-            capitalized(semilla_core::report::NO_EDIT_SECTION),
-            "Compiled code that changes with no edit"
-        );
-        // Negative: a record of an earlier version (no kind) keeps the groups of before.
-        let old = StepReport {
-            facts: vec![entry("f1", None)],
-            ..Default::default()
-        };
-        assert!(!sectioned(&[&old]));
-        assert_eq!(fact_groups(&[&old]), (semilla_core::report::FILLED_GROUPS, "Derived facts"));
-    }
-
-    #[test]
-    fn a_crate_is_not_a_file() {
-        let is_file = |location: &str| location.contains('/') || location.contains('.');
-        assert!(is_file("crates/cli/src/main.rs") && is_file("Cargo.toml") && !is_file("ledger_cli") && !is_file("ledger_cli::tests"));
-    }
-
-    #[test]
-    fn the_second_equal_diff_of_a_step_names_the_first_fact() {
-        // Batch 5y, C2: two facts of one step with the same diff block. An equal block in a
-        // different step stays.
-        let block = Some("- a\n+ b".to_string());
-        let items = vec![
-            (0, "f1", "one".to_string(), block.clone()),
-            (0, "f2", "two".to_string(), block.clone()),
-            (0, "f3", "three".to_string(), None),
-            (1, "f1", "four".to_string(), block.clone()),
-        ];
-        let list = without_equal_diffs(items);
-        assert_eq!(
-            list,
-            [
-                ("one".to_string(), block.clone()),
-                ("two; the same diff as f1".to_string(), None),
-                ("three".to_string(), None),
-                ("four".to_string(), block.clone())
-            ]
-        );
-        // Batch 7b, part 5.8: two facts of one step with the same text and the same diff block
-        // show the change one time.
-        let items = vec![
-            (0, "f1", "step 0: f1 derived: one".to_string(), block.clone()),
-            (0, "f2", "step 0: f2 derived: one".to_string(), block.clone()),
-            (1, "f1", "step 1: f1 derived: one".to_string(), block.clone()),
-        ];
-        assert_eq!(
-            without_equal_diffs(items),
-            [
-                ("step 0: f1 derived: one; also f2".to_string(), block.clone()),
-                ("step 1: f1 derived: one".to_string(), block.clone())
-            ]
-        );
-        // Design 38.9: the merge of the text output. The same text with no block shows one
-        // time. The same text with a different block shows two times.
-        let other = Some("- a\n+ c".to_string());
-        let items = vec![
-            (0, "f1", "step 0: f1 derived: two".to_string(), None),
-            (0, "f2", "step 0: f2 derived: two".to_string(), None),
-            (0, "f3", "step 0: f3 derived: two".to_string(), block.clone()),
-            (0, "f4", "step 0: f4 derived: two".to_string(), other.clone()),
-        ];
-        assert_eq!(
-            without_equal_diffs(items),
-            [
-                ("step 0: f1 derived: two; also f2".to_string(), None),
-                ("step 0: f3 derived: two".to_string(), block),
-                ("step 0: f4 derived: two".to_string(), other)
-            ]
-        );
     }
 }

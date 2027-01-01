@@ -4,8 +4,7 @@
 //! |---|---|
 //! | `total` | fuzzy search on symbol names |
 //! | `"qty <= max"` | text search on labels and source |
-//! | `changed:`, `step:3`, `group:G2` | filters by diff status, step, and group |
-//! | `category:semantics`, `compare:code-equal` | filters by the category and the compare result of a fact (design 35) |
+//! | `changed:`, `changed:fn` | filters by diff status and kind of node |
 //! | `kind:panic`, `kind:unsafe`, `kind:err` | panic sites, `unsafe` blocks, error exits |
 //! | `callers:Cart::total`, `callees:…` | graph neighbors |
 //! | `path:main -> Cart::total` | call paths |
@@ -17,7 +16,6 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use semilla_core::view::Status;
-use semilla_core::{Category, Compare};
 
 use crate::ctx::{Ctx, item_of, last_segment};
 
@@ -45,10 +43,6 @@ pub enum Term {
     Text(String),
     /// `changed:` with an optional node kind, for example `changed:fn`.
     Changed(Option<String>),
-    Category(Category),
-    Compare(Compare),
-    Step(usize),
-    Group(String),
     Kind(SiteKind),
     Callers(String),
     Callees(String),
@@ -65,7 +59,7 @@ pub struct Query {
     pub errors: Vec<String>,
 }
 
-const KEYS: &[&str] = &["changed", "category", "compare", "step", "group", "kind", "callers", "callees", "path"];
+const KEYS: &[&str] = &["changed", "kind", "callers", "callees", "path"];
 
 /// Parses a query. Unknown `key:` prefixes are plain words, so `Cart::total` is a symbol.
 #[must_use]
@@ -124,33 +118,6 @@ pub fn parse(text: &str) -> Query {
                 }
             }
             "changed" => query.terms.push(Term::Changed((!value.is_empty()).then_some(value))),
-            "category" => match Category::from_name(&name_text(&value)) {
-                Some(category) => query.terms.push(Term::Category(category)),
-                None => query.errors.push(format!(
-                    "unknown category `{value}`: use {}",
-                    Category::ALL
-                        .iter()
-                        .map(|category| category.name().replace(' ', "-"))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )),
-            },
-            "compare" => match Compare::from_name(&name_text(&value)) {
-                Some(compare) => query.terms.push(Term::Compare(compare)),
-                None => query.errors.push(format!(
-                    "unknown compare result `{value}`: use {}",
-                    Compare::ALL
-                        .iter()
-                        .map(|compare| compare.name().replace(' ', "-"))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )),
-            },
-            "step" => match value.parse() {
-                Ok(step) => query.terms.push(Term::Step(step)),
-                Err(_) => query.errors.push(format!("step: needs a number, not `{value}`")),
-            },
-            "group" if !value.is_empty() => query.terms.push(Term::Group(value)),
             "kind" => match value.to_ascii_lowercase().as_str() {
                 "panic" => query.terms.push(Term::Kind(SiteKind::Panic)),
                 "unsafe" => query.terms.push(Term::Kind(SiteKind::Unsafe)),
@@ -187,12 +154,6 @@ fn unquote(text: &str) -> String {
     text.trim().trim_matches('"').trim().to_string()
 }
 
-/// The name of a category or of a compare result from a query value. A query value has no
-/// space, so `-` and `_` stand for the space: `compare:code-equal`.
-fn name_text(text: &str) -> String {
-    text.to_ascii_lowercase().replace(['-', '_'], " ")
-}
-
 /// One search result: a node of the graph, the change tree, or the sources.
 #[derive(Clone, Debug, Serialize)]
 pub struct Hit {
@@ -201,12 +162,6 @@ pub struct Hit {
     /// The graph node kind (`function`, `crate`, …), or `statement` or `item` for tree nodes.
     pub kind: String,
     pub status: Option<Status>,
-    pub category: Option<Category>,
-    pub compare: Option<Compare>,
-    /// The step whose build code change the compare used (design 28, I6).
-    pub build_code: Option<usize>,
-    /// The claims on this node and inside it.
-    pub claims: Vec<String>,
     pub score: u32,
     /// Why the node matches, for example `name`, `source after`, or `label`.
     pub matched: Vec<String>,
@@ -228,11 +183,7 @@ struct Entity {
     label: String,
     kind: String,
     status: Option<Status>,
-    category: Option<Category>,
-    compare: Option<Compare>,
-    build_code: Option<usize>,
     labels: Vec<String>,
-    tree_claims: Vec<String>,
     badges: Vec<String>,
 }
 
@@ -247,11 +198,7 @@ fn entities(ctx: &Ctx) -> BTreeMap<String, Entity> {
             label: label.to_string(),
             kind: kind.to_string(),
             status: None,
-            category: None,
-            compare: None,
-            build_code: None,
             labels: Vec::new(),
-            tree_claims: Vec::new(),
             badges: Vec::new(),
         });
         if !label.is_empty() && !entity.labels.iter().any(|known| known == label) {
@@ -274,26 +221,12 @@ fn entities(ctx: &Ctx) -> BTreeMap<String, Entity> {
     let mut stack = vec![&ctx.data.tree];
     while let Some(node) = stack.pop() {
         let kind = if node.id.contains('/') { "statement" } else { "item" };
-        let entity = add(&mut out, &node.id, &node.label, kind, Some(node.status));
-        if entity.category.is_none() {
-            (entity.category, entity.compare, entity.build_code) = (node.category, node.compare, node.build_code);
-        }
-        if let Some(diff) = &node.diff {
-            entity.labels.push(diff.clone());
-        }
-        entity.tree_claims.extend(node.claims.iter().cloned());
+        add(&mut out, &node.id, &node.label, kind, Some(node.status));
         stack.extend(node.children.iter());
     }
     for key in ctx.data.sources.keys() {
         let kind = if key.contains('/') { "statement" } else { "item" };
         add(&mut out, key, last_segment(key), kind, None);
-    }
-    for (_, claim) in ctx.all_claims() {
-        if let Some(at) = &claim.at {
-            let id = at.to_string();
-            let kind = if id.contains('/') { "statement" } else { "item" };
-            add(&mut out, &id, last_segment(&id), kind, None);
-        }
     }
     out
 }
@@ -425,17 +358,13 @@ mod tests {
 
     #[test]
     fn parse_terms() {
-        let query = parse(r#"total "qty <= max" category:control-flow compare:code_equal step:3 group:G2 kind:panic callers:Cart::total changed:"#);
+        let query = parse(r#"total "qty <= max" kind:panic callers:Cart::total changed:"#);
         assert!(query.errors.is_empty(), "{:?}", query.errors);
         assert_eq!(
             query.terms,
             vec![
                 Term::Fuzzy("total".into()),
                 Term::Text("qty <= max".into()),
-                Term::Category(Category::Semantics),
-                Term::Compare(Compare::CodeEqual),
-                Term::Step(3),
-                Term::Group("G2".into()),
                 Term::Kind(SiteKind::Panic),
                 Term::Callers("Cart::total".into()),
                 Term::Changed(None),
@@ -454,11 +383,8 @@ mod tests {
             }]
         );
         assert_ne!(parse("path:main").errors, [] as [std::string::String; 0]);
-        assert_ne!(parse("category:huge").errors, [] as [std::string::String; 0]);
-        assert_ne!(parse("compare:neutral").errors, [] as [std::string::String; 0]);
-        // The key `class` is gone (design 35): it is a symbol search now.
-        assert_eq!(parse("class:logic").terms, vec![Term::Fuzzy("class:logic".into())]);
-        assert_ne!(parse("step:x").errors, [] as [std::string::String; 0]);
+        // A key that the search does not know is a part of a symbol search.
+        assert_eq!(parse("category:semantics").terms, vec![Term::Fuzzy("category:semantics".into())]);
         assert_ne!(parse("kind:leak").errors, [] as [std::string::String; 0]);
     }
 

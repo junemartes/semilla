@@ -111,12 +111,12 @@ impl MdReview<'_> {
 
     fn write(&self, out: &mut String) {
         let _ = writeln!(out, "### {}\n", md(&self.title()));
-        out.push_str(&fence("text", &self.head().join("\n"), ""));
+        out.push_str(&fence("text", &self.head().join("\n")));
         out.push_str("\nContents:\n\n");
         out.push_str(&self.contents().iter().map(Contents::markdown).collect::<String>());
         out.push('\n');
         self.form.statements_view().iter().for_each(|statement| self.statement(out, statement));
-        out.push_str(&fence("text", &self.form.tail().join("\n"), ""));
+        out.push_str(&fence("text", &self.form.tail().join("\n")));
         out.push('\n');
     }
 
@@ -134,7 +134,7 @@ impl MdReview<'_> {
         let _ = writeln!(out, "<a id=\"{}\"></a>\n", self.anchor(statement.number));
         let _ = writeln!(out, "#### {}\n", code(&format!("[{}] {}", statement.number, statement.title())));
         if statement.head.len() > 1 {
-            out.push_str(&fence("text", &statement.head.join("\n"), ""));
+            out.push_str(&fence("text", &statement.head.join("\n")));
             out.push('\n');
         }
         if statement.new_file() {
@@ -146,7 +146,7 @@ impl MdReview<'_> {
         }
         let lines: Vec<&str> = statement.lines.iter().map(|row| row.print.as_str()).collect();
         if !lines.is_empty() {
-            let diff = fence("diff", &lines.join("\n"), "");
+            let diff = fence("diff", &lines.join("\n"));
             let _ = if statement.new_file() {
                 writeln!(
                     out,
@@ -161,7 +161,7 @@ impl MdReview<'_> {
             let _ = writeln!(out, "Judgment: {}\n", md(&judgment.head()));
             let details = judgment.details();
             if !details.is_empty() {
-                out.push_str(&fence("text", &details.join("\n"), ""));
+                out.push_str(&fence("text", &details.join("\n")));
                 out.push('\n');
             }
         }
