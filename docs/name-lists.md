@@ -18,7 +18,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 |---|---|---|---|
 | `crates/semilla-core/src/names.rs` | `const STD_CRATES` | language | the crates of the standard library (a fact of the tool chain); the shared list of the verifier; the driver asks the compiler for the crates of the sysroot (R65.3-1) |
 | `crates/semilla-core/src/front.rs` | `fn add_exports "u"` | tool | the marks of the front end record of the driver for a name of an import (`u` a `use` line, `g` a glob import, `e` an `extern crate` line; the own data of Semilla, R114-6) |
-| `crates/semilla-core/src/ops.rs` | `const RETIRED` | tool | the names of the claim operations that Semilla does not accept any more (its own options) |
 | `crates/semilla-core/src/report.rs` | `const CAUSES` | tool | the names of the evidence rules of Semilla (its own data) |
 | `crates/semilla-graph/src/build/layout.rs` | `const BEFORE_CLOSURE` | language | the Rust tokens before a `|` that starts the parameters of a closure; after each other token the sign is an operator |
 | `crates/semilla-graph/src/build/packages.rs` | `fn module "mod"` | tool | the names of the source files that cargo and rustc give the path of their folder (`mod.rs`, `lib.rs`, `main.rs`) |
@@ -75,9 +74,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-syntax/src/load.rs` | `fn load_packages "lib"` | tool | the target kinds of cargo |
 | `crates/semilla-syntax/src/metadata.rs` | `fn path_kind "bin"` | tool | the target kinds of cargo that are not a library (`bin`, `test`, `example`, `bench`, `custom-build`) |
 | `crates/semilla-syntax/src/load.rs` | `fn module_dir "lib"` | language | the module files that own their folder (`lib.rs`, `main.rs`, `mod.rs`) |
-| `crates/semilla-syntax/src/sites.rs` | `fn keyword "as"` | language | the keywords of the Rust language |
-| `crates/semilla-syntax/src/sites.rs` | `fn lex "r"` | language | the prefixes of the raw and byte string literals of the Rust language |
-| `crates/semilla-syntax/src/sites.rs` | `fn places "fn"` | language | the item keywords of the Rust language |
 | `crates/semilla-syntax/src/tree.rs` | `const BLOCK_LIKE` | tool | the kinds of the block nodes of the syntax tree of Semilla |
 | `crates/semilla-syntax/src/tree.rs` | `fn display_tokens "r"` | language | the prefixes of the raw and byte string literals of the Rust language |
 | `crates/semilla-syntax/src/tt.rs` | `const COMPOUND` | language | the compound punctuation tokens of the Rust language |
@@ -93,7 +89,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-verify/src/facts.rs` | `fn marks_of "r"` | language | the prefixes of the raw and byte string literals of the Rust language |
 | `crates/semilla-verify/src/files.rs` | `const DESCRIPTIVE` | default mode | the package keys of cargo that do not change the build; a key that the code reads through `CARGO_PKG_<KEY>` is a build input (R65.3-5, a scan of the text); the compiled mode: a changed expansion with the source "the environment variable" (R65.1-2) |
 | `crates/semilla-verify/src/files.rs` | `fn dependency "dependencies"` | tool | the dependency tables of cargo |
-| `crates/semilla-verify/src/coreclaims.rs` | `fn properties "no-io"` | tool | the names of the claim operations of Semilla (its own options) |
 | `crates/semilla-report/src/linediff.rs` | `const REMOVED_ENV` | tool | the environment variables of git that change the repository of a command |
 | `crates/semilla-verify/src/opaque.rs` | `const DOC_FEATURES` | tool | the features of the compiler that change only the documentation |
 | `crates/semilla-verify/src/opaque.rs` | `const NUMERIC` | language | the numeric types of the Rust language |
@@ -104,9 +99,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-verify/src/opaque.rs` | `const WORDS` | language | the keywords and the primitive types of the Rust language: words that are not names of items |
 | `crates/semilla-verify/src/positions.rs` | `const DELIMITERS` | language | the delimiter tokens of the Rust language |
 | `crates/semilla-verify/src/positions.rs` | `fn assign "["` | language | the tokens before an expression in a list |
-| `crates/semilla-verify/src/scope.rs` | `const PLAIN_TYPES` | tool | the modules of the standard library whose types hold no code (no trait object, no function pointer); a type outside the list can hold code (the safe side) |
-| `crates/semilla-verify/src/scope.rs` | `const STD_NO_IO` | default mode | the modules of the standard library with no input or output; each other function of `std` counts as I/O (the safe side); the compiled mode: the effect summary of each call (R64.3-1) |
-| `crates/semilla-verify/src/sites.rs` | `fn use_path "crate"` | language | the path keywords of the Rust language (`crate`, `self`, `super`) |
 | `crates/semilla-verify/src/srcconfig.rs` | `const KEYWORDS` | language | the keywords of the Rust language (each edition) |
 | `crates/semilla-verify/src/srcconfig.rs` | `const LOCAL` | language | the path keywords of the Rust language (`crate`, `self`, `super`) |
 | `crates/semilla/src/app_treeform.rs` | `const NO_CODE` | tool | the kinds of statement of the tree intent file that write only comments and docs (`comment`, `text`, `doc`): their pairs are never the place of a compiled difference (design 140, R140-2) |

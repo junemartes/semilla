@@ -1,46 +1,19 @@
-//! Claims, steps, groups, subgroups, and the change set.
+//! Steps, groups, and the change set.
 
 use serde::{Deserialize, Serialize};
 
-use crate::anchor::Anchor;
-
-/// One semantic change that the agent declares.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Claim {
-    /// A unique ID in the change set, for example `c3`.
-    pub id: String,
-    /// The operation name from the rule table, for example `add-if`.
-    pub op: String,
-    /// The location. File-level ops (`bump-dependency`) have no anchor.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub at: Option<Anchor>,
-    /// The other arguments of the operation.
-    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
-    pub args: serde_json::Map<String, serde_json::Value>,
-}
-
-impl Claim {
-    /// Returns a string argument.
-    #[must_use]
-    pub fn arg_str(&self, name: &str) -> Option<&str> {
-        self.args.get(name).and_then(|value| value.as_str())
-    }
-}
-
-/// The verification unit: a set of simultaneous claims between two tree snapshots.
+/// The verification unit: the change between two tree snapshots.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Step {
     pub index: usize,
     pub intent: String,
-    pub claims: Vec<Claim>,
+    /// The empty list of an earlier form.
+    #[serde(default)]
+    pub claims: NoClaims,
     /// The git tree before the step.
     pub tree_before: String,
     /// The git tree after the step.
     pub tree_after: String,
-    /// The reasons of the agent for the spotlight facts, by the anchor of the fact (`semilla
-    /// reason`). Free text for the reviewer.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub reasons: std::collections::BTreeMap<String, String>,
     /// [R83.1-3] True only for the check of the virtual crate of an expansion compare (design
     /// 63): a check with no compiler data, so no fact gets a compare result. A step of the
     /// author has no mode (design 83): each step builds the two trees and has their MIR. The
@@ -61,10 +34,6 @@ pub struct Step {
     /// checks them again. A stored step with no field is a step with no agent fact.
     #[serde(default, skip_serializing_if = "AgentFacts::is_unset")]
     pub agent: AgentFacts,
-    /// The tags of the agent (design 55.3): each `--tag` text `PLACE[,PLACE]=NAME`, in the order
-    /// of the command. A tag is not a fact. A stored step with no field has no tag.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub tags: Vec<String>,
     /// [R85.3-1] The list of the build configurations of the step (design 85), as the options of
     /// the command gave it: each entry is the printed name of a configuration (`dev`,
     /// `release, all features`) or `full` (the full list of design 8.12). An empty list: the
@@ -73,6 +42,24 @@ pub struct Step {
     /// the step uses this list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub configurations: Option<Vec<String>>,
+}
+
+/// The key `claims` of a stored step. A step has no claim. A Semilla binary of an earlier version
+/// cannot read a stored step with no such key, so the key stays as an empty list. The reader
+/// ignores its value.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NoClaims;
+
+impl Serialize for NoClaims {
+    fn serialize<S: serde::Serializer>(&self, writer: S) -> Result<S::Ok, S::Error> {
+        writer.collect_seq(std::iter::empty::<()>())
+    }
+}
+
+impl<'de> Deserialize<'de> for NoClaims {
+    fn deserialize<D: serde::Deserializer<'de>>(reader: D) -> Result<NoClaims, D::Error> {
+        serde::de::IgnoredAny::deserialize(reader).map(|_| NoClaims)
+    }
 }
 
 impl Step {
@@ -362,60 +349,7 @@ pub struct Group {
     pub steps: Vec<usize>,
 }
 
-/// The role of a subgroup. The engine suggests roles; the agent can edit them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]
-#[serde(rename_all = "snake_case")]
-pub enum Role {
-    Interface,
-    Core,
-    Tests,
-    Config,
-    Propagation,
-    Mechanical,
-    /// Doc and comment changes (`edit-doc`): not neutral, so not in `mechanical`.
-    Docs,
-    Custom,
-}
-
-impl Role {
-    /// The review order of the roles (design section 11.2).
-    #[must_use]
-    pub fn order(self) -> u8 {
-        match self {
-            Role::Interface => 0,
-            Role::Core => 1,
-            Role::Custom => 2,
-            Role::Tests => 3,
-            Role::Config => 4,
-            Role::Propagation => 5,
-            Role::Mechanical => 6,
-            Role::Docs => 7,
-        }
-    }
-}
-
-/// A slice of the claims in a group.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Subgroup {
-    /// A stable ID, for example `G1:core`.
-    #[serde(default)]
-    pub id: String,
-    pub group: String,
-    pub role: Role,
-    pub title: String,
-    #[serde(default)]
-    pub why: String,
-    /// The claim IDs.
-    pub claims: Vec<String>,
-    /// True if the agent changed the engine suggestion.
-    #[serde(default)]
-    pub edited: bool,
-    /// The claims that the engine added after the agent's edit (design 6.3, rule 5).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub new_claims: Vec<String>,
-}
-
-/// All the claims for a range of commits.
+/// All the steps for a range of commits.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ChangeSet {
     /// The git tree of the parent (the base of step 0).
@@ -426,18 +360,6 @@ pub struct ChangeSet {
     pub steps: Vec<Step>,
     #[serde(default)]
     pub groups: Vec<Group>,
-    #[serde(default)]
-    pub subgroups: Vec<Subgroup>,
-}
-
-impl ChangeSet {
-    /// Finds a claim and its step by claim ID.
-    #[must_use]
-    pub fn claim(&self, id: &str) -> Option<(&Step, &Claim)> {
-        self.steps
-            .iter()
-            .find_map(|step| step.claims.iter().find(|claim| claim.id == id).map(|claim| (step, claim)))
-    }
 }
 
 #[cfg(test)]
@@ -482,11 +404,12 @@ mod tests {
     }
 
     #[test]
-    fn claim_json_shape() {
-        let json = r#"{"id":"c1","op":"add-if","at":"a::f/S0","args":{"cond":"x > 0"}}"#;
-        let claim: Claim = serde_json::from_str(json).unwrap();
-        assert_eq!(claim.arg_str("cond"), Some("x > 0"));
-        assert_eq!(claim.at.unwrap().to_string(), "a::f/S0");
+    fn a_stored_step_with_claims_reads_and_the_key_stays_for_an_earlier_reader() {
+        let json =
+            r#"{"index":0,"intent":"a","claims":[{"id":"c1","op":"add-if"}],"tree_before":"x","tree_after":"y","reasons":{"a":"b"},"tags":["t"]}"#;
+        let step: Step = serde_json::from_str(json).unwrap();
+        let stored = serde_json::to_string(&step).unwrap();
+        assert_eq!(stored, r#"{"index":0,"intent":"a","claims":[],"tree_before":"x","tree_after":"y"}"#);
     }
 
     // rule+ R83.1-2

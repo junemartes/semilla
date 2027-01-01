@@ -1,11 +1,10 @@
-use super::{Step, StepFacts, facts};
+use super::{StepFacts, facts};
 
-pub(super) struct UnicodeFacts<'a> {
-    pub(super) step: &'a Step,
-}
+/// The forms of the characters that are not ASCII in the texts of the facts.
+pub(super) struct UnicodeFacts;
 
-impl UnicodeFacts<'_> {
-    pub(super) fn apply(&self, report: &mut StepFacts) {
+impl UnicodeFacts {
+    pub(super) fn apply(report: &mut StepFacts) {
         let mut literals: Vec<Vec<facts::NewLiteral>> = report.facts.iter().map(|_| Vec::new()).collect();
         let mut add_literals = |fact: usize, old: &str, new: &str| {
             for literal in facts::new_literals(old, new) {
@@ -33,12 +32,11 @@ impl UnicodeFacts<'_> {
             }
         });
         for (fact, literals) in report.facts.iter_mut().zip(literals) {
-            self.fact(fact, &literals);
+            Self::fact(fact, &literals);
         }
     }
 
-    fn fact(&self, fact: &mut semilla_core::Fact, literals: &[facts::NewLiteral]) {
-        let step = self.step;
+    fn fact(fact: &mut semilla_core::Fact, literals: &[facts::NewLiteral]) {
         let added: String = fact
             .content
             .as_deref()
@@ -92,12 +90,6 @@ impl UnicodeFacts<'_> {
             None => text,
         });
         fact.spotlight = true;
-        if fact.reason.is_none() {
-            fact.reason = match &fact.at {
-                Some(at) => step.reasons.get(&at.to_string()).or_else(|| step.reasons.get(&at.item)).cloned(),
-                None => step.reasons.get(&fact.part).cloned(),
-            };
-        }
     }
 
     fn quiet(fact: &mut semilla_core::Fact, literals: &[facts::NewLiteral]) {

@@ -12,7 +12,7 @@
 //! ```
 //!
 //! Item paths start with the crate name. Statement numbers refer to the "before" snapshot of the
-//! step, except in claims that add a statement: there they give the insert position.
+//! step.
 
 use std::fmt;
 use std::str::FromStr;

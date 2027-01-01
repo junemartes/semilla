@@ -15,7 +15,7 @@ Each case in `cases/` has a `before.rs`, an `after.rs`, and a `case.toml`:
 
 - A **neutral** case passes ("proved") if all bodies are equal at some level.
 - A **changed** case is a negative control. It passes ("ok") only if a body stays different at all levels. A failed control means that a normalization or rewrite rule is unsound.
-- `rename` (full def path to full def path) and `added` (full def paths) are the claims of the case. The harness gives them to `semilla_normal::compare` as they are. The harness has no rename logic of its own.
+- `rename` (full def path to full def path) goes to `semilla_normal::compare` as it is. The harness has no rename logic of its own. `added` (full def paths) names the new bodies: their results do not count.
 
 ## Levels
 

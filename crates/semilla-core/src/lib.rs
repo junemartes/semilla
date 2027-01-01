@@ -2,8 +2,8 @@
 //!
 //! This crate is the contract between the parts of semilla:
 //! - [`anchor`]: locations in the entity tree.
-//! - [`ops`]: the rule table of all claim operations.
-//! - [`claim`]: claims, steps, groups, subgroups, and the change set.
+//! - [`ops`]: the category of a fact, and its compare result.
+//! - [`claim`]: steps, groups, and the change set.
 //! - [`places`]: line ranges of a file of a tree, and the places of a pair of a tree intent mapping.
 //! - [`treeform`] and [`treereview`]: checked tree intent statements and their review data.
 //! - [`treebodies`]: body pairs derived from a tree intent mapping.
@@ -39,9 +39,8 @@ pub mod treereview;
 pub mod view;
 
 pub use anchor::{Anchor, Segment};
-pub use claim::{AgentFacts, BuildCheck, ChangeSet, Claim, Group, GroupKind, IntentFile, Role, Step, Subgroup, TypeCheck, TypeResult};
-pub use ops::{Category, Compare, OpInfo, OpKind, OpLevel};
+pub use claim::{AgentFacts, BuildCheck, ChangeSet, Group, GroupKind, IntentFile, NoClaims, Step, TypeCheck, TypeResult};
+pub use ops::{Category, Compare};
 pub use report::{
-    AstEntry, AstMap, AstState, ClaimResult, ClaimStatus, CommentState, EntryKind, Fact, PairBodies, Position, RelatedComment, Report, SiteGroup,
-    StepFacts, StepReport,
+    AstEntry, AstMap, AstState, CommentState, EntryKind, Fact, PairBodies, Position, RelatedComment, Report, SiteGroup, StepFacts, StepReport,
 };

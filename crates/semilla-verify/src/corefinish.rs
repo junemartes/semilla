@@ -1,4 +1,4 @@
-use super::{BodyOracle, CORE_OTHERS, StepFacts, StepInput, comparefacts, edits, followers, owners, uncompiled};
+use super::{BodyOracle, CORE_OTHERS, StepFacts, StepInput, comparefacts, followers, owners, uncompiled};
 
 pub(super) struct Finish<'s, 'w, B: BodyOracle> {
     pub(super) input: &'s StepInput<'s, 'w>,
@@ -7,7 +7,6 @@ pub(super) struct Finish<'s, 'w, B: BodyOracle> {
     pub(super) owner_input: &'s owners::Input<'s>,
     pub(super) full_list: bool,
     pub(super) build_failed: bool,
-    pub(super) derive_edits: bool,
     pub(super) followers: &'s followers::Followers,
 }
 
@@ -20,7 +19,6 @@ impl<B: BodyOracle> Finish<'_, '_, B> {
             owner_input,
             full_list,
             build_failed,
-            derive_edits,
             followers,
         } = *self;
         let step = input.step;
@@ -30,7 +28,6 @@ impl<B: BodyOracle> Finish<'_, '_, B> {
         } else {
             Default::default()
         };
-        owner_input.claim_spotlight(report);
         // The compare result of each fact.
         comparefacts::CompareInputs {
             body_index,
@@ -64,7 +61,7 @@ impl<B: BodyOracle> Finish<'_, '_, B> {
             {
                 uncompiled::manifest_checks(report, &table, &oracle.other_configs(step));
             }
-            uncompiled::apply(&dead, [input.before, input.after], step, renames, report);
+            uncompiled::apply(&dead, [input.before, input.after], report);
         }
 
         // The final assertion: no path removes a changed body from the report.
@@ -77,23 +74,14 @@ impl<B: BodyOracle> Finish<'_, '_, B> {
         // A nested function is its own body. The lists get the names for the
         // reader after the last pass that reads them.
         if body_index.available {
-            let lists = report
-                .facts
-                .iter_mut()
-                .map(|fact| &mut fact.affected)
-                .chain(report.claims.iter_mut().map(|claim| &mut claim.affected));
-            lists.for_each(|list| {
-                let mut shown: Vec<String> = list.iter().flat_map(|item| body_index.shown_bodies(item)).collect();
+            report.facts.iter_mut().for_each(|fact| {
+                let mut shown: Vec<String> = fact.affected.iter().flat_map(|item| body_index.shown_bodies(item)).collect();
                 shown.sort();
                 shown.dedup();
-                *list = shown;
+                fact.affected = shown;
             });
         }
 
-        if derive_edits {
-            edits::fold_macro_renames(&mut report.facts, input.before, input.after);
-            edits::fold(&mut report.facts, |_| None);
-        }
         followers.notes(&mut report.facts, body_index);
         // A failed check build gives the same long error to `compare` and
         // to `facts`. The report shows each distinct error one time, complete.

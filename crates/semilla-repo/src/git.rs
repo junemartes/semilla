@@ -141,7 +141,7 @@ impl Repo {
         Ok(Repo { root, store })
     }
 
-    /// The `.semilla` folder of the repository. It holds only the session of the agent: claims,
+    /// The `.semilla` folder of the repository. It holds only the session of the agent,
     /// never a datum of a result (I5).
     #[must_use]
     pub fn state_dir(&self) -> PathBuf {

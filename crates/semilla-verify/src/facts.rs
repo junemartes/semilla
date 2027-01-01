@@ -606,12 +606,7 @@ pub(crate) fn file_spotlight<'a>(items: impl Iterator<Item = &'a String>, body_i
 }
 
 /// The start of the spotlight text of a file that the code reads at build time (batch 6a, B4).
-pub(crate) const INCLUDE_SPOTLIGHT: &str = "a file that the code reads at build time: ";
-
-/// True if a use of the item is a read of a file at build time.
-pub(crate) fn reads_files(body_index: &BodyIndex, item: &str) -> bool {
-    body_index.config(item).iter().any(|call| include_text(call, item).is_some())
-}
+const INCLUDE_SPOTLIGHT: &str = "a file that the code reads at build time: ";
 
 /// The text of a use of `include_str!`, `include_bytes!`, or `include!` for the spotlight:
 /// "`PATH` (`include_str!` in `ITEM`)". `None` for each other use. A path that is not one

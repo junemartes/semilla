@@ -243,8 +243,7 @@ pub(crate) fn run_worker(app: &mut App, log: bool) -> Result<bool> {
     // [R112.2-9] The builds of the background check give their records while they run.
     crate::ActiveLevel::live_on();
     let mode = app.mode;
-    loop {
-        let Some((path, job)) = jobs(app).into_iter().next() else { break };
+    while let Some((path, job)) = jobs(app).into_iter().next() {
         // The job has the mode of the command that asked for it, not of this process.
         app.mode = job.mode;
         // The change set of a commit must belong to the commit (a copied note does not).

@@ -30,8 +30,6 @@ pub struct StdMacro {
     pub name: &'static str,
     /// The input is a list of expressions (`println!("{}", x)`, design 4.1).
     pub expressions: bool,
-    /// The code can panic (`panic!`, `assert!`, `todo!`).
-    pub panics: bool,
     /// The macro reads a file at build time (`include_str!`).
     pub reads_file: bool,
     /// The value depends on the place of the call in the source (`file!()`, `line!()`).
@@ -43,11 +41,10 @@ pub struct StdMacro {
 
 // One row of the table of the macros: the bools are the columns of the table.
 #[allow(clippy::fn_params_excessive_bools)]
-const fn m(name: &'static str, expressions: bool, panics: bool, reads_file: bool, place: bool) -> StdMacro {
+const fn m(name: &'static str, expressions: bool, reads_file: bool, place: bool) -> StdMacro {
     StdMacro {
         name,
         expressions,
-        panics,
         reads_file,
         place,
         code: false,
@@ -59,47 +56,46 @@ const fn m(name: &'static str, expressions: bool, panics: bool, reads_file: bool
 /// its scope. The compiled mode reads the definition of each call from the expansion record
 /// (R65.2-1), so it does not use this list.
 pub const STD_MACROS: &[StdMacro] = &[
-    m("assert", true, true, false, false),
-    m("assert_eq", true, true, false, false),
-    m("assert_ne", true, true, false, false),
-    m("debug_assert", true, true, false, false),
-    m("debug_assert_eq", true, true, false, false),
-    m("debug_assert_ne", true, true, false, false),
-    m("matches", false, false, false, false),
-    m("vec", true, false, false, false),
-    m("format", true, false, false, false),
-    m("format_args", true, false, false, false),
-    m("write", true, false, false, false),
-    m("writeln", true, false, false, false),
-    m("print", true, false, false, false),
-    m("println", true, false, false, false),
-    m("eprint", true, false, false, false),
-    m("eprintln", true, false, false, false),
-    m("panic", true, true, false, false),
-    m("unreachable", true, true, false, false),
-    m("unimplemented", true, true, false, false),
-    m("todo", true, true, false, false),
-    m("concat", false, false, false, false),
-    m("stringify", false, false, false, false),
-    m("line", false, false, false, true),
-    m("column", false, false, false, true),
-    m("file", false, false, false, true),
-    m("module_path", false, false, false, true),
-    m("cfg", false, false, false, false),
-    m("env", false, false, false, false),
-    m("option_env", false, false, false, false),
+    m("assert", true, false, false),
+    m("assert_eq", true, false, false),
+    m("assert_ne", true, false, false),
+    m("debug_assert", true, false, false),
+    m("debug_assert_eq", true, false, false),
+    m("debug_assert_ne", true, false, false),
+    m("matches", false, false, false),
+    m("vec", true, false, false),
+    m("format", true, false, false),
+    m("format_args", true, false, false),
+    m("write", true, false, false),
+    m("writeln", true, false, false),
+    m("print", true, false, false),
+    m("println", true, false, false),
+    m("eprint", true, false, false),
+    m("eprintln", true, false, false),
+    m("panic", true, false, false),
+    m("unreachable", true, false, false),
+    m("unimplemented", true, false, false),
+    m("todo", true, false, false),
+    m("concat", false, false, false),
+    m("stringify", false, false, false),
+    m("line", false, false, true),
+    m("column", false, false, true),
+    m("file", false, false, true),
+    m("module_path", false, false, true),
+    m("cfg", false, false, false),
+    m("env", false, false, false),
+    m("option_env", false, false, false),
     StdMacro {
         name: "include",
         expressions: false,
-        panics: false,
         reads_file: true,
         place: false,
         code: true,
     },
-    m("include_str", false, false, true, false),
-    m("include_bytes", false, false, true, false),
-    m("compile_error", false, false, false, false),
-    m("dbg", true, false, false, false),
+    m("include_str", false, true, false),
+    m("include_bytes", false, true, false),
+    m("compile_error", false, false, false),
+    m("dbg", true, false, false),
 ];
 
 /// The macro of the standard prelude with this name.
@@ -112,12 +108,6 @@ pub fn std_macro(name: &str) -> Option<&'static StdMacro> {
 #[must_use]
 pub fn has_expressions(name: &str) -> bool {
     std_macro(name).is_some_and(|entry| entry.expressions)
-}
-
-/// True for a macro of the standard prelude whose code can panic.
-#[must_use]
-pub fn panics(name: &str) -> bool {
-    std_macro(name).is_some_and(|entry| entry.panics)
 }
 
 /// True for a macro of the standard prelude that reads a file at build time.
@@ -204,7 +194,7 @@ mod tests {
         // The old lists of batch 10c and before, as views of the shared lists: each old entry
         // keeps its answer, and a name that no list had stays out.
         assert_std_macro_views();
-        assert_file_and_panic_views();
+        assert_file_views();
         assert_attribute_views();
         assert_trait_views_and_names_in_no_list();
     }
@@ -278,29 +268,13 @@ mod tests {
         }
     }
 
-    /// The macros that read a file or depend on its path, and the panic macros.
-    fn assert_file_and_panic_views() {
+    /// The macros that read a file or depend on its path.
+    fn assert_file_views() {
         for name in ["include", "include_str", "include_bytes", "file"] {
             assert!(depends_on_file_path(name), "{name}");
         }
         for name in ["include", "include_str", "include_bytes"] {
             assert!(reads_file(name), "{name}");
-        }
-        // The panic macros: the union of the two old lists, with the `debug_assert` macros
-        // (they panic in the dev profile), which the two old lists missed.
-        for name in [
-            "panic",
-            "unreachable",
-            "todo",
-            "unimplemented",
-            "assert",
-            "assert_eq",
-            "assert_ne",
-            "debug_assert",
-            "debug_assert_eq",
-            "debug_assert_ne",
-        ] {
-            assert!(panics(name), "{name}");
         }
     }
 

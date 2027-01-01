@@ -87,7 +87,7 @@ impl<'c> EquivRun<'c> {
                 continue;
             }
             let plain: Vec<(String, Verdict)> = results.iter().map(|(config, verdict, _)| (config.clone(), verdict.clone())).collect();
-            // [R77.1-2] The results of the body for the coverage of the claims.
+            // [R77.1-2] The results of the body.
             outcome
                 .verdicts
                 .entry(flow.bodies[check.index].name.clone())

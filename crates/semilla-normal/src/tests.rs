@@ -76,7 +76,7 @@ fn no_renames() -> BTreeMap<String, String> {
 fn equal_text_is_n0() {
     let before = levels(vec![record("k::f", "n0", "x + 1", &[])]);
     let after = levels(vec![record("k::f", "n0", "x + 1", &[])]);
-    let results = compare(&before, &after, &no_renames(), &[]);
+    let results = compare(&before, &after, &no_renames());
     assert_eq!(
         status_of(&results, "k::f"),
         &BodyStatus::Equal {
@@ -97,7 +97,7 @@ fn rename_map_gives_n1() {
         record("k::f", "n0", "call {k::add_one}(x)", &["k::add_one"]),
     ]);
     let renames = BTreeMap::from([("k::helper".to_string(), "k::add_one".to_string())]);
-    let results = compare(&before, &after, &renames, &[]);
+    let results = compare(&before, &after, &renames);
     assert_eq!(
         status_of(&results, "k::add_one"),
         &BodyStatus::Equal {
@@ -125,7 +125,7 @@ fn content_hash_gives_n1_without_a_claim() {
         record("k::add_one", "n0", "x + 1", &[]),
         record("k::f", "n0", "call {k::add_one}(x)", &["k::add_one"]),
     ]);
-    let results = compare(&before, &after, &no_renames(), &[]);
+    let results = compare(&before, &after, &no_renames());
     assert_eq!(
         status_of(&results, "k::f"),
         &BodyStatus::Equal {
@@ -133,7 +133,7 @@ fn content_hash_gives_n1_without_a_claim() {
             proof: vec!["content-hash".into()]
         }
     );
-    // Without a claim, the renamed function itself is uncovered.
+    // Without the rename map, the renamed function itself is uncovered.
     assert_eq!(status_of(&results, "k::helper"), &BodyStatus::BeforeOnly);
     assert_eq!(status_of(&results, "k::add_one"), &BodyStatus::AfterOnly);
     assert_eq!(
@@ -149,7 +149,7 @@ fn a_call_of_a_different_definition_with_an_equal_body_is_no_content_hash_match(
     let user_of = |name: &str| record("k::f", "n0", &format!("call {{{name}}}(x)"), &[name]);
     let before = levels(vec![body_of("k::limit"), user_of("k::limit")]);
     let after = levels(vec![body_of("k::limit"), body_of("k::cap"), user_of("k::cap")]);
-    let results = compare(&before, &after, &no_renames(), &[]);
+    let results = compare(&before, &after, &no_renames());
     assert!(matches!(status_of(&results, "k::f"), BodyStatus::Different { .. }), "{results:?}");
     // Two new definitions with one body are no candidate for the one old definition.
     let before = levels(vec![
@@ -161,12 +161,12 @@ fn a_call_of_a_different_definition_with_an_equal_body_is_no_content_hash_match(
         body_of("k::top"),
         record("k::f", "n0", "{k::cap}() + {k::top}()", &["k::cap", "k::top"]),
     ]);
-    let results = compare(&before, &after, &no_renames(), &[]);
+    let results = compare(&before, &after, &no_renames());
     assert!(matches!(status_of(&results, "k::f"), BodyStatus::Different { .. }), "{results:?}");
     // Negative: one old and one new definition (a rename that the map does not have) match.
     let before = levels(vec![body_of("k::limit"), user_of("k::limit")]);
     let after = levels(vec![body_of("k::cap"), user_of("k::cap")]);
-    let results = compare(&before, &after, &no_renames(), &[]);
+    let results = compare(&before, &after, &no_renames());
     assert_eq!(
         status_of(&results, "k::f"),
         &BodyStatus::Equal {
@@ -187,7 +187,7 @@ fn content_hash_sees_a_changed_callee() {
         record("k::f", "n0", "call {k::add_one}(x)", &["k::add_one"]),
     ]);
     let renames = BTreeMap::from([("k::helper".to_string(), "k::add_one".to_string())]);
-    let results = compare(&before, &after, &renames, &[]);
+    let results = compare(&before, &after, &renames);
     // The caller text is the same after the rename: the call is the same call.
     assert_eq!(
         status_of(&results, "k::f"),
@@ -198,8 +198,8 @@ fn content_hash_sees_a_changed_callee() {
     );
     // The callee changed.
     assert!(matches!(status_of(&results, "k::add_one"), BodyStatus::Different { .. }));
-    // Without the claim, the hashes differ, so the caller is not equal.
-    let results = compare(&before, &after, &no_renames(), &[]);
+    // Without the rename map, the hashes differ, so the caller is not equal.
+    let results = compare(&before, &after, &no_renames());
     assert!(matches!(status_of(&results, "k::f"), BodyStatus::Different { .. }));
     assert_eq!(suggest_renames(&before, &after), [] as [(std::string::String, std::string::String); 0]);
 }
@@ -209,7 +209,7 @@ fn rename_does_not_touch_longer_names() {
     let before = levels(vec![record("k::f", "n0", "call {k::foo_bar}(x)", &[])]);
     let after = levels(vec![record("k::f", "n0", "call {k::baz_bar}(x)", &[])]);
     let renames = BTreeMap::from([("k::foo".to_string(), "k::baz".to_string())]);
-    let results = compare(&before, &after, &renames, &[]);
+    let results = compare(&before, &after, &renames);
     assert!(matches!(status_of(&results, "k::f"), BodyStatus::Different { .. }));
 }
 
@@ -231,7 +231,7 @@ fn levels_are_tried_in_order() {
         record("k::g", "n2", "d", &[]),
         record("k::g", "n3", "same", &[]),
     ]);
-    let results = compare(&before, &after, &no_renames(), &[]);
+    let results = compare(&before, &after, &no_renames());
     assert_eq!(
         status_of(&results, "k::f"),
         &BodyStatus::Equal {
@@ -252,26 +252,12 @@ fn levels_are_tried_in_order() {
 fn different_reports_the_cfg_change() {
     let mut b = record("k::f", "n0", "a", &[]);
     let mut a = record("k::f", "n0", "b", &[]);
-    let results = compare(&levels(vec![b.clone()]), &levels(vec![a.clone()]), &no_renames(), &[]);
+    let results = compare(&levels(vec![b.clone()]), &levels(vec![a.clone()]), &no_renames());
     assert_eq!(status_of(&results, "k::f"), &BodyStatus::Different { cfg_changed: false });
     b.shape = "0:goto->1;1:return->".into();
     a.shape = "0:switch[0]->1,2;1:return->;2:return->".into();
-    let results = compare(&levels(vec![b]), &levels(vec![a]), &no_renames(), &[]);
+    let results = compare(&levels(vec![b]), &levels(vec![a]), &no_renames());
     assert_eq!(status_of(&results, "k::f"), &BodyStatus::Different { cfg_changed: true });
-}
-
-#[test]
-fn added_bodies_are_not_reported() {
-    let before = levels(vec![record("k::f", "n0", "a", &[])]);
-    let after = levels(vec![
-        record("k::f", "n0", "a", &[]),
-        record("k::new", "n0", "x", &[]),
-        record("k::new::{closure#0}", "n0", "y", &[]),
-        record("k::other", "n0", "z", &[]),
-    ]);
-    let results = compare(&before, &after, &no_renames(), &["k::new".to_string()]);
-    assert_eq!(results.len(), 2, "{results:?}");
-    assert_eq!(status_of(&results, "k::other"), &BodyStatus::AfterOnly);
 }
 
 #[test]
@@ -280,7 +266,7 @@ fn duplicate_names_must_match_as_sets() {
     let before = levels(vec![record("k::f", "n0", "a", &[]), record("k::f", "n0", "b", &[])]);
     let same = levels(vec![record("k::f", "n0", "b", &[]), record("k::f", "n0", "a", &[])]);
     let other = levels(vec![record("k::f", "n0", "a", &[]), record("k::f", "n0", "c", &[])]);
-    let results = compare(&before, &same, &no_renames(), &[]);
+    let results = compare(&before, &same, &no_renames());
     assert_eq!(
         status_of(&results, "k::f"),
         &BodyStatus::Equal {
@@ -288,7 +274,7 @@ fn duplicate_names_must_match_as_sets() {
             proof: vec![]
         }
     );
-    let results = compare(&before, &other, &no_renames(), &[]);
+    let results = compare(&before, &other, &no_renames());
     assert!(matches!(status_of(&results, "k::f"), BodyStatus::Different { .. }));
 }
 
@@ -321,7 +307,7 @@ fn records_round_trip_as_json_lines() {
 
 #[test]
 fn rename_to_an_existing_name_is_not_applied() {
-    // The claim renames `k::a` to `k::b`, but a different `k::b` exists before.
+    // The map renames `k::a` to `k::b`, but a different `k::b` exists before.
     let before = levels(vec![
         record("k::a", "n0", "x + 1", &[]),
         record("k::b", "n0", "x + 2", &[]),
@@ -332,7 +318,7 @@ fn rename_to_an_existing_name_is_not_applied() {
         record("k::f", "n0", "call {k::b}(x)", &["k::b"]),
     ]);
     let renames = BTreeMap::from([("k::a".to_string(), "k::b".to_string())]);
-    let results = compare(&before, &after, &renames, &[]);
+    let results = compare(&before, &after, &renames);
     assert!(matches!(status_of(&results, "k::f"), BodyStatus::Different { .. }), "{results:?}");
     assert_eq!(status_of(&results, "k::a"), &BodyStatus::BeforeOnly);
 }
@@ -350,7 +336,7 @@ fn swapped_names_are_applied() {
         record("k::f", "n0", "call {k::b}(x) {k::a}", &["k::a", "k::b"]),
     ]);
     let renames = BTreeMap::from([("k::a".to_string(), "k::b".to_string()), ("k::b".to_string(), "k::a".to_string())]);
-    let results = compare(&before, &after, &renames, &[]);
+    let results = compare(&before, &after, &renames);
     assert!(
         results.iter().all(|result| matches!(result.status, BodyStatus::Equal { .. })),
         "{results:?}"
@@ -369,10 +355,10 @@ fn targets_keep_lib_and_test_apart() {
         in_target(record("k::f", "n0", "b", &[]), "k.lib.1"),
         in_target(record("k::f", "n0", "a", &[]), "k.test.2"),
     ]);
-    let results = compare(&before, &after, &no_renames(), &[]);
+    let results = compare(&before, &after, &no_renames());
     assert!(matches!(status_of(&results, "k::f"), BodyStatus::Different { .. }), "{results:?}");
     // The same bodies in the same targets are equal.
-    let results = compare(&before, &before.clone(), &no_renames(), &[]);
+    let results = compare(&before, &before.clone(), &no_renames());
     assert_eq!(
         status_of(&results, "k::f"),
         &BodyStatus::Equal {
@@ -400,7 +386,7 @@ fn missing_n3_records_use_n2_of_the_same_target() {
         in_target(record("k::f", "n2", "u2", &[]), "k.test.2"),
         in_target(record("k::f", "n3", "inlined", &[]), "k.test.2"),
     ]);
-    let results = compare(&before, &after, &no_renames(), &[]);
+    let results = compare(&before, &after, &no_renames());
     assert!(matches!(status_of(&results, "k::f"), BodyStatus::Different { .. }), "{results:?}");
     // If the lib build is the same, N3 is equal.
     let after = levels(vec![
@@ -410,7 +396,7 @@ fn missing_n3_records_use_n2_of_the_same_target() {
         in_target(record("k::f", "n2", "u2", &[]), "k.test.2"),
         in_target(record("k::f", "n3", "inlined", &[]), "k.test.2"),
     ]);
-    let results = compare(&before, &after, &no_renames(), &[]);
+    let results = compare(&before, &after, &no_renames());
     assert_eq!(
         status_of(&results, "k::f"),
         &BodyStatus::Equal {
@@ -436,7 +422,7 @@ fn a_body_that_moves_to_another_crate_is_equal() {
         ])
     };
     let renames = BTreeMap::from([("core::over".to_string(), "app::over".to_string())]);
-    let results = compare(&before, &after(text, text), &renames, &[]);
+    let results = compare(&before, &after(text, text), &renames);
     assert_eq!(
         status_of(&results, "app::over"),
         &BodyStatus::Equal {
@@ -447,7 +433,7 @@ fn a_body_that_moves_to_another_crate_is_equal() {
     // A changed body is different, also in one target only.
     let changed = "fn _(_1: &core::Account) -> bool { Ge(_1.1, const 10) }";
     for (lib, test) in [(changed, changed), (text, changed)] {
-        let results = compare(&before, &after(lib, test), &renames, &[]);
+        let results = compare(&before, &after(lib, test), &renames);
         assert!(matches!(status_of(&results, "app::over"), BodyStatus::Different { .. }), "{results:?}");
     }
 }
@@ -468,7 +454,7 @@ fn a_new_hash_in_each_target_name_keeps_equal_bodies_equal() {
     };
     let before = side([debug, release], ["480693c09eb877f6", "351971ccb5242ec3"]);
     let after = side([debug, release], ["51634368b8893aa1", "d7a1077ee0ccfb6b"]);
-    let results = compare(&before, &after, &no_renames(), &[]);
+    let results = compare(&before, &after, &no_renames());
     assert_eq!(
         status_of(&results, "k::tests::t"),
         &BodyStatus::Equal {
@@ -479,14 +465,14 @@ fn a_new_hash_in_each_target_name_keeps_equal_bodies_equal() {
     // A changed text in one target is different.
     let changed = "fn _() -> u32 { Add(const 1, const 3) }";
     let after = side([debug, changed], ["51634368b8893aa1", "d7a1077ee0ccfb6b"]);
-    let results = compare(&before, &after, &no_renames(), &[]);
+    let results = compare(&before, &after, &no_renames());
     assert!(matches!(status_of(&results, "k::tests::t"), BodyStatus::Different { .. }), "{results:?}");
     // A target of a different kind does not pair.
     let after = levels(vec![
         in_target(record("k::tests::t", "n0", debug, &[]), "k.test.51634368b8893aa1"),
         in_target(record("k::tests::t", "n0", release, &[]), "k.lib.d7a1077ee0ccfb6b"),
     ]);
-    let results = compare(&before, &after, &no_renames(), &[]);
+    let results = compare(&before, &after, &no_renames());
     assert!(matches!(status_of(&results, "k::tests::t"), BodyStatus::Different { .. }), "{results:?}");
 }
 
@@ -498,7 +484,7 @@ fn the_source_position_of_a_test_is_not_behavior() {
     let before = levels(vec![record("k::tests::t", "n0", &desc(59), &[])]);
     let after = levels(vec![record("k::tests::t", "n0", &desc(64), &[])]);
     assert_eq!(
-        status_of(&compare(&before, &after, &no_renames(), &[]), "k::tests::t"),
+        status_of(&compare(&before, &after, &no_renames()), "k::tests::t"),
         &BodyStatus::Equal {
             level: "n0".into(),
             proof: vec![]
@@ -510,7 +496,6 @@ fn the_source_position_of_a_test_is_not_behavior() {
         &levels(vec![record("k::f", "n0", &other(1), &[])]),
         &levels(vec![record("k::f", "n0", &other(2), &[])]),
         &no_renames(),
-        &[],
     );
     assert!(matches!(status_of(&results, "k::f"), BodyStatus::Different { .. }));
 }
@@ -559,10 +544,10 @@ fn an_ignored_test_changes_the_test_descriptor() {
         records.push(in_target(record("k::tests::t", "n3", inlined, &[]), "k.test.1"));
         levels(records)
     };
-    let results = compare(&side(false, 10), &side(true, 11), &no_renames(), &[]);
+    let results = compare(&side(false, 10), &side(true, 11), &no_renames());
     assert!(matches!(status_of(&results, "k::tests::t"), BodyStatus::Different { .. }), "{results:?}");
     // The position alone is not a change.
-    let results = compare(&side(false, 10), &side(false, 11), &no_renames(), &[]);
+    let results = compare(&side(false, 10), &side(false, 11), &no_renames());
     assert!(matches!(status_of(&results, "k::tests::t"), BodyStatus::Equal { .. }), "{results:?}");
     // Only the four position fields are masked: another `usize` constant on the line counts.
     let extra = |n: u32| test_desc(false, 1, &format!(", test::types::TestDesc.z_extra: const usize = {n}"));
@@ -570,7 +555,6 @@ fn an_ignored_test_changes_the_test_descriptor() {
         &levels(vec![record("k::tests::u", "n0", &extra(1), &[])]),
         &levels(vec![record("k::tests::u", "n0", &extra(2), &[])]),
         &no_renames(),
-        &[],
     );
     assert!(matches!(status_of(&results, "k::tests::u"), BodyStatus::Different { .. }), "{results:?}");
 }
@@ -590,7 +574,7 @@ fn a_renamed_test_has_the_new_name_in_its_descriptor() {
     let before = levels(vec![record("k::tests::t", "n0", &desc("tests::t"), &[])]);
     let after = levels(vec![record("k::tests::u", "n0", &desc("tests::u"), &[])]);
     let renames: BTreeMap<String, String> = [("k::tests::t".to_string(), "k::tests::u".to_string())].into();
-    let results = compare(&before, &after, &renames, &[]);
+    let results = compare(&before, &after, &renames);
     assert!(matches!(status_of(&results, "k::tests::u"), BodyStatus::Equal { .. }), "{results:?}");
     // Another string in the name is not a path: the line stays.
     let other = "_1 = adt test::types::TestName variant test::types::TestName::StaticTestName fields {test::types::TestName::StaticTestName.0: x};";
@@ -624,13 +608,13 @@ fn a_rename_sorts_the_named_operands_again() {
     let after = levels(vec![record("k::make", "n0", &text("z", "b", "z"), &[])]);
     let renames: BTreeMap<String, String> = [("k::Pair.a".to_string(), "k::Pair.z".to_string())].into();
     assert!(matches!(
-        status_of(&compare(&before, &after, &renames, &[]), "k::make"),
+        status_of(&compare(&before, &after, &renames), "k::make"),
         BodyStatus::Equal { .. }
     ));
     // The operands swap: not equal.
     let swapped = levels(vec![record("k::make", "n0", &text("z", "b", "b"), &[])]);
     assert!(matches!(
-        status_of(&compare(&before, &swapped, &renames, &[]), "k::make"),
+        status_of(&compare(&before, &swapped, &renames), "k::make"),
         BodyStatus::Different { .. }
     ));
     // A nested list and a constant with brackets stay whole.
@@ -663,10 +647,7 @@ fn a_variant_rename_sorts_the_switch_targets_again() {
         &[],
     )]);
     let renames: BTreeMap<String, String> = [("k::E::Frozen".to_string(), "k::E::Stopped".to_string())].into();
-    assert!(matches!(
-        status_of(&compare(&before, &after, &renames, &[]), "k::f"),
-        BodyStatus::Equal { .. }
-    ));
+    assert!(matches!(status_of(&compare(&before, &after, &renames), "k::f"), BodyStatus::Equal { .. }));
     // The targets swap: not equal.
     let swapped = levels(vec![record(
         "k::f",
@@ -675,7 +656,7 @@ fn a_variant_rename_sorts_the_switch_targets_again() {
         &[],
     )]);
     assert!(matches!(
-        status_of(&compare(&before, &swapped, &renames, &[]), "k::f"),
+        status_of(&compare(&before, &swapped, &renames), "k::f"),
         BodyStatus::Different { .. }
     ));
     // The values of the table swap: not equal.
@@ -686,7 +667,7 @@ fn a_variant_rename_sorts_the_switch_targets_again() {
         &[],
     )]);
     assert!(matches!(
-        status_of(&compare(&before, &values, &renames, &[]), "k::f"),
+        status_of(&compare(&before, &values, &renames), "k::f"),
         BodyStatus::Different { .. }
     ));
     // `otherwise` stays last, and a switch with number targets keeps its order.
@@ -716,7 +697,7 @@ fn a_caller_with_a_number_switch_is_equal_after_the_move_of_its_callee() {
     let after = levels(vec![record("k::date::parse", "n0", &text("k::calendar::is_leap"), &[])]);
     let renames: BTreeMap<String, String> = [("k::date::is_leap".to_string(), "k::calendar::is_leap".to_string())].into();
     assert_eq!(
-        status_of(&compare(&before, &after, &renames, &[]), "k::date::parse"),
+        status_of(&compare(&before, &after, &renames), "k::date::parse"),
         &BodyStatus::Equal {
             level: "n1".to_string(),
             proof: vec!["rename-map".to_string()]
@@ -730,7 +711,7 @@ fn a_caller_with_a_number_switch_is_equal_after_the_move_of_its_callee() {
         &[],
     )]);
     assert!(matches!(
-        status_of(&compare(&before, &swapped, &renames, &[]), "k::date::parse"),
+        status_of(&compare(&before, &swapped, &renames), "k::date::parse"),
         BodyStatus::Different { .. }
     ));
 }
@@ -850,9 +831,9 @@ fn an_opaque_body_is_not_an_input_of_a_proof() {
         opaque: opaque.iter().map(std::string::ToString::to_string).collect(),
         stop: stop.iter().map(std::string::ToString::to_string).collect(),
     };
-    let results = compare_with(&before, &after, &no_renames(), &[], &Marks::default(), &marks(&["k::add_one"], &[]));
+    let results = compare_with(&before, &after, &no_renames(), &Marks::default(), &marks(&["k::add_one"], &[]));
     assert!(matches!(status_of(&results, "k::f"), BodyStatus::Different { .. }), "{results:?}");
-    let results = compare_with(&before, &after, &no_renames(), &[], &marks(&["k::helper"], &[]), &Marks::default());
+    let results = compare_with(&before, &after, &no_renames(), &marks(&["k::helper"], &[]), &Marks::default());
     assert!(matches!(status_of(&results, "k::f"), BodyStatus::Different { .. }), "{results:?}");
 
     // A body that gets no proof: equal only with the same N0 text.
@@ -866,7 +847,7 @@ fn an_opaque_body_is_not_an_input_of_a_proof() {
         record("k::f", "n2", "c", &[]),
         record("k::g", "n0", "a", &[]),
     ]);
-    let results = compare(&before, &after, &no_renames(), &[]);
+    let results = compare(&before, &after, &no_renames());
     assert_eq!(
         status_of(&results, "k::f"),
         &BodyStatus::Equal {
@@ -874,7 +855,7 @@ fn an_opaque_body_is_not_an_input_of_a_proof() {
             proof: Vec::new()
         }
     );
-    let results = compare_with(&before, &after, &no_renames(), &[], &Marks::default(), &marks(&[], &["k::f", "k::g"]));
+    let results = compare_with(&before, &after, &no_renames(), &Marks::default(), &marks(&[], &["k::f", "k::g"]));
     assert_eq!(status_of(&results, "k::f"), &BodyStatus::Different { cfg_changed: true });
     assert_eq!(
         status_of(&results, "k::g"),
@@ -929,7 +910,7 @@ fn a_rename_key_matches_a_body_name_with_generic_arguments() {
         record("k::Map::<V>::len", "n0", "return;", &[]),
     ]);
     let renames = BTreeMap::from([("k::Map::allocate".to_string(), "k::Map::allocate_x".to_string())]);
-    let results = compare(&before, &after, &renames, &[]);
+    let results = compare(&before, &after, &renames);
     let equal = BodyStatus::Equal {
         level: "n1".into(),
         proof: vec!["rename-map".into()],
@@ -960,7 +941,7 @@ fn a_rename_key_matches_a_body_name_with_generic_arguments() {
         record("k::Map::<V>::insert", "n0", &caller("allocate_x", "len"), &["k::Map::<V>::allocate_x"]),
         record("k::Map::<V>::len", "n0", "return;", &[]),
     ]);
-    let results = compare(&before, &changed, &renames, &[]);
+    let results = compare(&before, &changed, &renames);
     assert!(
         matches!(status_of(&results, "k::Map::<V>::allocate_x"), BodyStatus::Different { .. }),
         "{results:?}"
@@ -973,7 +954,7 @@ fn a_rename_key_matches_a_body_name_with_generic_arguments() {
             record("k::Map::<u16>::allocate", "n0", body, &[]),
         ])
     };
-    let results = compare(&twins("allocate"), &twins("allocate_x"), &renames, &[]);
+    let results = compare(&twins("allocate"), &twins("allocate_x"), &renames);
     assert_eq!(status_of(&results, "k::Map::<u8>::allocate"), &BodyStatus::BeforeOnly, "{results:?}");
     assert_eq!(status_of(&results, "k::Map::<u8>::allocate_x"), &BodyStatus::AfterOnly, "{results:?}");
 
@@ -984,14 +965,14 @@ fn a_rename_key_matches_a_body_name_with_generic_arguments() {
         .unwrap()
         .make_mut()
         .push(record("k::Map::<V>::allocate_x", "n0", "return;", &[]));
-    let results = compare(&taken, &after, &renames, &[]);
+    let results = compare(&taken, &after, &renames);
     assert_eq!(status_of(&results, "k::Map::<V>::allocate"), &BodyStatus::BeforeOnly, "{results:?}");
 
     // A move to a different module keeps the list at the type: the same distance from the end.
     let moved = levels(vec![record("k::m::Map::<V>::allocate_x", "n0", body, &[])]);
     let single = levels(vec![record("k::Map::<V>::allocate", "n0", body, &[])]);
     let renames = BTreeMap::from([("k::Map::allocate".to_string(), "k::m::Map::allocate_x".to_string())]);
-    let results = compare(&single, &moved, &renames, &[]);
+    let results = compare(&single, &moved, &renames);
     assert_eq!(
         status_of(&results, "k::m::Map::<V>::allocate_x"),
         &BodyStatus::Equal {
@@ -1040,7 +1021,7 @@ fn two_body_names_that_differ_only_in_a_lifetime_are_one_body() {
         record(new, "n0", "body", &[]),
         record("<(dyn a::Shape + 'static)>::area", "n0", "two", &[]),
     ]);
-    let results = compare_with(&before, &after, &BTreeMap::new(), &[], &Marks::default(), &Marks::default());
+    let results = compare_with(&before, &after, &BTreeMap::new(), &Marks::default(), &Marks::default());
     assert_eq!(results.len(), 2, "{results:?}");
     assert_eq!(
         status_of(&results, new),
@@ -1060,7 +1041,7 @@ fn two_body_names_that_differ_only_in_a_lifetime_are_one_body() {
         record("<&'b a::Node as a::P>::f", "n0", "body", &[]),
     ]);
     let after = levels(vec![record("<&a::Node as a::P>::f", "n0", "body", &[])]);
-    let results = compare_with(&before, &after, &BTreeMap::new(), &[], &Marks::default(), &Marks::default());
+    let results = compare_with(&before, &after, &BTreeMap::new(), &Marks::default(), &Marks::default());
     assert_eq!(status_of(&results, "<&'a a::Node as a::P>::f"), &BodyStatus::BeforeOnly);
     assert_eq!(status_of(&results, "<&a::Node as a::P>::f"), &BodyStatus::AfterOnly);
 }
@@ -1083,11 +1064,11 @@ fn a_rename_in_an_impl_with_new_parameter_names_is_equal() {
         ])
     };
     let renames: BTreeMap<String, String> = [("k::W::get".to_string(), "k::W::value".to_string())].into();
-    let results = compare(&before, &after(&value), &renames, &[]);
+    let results = compare(&before, &after(&value), &renames);
     assert!(matches!(status_of(&results, "k::W::<U>::value"), BodyStatus::Equal { .. }), "{results:?}");
     assert!(matches!(status_of(&results, "k::twice"), BodyStatus::Equal { .. }), "{results:?}");
     // A needle in the renamed body: different.
-    let results = compare(&before, &after(&value.replace(".0: U", ".1: U")), &renames, &[]);
+    let results = compare(&before, &after(&value.replace(".0: U", ".1: U")), &renames);
     assert!(
         matches!(status_of(&results, "k::W::<U>::value"), BodyStatus::Different { .. }),
         "{results:?}"
@@ -1098,7 +1079,7 @@ fn a_rename_in_an_impl_with_new_parameter_names_is_equal() {
         record("k::W::<T>::get", "n0", both, &[]),
         record("k::twice", "n0", &call("get"), &["k::W::<T>::get"]),
     ]);
-    let results = compare(&before, &after(&both.replace('T', "U")), &renames, &[]);
+    let results = compare(&before, &after(&both.replace('T', "U")), &renames);
     assert!(
         matches!(
             status_of(&results, "k::W::<U>::value"),
@@ -1143,7 +1124,7 @@ fn a_body_name_of_two_source_files_gives_one_comparison_for_each() {
             ),
         ])
     };
-    let results = compare_with(&side("a", "b"), &side("a", "c"), &no_renames(), &[], &Marks::default(), &Marks::default());
+    let results = compare_with(&side("a", "b"), &side("a", "c"), &no_renames(), &Marks::default(), &Marks::default());
     let found: Vec<(Option<&str>, bool)> = results
         .iter()
         .map(|result| (result.place.as_deref(), matches!(result.status, BodyStatus::Equal { .. })))
@@ -1158,7 +1139,7 @@ fn a_body_name_of_two_source_files_gives_one_comparison_for_each() {
             at_file(in_target(record("k::f", "n0", b, &[]), "k.test.2222222222222222"), "src/lib.rs"),
         ])
     };
-    let results = compare_with(&one("a", "a"), &one("a", "b"), &no_renames(), &[], &Marks::default(), &Marks::default());
+    let results = compare_with(&one("a", "a"), &one("a", "b"), &no_renames(), &Marks::default(), &Marks::default());
     assert_eq!(results.len(), 1, "{results:?}");
     assert!(
         results[0].place.is_none() && matches!(results[0].status, BodyStatus::Different { .. }),
@@ -1193,7 +1174,7 @@ fn the_graph_pairs_of_a_body_do_not_depend_on_the_hash_of_a_target() {
     };
     let (h1, h2) = ("k.lib.1111111111111111", "k.lib.2222222222222222");
     for one in [[(h1, "a"), (h2, "b")], [(h1, "b"), (h2, "a")]] {
-        let results = compare_with(&side(one), &side(one), &no_renames(), &[], &Marks::default(), &Marks::default());
+        let results = compare_with(&side(one), &side(one), &no_renames(), &Marks::default(), &Marks::default());
         assert_eq!(texts(&results, one), ["a", "b"], "{results:?}");
     }
     let (h3, h4) = ("k.lib.3333333333333333", "k.lib.4444444444444444");
@@ -1201,7 +1182,6 @@ fn the_graph_pairs_of_a_body_do_not_depend_on_the_hash_of_a_target() {
         &side([(h1, "a"), (h2, "b")]),
         &side([(h3, "a"), (h4, "b")]),
         &no_renames(),
-        &[],
         &Marks::default(),
         &Marks::default(),
     );
@@ -1214,7 +1194,6 @@ fn the_graph_pairs_of_a_body_do_not_depend_on_the_hash_of_a_target() {
         &side([(h1, "a"), (h2, "a")]),
         &side([(h3, "a"), (h4, "a")]),
         &no_renames(),
-        &[],
         &Marks::default(),
         &Marks::default(),
     );
@@ -1241,7 +1220,6 @@ fn the_graph_pairs_of_a_body_do_not_depend_on_the_hash_of_a_target() {
         &units([(h1, "a", "panic=\"abort\""), (h2, "b", "panic=\"unwind\"")]),
         &units([(h3, "b2", "panic=\"unwind\""), (h4, "a2", "panic=\"abort\"")]),
         &no_renames(),
-        &[],
         &Marks::default(),
         &Marks::default(),
     );
@@ -1255,7 +1233,6 @@ fn the_graph_pairs_of_a_body_do_not_depend_on_the_hash_of_a_target() {
         &side([(h1, "a"), (h2, "b")]),
         &levels(Vec::new()),
         &no_renames(),
-        &[],
         &Marks::default(),
         &Marks::default(),
     );
@@ -1340,12 +1317,12 @@ fn the_compare_in_threads_is_the_compare_in_one_thread() {
     let renames = BTreeMap::from([("k::g".to_string(), "k::g".to_string())]);
     let one: Vec<Vec<BodyComparison>> = pairs
         .iter()
-        .map(|(old, new)| compare_with(old, new, &renames, &[], &Marks::default(), &Marks::default()))
+        .map(|(old, new)| compare_with(old, new, &renames, &Marks::default(), &Marks::default()))
         .collect();
     let many: Vec<Vec<BodyComparison>> = std::thread::scope(|scope| {
         let handles: Vec<_> = pairs
             .iter()
-            .map(|(old, new)| scope.spawn(|| compare_with(old, new, &renames, &[], &Marks::default(), &Marks::default())))
+            .map(|(old, new)| scope.spawn(|| compare_with(old, new, &renames, &Marks::default(), &Marks::default())))
             .collect();
         handles.into_iter().map(|handle| handle.join().unwrap()).collect()
     });
@@ -1359,8 +1336,8 @@ fn a_configuration_with_other_records_has_its_own_compare_in_a_thread() {
     let (old, same, other) = (side("a"), side("a"), side("b"));
     let results: Vec<Vec<BodyComparison>> = std::thread::scope(|scope| {
         let handles = [
-            scope.spawn(|| compare_with(&old, &same, &no_renames(), &[], &Marks::default(), &Marks::default())),
-            scope.spawn(|| compare_with(&old, &other, &no_renames(), &[], &Marks::default(), &Marks::default())),
+            scope.spawn(|| compare_with(&old, &same, &no_renames(), &Marks::default(), &Marks::default())),
+            scope.spawn(|| compare_with(&old, &other, &no_renames(), &Marks::default(), &Marks::default())),
         ];
         handles.into_iter().map(|handle| handle.join().unwrap()).collect()
     });
@@ -1398,7 +1375,7 @@ fn indexed(mut record: BodyRecord) -> BodyRecord {
 /// The count of the bodies that the index decided, and the result of a compare.
 fn compare_counted(before: Vec<BodyRecord>, after: Vec<BodyRecord>) -> (u64, Vec<BodyComparison>) {
     let start = FROM_INDEX.load(std::sync::atomic::Ordering::SeqCst);
-    let result = compare(&group_levels(before), &group_levels(after), &BTreeMap::new(), &[]);
+    let result = compare(&group_levels(before), &group_levels(after), &BTreeMap::new());
     (FROM_INDEX.load(std::sync::atomic::Ordering::SeqCst) - start, result)
 }
 
@@ -1495,10 +1472,10 @@ fn equal_texts_with_a_renamed_name_are_not_equal_after_the_rename_map() {
 #[test]
 fn a_wrong_digest_in_the_index_gives_another_compare() {
     let plain = || record("k::f", "n0", "fn f() -> u32 { 1 }", &[]);
-    let full = compare(&group_levels(vec![plain()]), &group_levels(vec![plain()]), &BTreeMap::new(), &[]);
+    let full = compare(&group_levels(vec![plain()]), &group_levels(vec![plain()]), &BTreeMap::new());
     let mut wrong = plain();
     wrong.known = index::Known::index(std::sync::Arc::new(index::TextFacts::of("fn f() -> u32 { 2 }", &wrong.shape)));
-    let by_wrong = compare(&group_levels(vec![wrong]), &group_levels(vec![indexed(plain())]), &BTreeMap::new(), &[]);
+    let by_wrong = compare(&group_levels(vec![wrong]), &group_levels(vec![indexed(plain())]), &BTreeMap::new());
     assert_ne!(full, by_wrong);
 }
 

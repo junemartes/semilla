@@ -47,14 +47,6 @@ impl Workspace {
         self.item_def(&*self.names.get()?, path).map(|def| def.entry)
     }
 
-    /// [R120.7-1] [R123-9] The type of a declaration by the compiler (a `const`, a `static`, a
-    /// type alias, a field, a function). `None` as for [`Workspace::test_code`], and for an item
-    /// of a different kind.
-    #[must_use]
-    pub fn value_type(&self, path: &str) -> Option<String> {
-        self.item_def(&*self.names.get()?, path)?.value_type
-    }
-
     /// [R114-3] True if a different crate can name an item: its effective visibility by the
     /// compiler. `None` as for [`Workspace::test_code`].
     #[must_use]

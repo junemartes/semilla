@@ -18,6 +18,10 @@ and compiler-backed rules. Current steps require a tree intent file; a “defaul
 The crate `semilla-smt` is removed (design 159). The row T6 and each place in `semilla-smt` of
 a different row describe code that is gone.
 
+The claims are removed (design 168). The rows N3, N4, A1, A2, K3, K4, and L2 describe code that is
+gone, and so do the parts of N2, X4, T2, and T3 that name a function of `edits.rs` or `sites.rs`,
+`one_item`, `head_change`, or `panics`.
+
 ## How to read a row
 
 - **Id**: the class letter and a number. The id stays when the row changes.
@@ -201,8 +205,8 @@ works on the nodes of the tree.
 This table records the reach audit after tree intents became mandatory (R144-1). It lists
 the functions and callers examined in that audit. It is not a complete call graph or a
 proof that each listed helper remains reachable in the current product.
-"Claims only" marks a row that only a claim checker reaches: the claims stay as a library, and no
-tree step has a claim.
+"Claims only" marks a row that only a claim checker reached. The claim checkers are gone (design
+168).
 
 | Id | The function of the row (its caller) |
 |---|---|

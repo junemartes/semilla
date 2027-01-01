@@ -9,8 +9,8 @@
 //! - A **changed** case (a negative control) passes ("ok") only if a body stays different at all
 //!   levels. A failed control shows an unsound normalization or rewrite rule.
 //!
-//! The `rename` table and the `added` list of a case are the claims: the harness gives them to
-//! `compare` as they are.
+//! The harness gives the `rename` table of a case to `compare` as it is. The result of a body in
+//! the `added` list does not count.
 //!
 //! Build the driver first: `cargo build -p semilla-mir`. Then run: `cargo run -p semilla-s1`.
 //! The canonical MIR and the terms of each case go to `target/s1/<case>/<level>/`, for a manual
@@ -36,13 +36,23 @@ struct Case {
     /// The level that the design expects to prove a neutral case (for the report only).
     #[serde(default)]
     needs: Option<String>,
-    /// The rename claims: full "before" def path to full "after" def path.
+    /// The renames: full "before" def path to full "after" def path.
     #[serde(default)]
     rename: BTreeMap<String, String>,
-    /// New bodies that the claims declare (full def paths). They can exist on the "after" side
+    /// New bodies (full def paths). They can exist on the "after" side
     /// only.
     #[serde(default)]
     added: Vec<String>,
+}
+
+impl Case {
+    /// True for a body that the case declares as new, or that is inside one (a closure).
+    fn declares(&self, name: &str) -> bool {
+        self.added.iter().any(|new| {
+            name.strip_prefix(new.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
+        })
+    }
 }
 
 #[derive(serde::Deserialize, Clone, Copy, PartialEq)]
@@ -84,7 +94,8 @@ fn main() -> ExitCode {
         write_bodies(&out_root.join(&name), "before", &before);
         write_bodies(&out_root.join(&name), "after", &after);
 
-        let results = semilla_normal::compare(&before, &after, &case.rename, &case.added);
+        let mut results = semilla_normal::compare(&before, &after, &case.rename);
+        results.retain(|result| !case.declares(&result.name));
         let all_equal = results.iter().all(|result| matches!(result.status, BodyStatus::Equal { .. }));
         let passed = match case.expect {
             Expect::Neutral => all_equal,

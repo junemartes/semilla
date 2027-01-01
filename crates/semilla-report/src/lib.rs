@@ -15,8 +15,6 @@ pub mod views;
 pub struct Options {
     /// Require groups (the final check before a review). Without it, missing groups are a warning.
     pub require_groups: bool,
-    /// Derive a fact for each edit with no claim (design 24.2).
-    pub derive_edits: bool,
     /// [R146-1] True when the head tree differs from the tree of the last step only in its
     /// formatting: the check of the library accepts the empty mapping from the one tree to the
     /// other. The caller runs that check, as for each tree of a session.

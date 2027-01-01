@@ -121,16 +121,6 @@ impl Node {
     pub fn contains_pos(&self, pos: Pos) -> bool {
         self.start <= pos && pos <= self.end
     }
-
-    /// Visits the node and all its descendants, with the role path from this node.
-    pub fn walk<'a, F: FnMut(&[String], &'a Node)>(&'a self, path: &mut Vec<String>, visit: &mut F) {
-        visit(path, self);
-        for child in &self.children {
-            path.push(child.role.clone());
-            child.walk(path, visit);
-            path.pop();
-        }
-    }
 }
 
 /// The tokens of a source text for a display: `(white space before, text)`. A string literal, a
@@ -686,22 +676,6 @@ pub(crate) fn signature_tokens(function: &ast::Fn) -> Vec<Flat> {
         .collect()
 }
 
-/// The node of an expression text (for a claim pattern). The places are in the text.
-#[must_use]
-pub fn expr_text_node(role: &str, text: &str) -> Option<Node> {
-    let expr = crate::rs::parse_expr(text)?;
-    // The text is at an offset in the wrapper of the parse.
-    let start = usize::from(expr.syntax().text_range().start()) - (text.len() - text.trim_start().len());
-    let lines = Lines::new(text);
-    let builder = Builder {
-        lines: &lines,
-        shift: -crate::num::signed(start),
-        edition: Edition::Edition2021,
-        tokens: &[],
-    };
-    Some(builder.expr_node(role, &expr))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -732,10 +706,12 @@ mod tests {
                 let Some(body) = &item.body else { continue };
                 bodies += 1;
                 assert_eq!(body.parts_fault(&mut empty), None, "{}", item.path);
-                body.walk(&mut Vec::new(), &mut |_, node| {
+                let mut open = vec![body];
+                while let Some(node) = open.pop() {
                     nodes += 1;
                     assert_eq!(node.parts.len(), node.children.len(), "{}: {} `{}`", item.path, node.kind, node.text);
-                });
+                    open.extend(&node.children);
+                }
             }
         }
         // Each child of each node has its part: no node uses the full text as its own text.

@@ -345,13 +345,13 @@ fn two_versions_of_a_two_crate_workspace() {
     let after = check_all_levels(&v2, &scratch.join("out-v2"), &target);
 
     let renames = BTreeMap::from([("core_a::helper".to_string(), "core_a::add_one".to_string())]);
-    let results = compare(&before, &after, &renames, &[]);
+    let results = compare(&before, &after, &renames);
 
     check_operand_results(&before, &results);
     check_rename_results(&results);
 
-    // Without the claim, the renamed function is uncovered, and a hint finds it.
-    let results = compare(&before, &after, &BTreeMap::new(), &[]);
+    // Without the rename map, the renamed function is uncovered, and a hint finds it.
+    let results = compare(&before, &after, &BTreeMap::new());
     assert_eq!(status(&results, "core_a::helper"), &BodyStatus::BeforeOnly);
     assert_eq!(status(&results, "core_a::add_one"), &BodyStatus::AfterOnly);
     assert!(

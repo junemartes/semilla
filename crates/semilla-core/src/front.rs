@@ -120,9 +120,4 @@ impl FrontIndex {
             });
         }
     }
-
-    /// [R114-6] The names that a module of a library exports, by the resolver.
-    pub fn exports(&self, module: &str) -> impl Iterator<Item = &Export> {
-        self.exports.get(module).into_iter().flatten()
-    }
 }

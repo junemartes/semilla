@@ -20,7 +20,6 @@ pub fn demo_changeset() -> ChangeSet {
             step(7, "Update the callers of Cart::total"),
         ],
         groups: demo_groups(),
-        subgroups: Vec::new(),
     }
 }
 

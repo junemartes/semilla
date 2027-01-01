@@ -30,15 +30,13 @@ fn step(index: usize, intent: &str) -> Step {
     Step {
         index,
         intent: intent.to_string(),
-        claims: Vec::new(),
+        claims: semilla_core::NoClaims,
         tree_before: format!("{:040x}", index * 0x1111),
         tree_after: format!("{:040x}", (index + 1) * 0x1111),
-        reasons: BTreeMap::default(),
         syntax_only: false,
         build_check: None,
         type_checks: Vec::new(),
         agent: semilla_core::AgentFacts::default(),
-        tags: Vec::new(),
         configurations: None,
     }
 }

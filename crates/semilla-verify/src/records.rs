@@ -7,8 +7,8 @@
 //! with no record) has no answer of the record: the text rules decide there (R70.1-1). When the
 //! record and the text disagree, the line shows (the safe side), with the cause.
 
-use semilla_core::namerec::{Def, NameIndex, PlaceUnits, Target};
-use semilla_syntax::{Item, Workspace, own_name};
+use semilla_core::namerec::{Def, NameIndex, Target};
+use semilla_syntax::Workspace;
 
 /// R70.2-1 (a): the `unsafe` state of an item with a body, for the line of a fact (design 36.5):
 /// `Some` with the answer of the record, `None` if the tree has no record of the item.
@@ -20,92 +20,6 @@ pub(crate) fn item_unsafe(workspace: &Workspace, path: &str) -> Option<bool> {
         return None;
     }
     Some(names.unsafe_in(&file, start, end))
-}
-
-/// Why the compiler gives no answer for an item (design 114).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Missing {
-    /// The step has no record of the compiler: the fact waits for the build.
-    NoRecord,
-    /// The record has no such code: no checked unit builds it. The text is the cause, with the
-    /// false `cfg` of the place if the record has one.
-    Unseen(String),
-}
-
-/// The cause for an item that the record does not have: a false `cfg` in the place of the item,
-/// or the false `cfg` that removes a module around it.
-fn unseen(workspace: &Workspace, names: Option<&NameIndex>, item: &Item) -> Missing {
-    let Some(names) = names else { return Missing::NoRecord };
-    let false_cfg = |item: &Item, own: Option<&str>| {
-        workspace.item_place(item).and_then(|(file, start, end)| {
-            names
-                .cfgs_in(&file, start, end)
-                .find(|cfg| !cfg.value && cfg.kind == "cfg" && own.is_none_or(|own| cfg.removes == own))
-                .map(|cfg| cfg.text.clone())
-        })
-    };
-    let modules = std::iter::successors(item.path.rsplit_once("::").map(|(module, _)| module), |path| {
-        path.rsplit_once("::").map(|(module, _)| module)
-    });
-    let off = false_cfg(item, None).or_else(|| {
-        modules
-            .filter_map(|module| workspace.items.get(module))
-            .find_map(|module| false_cfg(module, Some(own_name(&module.path))))
-    });
-    Missing::Unseen(match off {
-        Some(text) => format!("the compiler did not see the code: `cfg({text})` is false"),
-        None => "the compiler did not see the code: no checked unit builds it".into(),
-    })
-}
-
-/// The definition of an item by the compiler (design 114), or why it has none.
-pub(crate) fn compiled(workspace: &Workspace, path: &str) -> Result<Def, Missing> {
-    let item = workspace.items.get(path).ok_or(Missing::NoRecord)?;
-    let names = workspace.names.get();
-    names
-        .as_deref()
-        .and_then(|names| workspace.item_def(names, path))
-        .ok_or_else(|| unseen(workspace, names.as_deref(), item))
-}
-
-/// [R114-1] True if an item is test code: a unit builds it, and each unit that builds it is a
-/// test build (with the `cfg` atom `test`). The record of the compiler decides; with no
-/// record, why not.
-pub(crate) fn test_code(workspace: &Workspace, path: &str) -> Result<bool, Missing> {
-    compiled(workspace, path).map(|def| !def.outside_test).or_else(|missing| {
-        // A `use` line, a macro call, an `extern` block, and an `extern crate` line have no
-        // definition with their name: the units that compile their place decide.
-        use semilla_syntax::ItemKind;
-        let item = workspace
-            .items
-            .get(path)
-            .filter(|item| matches!(item.kind, ItemKind::Use | ItemKind::Macro | ItemKind::Other));
-        item.map_or(Err(missing.clone()), |item| {
-            place_units(workspace, item).map(|units| !units.outside_test).map_err(|_| missing)
-        })
-    })
-}
-
-/// [R114-2] The kinds of the units that build the place of an item with no definition of its
-/// own (a `use` line, a macro call): the innermost definition around it, or the file tables of
-/// the units. The cause when no unit builds it.
-pub(crate) fn place_units(workspace: &Workspace, item: &Item) -> Result<PlaceUnits, Missing> {
-    let names = workspace.names.get();
-    names
-        .as_deref()
-        .zip(workspace.item_place(item))
-        .and_then(|(names, (file, start, end))| names.place_units(&file, start, end))
-        .ok_or_else(|| unseen(workspace, names.as_deref(), item))
-}
-
-/// True if the compiler built code at the place of an item: a definition that is not a
-/// module contains it.
-pub(crate) fn built(workspace: &Workspace, item: &Item) -> bool {
-    workspace
-        .names
-        .get()
-        .zip(workspace.item_place(item))
-        .is_some_and(|(names, (file, start, end))| names.built(&file, start, end))
 }
 
 /// The count of the identifier tokens `word` in a token text (a comment and a doc comment are
@@ -343,7 +257,7 @@ pub(crate) mod testing {
             });
             let mut entry = RecordDef {
                 p: def.item.to_string(),
-                n: super::own_name(def.item).to_string(),
+                n: semilla_syntax::own_name(def.item).to_string(),
                 k: kind_of(ws, item).to_string(),
                 s: Some([f, crate::num::count_i64(start), crate::num::count_i64(end)]),
                 i: Some([f, crate::num::count_i64(start), crate::num::count_i64(end)]),

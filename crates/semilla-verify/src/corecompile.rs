@@ -32,7 +32,6 @@ impl<B: BodyOracle> CompileInputs<'_, '_, B> {
         let compare_span = semilla_core::tasks::span("the compare of the bodies of the step");
 
         // 2. The MIR bodies.
-        let added: Vec<String> = step.claims.iter().flat_map(checks::declared_new_items).collect();
         // The MIR names the members of a type by their paths (`k::Pair.a`, `k::Kind::Small`), so the
         // rename map of the items also maps the renamed fields and variants.
         // The inputs of a proof that the build configuration selects.
@@ -46,7 +45,7 @@ impl<B: BodyOracle> CompileInputs<'_, '_, B> {
         // Each proof must hold in it, and the joint check reads the true values of its units
         // from the compiler. The selection is only the way to get the units: a selection that
         // gives a different state adds a check, and the gap stays. The list starts empty in each
-        // check, so the result is a function of the two trees and the claims only.
+        // check, so the result is a function of the two trees only.
         let mut selections: Vec<Selection> = Vec::new();
         let can_add = bodies.set_selections(step, &[]).unwrap_or(false);
         // The list of the step: a list that is not the full list adds no
@@ -109,7 +108,6 @@ impl<B: BodyOracle> CompileInputs<'_, '_, B> {
             bases,
             renames: &renames,
             body_renames: &body_renames,
-            added: &added,
             full_list,
             can_add,
             raw: &raw,
@@ -178,7 +176,6 @@ struct Comparison<'s, 'w, B: BodyOracle> {
     bases: &'s joint::OpaqueBases<'w, B::Store>,
     renames: &'s semilla_syntax::Renames,
     body_renames: &'s BTreeMap<String, String>,
-    added: &'s [String],
     full_list: bool,
     can_add: bool,
     raw: &'s std::cell::RefCell<Vec<(String, BodyStatus)>>,
@@ -200,7 +197,6 @@ impl<B: BodyOracle> Comparison<'_, '_, B> {
             bases,
             renames,
             body_renames,
-            added,
             full_list,
             can_add,
             raw,
@@ -217,7 +213,7 @@ impl<B: BodyOracle> Comparison<'_, '_, B> {
         let run = |mode: &cfgcond::Mode| -> anyhow::Result<(Vec<BodyComparison>, joint::Bodies)> {
             cfgcond::with_mode(mode, || {
                 let opaque = joint::Recorder::new(bases);
-                let mut bodies = bodies.compare_with(step, body_renames, added, &opaque)?;
+                let mut bodies = bodies.compare_with(step, body_renames, &opaque)?;
                 if matches!(mode, cfgcond::Mode::Plain) {
                     *raw.borrow_mut() = bodies.iter().map(|body| (body.name.clone(), body.status.clone())).collect();
                 }
@@ -241,16 +237,12 @@ impl<B: BodyOracle> Comparison<'_, '_, B> {
                 renames: &renames.items,
                 options: !full_list,
             };
-            let property = step
-                .claims
-                .iter()
-                .any(|claim| semilla_core::ops::op(&claim.op).is_some_and(|info| info.kind == semilla_core::OpKind::Property));
             // The joint check stays for each step: an equal compare that uses
             // two or more conditions gets the configurations of the joint states.
             // The added configurations are checked configurations. A state that Semilla
             // cannot add gives a note under the fact.
             let kept = raw.borrow().clone();
-            let result = joint.settle(plain, &atoms, property, selections, &|mode| run(mode).map(|(bodies, _)| bodies));
+            let result = joint.settle(plain, &atoms, selections, &|mode| run(mode).map(|(bodies, _)| bodies));
             *raw.borrow_mut() = kept;
             result
         });

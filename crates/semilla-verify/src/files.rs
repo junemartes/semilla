@@ -1,7 +1,6 @@
 //! The file facts and the manifest facts (design section 23).
 //!
-//! The diff of a file with no parsed Rust code determines its change, so the agent writes no
-//! claim. A TOML manifest (`Cargo.toml`, `Cargo.lock`, `.cargo/config.toml`,
+//! The diff of a file with no parsed Rust code determines its change. A TOML manifest (`Cargo.toml`, `Cargo.lock`, `.cargo/config.toml`,
 //! `rust-toolchain.toml`) gives one fact for each changed key. Any other file gives one fact:
 //! added, removed, or changed.
 

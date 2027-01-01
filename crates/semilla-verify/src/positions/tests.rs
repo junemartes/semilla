@@ -10,13 +10,13 @@ const OLD: &str = "pub fn first() -> u32 {\n    1\n}\n\npub fn second() -> u32 {
 /// count of the lines of the hunks of the line diff of the step.
 fn counts(old: &str, new: &str) -> (usize, usize) {
     let ((_old_dir, before), (_new_dir, after)) = (crate::tests::load(old), crate::tests::load(new));
-    let step = crate::tests::step(Vec::new());
+    let step = crate::tests::step();
     let input = StepInput {
         step: &step,
         before: &before,
         after: &after,
     };
-    let outcome = verify_step(&input, &NoOracle, &NoOracle);
+    let outcome = verify_step(&input, &NoOracle);
     (outcome.report.shown.changed_lines, StepLines::of(&before, &after).changed_lines())
 }
 
