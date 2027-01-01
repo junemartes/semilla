@@ -72,12 +72,6 @@ pub fn block_indent(text: &str, indent: &str) -> String {
 /// The line of each reviewer output that tells what the quote marks are (batch 5k, A3).
 pub const AGENT_TEXT_NOTE: &str = "Text in quote marks is the text of the agent. Semilla does not check it.";
 
-/// The line mark of a fact text (design 54.7). A fact text is one line in the record. A text
-/// of code that goes in a block (a block text) starts and ends with this mark, and each line
-/// end in it is this mark: `⏎if a {⏎    b();⏎}⏎`. The spaces after a mark are the indent of
-/// the line. The mark is not a token of Rust.
-pub const LINE_MARK: char = '⏎';
-
 /// The words of the agent, in quote marks (batch 5k, A3). A quote mark and a backslash in the
 /// text get a backslash, so the text cannot close the quote.
 #[must_use]

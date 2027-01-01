@@ -272,7 +272,7 @@ fn distinct(graphs: &[GraphPair], list: impl Fn(&GraphPair) -> &Vec<(String, Str
     out
 }
 
-/// The facts of the step that the line of each body reads.
+/// The data of the step that the line of each body reads.
 struct StepLines<'r> {
     /// R76.1-1: a count of lines or of results names the command of the step: the control flow
     /// section of its full text has each line.

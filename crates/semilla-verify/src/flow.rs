@@ -71,7 +71,6 @@ impl FlowPoint {
         }
     }
 
-    /// True if two points have the same text, the same mark, and the same callees.
     /// True if two points have the same text, mark, and callees. Two texts with equal value
     /// keys (design 61, A1: the same operation on the same values) are the same text.
     #[must_use]
@@ -536,7 +535,7 @@ struct Outcome {
 type TypePairs = Vec<(String, (String, String), (String, String))>;
 
 /// The result of one body over its configurations.
-// Each bool is an independent fact of the result of the body.
+// Each bool is an independent property of the result of the body.
 #[allow(clippy::struct_excessive_bools)]
 struct BodyResult {
     /// [R98.1-1] True if the body has a line for its changed MIR (a body with no edit and the same
@@ -724,7 +723,7 @@ fn nested_names(text: &str, names: &BTreeMap<String, String>) -> String {
 }
 
 /// Adds the control flow lines of a step with the compiled check (design 60, part C): the
-/// `control flow:` lines of each fact, the step section, and the full diff of each body for
+/// line of each body, and the full diff of each body for
 /// `status --verbose`.
 pub(crate) fn apply(input: &crate::StepInput, oracle: &(impl crate::BodyOracle + ?Sized), outcome: &mut crate::StepOutcome) {
     if !outcome.bodies.iter().any(|body| !body.graphs.is_empty()) {
@@ -823,7 +822,7 @@ pub const STATIC_READ: &str = "reads a static whose initial value changes";
 /// body adds and a different body of the unit removes, with one key (`move_key`: the kind, the
 /// kind of a check or a panic, else the text), is a move, not a new point: the counts of the
 /// graph line of each body leave it out, the line names the moves ("moved in from `NAME`: 1
-/// check, 1 panic"), and the line of the point below a fact says where it moves. Each point
+/// check, 1 panic"), and the line of the point says where it moves. Each point
 /// keeps its line: the rule only changes the counts and adds the words of the move. Before
 /// batch 11c, R68.7-1 gave only the counts of the checks and the panics of a body with its
 /// closures.

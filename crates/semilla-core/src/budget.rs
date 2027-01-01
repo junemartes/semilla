@@ -1,44 +1,32 @@
-//! The size rule of each text of a line (design 71.1, R71.1-1).
+//! The size rule of a changed text of a line (design 71.1, R71.1-1).
 //!
-//! Each text that a line of an output shows (a macro input, an expansion, a constant value, an
-//! array, a type, docs, a comment, a statement) has one budget for its unchanged parts:
-//! [`BUDGET_CHARS`] characters and [`BUDGET_LINES`] lines. A text under the budget shows as
-//! before. A text over the budget shows each changed part (the changed elements of two arrays,
-//! the changed lines of two texts with lines, else the changed tokens) in full, with a short
-//! context, the sizes, and the command that shows the full text. An unchanged text (a comment
-//! with no edit) and a text that repeats a text of a fact (the name of a macro call in a
-//! spotlight) show their first lines, the size, and the command.
+//! A changed value or a changed part of an expansion has one budget: [`BUDGET_CHARS`] characters
+//! and [`BUDGET_LINES`] lines. A pair of texts under the budget shows in full. A pair over the
+//! budget shows each changed part (the changed elements of two arrays, else the changed tokens)
+//! with a short context, and the sizes.
 //!
-//! The rule never hides an edit: each changed part shows in full, an added or a deleted text
-//! too, up to the limit of the user ([`CHANGED_MOST`], 50 kB of changed text). Only over that
-//! limit, the line shows the first changed parts, the count of the others, the sizes, and the
-//! command. Docs ask for no limit.
+//! The rule never hides an edit up to the limit of the user ([`CHANGED_MOST`], 50 kB of changed
+//! text). Only over that limit, the line shows the first changed parts and the count of the
+//! others. The module also has the commands that show a text in full.
 
-use crate::text::LINE_MARK;
 use std::fmt::Write as _;
 
 /// The most characters of one text of a line (Decided by Claude).
-pub const BUDGET_CHARS: usize = 2000;
+const BUDGET_CHARS: usize = 2000;
 
 /// The most lines of one text of a line (Decided by Claude).
-pub const BUDGET_LINES: usize = 20;
-
-/// The equal lines before and after a changed line.
-pub const CONTEXT_LINES: usize = 2;
+const BUDGET_LINES: usize = 20;
 
 /// The equal tokens before and after a changed run of tokens.
-pub const CONTEXT_TOKENS: usize = 4;
+const CONTEXT_TOKENS: usize = 4;
 
 /// The most bytes of the changed part of a text that a line shows (the number of the user,
 /// 2026-11-25: 50 kB). Over it, the line gives the first changed parts, the count of the
 /// others, the sizes, and the command.
-pub const CHANGED_MOST: usize = 50_000;
+const CHANGED_MOST: usize = 50_000;
 
 /// The first tokens of a text before a changed part far from its start: they name the text.
-pub const HEAD_TOKENS: usize = 3;
-
-/// The first characters of a text of one line with no other side.
-pub const HEAD_CHARS: usize = 80;
+const HEAD_TOKENS: usize = 3;
 
 /// The command that shows the full text of a step (R76.1-1): `semilla expand --step S`. Each
 /// other line of the step names it: a line of a section of the step, and a count of lines or
@@ -86,34 +74,18 @@ pub fn with_commit(text: &str, short: &str) -> String {
     out
 }
 
-/// The lines of a text: a line end is `\n` or the line mark of a fact text.
-fn split_lines(text: &str) -> Vec<&str> {
-    text.split(['\n', LINE_MARK]).collect()
-}
-
 /// The count of the lines of a text.
-#[must_use]
-pub fn line_count(text: &str) -> usize {
-    text.matches(['\n', LINE_MARK]).count() + 1
+fn line_count(text: &str) -> usize {
+    text.matches('\n').count() + 1
 }
 
 /// True if a text is over the budget: more characters or more lines.
-#[must_use]
-pub fn over(text: &str) -> bool {
+fn over(text: &str) -> bool {
     text.chars().count() > BUDGET_CHARS || line_count(text) > BUDGET_LINES
 }
 
-/// The size of a text: `61.2 kB` for a text of one line, `3000 lines, 61.2 kB` else.
-#[must_use]
-pub fn size(text: &str) -> String {
-    let bytes = format!("{:.1} kB", crate::num::count_f64(text.len()) / 1000.0);
-    let lines = line_count(text);
-    if lines > 1 { format!("{lines} lines, {bytes}") } else { bytes }
-}
-
 /// The sizes of two texts: `3000 → 3000 lines, 61.2 kB → 61.4 kB`.
-#[must_use]
-pub fn sizes(old: &str, new: &str) -> String {
+fn sizes(old: &str, new: &str) -> String {
     let kb = |text: &str| format!("{:.1} kB", crate::num::count_f64(text.len()) / 1000.0);
     let (a, b) = (line_count(old), line_count(new));
     if a > 1 || b > 1 {
@@ -123,17 +95,9 @@ pub fn sizes(old: &str, new: &str) -> String {
     }
 }
 
-/// The words after a text over the budget: the sizes, the count of the changed parts, and the
-/// command.
-fn note(sizes: &str, parts: &str, command: Option<&str>) -> String {
-    let command = command.map_or_default(|command| format!("; the full text: {command}"));
-    let parts = if parts.is_empty() { String::new() } else { format!("; {parts}") };
-    format!("(a large text: {sizes}{parts}{command})")
-}
-
 /// The elements of an array value (`[a, b]` or `&[a, b]`), as texts with no spaces. `None` if
 /// the value is not an array, or if it is a repeat array (`[0; 4]`).
-pub fn array_elements(value: &str) -> Option<Vec<String>> {
+fn array_elements(value: &str) -> Option<Vec<String>> {
     let inner = value.trim().trim_start_matches('&').trim().strip_prefix('[')?.strip_suffix(']')?;
     let mut elements = vec![String::new()];
     let mut depth = 0usize;
@@ -178,8 +142,7 @@ pub fn array_elements(value: &str) -> Option<Vec<String>> {
 /// text, up to [`CHANGED_MOST`] bytes; past it, the text names the count of the others. `None`
 /// if a value is not an array, the lengths differ, the arrays have fewer than two elements, or
 /// each element differs: then the elements are not the changed part.
-#[must_use]
-pub fn array_change(old: &str, new: &str) -> Option<String> {
+fn array_change(old: &str, new: &str) -> Option<String> {
     let (a, b) = (array_elements(old)?, array_elements(new)?);
     if a.len() != b.len() || a.len() < 2 {
         return None;
@@ -214,10 +177,7 @@ pub fn value_pair(old: &str, new: &str) -> String {
     if let Some(change) = array_change(old, new) {
         return change;
     }
-    match pair(old, new, None, false) {
-        Some(Form::Line(text)) => text,
-        _ => format!("{old} → {new}"),
-    }
+    large_pair(old, new).unwrap_or_else(|| format!("{old} → {new}"))
 }
 
 /// The byte ranges of the tokens of a text: a word (letters, digits, `_`), a string literal, or
@@ -227,7 +187,7 @@ fn tokens(text: &str) -> Vec<(usize, usize)> {
     let mut chars = text.char_indices().peekable();
     let word = |c: char| c.is_alphanumeric() || c == '_';
     while let Some((start, c)) = chars.next() {
-        if c.is_whitespace() || c == LINE_MARK {
+        if c.is_whitespace() {
             continue;
         }
         let mut end = start + c.len_utf8();
@@ -385,7 +345,7 @@ fn runs(a: usize, b: usize, pairs: &[(usize, usize)]) -> Vec<((usize, usize), (u
 /// The changed parts of two texts of tokens, each with [`CONTEXT_TOKENS`] tokens of context:
 /// the old text and the new text of each part. Two runs with a short equal part between them
 /// are one part.
-pub fn token_parts(old: &str, new: &str) -> Vec<(String, String)> {
+fn token_parts(old: &str, new: &str) -> Vec<(String, String)> {
     let (a, b) = (tokens(old), tokens(new));
     let text = |source: &'_ str, list: &[(usize, usize)]| -> Vec<String> { list.iter().map(|(s, e)| source[*s..*e].to_string()).collect() };
     let (x, y) = (text(old, &a), text(new, &b));
@@ -413,11 +373,11 @@ pub fn token_parts(old: &str, new: &str) -> Vec<(String, String)> {
         let (start, end) = (list[first].0, list[last - 1].1);
         let before = match first {
             0 => String::new(),
-            _ if first <= HEAD_TOKENS => one_row(&source[list[0].0..start]) + " ",
-            _ => format!("{} … ", one_row(&source[list[0].0..list[HEAD_TOKENS - 1].1])),
+            _ if first <= HEAD_TOKENS => format!("{} ", source[list[0].0..start].trim_end()),
+            _ => format!("{} … ", &source[list[0].0..list[HEAD_TOKENS - 1].1]),
         };
         let after = if last < list.len() { " …" } else { "" };
-        format!("{before}{}{after}", one_row(&source[start..end]))
+        format!("{before}{}{after}", &source[start..end])
     };
     joined
         .into_iter()
@@ -425,186 +385,41 @@ pub fn token_parts(old: &str, new: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// A text on one row: each line mark and each line end is one space.
-fn one_row(text: &str) -> String {
-    text.split(['\n', LINE_MARK])
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// The changed lines of two texts with lines, each with [`CONTEXT_LINES`] lines of context:
-/// rows with the mark ` ` (in the two texts), `-` (old only), `+` (new only), and a row
-/// `… N equal lines` in place of the other equal lines. Also the count of the changed lines.
-/// Each changed line shows in full; two changed lines of one place over the budget show their
-/// changed tokens with context. A line of context over the budget shows its first characters.
+/// The changed parts of two texts with one of them over the budget (R71.1-1), and the sizes: the
+/// changed elements of two arrays, else each changed run of tokens as `` `OLD` → `NEW` ``. The
+/// parts stop past [`CHANGED_MOST`] bytes, and the text gives the count of the parts. `None` if
+/// the two texts are under the budget, or if a text that is not an array has more than one line:
+/// they show in full.
 #[must_use]
-pub fn line_parts(old: &str, new: &str) -> (Vec<String>, usize) {
-    let (old_lines, new_lines) = (split_lines(old), split_lines(new));
-    let pairs = common(&old_lines, &new_lines);
-    let found = runs(old_lines.len(), new_lines.len(), &pairs);
-    let changed: usize = found.iter().map(|((x0, x1), (y0, y1))| (x1 - x0) + (y1 - y0)).sum();
-    // The rows of the old text to show: the changed lines and their context.
-    let mut show_old = vec![false; old_lines.len()];
-    let mut show_new = vec![false; new_lines.len()];
-    for ((x0, x1), (y0, y1)) in &found {
-        show_old[x0.saturating_sub(CONTEXT_LINES)..(x1 + CONTEXT_LINES).min(old_lines.len())].fill(true);
-        show_new[y0.saturating_sub(CONTEXT_LINES)..(y1 + CONTEXT_LINES).min(new_lines.len())].fill(true);
-    }
-    let row = |mark: char, line: &str| -> String {
-        if mark == ' ' && line.chars().count() > BUDGET_CHARS {
-            format!(
-                "{mark} {} … {}",
-                line.chars().take(HEAD_CHARS).collect::<String>(),
-                note(&size(line), "a line of context", None)
-            )
-        } else {
-            format!("{mark} {line}").trim_end().to_string()
-        }
-    };
-    let mut rows = Vec::new();
-    let (mut i, mut j) = (0usize, 0usize);
-    let mut hidden = 0usize;
-    let flush = |rows: &mut Vec<String>, hidden: &mut usize| {
-        if *hidden > 0 {
-            rows.push(format!("  … {} equal line{}", *hidden, if *hidden == 1 { "" } else { "s" }));
-            *hidden = 0;
-        }
-    };
-    let mut pair_iter = pairs.iter().peekable();
-    while i < old_lines.len() || j < new_lines.len() {
-        match pair_iter.peek() {
-            Some(&&(x, y)) if x == i && y == j => {
-                if show_old[i] || show_new[j] {
-                    flush(&mut rows, &mut hidden);
-                    rows.push(row(' ', old_lines[i]));
-                } else {
-                    hidden += 1;
-                }
-                pair_iter.next();
-                (i, j) = (i + 1, j + 1);
-            }
-            next => {
-                let (x, y) = next.map_or((old_lines.len(), new_lines.len()), |&&(x, y)| (x, y));
-                flush(&mut rows, &mut hidden);
-                // Two changed lines with one place: the changed tokens of a long line.
-                let (olds, news) = (&old_lines[i..x], &new_lines[j..y]);
-                if olds.len() == news.len()
-                    && olds
-                        .iter()
-                        .zip(news)
-                        .any(|(p, q)| p.chars().count() > BUDGET_CHARS || q.chars().count() > BUDGET_CHARS)
-                {
-                    for (p, q) in olds.iter().zip(news) {
-                        for (from, to) in token_parts(p, q) {
-                            rows.push(format!("- {from}"));
-                            rows.push(format!("+ {to}"));
-                        }
-                    }
-                } else {
-                    rows.extend(olds.iter().map(|line| row('-', line)));
-                    rows.extend(news.iter().map(|line| row('+', line)));
-                }
-                (i, j) = (x, y);
-            }
-        }
-    }
-    flush(&mut rows, &mut hidden);
-    (rows, changed)
-}
-
-/// The form of a text over the budget.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Form {
-    /// A text in the line.
-    Line(String),
-    /// A note for the line and the rows of a block below it.
-    Block(String, Vec<String>),
-}
-
-/// The form of a changed pair of texts over the budget (R71.1-1). `None` if the two texts are
-/// under the budget: they show as before. `keep` asks for each changed part also when the
-/// changed part is over the budget (docs, a comment, design 58). Else the rows of a changed
-/// part over the budget stop at the budget, and the note gives the count of the changed lines.
-#[must_use]
-pub fn pair(old: &str, new: &str, command: Option<&str>, keep: bool) -> Option<Form> {
+pub fn large_pair(old: &str, new: &str) -> Option<String> {
     if !over(old) && !over(new) {
         return None;
     }
     let sizes = sizes(old, new);
-    if let Some(elements) = array_change(&one_row(old), &one_row(new)) {
-        return Some(Form::Line(format!("{elements} {}", note(&sizes, "", command))));
+    if let Some(elements) = array_change(old, new) {
+        return Some(format!("{elements} (a large text: {sizes})"));
     }
     if line_count(old) > 1 || line_count(new) > 1 {
-        let (mut rows, changed) = line_parts(old, new);
-        let words = format!(
-            "{changed} changed line{}, with {CONTEXT_LINES} lines of context",
-            if changed == 1 { "" } else { "s" }
-        );
-        // Each changed row shows; only past the limit of the user the rows stop.
-        let mut cut = String::new();
-        if !keep {
-            let mut length = 0;
-            if let Some(stop) = rows.iter().position(|row| {
-                length += if row.starts_with('-') || row.starts_with('+') { row.len() } else { 0 };
-                length > CHANGED_MOST
-            }) {
-                let shown = rows[..stop].iter().filter(|row| row.starts_with('-') || row.starts_with('+')).count();
-                rows.truncate(stop);
-                cut = format!(
-                    "; over {} kB of changed text: the rows stop after {shown} of the {changed} changed lines",
-                    CHANGED_MOST / 1000
-                );
-            }
-        }
-        return Some(Form::Block(note(&sizes, &format!("{words}{cut}"), command), rows));
+        return None;
     }
-    Some(Form::Line(inline_pair(old, new, command, keep)))
-}
-
-/// The changed parts of two texts in one line: for two texts with lines, each changed run of
-/// lines with its first line number (a long run shows its changed tokens); else the changed
-/// tokens. Each part is `` `OLD` → `NEW` ``. Each part shows; with `keep` false, the parts stop
-/// past [`CHANGED_MOST`] bytes, and the note gives the count of the parts.
-#[must_use]
-pub fn inline_pair(old: &str, new: &str, command: Option<&str>, keep: bool) -> String {
-    let mut parts: Vec<(String, String, Option<usize>)> = Vec::new();
-    if line_count(old) > 1 || line_count(new) > 1 {
-        let (a, b) = (split_lines(old), split_lines(new));
-        for ((x0, x1), (y0, y1)) in runs(a.len(), b.len(), &common(&a, &b)) {
-            let (from, to) = (one_row(&a[x0..x1].join("\n")), one_row(&b[y0..y1].join("\n")));
-            if from.chars().count() + to.chars().count() > 2 * HEAD_CHARS {
-                parts.extend(token_parts(&from, &to).into_iter().map(|(p, q)| (p, q, Some(y0 + 1))));
-            } else {
-                parts.push((from, to, Some(y0 + 1)));
-            }
-        }
-    } else {
-        parts.extend(token_parts(old, new).into_iter().map(|(p, q)| (p, q, None)));
-    }
-    let count = parts.len();
-    let mut texts: Vec<String> = Vec::new();
+    let parts: Vec<String> = token_parts(old, new).into_iter().map(|(from, to)| format!("`{from}` → `{to}`")).collect();
     let mut length = 0;
-    for (from, to, line) in &parts {
-        let at = line.map_or_default(|line| format!(" (line {line})"));
-        let text = format!("`{from}` → `{to}`{at}");
-        length += text.len();
-        if !keep && length > CHANGED_MOST && !texts.is_empty() {
-            break;
-        }
-        texts.push(text);
-    }
-    let words = if texts.len() < count {
+    let fits = parts.iter().take_while(|part| {
+        length += part.len();
+        length <= CHANGED_MOST
+    });
+    // The first part shows at each length.
+    let shown = fits.count().max(1).min(parts.len());
+    let count = parts.len();
+    let words = if shown < count {
         format!(
-            "{count} changed parts, the first {} shown (over {} kB of changed text)",
-            texts.len(),
+            "{count} changed parts, the first {shown} shown (over {} kB of changed text)",
             CHANGED_MOST / 1000
         )
     } else {
         format!("{count} changed part{}", if count == 1 { "" } else { "s" })
     };
-    format!("{} {}", texts.join(", "), note(&sizes(old, new), &words, command))
+    Some(format!("{} (a large text: {sizes}; {words})", parts[..shown].join(", ")))
 }
 
 #[cfg(test)]
@@ -621,67 +436,29 @@ mod tests {
 
     // rule+ R71.1-1
     #[test]
-    fn a_text_over_the_budget_shows_the_changed_part_the_sizes_and_the_command() {
-        // A macro input of 9000 numbers with one changed number: the changed tokens with their
-        // context, not the full input.
-        let command = Some("semilla expand f1 --step 0");
-        let Some(Form::Line(text)) = pair(&table(&[]), &table(&[(4321, "77777")]), command, false) else {
-            panic!()
-        };
+    fn a_text_over_the_budget_shows_the_changed_part_and_the_sizes() {
+        // A value of 9000 numbers with one changed number: the changed tokens with their
+        // context, not the full value.
+        let text = large_pair(&table(&[]), &table(&[(4321, "77777")])).expect("a large text");
         assert!(
             text.starts_with("`table!( … 212, 219, 226, 233, 240 …` → `table!( … 212, 219, 77777, 233, 240 …` (a large text: "),
             "{text}"
         );
-        assert!(
-            text.ends_with(" kB; 1 changed part; the full text: semilla expand f1 --step 0)"),
-            "{text}"
-        );
+        assert!(text.ends_with(" kB; 1 changed part)"), "{text}");
         // Two arrays of one length: the changed elements (the form of R68.6-3).
-        let (a, b) = (
-            format!("[{}]", (0..3000).map(|n| n.to_string()).collect::<Vec<_>>().join(", ")),
-            format!(
-                "[{}]",
-                (0..3000)
-                    .map(|n| if n == 7 { "9".to_string() } else { n.to_string() })
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-        );
-        let Some(Form::Line(text)) = pair(&a, &b, None, false) else { panic!() };
+        let array = |change: &str| {
+            let numbers = (0..3000).map(|n| if n == 7 { change.to_string() } else { n.to_string() });
+            format!("[{}]", numbers.collect::<Vec<_>>().join(", "))
+        };
+        let text = large_pair(&array("7"), &array("9")).expect("a large text");
         assert!(text.starts_with("[7] 7 → 9 (1 of 3000 elements differ) (a large text: "), "{text}");
-        // Two texts with lines: the changed lines with two lines of context.
-        let lines = |change: &str| {
-            (0..100)
-                .map(|n| if n == 50 { change.to_string() } else { format!("line {n}") })
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
-        let Some(Form::Block(note, rows)) = pair(&lines("line 50"), &lines("changed"), Some("CMD"), false) else {
-            panic!()
-        };
-        assert_eq!(
-            note,
-            "(a large text: 100 → 100 lines, 0.8 kB → 0.8 kB; 2 changed lines, with 2 lines of context; the full text: CMD)"
-        );
-        assert_eq!(
-            rows,
-            [
-                "  … 48 equal lines",
-                "  line 48",
-                "  line 49",
-                "- line 50",
-                "+ changed",
-                "  line 51",
-                "  line 52",
-                "  … 47 equal lines"
-            ]
-        );
     }
 
     // rule- R71.1-1
     #[test]
     fn a_pair_under_the_budget_has_no_form_and_each_changed_part_of_a_pair_shows() {
-        assert_eq!(pair("[1, 2, 3]", "[1, 5, 3]", None, false), None);
+        assert_eq!(large_pair("[1, 2, 3]", "[1, 5, 3]"), None);
+        assert_eq!(value_pair("7", "6"), "7 → 6");
         // Each changed part shows: two changes far apart are two parts.
         let parts = token_parts(&table(&[(10, "1"), (5000, "5")]), &table(&[(10, "2"), (5000, "6")]));
         assert_eq!(parts.len(), 2, "{parts:?}");
@@ -689,27 +466,32 @@ mod tests {
             parts[0].0.contains(" 1,") && parts[0].1.contains(" 2,") && parts[1].0.contains(" 5,") && parts[1].1.contains(" 6,"),
             "{parts:?}"
         );
-        // Each changed line shows: 100 changed lines of 200 lines, with docs and with code.
-        let lines = |change: usize| {
-            (0..200)
-                .map(|n| {
-                    if n % 2 == 0 && change == 1 {
-                        format!("new {n}")
-                    } else {
-                        format!("line {n}")
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
-        for keep in [true, false] {
-            let Some(Form::Block(note, kept)) = pair(&lines(0), &lines(1), None, keep) else {
-                panic!()
-            };
-            assert_eq!(kept.iter().filter(|row| row.starts_with('+')).count(), 100, "{note}");
-            assert_eq!(kept.iter().filter(|row| row.starts_with('-')).count(), 100, "{note}");
-            assert!(!note.contains("stop"), "{note}");
-        }
+    }
+
+    // R71.1-1, the element form (R68.6-3 before batch 11c).
+    // rule+ R71.1-1
+    #[test]
+    fn two_arrays_of_one_length_show_their_changed_elements() {
+        assert_eq!(
+            array_change("[1, 2, 3, 4]", "[1, 2, 9, 4]").as_deref(),
+            Some("[2] 3 → 9 (1 of 4 elements differ)")
+        );
+        let old: Vec<String> = (0..20).map(|n| n.to_string()).collect();
+        let new: Vec<String> = (0..20).map(|n| if n < 10 { (n + 100).to_string() } else { n.to_string() }).collect();
+        let text = array_change(&format!("[{}]", old.join(", ")), &format!("[{}]", new.join(", "))).unwrap();
+        assert!(text.starts_with("[0] 0 → 100, [1] 1 → 101,"), "{text}");
+        // R71.1-1: each changed element shows (before batch 11c: at most 8, then "and 2 more").
+        assert!(text.ends_with("[8] 8 → 108, [9] 9 → 109 (10 of 20 elements differ)"), "{text}");
+    }
+
+    // rule- R71.1-1
+    #[test]
+    fn other_values_keep_their_full_text() {
+        // A scalar, two lengths, each element changed, one element.
+        assert_eq!(array_change("7", "6"), None);
+        assert_eq!(array_change("[1, 2]", "[1, 2, 3]"), None);
+        assert_eq!(array_change("[1, 2]", "[3, 4]"), None);
+        assert_eq!(array_change("[1]", "[2]"), None);
     }
 
     // rule+ R71.1-1

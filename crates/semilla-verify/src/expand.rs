@@ -253,20 +253,10 @@ fn anchor(index: &semilla_syntax::ItemIndex, expansion: &Expansion) -> Option<se
         .or_else(|| index.anchor_at(&expansion.file, expansion.line, None))
 }
 
-/// A fact text on one line: the pretty printer of the compiler breaks a long line, and the
-/// fact text shows each line end as `⏎`. A line end in the expanded code is a layout of the
-/// printer, not of the author.
-fn one_line(text: &str) -> String {
-    let mut out = text
-        .replace("(⏎", "(")
-        .replace("⏎)", ")")
-        .replace("`⏎", "`")
-        .replace("⏎`", "`")
-        .replace("[⏎", "[")
-        .replace("⏎]", "]")
-        .replace("{⏎", "{ ")
-        .replace("⏎}", " }")
-        .replace('⏎', " ");
+/// A text with one space in place of each run of spaces: a run is a layout of the printer of the
+/// compiler, not of the author.
+fn single_spaces(text: &str) -> String {
+    let mut out = text.to_string();
     while out.contains("  ") {
         out = out.replace("  ", " ");
     }
@@ -794,8 +784,8 @@ fn context_sources<'e>(old: &Expansion, new: &'e Expansion) -> Option<(Vec<&'e s
 /// tokens (R71.1-1).
 #[must_use]
 pub fn changed_text(old: &str, new: &str) -> String {
-    let a: Vec<char> = one_line(old).chars().collect();
-    let b: Vec<char> = one_line(new).chars().collect();
+    let a: Vec<char> = single_spaces(old).chars().collect();
+    let b: Vec<char> = single_spaces(new).chars().collect();
     let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
     let end = a[start..].iter().rev().zip(b[start..].iter().rev()).take_while(|(x, y)| x == y).count();
     // Start and end at a word boundary, so a token is not cut.
@@ -809,16 +799,15 @@ pub fn changed_text(old: &str, new: &str) -> String {
         to_a += 1;
         to_b += 1;
     }
-    // R71.1-1: the changed part shows in full under the budget (before batch 11c: a cut at 80
-    // characters with no command); over the budget, its changed tokens.
+    // R71.1-1: the changed part shows in full under the budget; over the budget, its changed tokens.
     let (old_part, new_part) = (
         a[from..to_a].iter().collect::<String>().trim().to_string(),
         b[from..to_b].iter().collect::<String>().trim().to_string(),
     );
-    match semilla_core::budget::pair(&old_part, &new_part, None, false) {
-        Some(semilla_core::budget::Form::Line(text)) => format!("changed code {text}"),
-        _ => format!("changed code `{old_part}` → `{new_part}`"),
-    }
+    semilla_core::budget::large_pair(&old_part, &new_part).map_or_else(
+        || format!("changed code `{old_part}` → `{new_part}`"),
+        |text| format!("changed code {text}"),
+    )
 }
 
 /// The text of a call for a line: `fee!(v)`, derive `PartialEq`, or the call and the call in a
