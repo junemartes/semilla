@@ -2,8 +2,8 @@
 //!
 //! Each MIR body with a different normal form, and each body on one side only, must have an
 //! owner in the report:
-//! 1. an edit of its item (or of an item that contains it) gives the owner of that edit: a claim,
-//!    a fact, or an uncovered entry;
+//! 1. an edit of its item (or of an item that contains it) gives the owner of that edit: a claim
+//!    or a fact;
 //! 2. else a fact or a claim of the step is the cause by evidence: the callee list, a named const,
 //!    an included file, an expanded macro, or a new method;
 //! 3. else each build input fact of the step that can reach the crate of the body owns the body
@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use semilla_core::{Anchor, Category, ClaimStatus, Fact, Step, StepReport};
+use semilla_core::{Anchor, Category, ClaimStatus, Fact, Step, StepFacts};
 use semilla_syntax::{ItemKind, Workspace};
 
 use crate::checks::BodyIndex;
@@ -85,7 +85,7 @@ type NoEdit = BTreeMap<String, Vec<(String, BTreeSet<(usize, crate::mirmap::Mapp
 
 /// Assigns an owner to each changed body. It adds the body to the `affected` list of its fact or
 /// claim, and adds the facts for the bodies with no known cause.
-pub fn assign(input: &Input, report: &mut StepReport) {
+pub fn assign(input: &Input, report: &mut StepFacts) {
     assign::run(input, report);
 }
 
@@ -98,7 +98,7 @@ const BODY_TEXTS: usize = 3;
 /// The fact of the nodes of the MIR elements with no owner in one body (design 40.3): the
 /// outermost nodes, at most `BODY_TEXTS` display texts, and the lines in a note. With
 /// `spotlight`, the fact needs a reason (a body with no edit).
-fn body_fact(input: &Input, report: &mut StepReport, name: &str, nodes: &BTreeSet<(usize, crate::mirmap::Mapped)>, spotlight: bool) {
+fn body_fact(input: &Input, report: &mut StepFacts, name: &str, nodes: &BTreeSet<(usize, crate::mirmap::Mapped)>, spotlight: bool) {
     let anchor = Anchor::item(name);
     let place = anchor.to_string();
     // The outermost nodes of each side, and a node with the same text on the two sides one time
@@ -173,7 +173,7 @@ pub(crate) fn is_macro_definition(item: &semilla_syntax::Item) -> bool {
 
 /// The fact of a macro call item: the fact of the call, or the fact of an added or removed
 /// module that has the call.
-fn call_fact(report: &StepReport, item: &semilla_syntax::Item) -> Option<usize> {
+fn call_fact(report: &StepFacts, item: &semilla_syntax::Item) -> Option<usize> {
     report.facts.iter().position(|fact| {
         let Some(at) = fact.at.as_ref().map(|at| at.item.as_str()) else {
             return false;
@@ -190,7 +190,7 @@ fn call_fact(report: &StepReport, item: &semilla_syntax::Item) -> Option<usize> 
 /// - A call with a fact of this step (added, removed, or changed; also the fact of an added or
 ///   removed module that has the call) is the cause.
 /// - If no call has a fact, a changed definition is the cause.
-fn macro_cause(input: &Input, report: &StepReport, body: &BodyComparison, name: &str) -> Option<MacroCause> {
+fn macro_cause(input: &Input, report: &StepFacts, body: &BodyComparison, name: &str) -> Option<MacroCause> {
     let (file, line) = body.span.as_ref()?;
     let (ws, other) = if body.status == BodyStatus::BeforeOnly {
         (input.before, input.after)
@@ -237,7 +237,7 @@ fn macro_cause(input: &Input, report: &StepReport, body: &BodyComparison, name: 
 ///   of the bodies, the bodies that no longer exist, and the tests that no longer exist.
 fn macro_bodies<'a>(
     input: &Input,
-    report: &mut StepReport,
+    report: &mut StepFacts,
     pending: Vec<(&'a BodyComparison, String)>,
     owned: &mut BTreeMap<String, Owner>,
 ) -> Vec<(&'a BodyComparison, String)> {
@@ -319,7 +319,7 @@ fn macro_bodies<'a>(
 /// Invariant I4: the compiler and the syntax tree must read the same code. A changed body whose
 /// MIR span is in a Rust file of the tree that the loader did not parse (for example a file that
 /// `include!` reads), or in another file than its syntax item, gets a fact in the spotlight.
-pub fn source_files(input: &Input, report: &mut StepReport) {
+pub fn source_files(input: &Input, report: &mut StepFacts) {
     for body in changed(input.bodies) {
         let Some((file, _)) = &body.span else { continue };
         let ws = if body.status == BodyStatus::BeforeOnly {
@@ -403,7 +403,7 @@ fn is_derived(name: &str, ws: &Workspace) -> bool {
 }
 
 /// Adds a body to the `affected` list of its owner.
-fn record(report: &mut StepReport, owner: Owner, name: &str) {
+fn record(report: &mut StepFacts, owner: Owner, name: &str) {
     let list = match owner {
         Owner::Claim(index) => match report.claims.get_mut(index) {
             Some(claim) => &mut claim.affected,
@@ -445,7 +445,7 @@ fn names_pair(input: &Input, name: &str) -> Option<usize> {
 /// A fact or a claim that causes the change of a body with no text edit, by evidence.
 fn evidence(
     input: &Input,
-    report: &StepReport,
+    report: &StepFacts,
     body: &BodyComparison,
     name: &str,
     owned: &BTreeMap<String, Owner>,
@@ -468,7 +468,7 @@ fn evidence(
 #[derive(Clone, Copy)]
 struct Evidence<'a> {
     input: &'a Input<'a>,
-    report: &'a StepReport,
+    report: &'a StepFacts,
     body: &'a BodyComparison,
     name: &'a str,
     owned: &'a BTreeMap<String, Owner>,
@@ -726,7 +726,7 @@ fn changed_callee(input: &Input, name: &str, owner_map: &BTreeMap<String, Owner>
 }
 
 /// Adds the cause of the callers to the fact of a callee with a changed MIR signature.
-fn note_signature(report: &mut StepReport, owner: Owner, callee: &str) {
+fn note_signature(report: &mut StepFacts, owner: Owner, callee: &str) {
     let Owner::Fact(index) = owner else { return };
     let Some(fact) = report.facts.get_mut(index) else { return };
     let note = format!("the MIR signature of `{callee}` changed (the type behind `impl Trait`), so the MIR of each caller changed");
@@ -744,7 +744,7 @@ fn note_signature(report: &mut StepReport, owner: Owner, callee: &str) {
 ///   reach each crate.
 /// - A build script: its package and the crates that depend on it.
 /// - A file that a crate reads at build time: that crate and the crates that depend on it.
-fn build_inputs(input: &Input, report: &StepReport) -> Vec<(usize, Option<BTreeSet<String>>)> {
+fn build_inputs(input: &Input, report: &StepFacts) -> Vec<(usize, Option<BTreeSet<String>>)> {
     let crates: Vec<&semilla_syntax::CrateInfo> = input.before.crates.iter().chain(&input.after.crates).collect();
     // A crate and the crates that depend on it.
     let dependents = |start: String| -> BTreeSet<String> {
@@ -921,10 +921,10 @@ fn normalize(path: &str) -> String {
 }
 
 /// The final assertion (invariant I1): each changed body has an owner in the report. An owner is
-/// a fact or a claim that lists the body in its `affected` list, an uncovered entry, or a
-/// rejected claim. Returns the bodies with no owner.
+/// a fact or a claim that lists the body in its `affected` list, or a rejected claim. Returns
+/// the bodies with no owner.
 #[must_use]
-pub fn check(input: &Input, report: &StepReport) -> Vec<String> {
+pub fn check(input: &Input, report: &StepFacts) -> Vec<String> {
     let mut missing = Vec::new();
     for body in changed(input.bodies) {
         let item = input.body_index.item_of(body);
@@ -934,12 +934,11 @@ pub fn check(input: &Input, report: &StepReport) -> Vec<String> {
         let name = item.unwrap_or_else(|| body.name.clone());
         let by_fact = report.facts.iter().any(|fact| fact.affected.contains(&name));
         let by_claim = report.claims.iter().any(|claim| claim.affected.contains(&name));
-        // An uncovered entry, an error, or an unverified claim rejects the step.
-        let rejected = !report.uncovered.is_empty()
-            || report
-                .claims
-                .iter()
-                .any(|claim| matches!(claim.status, ClaimStatus::Refuted { .. } | ClaimStatus::Malformed { .. }));
+        // A claim that is wrong rejects the step.
+        let rejected = report
+            .claims
+            .iter()
+            .any(|claim| matches!(claim.status, ClaimStatus::Refuted { .. } | ClaimStatus::Malformed { .. }));
         if !(by_fact || by_claim || rejected) {
             missing.push(name);
         }

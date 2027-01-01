@@ -1,6 +1,6 @@
 //! Unit tests of design 98: the control-flow map (L2).
 
-use semilla_core::report::{EntryGraph, FlowCover, FlowReport};
+use semilla_core::report::FlowReport;
 use semilla_core::{EntryKind, Fact, Position};
 
 use super::*;
@@ -206,76 +206,6 @@ fn the_summary_of_an_entry_counts_the_changes_by_kind_with_the_text_of_one_point
     assert_eq!(flowmap::summary(&parts), "1 changed condition (`v > 3` → `v >= 3`)");
 }
 
-// rule+ R98.8-1
-// rule- R98.8-1
-#[test]
-fn the_graph_part_of_an_entry_has_the_words_of_design_60() {
-    let changes = EntryGraph {
-        word: "graph changes".into(),
-        summary: "+1 branch (`x > 0`), +2 arrows".into(),
-        changes: 3,
-        ..Default::default()
-    };
-    assert_eq!(changes.line(), "graph: +1 branch (`x > 0`), +2 arrows");
-    let same = EntryGraph {
-        word: "same graph (the edit keeps the control flow)".into(),
-        ..Default::default()
-    };
-    assert_eq!(same.line(), "graph: same graph (the edit keeps the control flow)");
-    let explained = EntryGraph {
-        word: "no change after the check".into(),
-        explained: 12,
-        by: "the check of the extract".into(),
-        ..Default::default()
-    };
-    assert_eq!(
-        explained.line(),
-        "graph: no change after the check: the check of the extract explains 12 graph change(s)"
-    );
-    // The negative case: a structure with changed points says `same structure`, not `graph
-    // changes`.
-    let structure = EntryGraph {
-        word: "same structure".into(),
-        summary: "1 changed condition".into(),
-        changes: 1,
-        ..Default::default()
-    };
-    assert_eq!(structure.line(), "graph: same structure: 1 changed condition");
-}
-
-// rule+ R98.5-1
-// rule- R98.5-1
-#[test]
-fn the_coverage_line_has_the_part_of_the_control_flow_changes() {
-    let cover = FlowCover {
-        total: 9,
-        entries: 7,
-        implicit: 3,
-        explained: 0,
-        no_edit: 2,
-        list: Vec::new(),
-    };
-    assert_eq!(
-        cover.line(),
-        "control-flow changes: 7 in entries (3 implicit), 2 in the section of R92.4-1"
-    );
-    let map = semilla_core::AstMap {
-        nodes: 1,
-        ..Default::default()
-    };
-    let flow = FlowReport {
-        cover: Some(cover),
-        ..Default::default()
-    };
-    let line = semilla_core::report::map_coverage_line(&map, &[], Some(&flow));
-    assert!(
-        line.ends_with("; control-flow changes: 7 in entries (3 implicit), 2 in the section of R92.4-1"),
-        "{line}"
-    );
-    // The negative case: a step with no graph data has the line of design 90 only.
-    assert!(semilla_core::report::map_coverage_line(&map, &[], None).ends_with("not mapped"));
-}
-
 /// An entry of the map with a kind and a node.
 fn entry(id: &str, kind: EntryKind, nodes: Vec<usize>, affected: &[&str]) -> Fact {
     let positions = if nodes.is_empty() {
@@ -318,7 +248,7 @@ fn change(text: &str, elements: Vec<(usize, MirPlace)>, implicit: bool) -> crate
 /// The outcome of a step with three entries (a real edit, an extract, and the compiled code of
 /// the body with no edit at its place) and the graph changes of one body.
 fn mapped(elements: Vec<crate::flow::Element>, level: Option<String>) -> (StepOutcome, Vec<Fact>) {
-    let report = semilla_core::StepReport {
+    let report = semilla_core::StepFacts {
         facts: vec![
             entry("f1", EntryKind::Replace, vec![1], &["demo::f"]),
             entry("f2", EntryKind::Extract, vec![2], &["demo::f"]),
@@ -348,7 +278,7 @@ fn mapped(elements: Vec<crate::flow::Element>, level: Option<String>) -> (StepOu
 fn verify_empty() -> StepOutcome {
     StepOutcome {
         macros: None,
-        report: StepReport::default(),
+        report: StepFacts::default(),
         renames: semilla_syntax::Renames::default(),
         bodies: Vec::new(),
         identity_reason: None,
@@ -377,11 +307,6 @@ fn a_change_of_a_body_with_no_edit_goes_to_the_section_of_the_compiled_code_with
     apply(&mut outcome);
     let flow = outcome.report.flow.clone().unwrap();
     assert_eq!(flow.no_entry.len(), 1);
-    assert!(
-        flow.no_entry[0].line().contains("(no entry: no changed node, R98.4-1)"),
-        "{}",
-        flow.no_entry[0].line()
-    );
     assert_eq!(flow.cover.as_ref().map(|cover| (cover.entries, cover.no_edit)), Some((0, 1)));
 }
 

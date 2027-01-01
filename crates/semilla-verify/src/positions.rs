@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_core::{Category, Position, StepReport};
+use semilla_core::{Category, Position, StepFacts};
 use semilla_report::linediff::{GitHunk, StepLines, matches};
 use semilla_syntax::cover::{self, LineToken, Shape, TokenClass};
 use semilla_syntax::tree::Pos;
@@ -584,7 +584,7 @@ struct Trees<'a> {
 /// and the values of the facts of the cover check.
 struct Assign<'a> {
     trees: Trees<'a>,
-    report: &'a mut StepReport,
+    report: &'a mut StepFacts,
     diffs: &'a BTreeMap<String, FileDiff>,
     /// The count of the facts before the facts of the cover check.
     fact_count: usize,
@@ -628,7 +628,7 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
         return;
     }
     let trees = Trees::new(input, renames);
-    lines.report(input.step, report);
+    lines.report(input.step, &mut report.shown);
     let moves = trees.moved_items(report);
     Trees::slide(&mut diffs, &moves);
     let mut state = Assign::new(trees, report, &diffs, moves);

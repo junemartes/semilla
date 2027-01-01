@@ -34,15 +34,8 @@ pub const CONTEXT_TOKENS: usize = 4;
 /// others, the sizes, and the command.
 pub const CHANGED_MOST: usize = 50_000;
 
-/// The mark of a text in the form of R71.1-1. A line with the mark has no cut of design 38.5:
-/// the rule bounds its unchanged parts, and its changed parts show in full.
-pub const LARGE_TEXT_MARK: &str = "(a large text: ";
-
 /// The first tokens of a text before a changed part far from its start: they name the text.
 pub const HEAD_TOKENS: usize = 3;
-
-/// The first lines of a text with no other side.
-pub const HEAD_LINES: usize = 3;
 
 /// The first characters of a text of one line with no other side.
 pub const HEAD_CHARS: usize = 80;
@@ -614,118 +607,6 @@ pub fn inline_pair(old: &str, new: &str, command: Option<&str>, keep: bool) -> S
     format!("{} {}", texts.join(", "), note(&sizes(old, new), &words, command))
 }
 
-/// The form of an unchanged text over the budget (R71.1-1: a comment with no edit, or a text
-/// that repeats a text of a fact, such as the name of a macro call in a spotlight): its first
-/// lines (or its first characters), the size, and the command. `None` if the text is under the
-/// budget.
-#[must_use]
-pub fn single(text: &str, command: Option<&str>) -> Option<Form> {
-    if !over(text) {
-        return None;
-    }
-    Some(head_form(text, command, ""))
-}
-
-/// The form of a changed text with no other side (an added or a deleted text): `None`, so the
-/// text shows in full, up to [`CHANGED_MOST`] bytes. Over it: the first lines, the size, and the
-/// command (R71.1-1).
-#[must_use]
-pub fn changed_single(text: &str, command: Option<&str>) -> Option<Form> {
-    if text.len() <= CHANGED_MOST {
-        return None;
-    }
-    Some(head_form(text, command, &format!("over {} kB of changed text: ", CHANGED_MOST / 1000)))
-}
-
-/// The first lines (or characters) of a text, with the note.
-fn head_form(text: &str, command: Option<&str>, why: &str) -> Form {
-    let lines = split_lines(text);
-    if lines.len() > 1 {
-        let rows: Vec<String> = lines.iter().take(HEAD_LINES).map(std::string::ToString::to_string).collect();
-        let words = format!("{why}the first {} lines, {} more lines", rows.len(), lines.len() - rows.len());
-        return Form::Block(note(&size(text), &words, command), rows);
-    }
-    let head: String = text.chars().take(HEAD_CHARS).collect();
-    Form::Line(format!(
-        "`{head} …` {}",
-        note(&size(text), &format!("{why}the first characters"), command)
-    ))
-}
-
-/// The code texts of a line: the byte ranges of each text between two backquotes.
-fn spans(line: &str) -> Vec<(usize, usize)> {
-    let marks: Vec<usize> = line.match_indices('`').map(|(at, _)| at).collect();
-    marks
-        .chunks(2)
-        .filter(|pair| pair.len() == 2)
-        .map(|pair| (pair[0] + 1, pair[1]))
-        .collect()
-}
-
-/// A line with each code text over the budget in its form (R71.1-1): a pair `` `A` → `B` ``
-/// gives the form of a changed pair (each changed part in full). A text with no other side is a
-/// changed text (an added or a deleted text of a fact line): it shows in full up to
-/// [`CHANGED_MOST`]; with `repeat` (a spotlight line, which repeats a text of its fact) it gives
-/// its first characters. A line with a change arrow next to a code text that is not a part of a
-/// found pair keeps its texts: Semilla does not cut a text when it cannot find its other side
-/// (the safe side).
-#[must_use]
-pub fn line(line: &str, command: Option<&str>, keep: bool, repeat: bool) -> String {
-    const ARROW: &str = " → ";
-    if line.chars().count() <= BUDGET_CHARS {
-        return line.to_string();
-    }
-    let found = spans(line);
-    let long: Vec<usize> = (0..found.len()).filter(|index| over(&line[found[*index].0..found[*index].1])).collect();
-    if long.is_empty() {
-        return line.to_string();
-    }
-    let mut out = String::new();
-    let mut at = 0;
-    let mut index = 0;
-    while index < found.len() {
-        let (start, end) = found[index];
-        let next = found.get(index + 1).copied();
-        let paired = next.filter(|(next_start, _)| line.get(end + 1..next_start - 1) == Some(ARROW));
-        let is_long = |range: (usize, usize)| over(&line[range.0..range.1]);
-        if let Some(other) = paired.filter(|other| is_long((start, end)) || is_long(*other)) {
-            match pair(&line[start..end], &line[other.0..other.1], command, keep) {
-                Some(Form::Line(text)) => {
-                    out.push_str(&line[at..start - 1]);
-                    out.push_str(&text);
-                    at = other.1 + 1;
-                }
-                Some(Form::Block(..)) => {
-                    out.push_str(&line[at..start - 1]);
-                    out.push_str(&inline_pair(&line[start..end], &line[other.0..other.1], command, keep));
-                    at = other.1 + 1;
-                }
-                None => {}
-            }
-            index += 2;
-            continue;
-        }
-        let near_arrow = line[..start - 1].ends_with(ARROW) || line.get(end + 1..).is_some_and(|rest| rest.starts_with(ARROW));
-        if is_long((start, end)) && !near_arrow {
-            let form = if repeat {
-                single(&line[start..end], command)
-            } else if keep {
-                None
-            } else {
-                changed_single(&line[start..end], command)
-            };
-            if let Some(Form::Line(text)) = form {
-                out.push_str(&line[at..start - 1]);
-                out.push_str(&text);
-                at = end + 1;
-            }
-        }
-        index += 1;
-    }
-    out.push_str(&line[at..]);
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -743,20 +624,16 @@ mod tests {
     fn a_text_over_the_budget_shows_the_changed_part_the_sizes_and_the_command() {
         // A macro input of 9000 numbers with one changed number: the changed tokens with their
         // context, not the full input.
-        let (old, new) = (table(&[]), table(&[(4321, "77777")]));
-        let text = line(
-            &format!("changed macro call `{old}` → `{new}` (makes items)"),
-            Some("semilla expand f1 --step 0"),
-            false,
-            false,
-        );
-        assert!(text.len() < 400, "{text}");
+        let command = Some("semilla expand f1 --step 0");
+        let Some(Form::Line(text)) = pair(&table(&[]), &table(&[(4321, "77777")]), command, false) else {
+            panic!()
+        };
         assert!(
-            text.starts_with("changed macro call `table!( … 212, 219, 226, 233, 240 …` → `table!( … 212, 219, 77777, 233, 240 …` (a large text: "),
+            text.starts_with("`table!( … 212, 219, 226, 233, 240 …` → `table!( … 212, 219, 77777, 233, 240 …` (a large text: "),
             "{text}"
         );
         assert!(
-            text.ends_with(" kB; 1 changed part; the full text: semilla expand f1 --step 0) (makes items)"),
+            text.ends_with(" kB; 1 changed part; the full text: semilla expand f1 --step 0)"),
             "{text}"
         );
         // Two arrays of one length: the changed elements (the form of R68.6-3).
@@ -799,28 +676,12 @@ mod tests {
                 "  … 47 equal lines"
             ]
         );
-        // A text with no other side: the first lines, the size, and the command.
-        let Some(Form::Block(note, rows)) = single(&lines("x"), Some("CMD")) else {
-            panic!()
-        };
-        assert_eq!(
-            note,
-            "(a large text: 100 lines, 0.8 kB; the first 3 lines, 97 more lines; the full text: CMD)"
-        );
-        assert_eq!(rows, ["line 0", "line 1", "line 2"]);
     }
 
     // rule- R71.1-1
     #[test]
-    fn a_text_under_the_budget_shows_as_before_and_a_pair_with_no_found_side_keeps_its_text() {
-        let short = "changed literal `1` → `2` at `shop::f/tail`";
-        assert_eq!(line(short, Some("CMD"), false, false), short);
+    fn a_pair_under_the_budget_has_no_form_and_each_changed_part_of_a_pair_shows() {
         assert_eq!(pair("[1, 2, 3]", "[1, 5, 3]", None, false), None);
-        assert_eq!(single("a short text", None), None);
-        // A long text next to an arrow whose other side Semilla does not find stays whole.
-        let long = "x".repeat(3000);
-        let odd = format!("changed `a` b` → `{long}`");
-        assert_eq!(line(&odd, None, false, false), odd);
         // Each changed part shows: two changes far apart are two parts.
         let parts = token_parts(&table(&[(10, "1"), (5000, "5")]), &table(&[(10, "2"), (5000, "6")]));
         assert_eq!(parts.len(), 2, "{parts:?}");
@@ -851,28 +712,9 @@ mod tests {
         }
     }
 
-    // R71.1-1: an added or a deleted text is a change: it shows in full, also over the budget,
-    // up to the limit of the user (50 kB). A line of a spotlight repeats a text of its fact: it
-    // gives the first characters. The negative case: a text over 50 kB gives its first lines.
     // rule+ R71.1-1
     #[test]
-    fn an_added_or_a_deleted_text_over_the_budget_shows_in_full_up_to_the_limit_of_the_user() {
-        let statement = (0..25).map(|n| format!("    let v{n} = {n};")).collect::<Vec<_>>().join("\n");
-        assert_eq!(changed_single(&statement, Some("CMD")), None);
-        let ten = format!("table!( {} )", (0..2000).map(|n| n.to_string()).collect::<Vec<_>>().join(", "));
-        let long = format!("added macro call `{ten}` at `shop::table!#0`");
-        assert!(ten.len() > BUDGET_CHARS && ten.len() < CHANGED_MOST);
-        assert_eq!(line(&long, Some("CMD"), false, false), long);
-        assert!(
-            line(
-                &format!("spotlight: the macro call `{}` makes items", table(&[])),
-                Some("CMD"),
-                false,
-                true
-            )
-            .contains("the first characters; the full text: CMD")
-        );
-        // Two arrays: each changed element.
+    fn each_changed_element_of_two_large_arrays_shows() {
         let (a, b) = (
             format!("[{}]", (0..3000).map(|n| n.to_string()).collect::<Vec<_>>().join(", ")),
             format!(
@@ -888,16 +730,6 @@ mod tests {
             changed.contains("[2900] 2900 → 1") && changed.ends_with("(30 of 3000 elements differ)"),
             "{changed}"
         );
-        // Over the limit of the user: the first lines, the size, and the command.
-        let huge = (0..20_000).map(|n| format!("let v{n} = {n};")).collect::<Vec<_>>().join("\n");
-        let Some(Form::Block(note, rows)) = changed_single(&huge, Some("CMD")) else {
-            panic!()
-        };
-        assert!(
-            note.contains("over 50 kB of changed text: the first 3 lines, 19997 more lines; the full text: CMD"),
-            "{note}"
-        );
-        assert_eq!(rows.len(), HEAD_LINES);
     }
 
     // R76.1-1: one form of the full-text command for each kind of cut text, and the scope of a

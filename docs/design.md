@@ -18506,3 +18506,17 @@ Since section 144, a step has a tree intent file, and the review of a step is th
 6. [R166-6] **The form of the reports.** The first column of the summary table has the head `Part` in the Markdown report. The answer of `/api/node` and a hit of `/api/search` have no key of the facts and the claims, and each step of a group in `/api/changeset` is an object with its number, its intent, and its errors.
 
 The change tree, the sources, the callers and the callees of a function, the notices, the warnings, and the review by statement are as before. Sections 11.2, 11.3, 11.7, 11.8, 11.10, 27.2, and 27.3 describe the removed parts as history.
+
+## 167. The result of a step has a small type
+
+Date: 2026-12-31. The decision of the user is the decision of section 166.
+
+The type `StepReport` was the result that Semilla shows and also the working data of the compiled check. So the compiler could not tell which of its fields a reader still needs. Most fields held facts, claims, and gaps, which a step with a tree intent file does not have.
+
+1. [R167-1] **`StepReport` holds what a command shows**: the number and the intent of the step, its errors, the changed lines and the hunks, its own diff, the trees of the diff, the cause if the names come from the text, and the form of its tree intent file. A step is accepted when it has no error.
+2. [R167-2] **`StepFacts` holds the working data of the compiled check.** It has the result (`shown`), the facts, the control flow, and the compiled differences. The judgment of a statement reads it. The trait of the compiled level gives it to the program next to the report, and no output shows it.
+3. [R167-3] **The text of the facts is gone**: the lines of a fact, of a claim, of a gap, of a comment, and of the control flow in the text report; also the shared list of the result words of a check of two bodies. The text report of a step is its head line, the form of its tree intent file, the command that gives its hunks, and its errors.
+4. [R167-4] **The keys that were always empty are gone from `verify --json` and from the review data**, for example `claims`, `uncovered`, `lines`, `panic_delta`, and `pending`. The user approved this change on 2026-12-31. The keys of `index.json` stay.
+5. [R167-5] **The line about changed build code promises no mark.** It said that each result `code equal` has the mark `(with the build code of step N)`. That mark was a part of a fact line, and the judgment of a statement does not have it. So invariant I6 (section 28.3) does not hold for a statement. The line still comes first in each reviewer output and names the steps that the change can affect.
+
+**The outputs that change.** A change set with no step shows `0 statements`. With `--no-build-code`, the result line gives the number of the statements of the checked steps (it gave `0 facts · 0 claims`). `semilla expand --step N` always computes the text, and its note says so: no command stored the text any more.

@@ -17,7 +17,7 @@ fn counts(old: &str, new: &str) -> (usize, usize) {
         after: &after,
     };
     let outcome = verify_step(&input, &NoOracle, &NoOracle);
-    (outcome.report.changed_lines, StepLines::of(&before, &after).changed_lines())
+    (outcome.report.shown.changed_lines, StepLines::of(&before, &after).changed_lines())
 }
 
 #[test]

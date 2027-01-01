@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_core::StepReport;
+use semilla_core::StepFacts;
 
 use super::{Input, Owner, assoc_const, changed, is_harness, names_pair, record};
 use crate::mirmap::MirMap;
@@ -24,7 +24,7 @@ type Pending<'m> = Vec<(&'m BodyComparison, String)>;
 /// The state of one owner assignment.
 struct Assign<'m> {
     input: &'m Input<'m>,
-    report: &'m mut StepReport,
+    report: &'m mut StepFacts,
     map: MirMap<'m>,
     /// The items whose MIR changed, with the owner, for the evidence of the named consts.
     owner_map: BTreeMap<String, Owner>,
@@ -35,7 +35,7 @@ struct Assign<'m> {
 }
 
 /// Runs the phases of the owner assignment in order.
-pub(super) fn run(input: &Input, report: &mut StepReport) {
+pub(super) fn run(input: &Input, report: &mut StepFacts) {
     let assoc: BTreeMap<String, (String, String)> = changed(input.bodies)
         .filter(|body| input.body_index.item_of(body).is_none())
         .filter_map(|body| Some((body.name.clone(), assoc_const(input, body)?)))

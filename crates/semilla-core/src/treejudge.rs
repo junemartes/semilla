@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::causes::{CauseClass, ChangedCall, CompiledDifference, MadeBy};
 use crate::places::{Lines, PairPlaces};
-use crate::report::{Fact, StepReport};
+use crate::report::{Fact, StepFacts};
 use crate::treegraph::{BodyLines, Rows, Shares};
 
 /// The dependence of a difference with no class whose body names a changed definition.
@@ -357,7 +357,7 @@ pub struct Judgment {
 /// step with no intent file) and the pairs that are not kept. Each compiled difference has the
 /// places of its body from the records of the driver.
 pub struct Judge<'a> {
-    pub report: &'a StepReport,
+    pub step: &'a StepFacts,
     pub pairs: &'a [PairPlaces],
     /// The number of each statement of the file.
     pub statements: &'a [usize],
@@ -367,7 +367,7 @@ impl Judge<'_> {
     /// The judgment, or `None` when the step has no compiled level (phase 1).
     #[must_use]
     pub fn judgment(&self) -> Option<Judgment> {
-        let compiled = self.report.compiled.as_ref()?;
+        let compiled = self.step.compiled.as_ref()?;
         let direct = self.direct(compiled);
         // [R141-2] The entries of the cause rules of an indirect difference: a changed definition
         // with no compiled difference of its own (a type, a field) is a reason of its own.
@@ -391,7 +391,7 @@ impl Judge<'_> {
         };
         let differences: Vec<TreeDifference> = compiled.differences.iter().map(|difference| found.difference(difference)).collect();
         let flow: BTreeMap<&str, &crate::report::FlowBody> = self
-            .report
+            .step
             .flow
             .iter()
             .flat_map(|flow| &flow.bodies)
@@ -518,7 +518,7 @@ impl Judge<'_> {
     /// goes under the statements of its direct changes, or under the step when it has none.
     fn notes(&self, compiled: &crate::causes::CompiledCauses) -> Vec<(BTreeSet<usize>, String)> {
         let bodies = &compiled.pairs;
-        let spotlights = self.report.tree_spotlights.iter().map(|spotlight| {
+        let spotlights = self.step.tree_spotlights.iter().map(|spotlight| {
             let holders: BTreeSet<&str> = bodies
                 .iter()
                 .filter(|body| body.places.iter().any(|own| spotlight.place.inside(own) || own.inside(&spotlight.place)))
@@ -534,7 +534,7 @@ impl Judge<'_> {
         });
         let calls = compiled.calls.iter().map(|call| {
             let statements: BTreeSet<usize> = call.direct.iter().map(|(statement, _)| *statement).collect();
-            (statements, call.note(self.report.step))
+            (statements, call.note(self.step.shown.step))
         });
         spotlights.chain(calls).collect()
     }
@@ -621,7 +621,7 @@ impl Judge<'_> {
 
     /// The facts of the compiled level with the ids.
     fn facts<'f>(&'f self, ids: &'f [String]) -> impl Iterator<Item = &'f Fact> + 'f {
-        self.report.facts.iter().filter(move |fact| ids.contains(&fact.id))
+        self.step.facts.iter().filter(move |fact| ids.contains(&fact.id))
     }
 }
 
@@ -789,7 +789,7 @@ mod tests {
 
     #[test]
     fn a_graph_change_of_a_statement_that_the_judgment_does_not_print_shows_after_the_map_check() {
-        let report = StepReport {
+        let report = StepFacts {
             compiled: Some(CompiledCauses {
                 differences: vec![difference("shop::price", lines(false, 3, 5), CauseClass::Direct, &[])],
                 ..CompiledCauses::default()
@@ -811,7 +811,7 @@ mod tests {
                 }],
                 ..crate::report::FlowReport::default()
             }),
-            ..StepReport::default()
+            ..StepFacts::default()
         };
         let pair = |statement: usize, bytes: (usize, usize)| PairPlaces {
             statements: vec![statement],
@@ -823,7 +823,7 @@ mod tests {
         let pairs = [pair(1, (10, 20)), pair(2, (30, 40))];
         let judge = |statements: &[usize]| {
             Judge {
-                report: &report,
+                step: &report,
                 pairs: &pairs,
                 statements,
             }
@@ -849,7 +849,7 @@ mod tests {
 
     #[test]
     fn each_compiled_difference_goes_to_the_statement_with_a_pair_in_its_body() {
-        let report = StepReport {
+        let report = StepFacts {
             facts: vec![fact("f1", Compare::CodeDifferent, 4, 4), fact("f2", Compare::CodeEqual, 9, 11)],
             compiled: Some(CompiledCauses {
                 differences: vec![
@@ -867,7 +867,7 @@ mod tests {
                 }],
                 ..CompiledCauses::default()
             }),
-            ..StepReport::default()
+            ..StepFacts::default()
         };
         let pairs = [
             PairPlaces {
@@ -899,7 +899,7 @@ mod tests {
             },
         ];
         let judgment = Judge {
-            report: &report,
+            step: &report,
             pairs: &pairs,
             statements: &[1, 2, 3, 4, 5],
         }
@@ -936,10 +936,10 @@ mod tests {
                 .any(|line| line.starts_with("  ! map check mismatch: `shop::wide`") && line.contains("inside the body or holds it"))
         );
         // Negative: a result with no compiled level has no judgment.
-        let phase1 = StepReport::default();
+        let phase1 = StepFacts::default();
         assert!(
             Judge {
-                report: &phase1,
+                step: &phase1,
                 pairs: &pairs,
                 statements: &[1],
             }
@@ -950,15 +950,15 @@ mod tests {
 
     /// The judgment of the differences with the pairs of one statement each.
     fn judge(differences: Vec<CompiledDifference>, pairs: &[PairPlaces]) -> Judgment {
-        let report = StepReport {
+        let report = StepFacts {
             compiled: Some(CompiledCauses {
                 differences,
                 ..CompiledCauses::default()
             }),
-            ..StepReport::default()
+            ..StepFacts::default()
         };
         Judge {
-            report: &report,
+            step: &report,
             pairs,
             statements: &[1, 2],
         }
@@ -1085,16 +1085,16 @@ mod tests {
             named: vec!["shop::lost".into()],
             ..difference("shop::reader", lines(false, 60, 62), CauseClass::Indirect, &[])
         };
-        let report = StepReport {
+        let report = StepFacts {
             facts: vec![fact("f1", Compare::CodeDifferent, 2, 2)],
             compiled: Some(CompiledCauses {
                 differences: vec![make, user, count, top, lost, reader],
                 ..CompiledCauses::default()
             }),
-            ..StepReport::default()
+            ..StepFacts::default()
         };
         let judgment = Judge {
-            report: &report,
+            step: &report,
             pairs: &pairs,
             statements: &[1, 2],
         }
@@ -1145,7 +1145,7 @@ mod tests {
             places: vec![lines(false, first, first + 2)],
             names: names.iter().map(|name| (*name).to_string()).collect(),
         };
-        let report = StepReport {
+        let report = StepFacts {
             compiled: Some(CompiledCauses {
                 differences: vec![size, base, total, lost],
                 definitions: BTreeMap::from([
@@ -1155,10 +1155,10 @@ mod tests {
                 ]),
                 ..CompiledCauses::default()
             }),
-            ..StepReport::default()
+            ..StepFacts::default()
         };
         let judgment = Judge {
-            report: &report,
+            step: &report,
             pairs: &pairs,
             statements: &[1],
         }
@@ -1205,7 +1205,7 @@ mod tests {
             direct,
             ..ChangedCall::default()
         };
-        let report = StepReport {
+        let report = StepFacts {
             // Negative: a spotlight in no body names its place.
             tree_spotlights: vec![spotlight(4, vec![1]), spotlight(30, vec![1])],
             compiled: Some(CompiledCauses {
@@ -1221,10 +1221,10 @@ mod tests {
                 }],
                 ..CompiledCauses::default()
             }),
-            ..StepReport::default()
+            ..StepFacts::default()
         };
         let judgment = Judge {
-            report: &report,
+            step: &report,
             pairs: &pairs,
             statements: &[1],
         }
@@ -1262,7 +1262,7 @@ mod tests {
             made: Some(MadeBy { call }),
             ..difference(body, lines(false, 9, 9), CauseClass::Direct, &[])
         };
-        let report = StepReport {
+        let report = StepFacts {
             compiled: Some(CompiledCauses {
                 differences: vec![
                     made("shop::first", Some(0)),
@@ -1282,10 +1282,10 @@ mod tests {
                 ],
                 ..CompiledCauses::default()
             }),
-            ..StepReport::default()
+            ..StepFacts::default()
         };
         let judgment = Judge {
-            report: &report,
+            step: &report,
             pairs: &pairs,
             statements: &[1],
         }

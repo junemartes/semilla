@@ -36,8 +36,9 @@ fn impl_header(path: &str) -> Option<String> {
 
 /// The changed lines of a step in a range of lines of a file, on one side, and the blank changed
 /// lines next to them.
-fn changed_in(report: &semilla_core::StepReport, tree: &Workspace, file: &str, old: bool, start: usize, end: usize) -> Vec<usize> {
+fn changed_in(report: &semilla_core::StepFacts, tree: &Workspace, file: &str, old: bool, start: usize, end: usize) -> Vec<usize> {
     let changed: Vec<usize> = report
+        .shown
         .hunks
         .iter()
         .filter(|hunk| hunk.file == file)

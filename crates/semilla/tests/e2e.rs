@@ -2039,7 +2039,7 @@ const MARK_1: &str = "(with the build code of step 1)";
 fn ran_1_no_sandbox() -> String {
     RAN_1.replace("in the sandbox.", "with a sandbox that is not complete: the write limit, the read limit, and the network limit are missing (the variable SEMILLA_NO_SANDBOX is set).")
 }
-const RAN_1: &str = "! build code changed in step 1 (crates/shop-core/build.rs). The check ran it in the sandbox. It can change each result from step 1 on. Read that change first. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 1).";
+const RAN_1: &str = "! build code changed in step 1 (crates/shop-core/build.rs). The check ran it in the sandbox. It can change each result from step 1 on. Read that change first.";
 const SECTION: &str = "! build code changed in this step; read this change first";
 const RESULT_4: &str = "result: accepted · 4 steps · 4 statements · build code changed from step 1\n";
 /// The judgment of a body with equal compiled code.

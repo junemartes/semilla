@@ -143,7 +143,7 @@ impl semilla_verify::StepCache for StepMemo {
 
     fn put(&mut self, step: &Step, outcome: &StepOutcome) {
         // A step with an error of the build can give a different result on the next run.
-        if outcome.report.errors.is_empty() {
+        if outcome.report.shown.errors.is_empty() {
             self.results.insert(self.key(step), outcome.clone());
             if let Some(stored) = self.stored.as_mut() {
                 stored.put(step, outcome);

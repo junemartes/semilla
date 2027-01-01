@@ -177,7 +177,7 @@ pub(crate) fn apply(outcome: &mut crate::StepOutcome) {
         outcome.flow_changes = bodies;
         return;
     }
-    let full_step = semilla_core::budget::step_text_command(outcome.report.step);
+    let full_step = semilla_core::budget::step_text_command(outcome.report.shown.step);
     let placed = entries::Placing::new(outcome).place(&bodies);
     let facts = &outcome.report.facts;
     let mut tally = entries::Tally::default();

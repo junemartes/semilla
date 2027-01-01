@@ -16,14 +16,9 @@ fn a_transformation_with_the_mark_of_the_order_is_a_real_edit() {
         order: order.map(str::to_string),
         ..Default::default()
     };
-    // Positive: the mark makes the entry a real edit, and the head shows it.
+    // Positive: the mark makes the entry a real edit.
     let marked = entry(Some("two parts that each can panic"));
     assert!(marked.counts_as_real(), "{marked:#?}");
-    assert!(
-        marked.entry_head().unwrap().starts_with("extract, the order can matter (Semilla;"),
-        "{:?}",
-        marked.entry_head()
-    );
     // Negative: with no mark, the entry is a transformation.
     let plain = entry(None);
     assert!(!plain.counts_as_real() && plain.section() == Some(3), "{plain:#?}");

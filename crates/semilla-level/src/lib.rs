@@ -17,7 +17,7 @@ use semilla_core::report::ConfigNote;
 use semilla_core::treeimages::NodeImages;
 use semilla_core::treeorigins::TokenOrigins;
 use semilla_core::view::WorkspaceGraph;
-use semilla_core::{ChangeSet, Report, Step};
+use semilla_core::{ChangeSet, Report, Step, StepFacts};
 use semilla_repo::buildcode::{BuildCode, Mode};
 use semilla_repo::git::Repo;
 use semilla_report::{Options, Sides, TargetHidden};
@@ -75,10 +75,10 @@ pub struct Ask<'a> {
 pub struct Checked {
     /// The result of each step and of the change set.
     pub report: Report,
+    /// The working data of each step with a compiled check, for the judgment of its statements.
+    pub facts: Vec<StepFacts>,
     /// The build configurations that the check used. `None` for a check with no compiled code.
     pub configs: Option<ConfigNote>,
-    /// The workspaces that the check loaded.
-    pub workspaces: Workspaces,
     /// The time at which the check of the steps started, for the timing lines.
     pub started: std::time::Instant,
 }

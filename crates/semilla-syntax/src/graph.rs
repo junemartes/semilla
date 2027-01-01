@@ -12,17 +12,15 @@ use semilla_core::view::{GraphEdge, GraphEdgeKind, GraphNode, GraphNodeKind, Sta
 use crate::load::{ItemKind, Workspace};
 use crate::tree::Node;
 
-/// Builds the workspace graph. `statuses` maps item paths to their status in the change set, and
-/// `changes` maps item paths to their number of changes.
-pub fn workspace_graph(workspace: &Workspace, statuses: &BTreeMap<String, Status>, changes: &BTreeMap<String, usize>) -> WorkspaceGraph {
+/// Builds the workspace graph. The check of a step has no edit list, so each status is `same`.
+pub fn workspace_graph(workspace: &Workspace) -> WorkspaceGraph {
     let mut graph = WorkspaceGraph {
         waits: workspace.names.get().is_none(),
         ..WorkspaceGraph::default()
     };
     let modules = add_containers(&mut graph, workspace);
-    add_items(&mut graph, workspace, &modules, statuses, changes);
+    add_items(&mut graph, workspace, &modules);
     add_calls(&mut graph, workspace);
-    count_changes(&mut graph);
     graph
 }
 
@@ -74,13 +72,7 @@ fn add_containers(graph: &mut WorkspaceGraph, workspace: &Workspace) -> BTreeSet
 }
 
 /// Adds a node for each function, type, and trait.
-fn add_items(
-    graph: &mut WorkspaceGraph,
-    workspace: &Workspace,
-    modules: &BTreeSet<String>,
-    statuses: &BTreeMap<String, Status>,
-    changes: &BTreeMap<String, usize>,
-) {
+fn add_items(graph: &mut WorkspaceGraph, workspace: &Workspace, modules: &BTreeSet<String>) {
     for item in workspace.items.values() {
         let kind = match item.kind {
             ItemKind::Fn => GraphNodeKind::Function,
@@ -101,8 +93,8 @@ fn add_items(
             label: name,
             kind,
             parent: Some(parent),
-            status: statuses.get(&item.path).copied().unwrap_or(Status::Same),
-            changes: changes.get(&item.path).copied().unwrap_or(0),
+            status: Status::Same,
+            changes: 0,
             badges: Vec::new(),
             entry,
             test,
@@ -162,22 +154,6 @@ fn add_calls(graph: &mut WorkspaceGraph, workspace: &Workspace) {
             kind: GraphEdgeKind::Call,
             status: Status::Same,
         });
-    }
-}
-
-/// Gives each module and crate the count of the changes inside it.
-fn count_changes(graph: &mut WorkspaceGraph) {
-    let counts: Vec<(String, usize)> = graph.nodes.iter().filter(|n| n.changes > 0).map(|n| (n.id.clone(), n.changes)).collect();
-    for node in graph
-        .nodes
-        .iter_mut()
-        .filter(|n| matches!(n.kind, GraphNodeKind::Module | GraphNodeKind::Crate))
-    {
-        let prefix = format!("{}::", node.id);
-        node.changes = counts.iter().filter(|(id, _)| id.starts_with(&prefix)).map(|(_, count)| count).sum();
-        if node.changes > 0 {
-            node.status = Status::Changed;
-        }
     }
 }
 
@@ -292,16 +268,12 @@ mod tests {
                 "pub fn helper(x: u32) -> u32 { x + 1 }\n#[test]\nfn t() { let _ = helper(1); }\nfn main() {}\n",
             ),
         ]);
-        let statuses = BTreeMap::from([("demo::a::helper".to_string(), Status::Changed)]);
-        let changes = BTreeMap::from([("demo::a::helper".to_string(), 2)]);
-        let graph = workspace_graph(&ws, &statuses, &changes);
+        let graph = workspace_graph(&ws);
         let has_edge = |from: &str, to: &str| graph.edges.iter().any(|e| e.from == from && e.to == to);
         assert!(has_edge("demo::top", "demo::a::helper"));
         assert!(has_edge("demo::a::t", "demo::a::helper"));
         let parse = graph.nodes.iter().find(|n| n.id == "ext::parse").unwrap();
         assert_eq!(parse.badges, ["err"]);
-        let module = graph.nodes.iter().find(|n| n.id == "demo::a").unwrap();
-        assert_eq!(module.changes, 2);
         // [R114-1, R114-3] With no record of the compiler, no node has a test mark or is a
         // public entry: the answer waits for the build.
         let node = |graph: &WorkspaceGraph, id: &str| graph.nodes.iter().find(|n| n.id == id).cloned().unwrap();
@@ -327,7 +299,7 @@ mod tests {
             ("demo.lib.aaaa", &library),
             ("demo.test.bbbb", &test),
         ]))));
-        let graph = workspace_graph(&ws, &statuses, &changes);
+        let graph = workspace_graph(&ws);
         assert!(node(&graph, "demo::a::t").test && node(&graph, "demo::top").entry && !graph.waits);
         // [R114-9] A function `main` that the compiler does not mark is no entry; the entry
         // function of a unit (`entry_fn`) is one.
@@ -339,7 +311,7 @@ mod tests {
             ("demo.lib.aaaa", &library),
             ("demo.bin.cccc", &binary),
         ]))));
-        let graph = workspace_graph(&ws, &statuses, &changes);
+        let graph = workspace_graph(&ws);
         assert!(node(&graph, "demo::a::main").entry);
     }
 }

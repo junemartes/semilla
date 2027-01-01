@@ -1,4 +1,4 @@
-use super::{BodyOracle, CORE_OTHERS, StepInput, StepReport, comparefacts, edits, followers, owners, uncompiled};
+use super::{BodyOracle, CORE_OTHERS, StepFacts, StepInput, comparefacts, edits, followers, owners, uncompiled};
 
 pub(super) struct Finish<'s, 'w, B: BodyOracle> {
     pub(super) input: &'s StepInput<'s, 'w>,
@@ -12,7 +12,7 @@ pub(super) struct Finish<'s, 'w, B: BodyOracle> {
 }
 
 impl<B: BodyOracle> Finish<'_, '_, B> {
-    pub(super) fn apply(&self, report: &mut StepReport) {
+    pub(super) fn apply(&self, report: &mut StepFacts) {
         let Self {
             input,
             oracle,
@@ -68,7 +68,7 @@ impl<B: BodyOracle> Finish<'_, '_, B> {
         }
 
         // The final assertion: no path removes a changed body from the report.
-        report.errors.extend(
+        report.shown.errors.extend(
             owners::check(owner_input, report)
                 .into_iter()
                 .map(|name| format!("internal: a changed body has no owner: `{name}`")),
@@ -98,6 +98,6 @@ impl<B: BodyOracle> Finish<'_, '_, B> {
         // A failed check build gives the same long error to `compare` and
         // to `facts`. The report shows each distinct error one time, complete.
         let mut seen = std::collections::BTreeSet::new();
-        report.errors.retain(|error| seen.insert(error.clone()));
+        report.shown.errors.retain(|error| seen.insert(error.clone()));
     }
 }

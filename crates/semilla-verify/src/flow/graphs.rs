@@ -54,7 +54,7 @@ pub(super) fn apply_graphs(input: &crate::StepInput, outcome: &mut crate::StepOu
     }
     unit_moves(&mut results);
     let mut report = FlowReport::default();
-    let step = StepLines::new(&results, semilla_core::budget::step_text_command(outcome.report.step));
+    let step = StepLines::new(&results, semilla_core::budget::step_text_command(outcome.report.shown.step));
     for result in &results {
         report.bodies.push(step.flow_body(result, &mut lines));
     }

@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use anyhow::{Result, bail};
 use semilla_core::ChangeSet;
 
-use super::{App, CheckResult, Rejected, Session, step_problems};
+use super::{App, CheckResult, Rejected, Session};
 
 /// The change set of the session and the commit that `tag` stores it on.
 struct TagRun {
@@ -30,7 +30,7 @@ impl App {
         run.check_head(self)?;
         let (verdict, line) = run.final_check(self)?;
         run.store(self, &verdict)?;
-        Ok(run.tagged_text(self, &verdict, &line))
+        Ok(run.tagged_text(self, &line))
     }
 
     /// The change set of the session and the commit, if no step is open and the set has a step.
@@ -181,7 +181,7 @@ impl TagRun {
         // step with a problem (brief 5h, C3).
         let mut reasons = Vec::new();
         for step in &verdict.report.steps {
-            reasons.extend(step_problems(step).into_iter().map(|problem| format!("step {}: {problem}", step.step)));
+            reasons.extend(step.errors.iter().map(|error| format!("step {}: {error}", step.step)));
         }
         reasons.extend(verdict.report.organization.iter().cloned());
         let route = verdict
@@ -253,9 +253,9 @@ impl TagRun {
         Ok(())
     }
 
-    /// The text of a stored tag: the result line, the base notices, the marked lines of the
-    /// build check, and the count lines.
-    fn tagged_text(&self, app: &mut App, verdict: &CheckResult, line: &str) -> String {
+    /// The text of a stored tag: the result line, the base notices, and the marked lines of the
+    /// build check.
+    fn tagged_text(&self, app: &mut App, line: &str) -> String {
         let (commit, set) = (&self.commit, &self.set);
         let notice: String = app
             .base_notice(set, Some(commit))
@@ -275,20 +275,8 @@ impl TagRun {
                 out
             });
         format!(
-            "{line}\ntagged {commit} with {} steps; the change set is closed{notice}{marks}{}",
-            set.steps.len(),
-            verdict.count_lines()
+            "{line}\ntagged {commit} with {} steps; the change set is closed{notice}{marks}",
+            set.steps.len()
         )
-    }
-}
-
-impl CheckResult {
-    /// The count of the items that are not stated (design 54.5), and the count of the comments
-    /// of the changed items that have no edit (design 58.8), each on its line.
-    fn count_lines(&self) -> String {
-        [self.report.gap_line(), self.report.comment_count_line()]
-            .iter()
-            .flatten()
-            .fold(String::new(), |out, line| format!("{out}\n{line}"))
     }
 }

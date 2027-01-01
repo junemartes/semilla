@@ -42,6 +42,6 @@ pub use anchor::{Anchor, Segment};
 pub use claim::{AgentFacts, BuildCheck, ChangeSet, Claim, Group, GroupKind, IntentFile, Role, Step, Subgroup, TypeCheck, TypeResult};
 pub use ops::{Category, Compare, OpInfo, OpKind, OpLevel};
 pub use report::{
-    AstEntry, AstMap, AstState, BodyCover, ClaimResult, ClaimStatus, CommentState, CoverState, EntryKind, Fact, Gap, LineCounts, PairBodies,
-    Position, RelatedComment, Report, SiteGroup, StepReport, Tag, Uncovered, View,
+    AstEntry, AstMap, AstState, ClaimResult, ClaimStatus, CommentState, EntryKind, Fact, PairBodies, Position, RelatedComment, Report, SiteGroup,
+    StepFacts, StepReport,
 };

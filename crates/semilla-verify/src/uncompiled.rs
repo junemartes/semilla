@@ -667,7 +667,7 @@ fn uses(subject: &Subject, state: Option<&BTreeSet<String>>, dependencies: Optio
 /// [R85.4-4] Each fact of a key of a manifest (a dependency or a feature) that no checked
 /// configuration uses, and that a configuration outside the list uses: the fact is not `no
 /// code`. It gets `no compare` with a note that names the option (design 85).
-pub(crate) fn manifest_checks(report: &mut semilla_core::StepReport, table: &crate::FeatureTable, others: &[crate::OtherConfig]) {
+pub(crate) fn manifest_checks(report: &mut semilla_core::StepFacts, table: &crate::FeatureTable, others: &[crate::OtherConfig]) {
     use semilla_core::{Category, Compare};
     for fact in report
         .facts

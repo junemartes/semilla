@@ -1,4 +1,4 @@
-use super::{Category, Compare, ConfigTruth, StepReport, Workspace, cfgcond, checks, files, hints, records, twin_compiled, uncompiled};
+use super::{Category, Compare, ConfigTruth, StepFacts, Workspace, cfgcond, checks, files, hints, records, twin_compiled, uncompiled};
 
 /// The inputs of the compare results of the facts of a step.
 pub(crate) struct CompareInputs<'a> {
@@ -22,13 +22,13 @@ impl CompareInputs<'_> {
     /// 5. A fact in a function that no checked configuration compiles: `no compare`.
     /// 6. A doc text, a comment, a manifest key, and a file with no changed body: `no code`.
     /// 7. Each other fact: `code equal`.
-    pub(crate) fn set_compare(&self, report: &mut StepReport) {
+    pub(crate) fn set_compare(&self, report: &mut StepFacts) {
         self.set_unsafe(report);
         Self::set_other_edits(report);
         report.facts.iter_mut().for_each(|fact| self.set_fact(fact));
     }
 
-    fn set_unsafe(&self, report: &mut StepReport) {
+    fn set_unsafe(&self, report: &mut StepFacts) {
         // A changed body with `unsafe` code: the body of the edit, and each body
         // with changed compiled code. An edit of the signature only is not an edit of the body.
         // The record of the compiler decides; a tree with no record of the item reads the
@@ -54,7 +54,7 @@ impl CompareInputs<'_> {
         });
     }
 
-    fn set_other_edits(report: &mut StepReport) {
+    fn set_other_edits(report: &mut StepFacts) {
         // Two or more edits in one body with changed compiled code: the compare is
         // a result of the edits together, and each fact says so.
         let body_of = |fact: &semilla_core::Fact| {

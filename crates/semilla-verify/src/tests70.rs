@@ -2,23 +2,6 @@
 
 use crate::records::testing::{TestDef, give};
 
-// rule- R70.1-1
-#[test]
-fn the_line_of_the_names_shows_only_for_a_step_with_no_record() {
-    let mut report = semilla_core::StepReport::default();
-    assert!(
-        report
-            .expansion_section(false)
-            .iter()
-            .all(|line| !line.starts_with("names from the text"))
-    );
-    report.names_gap = Some("the records of the compiler have no name record (a record of an earlier driver)".into());
-    assert_eq!(
-        report.expansion_section(false),
-        ["names from the text: the records of the compiler have no name record (a record of an earlier driver)"]
-    );
-}
-
 const UNSAFE_WORDS: &str = "pub fn inc(n: u32) -> u32 {\n    // This is not unsafe.\n    let _ = \"unsafe\";\n    n + 2\n}\n";
 
 // rule+ R70.2-1

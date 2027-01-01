@@ -1,0 +1,932 @@
+step "The result of a step and the working data of the compiled check are two types. `StepReport` in `semilla-core` was the two together, so the compiler could not tell which fields still have a reader. Now `StepReport` has only the data that a command shows, and `StepFacts` has the data that the judgment of a statement reads (design section 167, R167-1 and R167-2). No fact, compare result, or judgment changes." {
+    step "`StepFacts` is the new struct for the working data. Its field `shown` is the `StepReport` of the step. The facts, the claims, the spotlights, the control flow, the compiled differences, and the other working fields move to it with no change. Six fields go, because nothing filled them: the uncovered changes, the line counts by claim, the coverage of the bodies, the gaps, the tags, and the count of the wider facts. Their types go too, with the type `View` of an uncovered change. A step is accepted when it has no error: the uncovered changes and the tags were always empty, and the claims of a step with a tree intent file were always empty at the end of a check. The list of the exports of the crate follows." {
+        file "crates/semilla-core/src/report.rs" {
+            doc struct StepReport
+            add struct StepFacts
+            in struct StepReport {
+                move { pub claims: Vec<ClaimResult> } to struct StepFacts
+                move { pub panic_delta: i64 } to struct StepFacts
+                move { pub api_level: Option<String> } to struct StepFacts
+                move { pub api_changes: Vec<String> } to struct StepFacts
+                move { pub spotlight: Vec<String> } to struct StepFacts
+                move { pub facts: Vec<Fact> } to struct StepFacts
+                move { pub notes: Vec<String> } to struct StepFacts
+                move { pub mir_map: MirMapCounts } to struct StepFacts { text "40.3). `semilla status --verbose` shows them." => "40.3)." }
+                move { pub ast: Option<AstMap> } to struct StepFacts
+                move { pub no_fact: Vec<Position> } to struct StepFacts
+                move { pub no_fact_causes: Vec<NoFactCause> } to struct StepFacts
+                move { pub equal_token_lines: Vec<NoFactCause> } to struct StepFacts
+                move { pub flow: Option<FlowReport> } to struct StepFacts
+                move { pub compiled: Option<crate::causes::CompiledCauses> } to struct StepFacts
+                move { pub tree_pairs: Option<std::sync::Arc<Vec<crate::places::PairPlaces>>> } to struct StepFacts
+                move { pub tree_spotlights: Vec<crate::treejudge::TreeSpotlight> } to struct StepFacts
+                remove field uncovered
+                remove field lines
+                remove field coverage
+                remove field gaps
+                remove field tags
+                remove field wider_facts
+            }
+            remove enum View
+            remove struct Uncovered
+            remove enum CoverState
+            remove struct BodyCover
+            doc fn accepted
+            in fn accepted {
+                replace { self.errors.is_empty() && self.uncovered.is_empty() && self.claims.iter().all(|claim| claim.status.is_verified()) && self.tags.iter().all(|tag| tag.error.is_none()) } => { self.errors.is_empty() }
+            }
+        }
+        file "crates/semilla-core/src/lib.rs" {
+            in use report {
+                remove { BodyCover }
+                remove { CoverState }
+                remove { Gap }
+                remove { LineCounts }
+                remove { Tag }
+                remove { Uncovered }
+                remove { View }
+                add { StepFacts }
+            }
+        }
+    }
+    step "The verifier fills `StepFacts`. Each function of `semilla-verify` that reads or writes the facts of a step takes the new type. The number, the intent, the errors, the hunks, the count of the changed lines, and the cause of a missing name record are parts of the shown result, so the code reads and writes them through `shown`. `lines.report` gets only the shown part. The final assertion of the owners does not read the uncovered changes any more: that list was always empty. `StepMemo::put` still stores only the result of a step with no error." {
+        file "crates/semilla-verify/src/comparefacts.rs", "crates/semilla-verify/src/corefacts.rs", "crates/semilla-verify/src/coreunicode.rs", "crates/semilla-verify/src/owners.rs", "crates/semilla-verify/src/owners/assign.rs", "crates/semilla-verify/src/positions.rs", "crates/semilla-verify/src/positions/state.rs", "crates/semilla-verify/src/uncompiled.rs", "crates/semilla-verify/src/uncompiled/spotlight.rs" {
+            rewrite { StepReport } => { StepFacts }
+        }
+        file "crates/semilla-verify/src/corecheck.rs" {
+            in use super {
+                remove { StepReport }
+                add { StepFacts }
+            }
+        }
+        file "crates/semilla-verify/src/coreclaims.rs" {
+            in use super {
+                remove { StepReport }
+                add { StepFacts }
+            }
+        }
+        file "crates/semilla-verify/src/corecompile.rs" {
+            in use super {
+                remove { StepReport }
+                add { StepFacts }
+            }
+        }
+        file "crates/semilla-verify/src/corefinish.rs" {
+            in use super {
+                remove { StepReport }
+                add { StepFacts }
+            }
+        }
+        file "crates/semilla-verify/src/coreclaims.rs", "crates/semilla-verify/src/corecompile.rs", "crates/semilla-verify/src/corefinish.rs" {
+            rewrite { &mut StepReport } => { &mut StepFacts }
+            rewrite { report.errors } => { report.shown.errors }
+        }
+        file "crates/semilla-verify/src/corecheck.rs" {
+            in fn verify_core {
+                replace { StepReport { step: $step, intent: $intent, ..Default::default() } } => { StepFacts {
+                    shown: semilla_core::StepReport { step: $step, intent: $intent, ..Default::default() },
+                    ..Default::default()
+                } }
+            }
+            in fn from_core in impl { StepOutcome } { replace { report: StepReport } => { report: StepFacts } }
+        }
+        file "crates/semilla-verify/src/equiv/run.rs", "crates/semilla-verify/src/flow/graphs.rs", "crates/semilla-verify/src/flowmap.rs" {
+            rewrite { outcome.report.step } => { outcome.report.shown.step }
+        }
+        file "crates/semilla-verify/src/owners/assign/causes.rs" { replace { report.step } => { report.shown.step } }
+        file "crates/semilla-verify/src/itempairs.rs" {
+            in fn changed_in {
+                replace { semilla_core::StepReport } => { semilla_core::StepFacts }
+                replace { report.hunks } => { report.shown.hunks }
+            }
+        }
+        file "crates/semilla-verify/src/positions.rs" { replace { lines.report($step, report) } => { lines.report($step, &mut report.shown) } }
+        file "crates/semilla-verify/src/positions/state.rs" { replace { self.report.changed_lines } => { self.report.shown.changed_lines } }
+        file "crates/semilla-verify/src/owners.rs" {
+            doc file "crates/semilla-verify/src/owners.rs"
+            doc fn check
+            in fn check {
+                replace { !report.uncovered.is_empty() || $claims } => { $claims }
+                comment "An uncovered entry, an error" => "// A claim that is wrong rejects the step."
+            }
+        }
+        file "crates/semilla-verify/src/lib.rs" {
+            in use semilla_core { add { StepFacts } }
+            in struct StepOutcome { replace { StepReport } => { StepFacts } }
+            in fn verify_step_with { replace { outcome.report.names_gap } => { outcome.report.shown.names_gap } }
+            in fn macro_module_spotlight { replace { StepReport } => { StepFacts } }
+            in fn no_compare_result { replace { StepReport } => { StepFacts } }
+            in fn verify_changeset_shared {
+                replace { StepReport { $step, $intent, $errors, ..Default::default() } } => { StepFacts {
+                    shown: StepReport { $step, $intent, $errors, ..Default::default() },
+                    ..Default::default()
+                } }
+            }
+        }
+        file "crates/semilla-compiled/src/stepmemo.rs" { replace { outcome.report.errors } => { outcome.report.shown.errors } }
+    }
+    step "The level gives the working data to the program next to the report. `Checked` gets the field `facts`, one `StepFacts` for each step, and loses the field `workspaces`: the program needed the loaded workspaces only for the removed marks and for the test rule of the groups. The compiled level takes the facts from the outcomes of the verifier, and the report of the change set has a copy of each shown part. The level with no compiler gives an empty list. The warnings no longer name the spotlights of a step with no tree intent file: the check refuses such a step before it calls the level." {
+        file "crates/semilla-level/src/lib.rs" {
+            in use semilla_core { add { StepFacts } }
+            in struct Checked {
+                add field facts
+                remove field workspaces
+            }
+        }
+        file "crates/semilla-level/src/nolevel.rs" {
+            in fn check {
+                add { facts: Vec::new() }
+                remove { workspaces }
+            }
+        }
+        file "crates/semilla-compiled/src/level.rs" {
+            in fn check in impl { Level for Compiled } {
+                replace { let (report, started, $..rest) = $run; } => { let (report, facts, started, $..rest) = $run; }
+                in let { (report, _) } { replace { _ } => { outcomes } }
+                add { let facts = outcomes.into_iter().map(|outcome| outcome.report).collect(); } before { Ok((report, started, workspaces)) }
+                replace { Ok((report, $..rest)) } => { Ok((report, facts, $..rest)) }
+                replace { Checked { report, $configs, workspaces, $started } } => { Checked { report, facts, $configs, $started } }
+            }
+        }
+        file "crates/semilla-verify/src/lib.rs" {
+            in fn verify_changeset_shared {
+                replace { outcome.report.clone() } => { outcome.report.shown.clone() }
+                remove { let tree_steps: BTreeSet<usize> = …; }
+                remove { for step in report.steps.iter().filter(…) { … } }
+            }
+        }
+    }
+    step "The judgment of the statements reads `StepFacts`. The field of `Judge` is now `step`, with the new type. `put_tree_forms` finds the working data of each step by its number, makes the judgment, and puts the form into the report. It did this for one step at a time in `put_tree_form`, which also served the stored text of `semilla expand`; that text is gone, so the two functions are one. `TreeStep::reduced` goes: it made a second report with only the shown fields, and `StepReport` now has only these fields. A step with no working data has no judgment, as before for a step with no compiled level. `check_set_with` gives the facts to `put_tree_forms`." {
+        file "crates/semilla-core/src/treejudge.rs" {
+            in use crate::report { replace { StepReport } => { StepFacts } }
+            in struct Judge { replace { pub report: &'a StepReport } => { pub step: &'a StepFacts } }
+            in impl { Judge<'_> } {
+                replace { self.report.step } => { self.step.shown.step }
+                rewrite { self.report } => { self.step } except in fn notes
+                replace { self.report.tree_spotlights } => { self.step.tree_spotlights }
+            }
+            in mod tests {
+                rewrite { StepReport } => { StepFacts }
+                rewrite { report: &report } => { step: &report }
+                rewrite { report: &phase1 } => { step: &phase1 }
+            }
+        }
+        file "crates/semilla/src/app_treeform.rs" {
+            in use semilla_core { add { StepFacts } }
+            doc fn put_tree_forms
+            in fn put_tree_forms {
+                replace { <'r> } => { }
+                replace { mut reports: impl Iterator<Item = &'r mut StepReport> } => { reports: &mut [StepReport], facts: &[StepFacts] }
+                remove { reports.try_for_each(…) }
+            }
+                add {
+                    for report in reports {
+                        let step = set.steps.iter().find(|step| step.index == report.step);
+                        let Some((step, file)) = step.and_then(|step| Some((step, step.agent.tree_intent.as_ref()?))) else { continue; };
+                        $form $lines
+                        form.judgment = facts.iter().find(|facts| facts.shown.step == report.step).and_then(|step| {
+                            Judge { step, pairs: &pairs, statements: &form.statements }.judgment()
+                        });
+                        report.tree = Some(form);
+                    }
+                    Ok(())
+                } {
+                    move { let (mut form, pairs, ..) = self.tree_form(step, file)?; } to $form
+                    move { form.changed_lines = report.changed_lines; } to $lines
+                }
+            remove fn put_tree_form in impl { App }
+            doc struct TreeStep
+            replace { struct TreeStep<'r> { report: &'r StepReport } } => { struct TreeStep; }
+            replace { impl TreeStep<'_> { $..methods } } => { impl TreeStep { $..methods } }
+            remove fn reduced in impl { TreeStep<'_> }
+        }
+        file "crates/semilla/src/app_check.rs" {
+            in fn check_set_with {
+                in let { Checked { … } } { add { facts } }
+                replace { report.steps.iter_mut() } => { &mut report.steps, &facts }
+            }
+        }
+    }
+    step "The tests of the verifier use the new type where they make or read the working data. The expected values do not change." {
+        file "crates/semilla-verify/src/tests.rs" {
+            in fn the_final_assertion_finds_a_changed_body_with_no_owner { rewrite { StepReport } => { StepFacts } }
+        }
+        file "crates/semilla-verify/src/tests98.rs" {
+            in fn mapped { replace { semilla_core::StepReport } => { semilla_core::StepFacts } }
+            in fn verify_empty { replace { StepReport::default() } => { StepFacts::default() } }
+        }
+        file "crates/semilla-verify/src/positions/tests.rs" { replace { outcome.report.changed_lines } => { outcome.report.shown.changed_lines } }
+    }
+}
+step "The outputs have no text about a fact, a claim, a gap, or a comment. A step with a tree intent file has none of them, so these lines showed only zero counts or nothing (design section 167, R167-3). The lines that stay have the same bytes: the head line of a step, its form, its hunks, and its errors." {
+    step "The text report of the steps is one function. `text_report` in `views.rs` writes the head line of each step, the form of its tree intent file, the command that gives its hunks, and its errors, in the order and with the text of before. The four modules that wrote the facts go: `factlines.rs` made the lines of one fact, `factlist.rs` made the list of the facts, `fit.rs` cut a long line, and `report.rs` wrote the parts of a step. The functions of `views.rs` for the claims, the lists of bodies, the runs of equal facts, the tags, and the gaps go with them. So do the two other entry points: `text_report_with`, which only tests called, and `step_full_text`, which gave the same text as `text_report` for a step with a form." {
+        remove file "crates/semilla-report/src/views/factlines.rs"
+        remove file "crates/semilla-report/src/views/factlist.rs"
+        remove file "crates/semilla-report/src/views/fit.rs"
+        remove file "crates/semilla-report/src/views/report.rs"
+        file "crates/semilla-report/src/views.rs" {
+            doc file "crates/semilla-report/src/views.rs"
+            replace { use std::collections::BTreeMap; } => { use std::fmt::Write as _; }
+            remove { use semilla_core::report::TagGroup; }
+            in use semilla_core { remove { ClaimStatus } }
+            remove mod factlines
+            remove mod factlist
+            remove mod fit
+            remove mod report
+            remove { use factlines::FactLines; … pub use fit::fit_line; }
+            remove { use report::StepWriter; }
+            doc fn text_report
+            in fn text_report {
+                remove { text_report_lists(…) }
+            }
+                add {
+                    steps.iter().fold(String::new(), |mut out, step| {
+                        // Each line can hold text of the agent or of the repository: `put_line` shows each hidden
+                        // character of a line as an escape, so no text starts a new line (5k, A2).
+                        text::put_line(&mut out, $head);
+                        let form = step.tree.iter().flat_map(semilla_core::treeform::TreeForm::lines);
+                        for line in form.chain(step.hunk_lines()) { text::put_line(&mut out, &format!("  {line}")); }
+                        for error in &step.errors {
+                            // The output of a tool has more than one line: each next line gets an indent.
+                            let _ = writeln!(out, "  ✗ error: {}", text::block_indent(error, "      "));
+                        }
+                        out.push('\n');
+                        out
+                    })
+                } { move { &format!("step {}  {}", step.step, text::quoted(&step.intent)) } to $head }
+            unlike { out . push ( '\n' ) }: "The new function ends each step with one empty line, as the two old branches did. The branch for a step with no form goes."
+            remove fn short_cause
+            remove { pub use semilla_core::report::{EQUAL_SITES, LIST_LIMIT}; }
+            remove fn body_list
+            remove const SHARE_MIN
+            remove const SAME_LINE_AS
+            remove fn rank
+            remove fn in_order
+            remove fn id_list
+            remove fn shared_text
+            remove struct Shared
+            remove impl { Shared<'a> }
+            remove fn fact_lines
+            remove { pub use semilla_core::budget::step_text_command; }
+            remove fn command_key
+            remove fn is_spotlight_line
+            remove fn spotlight_runs
+            remove const LINE_MAX
+            remove fn fact_list
+            remove fn entry_item
+            remove struct Block
+            remove fn tag_lines
+            remove fn gap_list_lines
+            remove fn text_report_with
+            remove fn step_full_text
+            remove fn text_report_lists
+        }
+        file "crates/semilla-core/src/report.rs" {
+            doc fn hunk_lines
+            in fn hunk_lines {
+                remove { full: bool }
+                replace { let mut lines = vec![$first]; if full { lines.extend(self.hunks.iter().map(|hunk| format!("  {} {}", hunk.file, hunk.header()))); } lines } => {
+                    let head = $first;
+                    let hunks = self.hunks.iter().map(|hunk| format!("  {} {}", hunk.file, hunk.header()));
+                    std::iter::once(head).chain(hunks).collect()
+                }
+                text "line diff of Semilla{}" => "line diff of Semilla:"
+                remove { if full { ":".to_string() } else { … } }
+            }
+        }
+    }
+    step "Two unit tests check the text of a step. The first one compares the full text of a step with its head line, the diff command, and an error of two lines. The second one has a step with no line diff of git: the text lists the hunks of the diff of Semilla." {
+        file "crates/semilla-report/src/views.rs" { add mod tests }
+    }
+    step "The result line counts the statements only. `Summary::statements` adds the statements of the forms and writes the count with its noun. The result line had the counts of the facts and of the claims when a step had no form, or when the change set had no step: a change set with no step now shows `0 statements`. The result line of `--no-build-code` gave `0 facts · 0 claims` for the checked steps, and now gives the count of their statements. The verdict has four values. The two texts `phase 1 ok, N check(s) pending` and `phase 1 ok` go: they needed a claim that waits for phase 2, or a step that is not accepted and has no error. `put_notes` prints no line counts by kind of claim, because no step had such a count." {
+        file "crates/semilla/src/app_summary.rs" {
+            doc file "crates/semilla/src/app_summary.rs"
+            replace { use semilla_core::text::put_line; use std::collections::{BTreeMap, BTreeSet}; use std::fmt::Write as _; $report use semilla_core::{ClaimStatus, Report}; use super::hard_problem; } => { use semilla_core::Report; $report use semilla_core::text::put_line; use std::collections::BTreeSet; }
+            in struct Summary {
+                remove field skipped
+                doc field checked
+            }
+            doc fn summary_line
+            in fn summary_line {
+                replace { Summary { report, note, skipped, checked } } => { Summary { report, note, checked } }
+                remove { let verdict = summary.verdict(); }
+                remove { let claims = summary.claims_text(); }
+                replace { summary.result_line(&verdict, &claims) } => { summary.result_line(summary.verdict()) }
+            }
+            in fn verdict {
+                replace { -> String } => { -> &'static str }
+                remove { let phase1_ok = …; }
+                remove { let not_complete = …; }
+                add { let good = report.organization.is_empty() && report.steps.iter().all(StepReport::accepted); }
+                replace { if not_complete { "not complete".to_string() } else $rest } => { if report.not_complete() && good {
+                    // A result that is not complete, with no other problem.
+                    "not complete"
+                } else $rest }
+                replace { "phase 1 ok; phase 2 (the MIR checks) is necessary: run `semilla status --wait`".to_string() } => { "phase 1 ok; phase 2 (the MIR checks) is necessary: run `semilla status --wait`" }
+                replace { "accepted".to_string() } => { "accepted" }
+                replace { else if phase1_ok && report.pending > 0 && !report.not_complete() { format!("phase 1 ok, {} check(s) pending", report.pending) } else if phase1_ok && !report.not_complete() { "phase 1 ok".to_string() } else { "rejected".to_string() } } => { else { "rejected" } }
+            }
+            remove fn claims_text in impl { Summary<'_> }
+            replace fn result_line in impl { Summary<'_> }
+            add {
+                /// The count of the statements of the steps, with its noun.
+                fn statements<'s>(steps: impl Iterator<Item = &'s StepReport>) -> String {
+                    let count: usize = steps.filter_map(|step| step.tree.as_ref()).map($count).sum();
+                    $text
+                }
+            } {
+                move { |form| form.statements.len() } to $count
+                move { format!("{count} statement{}", if count == 1 { "" } else { "s" }) } to $text
+            }
+            doc fn put_notes
+            in fn put_notes { remove { if let Some(lines) = report.lines_text() { … } } }
+            remove struct ResultCounts
+            remove impl { ResultCounts<'a> }
+        }
+    }
+    step "The expected texts of 4 cases get the new result line. Each of these cases has a command with no step in its change set, so the line has `0 statements` in place of the count of the facts and the claims." {
+        file "crates/semilla/tests/cases/adverse/move_and_dead_file_stays.case" changed { replace "0 facts · 0 claims" => "0 statements" }
+        file "crates/semilla/tests/cases/macro119/derive_field_wrong.case" changed { replace "0 facts · 0 claims" => "0 statements" }
+        file "crates/semilla/tests/cases/macro119/param_added_wrong.case" changed { replace "0 facts · 0 claims" => "0 statements" }
+        file "crates/semilla/tests/cases/map94/statement_extract_fails.case" changed { replace "0 facts · 0 claims" => "0 statements" }
+    }
+    step "`semilla status`, `semilla tag`, and the check of a commit read the errors of a step directly. `short_text` writes the head line, the form, and the errors of each step, with no counts, no claims, no gaps, and no hint about the facts. `semilla status --verbose` prints no counts of the map from the compiled code to the tree: the report with a form never had them. `semilla tag` names each error of a rejected step, and it adds no line about gaps and comments. `hard_problem` and `step_problems` go: with no claim, tag, and uncovered change, a problem of a step is an error of the step." {
+        file "crates/semilla/src/app.rs" {
+            in use semilla_core {
+                remove { ClaimStatus }
+                remove { Compare }
+                add { StepReport }
+            }
+            remove fn hard_problem
+            remove fn step_problems
+            rewrite { semilla_core::report::StepReport } => { StepReport } except in struct PrintedStep, in fn mark_not_checked, in fn hard_problem, in fn step_problems
+            in fn commit_check { replace { $steps.any(hard_problem) } => { !$steps.all(StepReport::accepted) } }
+            in fn short_text {
+                remove { let not_checked = …; }
+                remove { let facts = …; }
+                remove { let detail = …; }
+                remove { let claims = …; }
+                replace { "step {}  {}{detail}{claims}" } => { "step {}  {}" }
+                remove { for claim in … { … } }
+                remove { if let Some(line) = step.gap_line() { … } }
+                remove { for line in step.no_fact_lines() { … } }
+                remove { if let Some(line) = step.comment_count_line() { … } }
+                remove { for fact in … { … } }
+                remove { for uncovered in &step.uncovered { … } }
+                remove { if report.steps.iter().any(…) { … } }
+            }
+        }
+        file "crates/semilla/src/app_status.rs" {
+            in fn put_stored { remove { if self.verbose { for step in … { … } } } }
+        }
+        file "crates/semilla/src/app_tag.rs" {
+            in use super { remove { step_problems } }
+            in fn tag { replace { run.tagged_text(self, &verdict, &line) } => { run.tagged_text(self, &line) } }
+            in fn final_check { replace { step_problems(step).into_iter() } => { step.errors.iter() }
+                
+                unlike { step . errors . iter ( … ) }: "`step_problems` copied the errors of the step into its list. The caller now reads the errors directly."
+                rename problem => error
+                text "{problem}" => "{error}"
+            }
+            doc fn tagged_text
+            in fn tagged_text {
+                remove { verdict: &CheckResult }
+                text "{notice}{marks}{}" => "{notice}{marks}"
+                remove { verdict.count_lines() }
+            }
+            remove impl { CheckResult }
+        }
+    }
+    step "The report type of a change set has no total of the facts and the claims. `Report` loses the count of the waiting claims, the panic delta, the API level, and the line counts, so `verify --json` and the review data lose these keys. `finish` only computes `accepted`. The types and the methods that made the counts of the result line go: `LineCounts`, `FactCounts`, and the methods of `Report` that gave their text." {
+        file "crates/semilla-core/src/report.rs" {
+            in struct Report {
+                remove field pending
+                remove field panic_delta
+                remove field api_level
+                remove field lines
+            }
+            doc fn finish
+            in fn finish {
+                remove { self.panic_delta = …; }
+                remove { self.lines = LineCounts::default(); }
+                remove { for step in &self.steps { self.lines.add(&step.lines); } }
+                remove { self.pending = …; }
+                remove { let rank = …; }
+                remove { self.api_level = …; }
+            }
+            remove fn lines_text in impl { Report }
+            remove fn fact_counts in impl { Report }
+            remove fn marked_count in impl { Report }
+            remove fn facts_text in impl { Report }
+            remove fn marked_text in impl { Report }
+            remove struct LineCounts
+            remove impl { LineCounts }
+            remove struct FactCounts
+            remove impl { FactCounts }
+            remove fn the_facts_part_of_the_result_line_leaves_out_a_count_of_zero in mod tests
+        }
+    }
+    step "The methods of `report.rs` that wrote the lines of a fact go, with their types and their fixed texts. They made the head and the label of a fact, the marks and the order of the facts, the reason, the comments, the gaps, the tags, the sections for the control flow and the expansions, the cover lines, the result of a claim, and the places as text. `derived_kind`, which chose the kind of a group from its facts, had no caller in the program. The unit tests of these texts go. `Fact::section` stays, because the control-flow map and the causes read it. The names of the sections are gone, so its document gives the meaning of each number." {
+        file "crates/semilla-core/src/report.rs" {
+            remove { use std::fmt::Write as _; }
+            remove fn is_pending in impl { ClaimStatus }
+            remove fn text in impl { ClaimStatus }
+            remove impl { EntryGraph }
+            remove impl { NoEntryGraph }
+            remove impl { FlowCover }
+            remove const REACH_FOLD_NAMES
+            remove fn text in impl { Position }
+            remove fn list in impl { Position }
+            remove fn lines in impl { Position }
+            remove struct Tag
+            remove enum TagGroup
+            remove { pub struct Gap { … } … pub const GAP_LIMIT: usize = 5; }
+            remove fn line in impl { MirMapCounts }
+            remove fn name in impl { EntryKind }
+            remove const ENTRY_SECTIONS
+            remove const NO_EDIT_SECTION
+            doc fn section in impl { Fact }
+            remove fn entry_head in impl { Fact }
+            remove fn head_with in impl { Fact }
+            remove fn entry_head_in in impl { Fact }
+            remove fn statement_check in impl { Fact }
+            remove fn same_checks in impl { Fact }
+            remove { impl StepReport { … } … pub fn map_coverage_line(…) … }
+            remove const COMMENT_NO_EDIT
+            remove const COMMENT_NOTE
+            remove const COMMENT_BLOCK
+            remove impl { RelatedComment }
+            remove const KIND_KEY
+            remove fn open_spotlight in impl { Fact }
+            remove fn reason_label in impl { Fact }
+            remove fn label in impl { Fact }
+            remove fn mismatch in impl { Fact }
+            remove fn other_edits_text in impl { Fact }
+            remove fn api_change in impl { Fact }
+            remove fn text_rank in impl { Fact }
+            remove fn order in impl { Fact }
+            remove fn is_api_note in impl { Fact }
+            remove fn comments_shown
+            remove fn reach_lines
+            in impl { StepReport } {
+                remove fn flow_lines
+                remove fn expansion_section
+                remove fn expansion_lines
+                remove fn comments_no_edit
+                remove fn comment_count_line
+                remove fn output_order
+                remove fn comment_list
+                remove fn cover_lines
+                remove fn cause_lines
+                remove fn equal_token_lines
+                remove fn no_fact_lines
+                remove fn fact
+                remove fn positions_of
+                remove fn count_text
+                remove fn tag_head
+                remove fn tag_group
+                remove fn shown_in_other_tag
+                remove fn not_in_a_tag
+                remove fn no_position
+                remove fn line_count
+                remove fn tags_of
+                remove fn gap_items
+                remove fn gap_line
+                remove fn gap_lines
+                remove fn gap_command
+            }
+            remove { impl Report { … } … impl Fact { … } }
+            remove const RUST_SPOTLIGHT
+            remove const EQUAL_SITES
+            remove const MISMATCH
+            remove const UNSAFE_LINE
+            remove const API_LINE
+            remove const LIST_LIMIT
+            remove fn list_scope
+            remove fn derived_kind
+            in mod tests {
+                remove fn a_later_entry_of_a_statement_names_the_entry_with_the_full_check_and_keeps_its_labels
+                remove fn the_lines_of_a_comment_have_the_full_text_or_the_number_of_a_fact
+                remove fn a_comment_with_no_pair_and_no_fact_tells_its_state
+                remove fn the_count_line_of_the_comments_with_no_edit
+                in fn the_record_of_a_fact_keeps_its_comments { remove { assert_eq!(read.comments[0].lines(), fact.comments[0].lines()); } }
+                remove fn a_record_with_no_comments_key_reads
+                remove fn the_tag_of_a_pair_counts_the_bodies_that_differ_and_the_mismatch_reads_the_compare
+            }
+        }
+    }
+    step "The other text forms in `semilla-core` lose their last caller and go. In `causes.rs` this is the text of a compiled difference, of a mismatch of the map check, and of their classes: the judgment of a tree intent file writes its own lines in `treejudge.rs`. In `ops.rs` these are the names, the order, and the lists of the categories and of the compare results. The JSON names stay, and the test of the three old names still reads them from JSON. In `text.rs` this is the layout of a fact text with its line diff: `flat_text` stays, because the control-flow map uses it." {
+        file "crates/semilla-core/src/causes.rs" {
+            remove impl { CauseClass }
+            remove impl { CompiledDifference }
+            remove const CLASS_LINES
+            remove impl { MismatchClass }
+            remove impl { Mismatch }
+            remove impl { CompiledCauses }
+            remove mod tests
+            unlike fn difference: "The test helper of `treejudge.rs` has the same name, and it does not change. The removed helper made the data for the removed texts."
+        }
+        file "crates/semilla-core/src/ops.rs" {
+            in impl { Category } {
+                remove const ALL
+                remove fn name
+                remove fn from_name
+                remove fn expects_equal
+            }
+            in impl { Compare } {
+                remove const ALL
+                remove fn name
+                remove fn from_name
+                remove fn order
+            }
+            in mod tests {
+                remove fn the_category_list_is_closed_and_each_name_is_unique
+                in fn the_old_names_of_8c_read_as_semantics {
+                    comment "Design 42: a stored record and" => "// Design 42: a stored record can have the old names."
+                    remove { for name in ["value", "logic", "control flow", "semantics"] { … } } keep comment
+                    remove { assert_eq!(Category::Semantics.name(), "semantics"); }
+                    remove { assert!(!Category::ALL.iter().any(…)); }
+                    remove { assert!(!Category::Semantics.expects_equal()); }
+                }
+            }
+        }
+        file "crates/semilla-core/src/text.rs" {
+            remove const CHILD_MARK
+            remove const CHILD_NOTE
+            remove const BLOCK_MIN
+            remove struct Budget
+            remove fn fact_layout_with
+            remove const CHANGE_ARROW
+            remove const DIFF_NOTE
+            remove const DIFF_CELLS
+            remove fn line_diff
+            remove fn a_line_diff_above_the_cell_limit_has_each_old_line_then_each_new_line in mod tests
+        }
+    }
+    step "The size rule in `budget.rs` keeps only the form of a changed pair. `pair` still gives each changed part of two large texts: for the changed code of an expansion, and in `value_pair` for a changed value of the control flow. The forms of a text with no other side and of a full fact line go, because only the fact lines and the comments used them. Two unit tests get a new name and keep their checks of `pair`, and the first test calls `pair` directly in place of `line`." {
+        file "crates/semilla-core/src/budget.rs" {
+            remove const LARGE_TEXT_MARK
+            remove const HEAD_LINES
+            remove fn single
+            remove fn changed_single
+            remove fn head_form
+            remove fn spans
+            remove fn line
+            in mod tests {
+                in fn a_text_over_the_budget_shows_the_changed_part_the_sizes_and_the_command {
+                    replace { let (old, new) = ($old, $new); let text = line(&format!("changed macro call `{old}` → `{new}` (makes items)"), $command, false, false); } => { let command = $command; let Some(Form::Line(text)) = pair(&$old, &$new, command, false) else { panic!() }; }
+                    remove { assert!(text.len() < 400, "{text}"); }
+                    text "changed macro call `table!(" => "`table!("
+                    text " --step 0) (makes items)" => " --step 0)"
+                    remove { let Some(Form::Block(note, rows)) = single(&lines("x"), Some("CMD")) else { … }; … assert_eq!(rows, ["line 0", "line 1", "line 2"]); }
+                }
+                rename fn a_text_under_the_budget_shows_as_before_and_a_pair_with_no_found_side_keeps_its_text => a_pair_under_the_budget_has_no_form_and_each_changed_part_of_a_pair_shows
+                in fn a_text_under_the_budget_shows_as_before_and_a_pair_with_no_found_side_keeps_its_text {
+                    remove { let short = …; }
+                    remove { assert_eq!(line(short, Some("CMD"), false, false), short); }
+                    remove { assert_eq!(single("a short text", None), None); … assert_eq!(line(&odd, None, false, false), odd); }
+                }
+                comment "R71.1-1: an added or a deleted text is a change" => "// rule+ R71.1-1"
+                rename fn an_added_or_a_deleted_text_over_the_budget_shows_in_full_up_to_the_limit_of_the_user => each_changed_element_of_two_large_arrays_shows
+                in fn an_added_or_a_deleted_text_over_the_budget_shows_in_full_up_to_the_limit_of_the_user {
+                    remove { let statement = …; … assert!(line(&format!("spotlight: the macro call `{}` makes items", table(&[])), Some("CMD"), false, true).contains(…)); }
+                    comment "Two arrays: each changed element." => ""
+                    remove { let huge = …; … assert_eq!(rows.len(), HEAD_LINES); }
+                }
+            }
+        }
+    }
+    step "The list of the result words goes. Only the cut of a long line read it, to keep each result word. The five words of a check of two bodies are now in `Verdict::word`, with the same text, and the test that compared the two lists goes." {
+        remove file "crates/semilla-report/src/words.rs"
+        file "crates/semilla-report/src/lib.rs" {
+            doc file "crates/semilla-report/src/lib.rs"
+            remove mod words
+        }
+        file "crates/semilla-verify/src/equiv.rs" {
+            in fn word {
+                replace { semilla_report::words::EQUIVALENT } => { "equivalent" }
+                replace { semilla_report::words::DIFFERENT } => { "different" }
+                replace { semilla_report::words::NOT_DECIDED } => { "not decided" }
+                replace { semilla_report::words::NOT_CHECKED } => { "not checked" }
+                replace { semilla_report::words::MIR_CHANGES } => { "MIR changes" }
+            }
+            remove fn the_list_of_the_result_words_has_the_word_of_each_kind_of_verdict in mod tests
+        }
+    }
+    step "The tests of `semilla-verify` lose the checks of the removed texts. The two files `tests71.rs` and `tests90.rs` tested only the text of the facts. The other tests of a text go from their files. The tests that also check data stay: they compare the number of the section, not its name, and they do not read the head line, the coverage line, and the line of a body with no entry." {
+        remove file "crates/semilla-verify/src/tests71.rs"
+        remove file "crates/semilla-verify/src/tests90.rs"
+        file "crates/semilla-verify/src/lib.rs" {
+            remove mod tests71
+            remove mod tests90
+        }
+        file "crates/semilla-verify/src/tests.rs" {
+            in use semilla_core { remove { ClaimStatus } }
+            remove { use semilla_report::views; }
+            remove fn the_claim_list_of_a_rejected_step_has_a_short_cause
+            remove fn equal_facts_fold_and_the_command_of_the_line_names_the_first_fact
+            remove fn a_cut_line_of_two_facts_shows_one_time_for_numbers_of_each_length
+            remove fn the_text_output_shows_the_scope_of_a_long_list
+            remove fn shown_fact
+            remove fn the_text_output_shows_a_manifest_diff_and_an_equal_spotlight_text_one_time
+            remove fn the_text_output_merges_equal_facts_and_keeps_each_number_and_place
+            remove fn the_text_output_puts_the_body_edits_with_different_code_first
+            remove fn a_long_line_is_cut_and_says_so
+            remove fn a_cut_keeps_each_result_word_and_cuts_the_list_of_code_names_first
+        }
+        file "crates/semilla-verify/src/tests70.rs" { remove fn the_line_of_the_names_shows_only_for_a_step_with_no_record }
+        file "crates/semilla-verify/src/tests92.rs" {
+            remove { use semilla_core::report::{ENTRY_SECTIONS, NO_EDIT_SECTION}; }
+            in use semilla_core {
+                remove { Gap }
+                remove { StepReport }
+            }
+            in fn an_entry_with_no_node_and_no_changed_line_is_in_its_own_section_and_no_real_edit {
+                rewrite { $fact.section().map(|at| ENTRY_SECTIONS[at]), Some(NO_EDIT_SECTION) } => { $fact.section(), Some(1) }
+                replace { pair.section().map(|at| ENTRY_SECTIONS[at]), Some("transformations") } => { pair.section(), Some(3) }
+                remove { let map = …; }
+                remove { let line = …; }
+                remove { assert_eq!(line, …); }
+            }
+            remove fn an_entry_that_no_statement_names_has_a_line_with_the_statement_that_states_it
+        }
+        file "crates/semilla-verify/src/tests94.rs" {
+            in fn a_transformation_with_the_mark_of_the_order_is_a_real_edit {
+                comment "Positive: the mark makes" => "// Positive: the mark makes the entry a real edit."
+                remove { assert!(marked.entry_head().unwrap().starts_with(…), …); }
+            }
+        }
+        file "crates/semilla-verify/src/tests98.rs" {
+            in use semilla_core::report {
+                remove { EntryGraph }
+                remove { FlowCover }
+            }
+            remove fn the_graph_part_of_an_entry_has_the_words_of_design_60
+            remove fn the_coverage_line_has_the_part_of_the_control_flow_changes
+            in fn a_change_of_a_body_with_no_edit_goes_to_the_section_of_the_compiled_code_with_no_edit { remove { assert!(flow.no_entry[0].line().contains(…), …); } }
+        }
+    }
+}
+step "No output promises the mark `(with the build code of step N)`. The mark was a part of the line of a fact or of a claim, and the judgment of a statement does not have it. The line about changed build code still comes first in each output of a reviewer, and the result line still names the first step with changed build code (design section 167, R167-5)." {
+    step "`check_set_with` puts no marks on the facts and the claims. `CheckMarks` set the mark, moved the facts of a build code file to the front with the diff of the file, and gave the facts of a step with no check the result `not checked`. The facts then went away when the step got its form, so no output had this work. `mark_tree` put the mark on the nodes of the change tree, and no node of the tree had a compare result. `mark_not_checked` and `BuildCode::change_paths` had no other caller. `check_output` needs no change set." {
+        file "crates/semilla/src/app_check.rs" {
+            in use super {
+                remove { BTreeMap }
+                remove { Workspace }
+                remove { mark_not_checked }
+                remove { mark_tree }
+            }
+            in fn check_set_with {
+                in let { Checked { … } } { remove { workspaces: cache } }
+                remove { CheckMarks { set, code, note: note.as_ref(), skip: &skip, cache: &cache }.apply(&mut report); }
+                replace { Self::check_output(set, report) } => { Self::check_output(report) }
+            }
+            in fn check_output {
+                remove { set: &ChangeSet }
+                replace { let mut tree = $tree; } => { let tree = $tree; }
+                remove { if let Some(note) = &report.build_code { … } }
+            }
+            remove struct CheckMarks
+            remove impl { CheckMarks<'_> }
+        }
+        file "crates/semilla/src/app.rs" {
+            remove fn mark_tree
+            remove fn mark_not_checked
+        }
+        file "crates/semilla-repo/src/buildcode.rs" { remove fn change_paths }
+    }
+    step "The comments about the sandbox no longer promise the mark of a result." {
+        file "crates/semilla/src/app.rs" { doc fn build_code_notice }
+        file "crates/semilla-repo/src/buildcode.rs" { in enum Mode { doc variant Run } }
+        file "crates/semilla/src/mcp.rs" { comment "Each tool runs the build code that the change set" => "// Each tool runs the build code that the change set changes, in the sandbox (design 28).\n// The result of a tagged commit and `verify` are reviewer commands: with a limit of the\n// sandbox missing, they do not run it." }
+    }
+    step "The texts of the mark go from `report.rs`. `ran_line_with` ends after `Read that change first.`: it named the mark of each result `code equal` before. The functions that wrote the mark of a result and of a count, and `mark_of`, which found the step of the mark, have no caller. The part of the result line and the text of a result that is not complete do not change." {
+        file "crates/semilla-core/src/report.rs" {
+            remove impl { ClaimResult }
+            remove fn mark in impl { Fact }
+            remove fn part_mark in impl { Fact }
+            remove fn build_code_mark
+            remove fn count_mark
+            remove const BUILD_CODE_SECTION
+            remove fn mark_of in impl { BuildCodeNote }
+            remove fn count_text in impl { BuildCodeNote }
+            in fn ran_line_with {
+                remove { let marks: Vec<String> = …; }
+                text " Read that change first. Each result `code equal` and each verified claim that depends on it has the mark {}." => " Read that change first."
+                remove { marks.join(" or ") }
+            }
+        }
+    }
+    step "The tests expect the shorter line and no mark. The unit test of the marks keeps its checks of the result line and of the steps with no check, with a new name." {
+        file "crates/semilla-core/src/report.rs" {
+            in mod tests {
+                rename fn the_build_code_marks_of_a_step => the_build_code_part_of_a_result_that_ran_it
+                in fn the_build_code_marks_of_a_step {
+                    comment "Design 28.4: the steps with the mark" => "// Design 28.4: the part of the result line, and no step with no check."
+                    remove { assert_eq!((note.mark_of(2), …), …); … assert_eq!((count_mark(0, &[3]), …), …); }
+                }
+                in fn the_build_code_lines_of_a_result {
+                    remove { assert_eq!(note.mark_of(4), …); }
+                    text " Read that change first. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 3)." => " Read that change first."
+                    remove { let note = BuildCodeNote { changes: vec![change(1, &[1, 2], false), change(4, &[4], true)], ran: true }; … assert_eq!(note.count_text(3), …); }
+                }
+                remove fn the_mark_is_on_each_equal_result_of_a_fact_and_on_each_verified_claim
+            }
+        }
+        file "crates/semilla-repo/src/buildcode.rs" {
+            in fn the_note_has_one_entry_for_each_run_of_steps {
+                remove { assert_eq!((note.mark_of(0), …), …); … assert!(code.change_paths(1).contains("build.rs") && …); }
+            }
+        }
+        file "crates/semilla/tests/e2e.rs" {
+            in const RAN_1 { text " Read that change first. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 1)." => " Read that change first." }
+        }
+    }
+    step "The expected texts of 17 cases lose the sentence about the mark. Each of these cases changes build code, so its output has the line that `ran_line_with` writes." {
+        file "crates/semilla/tests/cases/adverse/build_rs_edit.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/compiled/expand_context_proc_changed.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/kinds123/doc_features_two_units.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/macro118/proc_derive_changed_crate.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/macro119/proc_derive_field_changed_crate.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/macro147/proc_crate_bang_changes.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/macro147/proc_crate_derive_changes.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/macro147/proc_outside_version_changes.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/place150/build_env_value_changes.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/place150/build_script_path.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/place150/built_text_changes.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/place150/included_file_path.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/place150/included_text_path.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/place150/manifest_dir_read.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/place150/manifest_version_read.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/place150/real_change_next_to_read.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+        file "crates/semilla/tests/cases/r73/generated_macro_not_seen.case" changed { delete " Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0)." }
+    }
+    step "The README describes the output of today. Each reviewer output starts with the line about the changed build code, and the judgment of a statement has no mark of its own." {
+        file "README.md" changed {
+            replace "The step that changes build code shows that change in its own section before its other facts, with the spotlight and the diff. Each reviewer output" => "Each reviewer output"
+            replace "Read that change before the other facts." => "Read that change before the others: it can change each result from step N on. The result line has ` · build code changed from step N`. The judgment of a statement has no mark of its own for changed build code."
+            delete "- **The mark.** Each result `code equal` from step N on has the mark `(with the build code of step N)`, and the counts say how many results have it: `2 code equal (1 with the build code of step 1)`. The result line has ` · build code changed from step N`. Invariant I6: no output shows a result `code equal` that used changed build code without the mark.\n"
+            replace "and the mark says so" => "and the first line of the output says so"
+            replace "or its results have the mark." => "or the output names its change first."
+            replace "the base line or the mark names it" => "the base line or the line about changed build code names it"
+        }
+    }
+}
+step "The change tree, the call graph, and the check of the groups lose the inputs and the fields that were always empty. The change tree is the list of the steps with their statements, so a node never had a category, a compare result, or a claim. The JSON of a node of the change tree already left out an empty field, so it does not change." {
+    step "A node of the change tree has its name, its label, its status, its summary, and its children. The other six fields go from `TreeNode`, and `render_into` prints no category, diff, mark, or list of steps. The two statuses `Extracted` and `Uncovered` go: the tree of the statements never uses them. The unit test of the text of a tree now makes the form of today, a statement with two pairs, and compares the full text. The test data of the review page leaves out the removed fields." {
+        file "crates/semilla-core/src/view.rs" {
+            remove { use crate::ops::{Category, Compare}; }
+            in enum Status {
+                remove variant Extracted
+                remove variant Uncovered
+            }
+            in fn marker {
+                remove { Status::Extracted => "⤴" }
+                remove { Status::Uncovered => "✗" }
+            }
+            in struct TreeNode {
+                remove field category
+                remove field compare
+                remove field build_code
+                remove field claims
+                remove field diff
+                remove field steps
+                doc field summary
+            }
+            in fn render_into {
+                remove { if let Some(diff) = &self.diff { … } }
+                remove { if let Some(category) = self.category { … } }
+                remove { if !self.steps.is_empty() { … } }
+            }
+            replace fn tree_render in mod tests
+        }
+        file "crates/semilla-core/src/treeform.rs", "crates/semilla-ui/src/fixture/tree.rs", "crates/semilla-ui/tests/export.rs" {
+            rewrite { category: None } => { }
+            rewrite { compare: None } => { }
+            rewrite { build_code: None } => { }
+            rewrite { claims: Vec::new() } => { }
+            rewrite { diff: None } => { }
+            rewrite { steps: Vec::new() } => { }
+        }
+    }
+    step "The call graph takes only the workspace. Each caller gave two empty maps for the statuses and the counts of the changes, so each node had the status `same` and the count 0, and `count_changes` changed nothing. The code now writes these two values directly, and `index.json` keeps its keys. The function `graph` of `semilla-report` only gave the two empty maps: its caller now calls `workspace_graph`. The unit test loses the check of the count of the changes of a module." {
+        file "crates/semilla-syntax/src/graph.rs" {
+            doc fn workspace_graph
+            in fn workspace_graph {
+                remove { statuses: &BTreeMap<String, Status> }
+                remove { changes: &BTreeMap<String, usize> }
+                in stmt { add_items(…) } {
+                    remove { statuses }
+                    remove { changes }
+                }
+                remove { count_changes(&mut graph); }
+            }
+            in fn add_items {
+                remove { statuses: &BTreeMap<String, Status> }
+                remove { changes: &BTreeMap<String, usize> }
+                replace { statuses.get(&item.path).copied().unwrap_or(Status::Same) } => { Status::Same }
+                replace { changes.get(&item.path).copied().unwrap_or(0) } => { 0 }
+            }
+            remove fn count_changes
+            in fn calls_and_externals {
+                remove { let statuses = …; }
+                remove { let changes = …; }
+                rewrite { workspace_graph(&ws, &statuses, &changes) } => { workspace_graph(&ws) }
+                remove { let module = …; }
+                remove { assert_eq!(module.changes, 2); }
+            }
+        }
+        file "crates/semilla-report/src/views.rs" {
+            remove { use semilla_core::view::WorkspaceGraph; }
+            remove { use semilla_syntax::Workspace; }
+            remove fn graph
+        }
+        file "crates/semilla/src/app.rs" {
+            in fn index { replace { semilla_syntax::graph::workspace_graph(&ws, &BTreeMap::new(), &BTreeMap::new()) } => { semilla_syntax::graph::workspace_graph(&ws) } }
+            in fn review_parts { replace { semilla_report::views::graph } => { semilla_syntax::graph::workspace_graph } }
+        }
+        file "crates/semilla-verify/src/coreclaims.rs" { rewrite { &BTreeMap::new() } => { } }
+    }
+    step "The functions of `organize.rs` lose the parameters that they did not read: the result of a claim in `suggested_role`, and the reports of the steps in `suggest` and `check`. `suggested_role` is now private, because only its module calls it. `check_test_groups` goes with its call: it made an error for a claim on code that is not a test in a group of tests, and a step with a tree intent file has no claim. The export of `derived_kind` goes with the function." {
+        file "crates/semilla-report/src/organize.rs" {
+            in use semilla_core {
+                remove { ClaimResult }
+                remove { StepReport }
+            }
+            in fn suggested_role {
+                remove { #[must_use] }
+                remove { pub }
+                remove { _result: Option<&ClaimResult> }
+            }
+            in use semilla_core::report { remove { derived_kind } }
+            in fn suggest {
+                remove { steps: &[StepReport] }
+                remove { let results: BTreeMap<&str, &ClaimResult> = …; }
+                replace { suggested_role(set, &claim.id, results.get(claim.id.as_str()).copied(), test_items) } => { suggested_role(set, &claim.id, test_items) }
+            }
+            in fn check {
+                remove { steps: &[StepReport] }
+                remove { let _ = steps; }
+            }
+            remove fn check_test_groups
+            in fn place_new_claims { replace { suggested_role(set, &id, None, test_items) } => { suggested_role(set, &id, test_items) } }
+        }
+        file "crates/semilla-level/src/nolevel.rs" { remove { &report.steps.clone() } }
+        file "crates/semilla-verify/src/lib.rs" { remove { &report.steps.clone() } }
+        file "crates/semilla/src/app_check.rs" {
+            in fn check_set_with {
+                remove { let test_items: BTreeSet<String> = …; }
+                remove { semilla_report::organize::check_test_groups(set, &test_items, &mut report); }
+            }
+        }
+    }
+}
+step "`semilla expand --step N` always computes the text of the step. It read a record of the text that `semilla step` had printed, but no command writes such a record any more. `PrintedStep`, the path of the record, and its read go. A record that an earlier version left in the cache folder is not read. The first line of the output is a note that says that the text is computed now, with no line of the compiled check. The test of the command expects the new note." {
+  step "The record goes: its type, the path of its file, and the function that read it." {
+    file "crates/semilla/src/app.rs" {
+        remove struct PrintedStep
+        remove fn printed_file in impl { App }
+        remove fn printed in impl { App }
+    }
+  }
+  step "`expand_step` keeps the code that checked the step with no compiled level, and it now does this for each call. The text is the one of `text_report`, after the note. `text_report` writes each step of the list, so a check that gives no step would give an empty text, not an error; the change set of the command always has one step." {
+    file "crates/semilla/src/app.rs" {
+        doc fn expand_step
+        in fn expand_step {
+            replace { let (report, lines, note) = if let Some(printed) = self.printed(&named)? { (printed.report, printed.lines, None) } else {
+                $code $saved $on $result $off
+                let report = result?.report.steps.into_iter().next().context("the check gives no step")?;
+                let note = Some(format!("note: this machine has no record of the output of step {}; the text has the facts of the syntax tree, computed now, and no line of the compiled check", named.index));
+                (report, Vec::new(), note)
+            }; } => { $code $saved $on $result $off }
+            replace { if let Some(note) = note { put_line(&mut text, &note); } } => { put_line(&mut text, &format!("note: the text of step {} is computed now, and it has no line of the compiled check", named.index)); }
+            remove { for line in &lines { … } }
+            replace { semilla_report::views::step_full_text } => { semilla_report::views::text_report }
+            replace { &report } => { &result?.report.steps }
+        }
+    }
+  }
+  step "The test of `semilla expand` on the working tree reads the start of the new note." {
+    file "crates/semilla/tests/reject144.rs" { text "note: this machine has no record of the output of step 0" => "note: the text of step 0 is computed now, and it has no line of the compiled check" }
+  }
+}
+step "The documents describe the smaller result." {
+    step "The list of the name lists loses the rows of the four removed lists: the names of the groups and of the sections of the facts, the proof kinds of the text report, and the result words." {
+        file "docs/name-lists.md" changed {
+            delete "| `crates/semilla-core/src/report.rs` | `const FILLED_GROUPS` | tool | the names of the groups of the report (its own data) |\n"
+            delete "| `crates/semilla-core/src/report.rs` | `const ENTRY_SECTIONS` | tool | the names of the sections of the one list of the entries of design 90 (its own data) |\n"
+            delete "| `crates/semilla-report/src/views.rs` | `fn text_report_lists \"partial\"` | tool | the names of the proof kinds of Semilla (its own data) |\n"
+            delete "| `crates/semilla-report/src/words.rs` | `const RESULT_WORDS` | tool | the result words of a check of Semilla (its own data) |\n"
+        }
+    }
+    step "The design document gets section 167 at its end, with the five rules of this change and the outputs that change." {
+        file "docs/design.md" changed { insert "\n## 167. The result of a step has a small type\n\nDate: 2026-12-31. The decision of the user is the decision of section 166.\n\nThe type `StepReport` was the result that Semilla shows and also the working data of the compiled check. So the compiler could not tell which of its fields a reader still needs. Most fields held facts, claims, and gaps, which a step with a tree intent file does not have.\n\n1. [R167-1] **`StepReport` holds what a command shows**: the number and the intent of the step, its errors, the changed lines and the hunks, its own diff, the trees of the diff, the cause if the names come from the text, and the form of its tree intent file. A step is accepted when it has no error.\n2. [R167-2] **`StepFacts` holds the working data of the compiled check.** It has the result (`shown`), the facts, the control flow, and the compiled differences. The judgment of a statement reads it. The trait of the compiled level gives it to the program next to the report, and no output shows it.\n3. [R167-3] **The text of the facts is gone**: the lines of a fact, of a claim, of a gap, of a comment, and of the control flow in the text report; also the shared list of the result words of a check of two bodies. The text report of a step is its head line, the form of its tree intent file, the command that gives its hunks, and its errors.\n4. [R167-4] **The keys that were always empty are gone from `verify --json` and from the review data**, for example `claims`, `uncovered`, `lines`, `panic_delta`, and `pending`. The user approved this change on 2026-12-31. The keys of `index.json` stay.\n5. [R167-5] **The line about changed build code promises no mark.** It said that each result `code equal` has the mark `(with the build code of step N)`. That mark was a part of a fact line, and the judgment of a statement does not have it. So invariant I6 (section 28.3) does not hold for a statement. The line still comes first in each reviewer output and names the steps that the change can affect.\n\n**The outputs that change.** A change set with no step shows `0 statements`. With `--no-build-code`, the result line gives the number of the statements of the checked steps (it gave `0 facts · 0 claims`). `semilla expand --step N` always computes the text, and its note says so: no command stored the text any more.\n" at end }
+    }
+}
+step "Register the reviewed intent of pull request 412, which merged as `530d28495f9268d75eceb3a2e512c8d7f47b14b8`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "412\t.\tcf325fa3c2245bbef919a0ad151c4fa15abee3e9\t530d28495f9268d75eceb3a2e512c8d7f47b14b8\t412.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 413 to the pull request." { add file "crates/semilla-transform/tests/dogfood/413.intent" }

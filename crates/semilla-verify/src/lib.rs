@@ -60,7 +60,7 @@ mod treespot;
 use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_core::report::Effect;
-use semilla_core::{Anchor, Category, ChangeSet, ClaimResult, ClaimStatus, Compare, Report, Step, StepReport};
+use semilla_core::{Anchor, Category, ChangeSet, ClaimResult, ClaimStatus, Compare, Report, Step, StepFacts, StepReport};
 use semilla_report::{Options, organize};
 
 /// The start of the reason when the derivation of a rename or a move stops for a second change.
@@ -1018,7 +1018,7 @@ pub struct StepInput<'s, 'w> {
 /// command takes the result of an equal step check from the store (design 93.1).
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct StepOutcome {
-    pub report: StepReport,
+    pub report: StepFacts,
     pub renames: semilla_syntax::Renames,
     pub bodies: Vec<BodyComparison>,
     /// For a derived identity: the derived bodies of other traits than `Debug` (serde and others).
@@ -1105,7 +1105,7 @@ pub fn verify_step_with(input: &StepInput, bodies: &impl BodyOracle, exprs: &imp
         input.after.front.set(Some(std::sync::Arc::new(new)));
     }
     let mut outcome = verify_step_records(input, bodies, exprs, derive_edits, &guessed);
-    outcome.report.names_gap = names_gap;
+    outcome.report.shown.names_gap = names_gap;
     outcome
 }
 
@@ -1186,7 +1186,7 @@ fn macro_compare<B: BodyOracle>(input: &StepInput, bodies: &B, outcome: &mut Ste
 /// not expand the macro, so it does not know if the build has the module. Each such module
 /// with a fact (an item of the module, or a line of its file) gets one spotlight line. The
 /// line is not a reject: it needs no reason.
-fn macro_module_spotlight(input: &StepInput, report: &mut StepReport) {
+fn macro_module_spotlight(input: &StepInput, report: &mut StepFacts) {
     let mut modules: BTreeMap<&String, &semilla_syntax::MacroModule> = BTreeMap::new();
     for workspace in [input.before, input.after] {
         for (path, module) in &workspace.macro_modules {
@@ -1216,7 +1216,7 @@ fn macro_module_spotlight(input: &StepInput, report: &mut StepReport) {
 /// A syntax-only check (the virtual crate of an expansion compare, R83.1-3): no fact has a
 /// compare result. This is the last pass, so a fact that a later rule made (a derived rename, a
 /// folded fact) has none too.
-fn no_compare_result(step: &Step, report: &mut StepReport) {
+fn no_compare_result(step: &Step, report: &mut StepFacts) {
     if step.syntax_only {
         for fact in &mut report.facts {
             fact.compare = Compare::Off;
@@ -1914,10 +1914,13 @@ pub fn verify_changeset_shared(
                 outcomes.push(outcome);
             }
             Err(error) => {
-                let step_report = StepReport {
-                    step: step.index,
-                    intent: step.intent.clone(),
-                    errors: vec![format!("{error:#}")],
+                let step_report = StepFacts {
+                    shown: StepReport {
+                        step: step.index,
+                        intent: step.intent.clone(),
+                        errors: vec![format!("{error:#}")],
+                        ..Default::default()
+                    },
                     ..Default::default()
                 };
                 outcomes.push(StepOutcome {
@@ -1940,21 +1943,8 @@ pub fn verify_changeset_shared(
     organize::chain(set, &mut report, options);
     // [R99.7-1] The organization of a change set is on the time line (design 99).
     let _organize_span = semilla_core::tasks::span("the organization of a change set");
-    report.steps = outcomes.iter().map(|outcome| outcome.report.clone()).collect();
-    // [R142-3] The spotlights of a step with a tree intent file are in the judgment of its
-    // statements.
-    let tree_steps: BTreeSet<usize> = set
-        .steps
-        .iter()
-        .filter(|step| step.agent.tree_intent.is_some())
-        .map(|step| step.index)
-        .collect();
-    for step in report.steps.iter().filter(|step| !tree_steps.contains(&step.step)) {
-        for item in &step.spotlight {
-            report.warnings.push(format!("spotlight (step {}): {item}", step.step));
-        }
-    }
-    organize::check(set, &report.steps.clone(), &mut report, options);
+    report.steps = outcomes.iter().map(|outcome| outcome.report.shown.clone()).collect();
+    organize::check(set, &mut report, options);
     report.finish();
     (report, outcomes)
 }
@@ -1965,10 +1955,6 @@ mod tests;
 mod tests68;
 #[cfg(test)]
 mod tests70;
-#[cfg(test)]
-mod tests71;
-#[cfg(test)]
-mod tests90;
 #[cfg(test)]
 mod tests92;
 #[cfg(test)]

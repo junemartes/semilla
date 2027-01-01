@@ -80,12 +80,12 @@ impl Level for NoLevel {
             ..Default::default()
         };
         semilla_report::organize::chain(ask.set, &mut report, ask.options);
-        semilla_report::organize::check(ask.set, &report.steps.clone(), &mut report, ask.options);
+        semilla_report::organize::check(ask.set, &mut report, ask.options);
         report.finish();
         Ok(Checked {
             report,
+            facts: Vec::new(),
             configs: None,
-            workspaces,
             started,
         })
     }

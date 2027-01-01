@@ -72,22 +72,11 @@ pub fn block_indent(text: &str, indent: &str) -> String {
 /// The line of each reviewer output that tells what the quote marks are (batch 5k, A3).
 pub const AGENT_TEXT_NOTE: &str = "Text in quote marks is the text of the agent. Semilla does not check it.";
 
-/// The mark of a child in the own text of a node (design 52.1, 54.7). It is not a token of Rust
-/// and it is not a cut: each edit in the child has its own fact.
-pub const CHILD_MARK: &str = "▫";
-
-/// The note for the reader of an output that has the child mark.
-pub const CHILD_NOTE: &str =
-    "`▫` is in place of a child of the node (a condition, a block, an argument). It is not a cut: each edit in the child has its own fact.";
-
 /// The line mark of a fact text (design 54.7). A fact text is one line in the record. A text
 /// of code that goes in a block (a block text) starts and ends with this mark, and each line
 /// end in it is this mark: `⏎if a {⏎    b();⏎}⏎`. The spaces after a mark are the indent of
 /// the line. The mark is not a token of Rust.
 pub const LINE_MARK: char = '⏎';
-
-/// A full text of code that is longer than this number of characters is a block text.
-pub const BLOCK_MIN: usize = 80;
 
 /// The parts of a fact text: `(false, text)` is text of the fact line, and `(true, text)` is
 /// a block text without its quote marks and its two border marks. A block text is between
@@ -135,156 +124,6 @@ pub fn flat_text(text: &str) -> String {
         .into_iter()
         .map(|(block, part)| if block { format!("`{}`", one_row(part)) } else { one_row(part) })
         .collect()
-}
-
-/// The budget of the texts of one layout (R71.1-1): the command that shows the full text, and
-/// `keep` for a text that shows each changed line (docs).
-#[derive(Clone, Copy, Debug)]
-pub struct Budget<'a> {
-    pub command: Option<&'a str>,
-    pub keep: bool,
-}
-
-/// The layout of a fact text with the size rule of R71.1-1: a text over the budget shows the
-/// changed part, the sizes, and the command. `None` gives the full texts (the layout of 54.7).
-#[must_use]
-pub fn fact_layout_with(text: &str, budget: Option<Budget>) -> (String, Vec<String>) {
-    let parts = parts(text);
-    let (mut head, mut blocks, mut number, mut index) = (String::new(), Vec::new(), 0, 0);
-    let lines_of = |part: &str| part.matches(LINE_MARK).count() + 1;
-    while index < parts.len() {
-        let (block, part) = parts[index];
-        index += 1;
-        if !block {
-            head.push_str(&one_row(part));
-            continue;
-        }
-        number += 1;
-        let pad = " ".repeat(format!("[{number}] ").len());
-        // Design 54.15: an old text and a new text with more than one line each are one
-        // block, a line diff. Each line of the two texts is in the block.
-        if let (Some(&(false, between)), Some(&(true, new))) = (parts.get(index), parts.get(index + 1))
-            && between == CHANGE_ARROW
-            && lines_of(part) > 1
-            && lines_of(new) > 1
-        {
-            // R71.1-1: two texts over the budget show the changed lines with their context.
-            if let Some(crate::budget::Form::Block(note, rows)) =
-                budget.and_then(|budget| crate::budget::pair(part, new, budget.command, budget.keep))
-            {
-                let _ = write!(head, "[{number}] {DIFF_NOTE} {note}");
-                for (row, line) in rows.iter().enumerate() {
-                    blocks.push(if row == 0 {
-                        format!("[{number}] {line}")
-                    } else {
-                        format!("{pad}{line}")
-                    });
-                }
-                index += 2;
-                continue;
-            }
-            let _ = write!(head, "[{number}] {DIFF_NOTE}");
-            for (row, (mark, line)) in line_diff(part, new).into_iter().enumerate() {
-                let line = format!("{mark} {line}");
-                blocks.push(if row == 0 {
-                    format!("[{number}] {}", line.trim_end())
-                } else {
-                    format!("{pad}{line}").trim_end().to_string()
-                });
-            }
-            index += 2;
-            continue;
-        }
-        // R71.1-1: a block text with no other block (an added or a deleted text) is a change: it
-        // shows in full, and only over the limit of the user its first lines.
-        if let Some(crate::budget::Form::Block(note, rows)) = budget
-            .filter(|budget| !budget.keep)
-            .and_then(|budget| crate::budget::changed_single(part, budget.command))
-        {
-            let _ = write!(head, "[{number}] {note}");
-            for (row, line) in rows.iter().enumerate() {
-                blocks.push(if row == 0 {
-                    format!("[{number}] {line}")
-                } else {
-                    format!("{pad}{line}")
-                });
-            }
-            continue;
-        }
-        let _ = write!(head, "[{number}]");
-        for (row, line) in part.split(LINE_MARK).enumerate() {
-            blocks.push(if row == 0 {
-                format!("[{number}] {line}")
-            } else {
-                format!("{pad}{line}")
-            });
-        }
-    }
-    // R71.1-1: a long text in the line (a macro input on one line) shows its changed tokens.
-    if let Some(budget) = budget {
-        head = crate::budget::line(&head, budget.command, budget.keep, false);
-    }
-    (head, blocks)
-}
-
-/// The text between the old text and the new text of a changed node.
-const CHANGE_ARROW: &str = " → ";
-
-/// The words after the reference of a line diff block (design 54.15).
-pub const DIFF_NOTE: &str = "(line diff: `-` old, `+` new)";
-
-/// The largest table of the line compare. Two texts above it get the old lines, then the new
-/// lines, between the lines that are equal at the start and at the end.
-const DIFF_CELLS: usize = 1_000_000;
-
-/// The line diff of two block texts (design 54.15): each line of the old text and of the new
-/// text, in order, with the mark ` ` (in the two texts), `-` (old only), or `+` (new only).
-/// A line is equal to a line only if each character is equal, the indent too.
-#[must_use]
-pub fn line_diff<'a>(old: &'a str, new: &'a str) -> Vec<(char, &'a str)> {
-    let (old_lines, new_lines): (Vec<&str>, Vec<&str>) = (old.split(LINE_MARK).collect(), new.split(LINE_MARK).collect());
-    let start = old_lines.iter().zip(&new_lines).take_while(|(x, y)| x == y).count();
-    let end = old_lines[start..]
-        .iter()
-        .rev()
-        .zip(new_lines[start..].iter().rev())
-        .take_while(|(x, y)| x == y)
-        .count();
-    let (x, y) = (&old_lines[start..old_lines.len() - end], &new_lines[start..new_lines.len() - end]);
-    let mut out: Vec<(char, &str)> = old_lines[..start].iter().map(|line| (' ', *line)).collect();
-    if x.len().saturating_mul(y.len()) > DIFF_CELLS {
-        out.extend(x.iter().map(|line| ('-', *line)));
-        out.extend(y.iter().map(|line| ('+', *line)));
-    } else {
-        // `table[i][j]`: the count of the equal lines of the longest common list of `x[i..]`
-        // and `y[j..]`.
-        let width = y.len() + 1;
-        let mut table = vec![0u32; (x.len() + 1) * width];
-        for i in (0..x.len()).rev() {
-            for j in (0..y.len()).rev() {
-                table[i * width + j] = if x[i] == y[j] {
-                    table[(i + 1) * width + j + 1] + 1
-                } else {
-                    table[(i + 1) * width + j].max(table[i * width + j + 1])
-                };
-            }
-        }
-        let (mut i, mut j) = (0, 0);
-        while i < x.len() || j < y.len() {
-            if i < x.len() && j < y.len() && x[i] == y[j] {
-                out.push((' ', x[i]));
-                (i, j) = (i + 1, j + 1);
-            } else if i < x.len() && (j == y.len() || table[(i + 1) * width + j] >= table[i * width + j + 1]) {
-                out.push(('-', x[i]));
-                i += 1;
-            } else {
-                out.push(('+', y[j]));
-                j += 1;
-            }
-        }
-    }
-    out.extend(old_lines[old_lines.len() - end..].iter().map(|line| (' ', *line)));
-    out
 }
 
 /// The words of the agent, in quote marks (batch 5k, A3). A quote mark and a backslash in the
@@ -395,42 +234,6 @@ mod tests {
         );
         assert_eq!(without_unique("definition #7bc0ee4d6f74515f"), "definition #7bc0ee4d6f74515f");
         assert_eq!(without_unique("a (b) c"), "a (b) c");
-    }
-
-    /// Design 54.15: above 1 000 000 cells of the compare table, the diff has each old line,
-    /// then each new line. The negative test: at the limit, an equal line has the mark ` `.
-    // rule+ R54.15-4
-    // rule- R54.15-4
-    #[test]
-    fn a_line_diff_above_the_cell_limit_has_each_old_line_then_each_new_line() {
-        let side = |count: usize, word: &str| {
-            let mut lines: Vec<String> = (0..count).map(|index| format!("{word} {index}")).collect();
-            lines[count / 2] = "the same line".to_string();
-            format!("first⏎{}⏎last", lines.join("⏎"))
-        };
-        // 1001 lines on each side between the equal start and the equal end: 1 002 001 cells.
-        let (old, new) = (side(1001, "old"), side(1001, "new"));
-        let diff = line_diff(&old, &new);
-        let marks: String = diff.iter().map(|(mark, _)| *mark).collect();
-        assert_eq!(marks, format!(" {}{} ", "-".repeat(1001), "+".repeat(1001)));
-        assert_eq!(
-            diff.iter()
-                .filter(|(_, line)| *line == "the same line")
-                .map(|(mark, _)| *mark)
-                .collect::<String>(),
-            "-+"
-        );
-        // Negative: 1000 lines on each side are 1 000 000 cells. The compare runs.
-        let (old, new) = (side(1000, "old"), side(1000, "new"));
-        let diff = line_diff(&old, &new);
-        assert_eq!(
-            diff.iter()
-                .filter(|(_, line)| *line == "the same line")
-                .map(|(mark, _)| *mark)
-                .collect::<String>(),
-            " "
-        );
-        assert_eq!(diff.len(), 2 + 999 + 999 + 1);
     }
 
     #[test]

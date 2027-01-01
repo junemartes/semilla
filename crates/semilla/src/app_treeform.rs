@@ -15,7 +15,7 @@ use semilla_core::treeform::{TreeForm, TreePairLine, TreeStatement};
 use semilla_core::treeimages::{NodeAt, NodeImages};
 use semilla_core::treejudge::Judge;
 use semilla_core::treeorigins::{TokenOrigin, TokenOrigins};
-use semilla_core::{ChangeSet, IntentFile, Step, StepReport};
+use semilla_core::{ChangeSet, IntentFile, Step, StepFacts, StepReport};
 use semilla_level::TreePairs;
 
 use super::App;
@@ -33,31 +33,28 @@ type Checked = (TreeForm, Vec<PairPlaces>, Arc<Vec<PairPlaces>>, Arc<NodeImages>
 pub(crate) struct TreeForms(BTreeMap<FormKey, Checked>);
 
 impl App {
-    /// Replaces the result of each step with a tree intent file by its form. A step whose stored
-    /// file no longer gives `EQUAL` on its stored trees is an error of the store.
-    pub(crate) fn put_tree_forms<'r>(&mut self, set: &ChangeSet, mut reports: impl Iterator<Item = &'r mut StepReport>) -> Result<()> {
-        reports.try_for_each(|report| match set.steps.iter().find(|step| step.index == report.step) {
-            Some(step) => self.put_tree_form(step, report).map(|_| ()),
-            None => Ok(()),
-        })
-    }
-
-    /// Replaces the result of one step by its form when the step has a tree intent file. True
-    /// when it has one.
-    pub(crate) fn put_tree_form(&mut self, step: &Step, report: &mut StepReport) -> Result<bool> {
-        let Some(file) = &step.agent.tree_intent else {
-            return Ok(false);
-        };
-        let (mut form, pairs, ..) = self.tree_form(step, file)?;
-        form.changed_lines = report.changed_lines;
-        form.judgment = Judge {
-            report,
-            pairs: &pairs,
-            statements: &form.statements,
+    /// Gives the result of each step with a tree intent file its form, with the judgment of its
+    /// statements from the working data of the compiled check. A step whose stored file no longer
+    /// gives `EQUAL` on its stored trees is an error of the store.
+    pub(crate) fn put_tree_forms(&mut self, set: &ChangeSet, reports: &mut [StepReport], facts: &[StepFacts]) -> Result<()> {
+        for report in reports {
+            let step = set.steps.iter().find(|step| step.index == report.step);
+            let Some((step, file)) = step.and_then(|step| Some((step, step.agent.tree_intent.as_ref()?))) else {
+                continue;
+            };
+            let (mut form, pairs, ..) = self.tree_form(step, file)?;
+            form.changed_lines = report.changed_lines;
+            form.judgment = facts.iter().find(|facts| facts.shown.step == report.step).and_then(|step| {
+                Judge {
+                    step,
+                    pairs: &pairs,
+                    statements: &form.statements,
+                }
+                .judgment()
+            });
+            report.tree = Some(form);
         }
-        .judgment();
-        *report = TreeStep { report }.reduced(form);
-        Ok(true)
+        Ok(())
     }
 
     /// [R140-1] The pairs of each step with a tree intent file, for the compiled level: they pair
@@ -138,12 +135,10 @@ impl App {
 /// [R140-2] The kinds of the statements that write only comments and docs.
 const NO_CODE: [&str; 3] = ["comment", "text", "doc"];
 
-/// The result of a check of one step with a tree intent file.
-struct TreeStep<'r> {
-    report: &'r StepReport,
-}
+/// The parts of the form of one step, from the check of its tree intent file.
+struct TreeStep;
 
-impl TreeStep<'_> {
+impl TreeStep {
     /// [R138-5] The error of a stored step whose file no longer gives `EQUAL` on its stored
     /// trees.
     fn not_valid(step: &Step, file: &IntentFile, verdict: &semilla_transform::Verdict<'_>) -> anyhow::Error {
@@ -153,24 +148,6 @@ impl TreeStep<'_> {
             file.path,
             verdict.result_line()
         )
-    }
-
-    /// The result with the form: the parts of the step that do not come from a map (the errors,
-    /// the line diff) stay; each fact, statement, proposal, and line of a map goes.
-    fn reduced(&self, form: TreeForm) -> StepReport {
-        let report = self.report;
-        StepReport {
-            step: report.step,
-            intent: report.intent.clone(),
-            errors: report.errors.clone(),
-            changed_lines: report.changed_lines,
-            hunks: report.hunks.clone(),
-            own_diff: report.own_diff,
-            diff_trees: report.diff_trees.clone(),
-            names_gap: report.names_gap.clone(),
-            tree: Some(form),
-            ..StepReport::default()
-        }
     }
 
     /// The statements and the places of a pair that is not kept, for the judgment. A statement

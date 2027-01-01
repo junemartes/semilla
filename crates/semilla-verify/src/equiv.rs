@@ -148,11 +148,11 @@ impl Reached {
 impl Verdict {
     fn word(&self) -> &'static str {
         match self {
-            Verdict::Equivalent(_) => semilla_report::words::EQUIVALENT,
-            Verdict::Different { .. } => semilla_report::words::DIFFERENT,
-            Verdict::NotDecided(_) => semilla_report::words::NOT_DECIDED,
-            Verdict::NotChecked(_) => semilla_report::words::NOT_CHECKED,
-            Verdict::MirChanges(_) => semilla_report::words::MIR_CHANGES,
+            Verdict::Equivalent(_) => "equivalent",
+            Verdict::Different { .. } => "different",
+            Verdict::NotDecided(_) => "not decided",
+            Verdict::NotChecked(_) => "not checked",
+            Verdict::MirChanges(_) => "MIR changes",
         }
     }
 
@@ -495,27 +495,5 @@ mod tests {
             "different (for x = 4294967295: before returns 0, after panics (overflow add))"
         );
         assert_eq!(joined(&[("dev".into(), equal)], false, true), "equivalent alone (proved by SMT)");
-    }
-
-    // The cut of a long line keeps each word of the list. A kind of verdict with no word in the
-    // list loses its word in a cut line.
-    #[test]
-    fn the_list_of_the_result_words_has_the_word_of_each_kind_of_verdict() {
-        let empty = String::new;
-        let found: Vec<&str> = [
-            Verdict::Equivalent(empty()),
-            Verdict::Different {
-                input: empty(),
-                before: empty(),
-                after: empty(),
-            },
-            Verdict::NotDecided(empty()),
-            Verdict::NotChecked(empty()),
-            Verdict::MirChanges(empty()),
-        ]
-        .iter()
-        .map(Verdict::word)
-        .collect();
-        assert_eq!(found, semilla_report::words::RESULT_WORDS);
     }
 }

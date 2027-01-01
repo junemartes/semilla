@@ -275,7 +275,7 @@ impl Level for Compiled {
             None => Vec::new(),
         };
         let exprs = semilla_verify::NoOracle;
-        let (report, started, workspaces) = std::thread::scope(|scope| -> Result<_> {
+        let (report, facts, started, workspaces) = std::thread::scope(|scope| -> Result<_> {
             if let (Some(normal), false) = (&normal, to_build.is_empty()) {
                 scope.spawn(move || Self::start_steps(normal, to_build));
             }
@@ -284,8 +284,9 @@ impl Level for Compiled {
             // name records into the copy); each other reader reads the shared value.
             let mut load = |tree: &str| workspaces.get(tree).cloned().with_context(|| format!("no workspace for tree {tree}"));
             let started = std::time::Instant::now();
-            let (report, _) = semilla_verify::verify_changeset_shared(set, &mut load, &mut (&bodies, &exprs, &mut memo), ask.options);
-            Ok((report, started, workspaces))
+            let (report, outcomes) = semilla_verify::verify_changeset_shared(set, &mut load, &mut (&bodies, &exprs, &mut memo), ask.options);
+            let facts = outcomes.into_iter().map(|outcome| outcome.report).collect();
+            Ok((report, facts, started, workspaces))
         })?;
         self.step_memo = memo.results;
         // The configurations outside the list of each step with a list that is not the
@@ -299,8 +300,8 @@ impl Level for Compiled {
         let configs = config_note(set, &log, &workspaces, &others);
         Ok(Checked {
             report,
+            facts,
             configs,
-            workspaces,
             started,
         })
     }

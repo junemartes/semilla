@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_core::{Category, StepReport};
+use semilla_core::{Category, StepFacts};
 use semilla_syntax::cover::LineToken;
 use semilla_syntax::{Item, ItemKind, Renames};
 
@@ -48,7 +48,7 @@ impl<'a> Trees<'a> {
 
     /// The items of each move fact: the item of the fact, and each item that the map of the
     /// paths moves with it (an `impl` of a moved type). Their lines are lines of the move.
-    pub(super) fn moved_items(&self, report: &StepReport) -> Vec<(usize, &'a Item, &'a Item)> {
+    pub(super) fn moved_items(&self, report: &StepFacts) -> Vec<(usize, &'a Item, &'a Item)> {
         let (input, renames) = (self.input, self.renames);
         let mut moves: Vec<(usize, &Item, &Item)> = Vec::new();
         for (index, fact) in report
@@ -118,7 +118,7 @@ impl Trees<'_> {
 impl<'a> Assign<'a> {
     pub(super) fn new(
         trees: Trees<'a>,
-        report: &'a mut StepReport,
+        report: &'a mut StepFacts,
         diffs: &'a BTreeMap<String, FileDiff>,
         moves: Vec<(usize, &'a Item, &'a Item)>,
     ) -> Self {
@@ -164,7 +164,7 @@ impl<'a> Assign<'a> {
                 }
             }
         }
-        self.report.changed_lines = self.changed.values().map(|sides| sides[OLD].len() + sides[NEW].len()).sum::<usize>()
+        self.report.shown.changed_lines = self.changed.values().map(|sides| sides[OLD].len() + sides[NEW].len()).sum::<usize>()
             + self.endings.values().map(|pairs| 2 * pairs.len()).sum::<usize>();
     }
 
