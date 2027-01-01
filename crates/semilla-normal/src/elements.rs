@@ -486,7 +486,7 @@ pub(crate) const SYMMETRIC: &[&str] = &[
 /// aligned: each of its elements differs (a doubt gives "different", never "equal").
 const MOST_CELLS: usize = 4_000_000;
 
-/// [R100.5-1] [`align`] with the source node of each pair (design 100): `node(i, j)` is
+/// [R100.5-1] The alignment with the source node of each pair (design 100): `node(i, j)` is
 /// `Some(true)` when the two places are the same source node (the same layout of the element
 /// places around them, [`fingerprints`]), `Some(false)` when they are two other nodes, and `None`
 /// when no layout is known. A pair of the same source node counts two times more, so the parts of

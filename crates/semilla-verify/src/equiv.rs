@@ -1,4 +1,4 @@
-//! The equivalence of two versions of each body (design 61, parts C, D, and E): the queries to
+//! The equivalence of two versions of each body (design 61, parts C and E): the queries to
 //! the oracle and the lines of the output.
 //!
 //! The oracle checks each body with an edit or a changed graph, in each checked configuration.

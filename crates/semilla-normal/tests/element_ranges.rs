@@ -1,9 +1,7 @@
 //! The driver records a byte range for each MIR element (design 40.1). The offsets are offsets
 //! in the file as written: a file with CRLF line ends and a file with a BOM give the ranges of
 //! the bytes on the disk. A span from a macro has the range of its tokens and the range of the
-//! outermost macro call. The symbol data of each element has the structs whose values the
-//! element holds (R120.8-1): a move, a copy, a drop, or the value of a call; a reference holds no
-//! value of its target. A promoted constant of a generic body is a part of the element that
+//! outermost macro call. A promoted constant of a generic body is a part of the element that
 //! holds it (R128-13): the text has one line for each element of the record, and the symbols of
 //! the promoted body are symbols of that element.
 

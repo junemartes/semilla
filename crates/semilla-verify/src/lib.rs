@@ -149,8 +149,8 @@ pub struct MirDiff {
     /// differ only in values that the compiler takes from the place of the code.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub positions: Option<String>,
-    /// [R97.2-1] The element table of the body pair (design 97): the two texts, the ranges, the
-    /// pairs of the alignment, and the map of the locals. `None`: no table (more than one
+    /// [R97.2-1] The element table of the body pair (design 97): the two texts, the ranges, and
+    /// the pairs of the alignment. `None`: no table (more than one
     /// checked configuration with different texts, or no element data). The stored form of the
     /// result has it (R93.1-1); the output form does not.
     #[serde(
@@ -220,7 +220,7 @@ mod shared_table {
 }
 
 /// [R97.2-1] The element table of a changed body pair (design 97), from the element compare of
-/// design 90. The checks of `#[rewrite]` (the sites) and of the repeated edits read it.
+/// design 90. The compare of the control flow reads it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct MirTable {

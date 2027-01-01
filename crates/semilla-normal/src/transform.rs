@@ -1528,8 +1528,5 @@ pub(crate) fn mark_ties(list: &mut [Candidate]) {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// A new order of the same parts (R94.4-2, R94.4-3).
-
 #[cfg(test)]
 mod tests;

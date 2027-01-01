@@ -398,7 +398,9 @@ fn a_form_gives_the_body_that_each_call_runs() {
         end,
     };
     assert_eq!(calls[&at(10, 14)], [Some("depot::f".to_string())]);
-    // Negative: no call at the place, and a body with no form.
+    // Negative: a call that the record does not resolve, no call at the place, and a body with no
+    // form.
+    assert_eq!([&calls[&at(30, 34)], &calls[&at(40, 44)]], [&vec![None], &vec![None]]);
     assert!(!calls.contains_key(&at(50, 54)));
     assert!(resolved_calls(r#"{"u": "no form: too large"}"#).is_none());
 }

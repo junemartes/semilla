@@ -11,7 +11,7 @@ use crate::elements::{self, ElementDiff, Place};
 /// The places of the elements of a version: the tokens and the call.
 type Places = BTreeSet<(Option<Place>, Option<Place>)>;
 
-/// [R95.3-1] [R95.4-1] [`check`](super::check) for a callee whose call text is not its name: a
+/// [R95.3-1] [R95.4-1] The check of an extract or of an inline for a callee whose call text is not its name: a
 /// generic callee with the generic arguments of the call, or an impl method that rustc resolves
 /// for a trait method on a concrete type.
 #[must_use]
