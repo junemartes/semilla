@@ -1,12 +1,11 @@
 //! [R90.1-1] The element diff of a body pair: the alignment, the map of the locals, the pairs
-//! that fit, and the output with the sources and the table.
+//! that fit, and the output with the table.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    Bijection, Element, ElementDiff, Group, Number, OrderKey, Pairs, Parsed, Place, RecordElements, Rest, Side, Symbol, Table, align_weighted,
-    bounds, branch, dependence, element_kind, fingerprints, fold_copies, key, near, parse, place_of, record_symbol, region_pairs, source_order,
-    unique,
+    Bijection, Element, ElementDiff, Number, OrderKey, Pairs, Parsed, Place, RecordElements, Rest, Side, Symbol, Table, align_weighted, bounds,
+    element_kind, fingerprints, fold_copies, key, near, parse, place_of, region_pairs, source_order, unique,
 };
 
 /// The ranges of the elements of a side: the tokens and the macro call.
@@ -30,7 +29,6 @@ pub(super) fn diff_body(
     let (old_record, new_record) = (old.1, new.1);
     let texts = [old.0, new.0];
     let symbols = [old.1.symbols().unwrap_or_default(), new.1.symbols().unwrap_or_default()];
-    let holds = [old.1.holds(), new.1.holds()];
     let sides = [old, new].map(|(text, elements)| (parse(text), elements.ranges()));
     for (parsed, ranges) in &sides {
         if ranges.as_ref().is_none_or(|ranges| ranges.len() != parsed.elements.len()) {
@@ -42,67 +40,23 @@ pub(super) fn diff_body(
     let aligned = Aligned::of([&old, &new], [&old_ranges, &new_ranges], order)?;
     let partner = &aligned.partner;
     let (same, same_new) = same_flags(partner, new.elements.len(), [&aligned.folded[0], &aligned.folded[1]]);
-    // Design 45: the changed locals and cleanup blocks that explain each element that differs.
-    let side = |parsed, keys, same, blocks, ranges, heads, record| Side {
+    let side = |parsed, same, side: usize, ranges, record| Side {
         parsed,
-        keys,
         same,
-        blocks,
+        blocks: &aligned.blocks[side],
         ranges,
-        heads,
         record,
     };
     let data = [
-        side(
-            &old,
-            &aligned.keys[0],
-            &same,
-            &aligned.blocks[0],
-            &old_ranges,
-            &aligned.heads[0],
-            old_record,
-        ),
-        side(
-            &new,
-            &aligned.keys[1],
-            &same_new,
-            &aligned.blocks[1],
-            &new_ranges,
-            &aligned.heads[1],
-            new_record,
-        ),
+        side(&old, &same, 0, &old_ranges, old_record),
+        side(&new, &same_new, 1, &new_ranges, new_record),
     ];
-    let sources = dependence(&data, &aligned.locals, partner, &aligned.pairs);
     let (changed_pairs, moved_pairs) = regions(&data, &aligned, &symbols, explained);
-    let changed: Vec<(Place, Place)> = changed_pairs
-        .iter()
-        .copied()
-        .filter_map(|(a, b)| {
-            Some((
-                old_ranges[near(&aligned.blocks[0], &old_ranges, a)].0.clone()?,
-                new_ranges[near(&aligned.blocks[1], &new_ranges, b)].0.clone()?,
-            ))
-        })
-        .collect();
     let mut out = ElementDiff {
-        changed,
-        old: differing(&data[0], (&symbols[0], holds[0].as_deref()), &sources[0], &jump),
-        new: differing(&data[1], (&symbols[1], holds[1].as_deref()), &sources[1], &jump),
+        old: differing(&data[0], &symbols[0], &jump),
+        new: differing(&data[1], &symbols[1], &jump),
         other: old.other != new.other || old.args != new.args,
         no_symbols,
-        evaluated: old_record.c || new_record.c,
-        own: [&old_record, &new_record]
-            .iter()
-            .enumerate()
-            .filter_map(|(side, record)| Some((side, record_symbol(&record.f, record.s.get(record.o? as usize)?)?)))
-            .collect(),
-        pairs: partner
-            .iter()
-            .enumerate()
-            .filter_map(|(a, b)| Some((old_ranges[a].0.clone()?, new_ranges[(*b)?].0.clone()?)))
-            .collect(),
-        transforms: Vec::new(),
-        reorder: None,
         positions: None,
         table: None,
         graph_tables: Vec::new(),
@@ -115,10 +69,6 @@ pub(super) fn diff_body(
     }
     unique(&mut out.old);
     unique(&mut out.new);
-    out.pairs.sort();
-    out.pairs.dedup();
-    out.changed.sort();
-    out.changed.dedup();
     Some(out)
 }
 
@@ -132,11 +82,7 @@ struct Aligned {
     blocks: [Vec<usize>; 2],
     /// The order of the alignment (the indices of the elements).
     order: [Vec<usize>; 2],
-    /// The first element of each block.
-    heads: [BTreeMap<usize, usize>; 2],
     locals: Bijection,
-    /// The pairs of the second alignment.
-    pairs: Vec<(usize, usize)>,
     /// The equal partner of each old element.
     partner: Vec<Option<usize>>,
 }
@@ -182,9 +128,7 @@ impl Aligned {
             folded: [old_folded, new_folded],
             blocks: [old_blocks, new_blocks],
             order: [old_order, new_order],
-            heads,
             locals,
-            pairs,
             partner,
         })
     }
@@ -451,41 +395,26 @@ fn left_out(data: &Side, places: &BTreeSet<Place>) -> BTreeSet<usize> {
         .collect()
 }
 
-/// The elements of a side that differ.
-/// The symbols that each element of a side names, and the types whose values it holds (`None`:
-/// the record has no such list).
-type Named<'a> = (&'a [Vec<Symbol>], Option<&'a [Vec<Symbol>]>);
-
-/// The elements of a side that differ, with their symbols and their held types.
-fn differing(data: &Side, named: Named, sources: &[Vec<Group>], jump: &impl Fn(&str) -> bool) -> Vec<Element> {
+/// The elements of a side that differ, with their symbols.
+fn differing(data: &Side, symbols: &[Vec<Symbol>], jump: &impl Fn(&str) -> bool) -> Vec<Element> {
     (0..data.parsed.elements.len())
         .filter(|i| !data.same[*i])
-        .map(|i| element(data, named, sources, jump, i))
+        .map(|i| element(data, symbols, jump, i))
         .collect()
 }
 
-/// The element `index` of a side, with its symbols, its held types, and its sources.
-fn element(data: &Side, named: Named, sources: &[Vec<Group>], jump: &impl Fn(&str) -> bool, index: usize) -> Element {
-    let (parsed, blocks, ranges) = (data.parsed, data.blocks, data.ranges);
-    let (targets, exit) = branch(parsed.elements[index].0);
+/// The element `index` of a side, with its symbols.
+fn element(data: &Side, symbols: &[Vec<Symbol>], jump: &impl Fn(&str) -> bool, index: usize) -> Element {
     // An element with no range takes the range of [`near`].
-    let (tokens, call) = ranges[near(blocks, ranges, index)].clone();
-    let text = parsed.elements[index].0;
+    let (tokens, call) = data.ranges[near(data.blocks, data.ranges, index)].clone();
+    let text = data.parsed.elements[index].0;
     let jump = jump(text);
-    let glue = jump || text.starts_with("drop(");
-    let symbols = named.0.get(index).cloned().unwrap_or_default();
-    let holds = named.1.map(|lists| lists.get(index).cloned().unwrap_or_default());
-    let sources = sources.get(index).cloned().unwrap_or_default();
     Element {
         tokens,
         call,
-        targets,
-        exit,
-        glue,
+        glue: jump || text.starts_with("drop("),
         jump,
-        symbols,
-        holds,
-        sources,
+        symbols: symbols.get(index).cloned().unwrap_or_default(),
     }
 }
 
@@ -510,7 +439,6 @@ fn body_table(data: &[Side; 2], texts: [&str; 2], aligned: &Aligned, changed_pai
         texts: texts.map(str::to_string),
         ranges: [near_ranges(&data[0]), near_ranges(&data[1])],
         pairs: table_pairs,
-        locals: aligned.locals.forward.iter().map(|(a, b)| (*a, *b)).collect(),
         decls: [decls(data[0].record), decls(data[1].record)],
         same: [data[0].same.to_vec(), data[1].same.to_vec()],
         moved: moved_pairs.to_vec(),

@@ -107,10 +107,6 @@ pub struct MirElement {
     pub tokens: Option<MirPlace>,
     /// The range of the outermost macro call, for an element from a macro expansion.
     pub call: Option<MirPlace>,
-    /// For a `switchInt` terminator: the count of its targets.
-    pub targets: Option<usize>,
-    /// True for `return` and for a call that does not return.
-    pub exit: bool,
     /// True for `goto`, `return`, `resume`, `unreachable`, and `drop`: the glue of the blocks
     /// (design 40.3).
     pub glue: bool,
@@ -118,31 +114,6 @@ pub struct MirElement {
     pub jump: bool,
     /// The symbols that the element names (design 44).
     pub symbols: Vec<Sym>,
-    /// [R120.8-1] The structs, the enums, and the unions whose values the element holds (a move,
-    /// a copy, a drop, the value of a call). `None`: the record has no list of the held types.
-    pub holds: Option<Vec<Sym>>,
-    /// The sources of the difference of the element (design 45): one group for each changed
-    /// local and each changed cleanup block that the difference needs.
-    pub sources: Vec<MirGroup>,
-}
-
-/// A group of sources of a MIR element (design 45): a changed local or a changed cleanup block.
-/// The element has a cause only if each group that does not follow it has one; with no such
-/// group, one group that follows it (the local that it writes, a temporary that it reads)
-/// needs one.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
-pub struct MirGroup {
-    pub follows: bool,
-    pub sources: Vec<MirSource>,
-}
-
-/// A source of the difference of a MIR element (design 45). The side is 0 (old) or 1 (new).
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
-pub enum MirSource {
-    /// A declaration range of a changed local: the edits at this place.
-    Declaration(usize, MirPlace),
-    /// A changed element of the same body, by its tokens and its macro call: its causes.
-    Element(usize, Option<MirPlace>, Option<MirPlace>),
 }
 
 /// A symbol that a MIR element or a definition names (design 44): the def path, and the place
@@ -171,33 +142,15 @@ pub struct MirDiff {
     pub new: Vec<MirElement>,
     /// A part of the MIR text that is not an element differs (the signature line).
     pub other: bool,
-    /// The token ranges of the aligned element pairs (old, new), for the MIR check of the
-    /// statement map (design 41.8).
-    pub pairs: Vec<(MirPlace, MirPlace)>,
     /// True if a record of the body has no symbol data (design 44). Then the body keeps the
     /// rules of the evidence of design 40.3.
     pub no_symbols: bool,
-    /// The symbol of the function of the body on each side (0: old, 1: new): the signature line
-    /// (`other`) names it (design 44).
-    pub own: Vec<(usize, Sym)>,
-    /// True for a body that rustc evaluates at compile time: a constant or a static (design 44).
-    pub evaluated: bool,
-    /// [R90.1-1] The token ranges of the pairs of elements that differ (old, new), inside one
-    /// aligned region (design 90). An element that differs and is in no pair is new or
-    /// removed code.
-    pub changed: Vec<(MirPlace, MirPlace)>,
-    /// [R94.1-1] [R94.2-1] The checks of the candidates of an extract or an inline of the body
-    /// pair (design 94).
-    pub transforms: Vec<MirTransform>,
-    /// [R94.4-2] The new order of the same parts of the body pair, when the change is only a new
-    /// order (design 94).
-    pub reorder: Option<MirReorder>,
     /// [R151-2] The position digest of the driver that the two compiled texts share, when they
     /// differ only in values that the compiler takes from the place of the code.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub positions: Option<String>,
-    /// [R97.2-1] The element table of the body pair (design 97): the two texts, the ranges, the
-    /// pairs of the alignment, and the map of the locals. `None`: no table (more than one
+    /// [R97.2-1] The element table of the body pair (design 97): the two texts, the ranges, and
+    /// the pairs of the alignment. `None`: no table (more than one
     /// checked configuration with different texts, or no element data). The stored form of the
     /// result has it (R93.1-1); the output form does not.
     #[serde(
@@ -267,7 +220,7 @@ mod shared_table {
 }
 
 /// [R97.2-1] The element table of a changed body pair (design 97), from the element compare of
-/// design 90. The checks of `#[rewrite]` (the sites) and of the repeated edits read it.
+/// design 90. The compare of the control flow reads it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct MirTable {
@@ -278,8 +231,6 @@ pub struct MirTable {
     pub ranges: [Vec<(Option<MirPlace>, Option<MirPlace>)>; 2],
     /// The pairs of the alignment: old index, new index, and true for an equal pair.
     pub pairs: Vec<(usize, usize, bool)>,
-    /// The map of the locals (old, new).
-    pub locals: Vec<(usize, usize)>,
     /// The kind and the first declaration place of each local of each side (design 45).
     pub decls: [Vec<(i64, Option<MirPlace>)>; 2],
     /// True for each element of each side with an equal partner.
@@ -288,59 +239,6 @@ pub struct MirTable {
     /// element that moves across an anchor (design 100). Each one is also a pair of `pairs`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub moved: Vec<(usize, usize)>,
-}
-
-/// [R94.1-1] [R94.2-1] The check of one candidate of an extract or an inline (design 94): the
-/// MIR of a callee put in at its call, then the alignment with the other version of the body.
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-// Each bool is a key of the stored record and of the JSON output.
-#[allow(clippy::struct_excessive_bools)]
-pub struct MirTransform {
-    /// True for an inline (the old body calls the callee), false for an extract.
-    pub inline: bool,
-    /// The def path of the callee.
-    pub callee: String,
-    /// The place of the call: in the new body (an extract) or in the old body (an inline).
-    pub call: Option<MirPlace>,
-    /// [R94.5-1] Why the callee cannot go in at the call.
-    pub refused: Option<String>,
-    /// True if the check holds (R94.1-1).
-    pub holds: bool,
-    /// [R94.1-3] True for a tie with a different candidate of the same region.
-    pub tie: bool,
-    /// The count of the element places of the other side that the check explains.
-    pub explained: usize,
-    /// The places of the elements of the callee, and how many are equal after the check.
-    pub callee_places: usize,
-    pub callee_equal: usize,
-    /// The places of the other side that the check explains.
-    pub region: Vec<MirPlace>,
-    /// The token places of the elements of the callee in the text with the callee.
-    pub callee_at: Vec<MirPlace>,
-    /// The elements that differ after the check: old (0) and new (1).
-    pub left: [Vec<MirElement>; 2],
-    /// True if nothing differs after the check.
-    pub equal: bool,
-    /// [R95.3-1] [R95.4-1] [R95.5-1] [R95.5-2] [R95.6-1] The rules of design 95 that the check
-    /// used, the most specific first, each with a short text.
-    pub via: Vec<(String, String)>,
-}
-
-/// [R94.4-2] A new order of the same parts of a body pair (design 94).
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct MirReorder {
-    /// The count of the pairs of elements whose order changes.
-    pub flips: usize,
-    /// [R94.4-3] The pairs whose order changes and that depend on each other (the old places),
-    /// with the cause.
-    pub dependent: Vec<(Option<MirPlace>, Option<MirPlace>, String)>,
-    /// The old places of the elements whose order changes.
-    pub moved: Vec<MirPlace>,
-    /// [R95.1-1] The places of the elements that are not a part of the new order (old 0, new 1):
-    /// the real edits of the body. Empty: the change is only a new order.
-    pub residue: [Vec<MirPlace>; 2],
-    /// [R95.2-1] The count of the calls of the moved parts whose effect summary has no effect.
-    pub pure_calls: usize,
 }
 
 /// One compile unit of a checked build, from the record of the compiler (batch 5t, part A).
@@ -572,15 +470,8 @@ pub trait BodyOracle {
     /// The equivalence check of two versions of each body (design 61, part C): one answer for
     /// each query, `None` if the oracle cannot check it. `renames` is the rename map of the step
     /// (old path to new path).
-    fn equivalence(&self, _step: &Step, _renames: &BTreeMap<String, String>, queries: &[equiv::Query]) -> Vec<Option<equiv::Answer>> {
+    fn equivalence(&self, _step: &Step, _renames: &BTreeMap<String, String>, queries: &[equiv::Query]) -> Vec<Option<equiv::Verdict>> {
         vec![None; queries.len()]
-    }
-
-    /// The budget of the equivalence check of a step (design 61.14, R61.14-6, R77.2-2): the text
-    /// of its parts (solver steps, variant builds), for the line of a check that the budget
-    /// stopped. `None`: no budget.
-    fn equivalence_budget(&self, _step: &Step) -> Option<String> {
-        None
     }
 
     /// The changed instances of the generic bodies and the changed candidates of the `dyn`
@@ -605,12 +496,6 @@ pub trait BodyOracle {
     /// the origin of each token of its new tree, also for a step that the command does not
     /// build. `None`: the step has no such file.
     fn tree_map(&self, _step: &Step) -> Option<TreeMapData> {
-        None
-    }
-
-    /// The walk of the reverse call graph from the changed bodies of the step (design 61.10,
-    /// part A): each reached caller with its result in each configuration. `None`: no data.
-    fn reach(&self, _step: &Step, _renames: &BTreeMap<String, String>) -> Option<equiv::ReachReport> {
         None
     }
 

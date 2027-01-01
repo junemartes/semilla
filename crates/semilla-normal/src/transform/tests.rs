@@ -2,6 +2,7 @@
 //! driver for small crates (the case set has the same crates).
 
 use super::*;
+use crate::elements::ElementDiff;
 
 fn record(json: &str) -> RecordElements {
     serde_json::from_str(json).unwrap()
@@ -14,8 +15,34 @@ const NEW_TOTAL_EL: &str = r#"{"n": 5, "f": ["src/lib.rs"], "r": [[0, 1, 0, 50, 
 const PART: &str = "fn _(_1: u32, _2: u32) -> u32 {\n    let _0: u32;\n    let _3: (u32, bool);\n    let _4: (u32, bool);\n    bb0: {\n        _3 = CheckedMul(_1, const u32 = 3);\n        assert(!(_3.1: bool), overflow Mul(_1, const u32 = 3)) -> [success: bb1, unwind continue];\n    }\n    bb1: {\n        _4 = CheckedAdd((_3.0: u32), _2);\n        assert(!(_4.1: bool), overflow Add((_3.0: u32), _2)) -> [success: bb2, unwind continue];\n    }\n    bb2: {\n        _0 = (_4.0: u32);\n        return;\n    }\n}\n";
 const PART_EL: &str = r#"{"n": 6, "f": ["src/lib.rs"], "r": [[0, 2, 0, 112, 117], [2, 3, 0, 112, 121], [5, 1, 0, 123, 123]], "s": [["depot::part", 0, 75, 123]], "y": [[0, 6, 0]], "v": 1, "o": 0, "l": [[0, 0, 102, 105], [1, 0, 83, 84, 0, 86, 89], [1, 0, 91, 92, 0, 94, 97], [3, 0, 112, 117], [3, 0, 112, 121]]}"#;
 
+/// The checks of a callee that is no generic function, no trait method, and no closure.
+fn check(sides: [&Side; 2], callee: &Side, kind: Kind, before: &ElementDiff) -> Vec<Candidate> {
+    let target = Target {
+        path: callee.name.to_string(),
+        name: callee.name.to_string(),
+        args: Vec::new(),
+        closure: false,
+    };
+    check_target(sides, callee, &target, kind, before, None)
+}
+
+/// True if the candidate holds.
+fn holds(found: &Candidate) -> bool {
+    found.as_ref().is_ok_and(|found| found.holds)
+}
+
+/// The count of the places that a candidate explains (0 for a refusal).
+fn explained(found: &Candidate) -> usize {
+    found.as_ref().map_or(0, |found| found.region.len())
+}
+
+/// True if the check refuses the candidate with a cause that contains `text`.
+fn refused(found: &Candidate, text: &str) -> bool {
+    found.as_ref().is_err_and(|cause| cause.contains(text))
+}
+
 /// The check of an extract of `depot::part` from `depot::total`, with the callee text `part`.
-fn extract(part: &str) -> Vec<Transform> {
+fn extract(part: &str) -> Vec<Candidate> {
     let (old, new, callee) = (record(OLD_TOTAL_EL), record(NEW_TOTAL_EL), record(PART_EL));
     let before = elements::diff((OLD_TOTAL, &old), (NEW_TOTAL, &new)).unwrap();
     let sides = [
@@ -48,17 +75,12 @@ fn extract(part: &str) -> Vec<Transform> {
 fn the_callee_put_in_at_the_call_aligns_with_the_old_region() {
     let found = extract(PART);
     assert_eq!(found.len(), 1, "{found:#?}");
-    assert!(
-        found[0].holds && found[0].equal && found[0].explained >= 3 && found[0].refused.is_none(),
-        "{found:#?}"
-    );
+    let region = explained(&found[0]);
+    assert!(holds(&found[0]) && region >= 3, "{found:#?}");
     // Negative: a callee with one other operand explains the region only in part.
     let other = PART.replace("const u32 = 3", "const u32 = 4");
     let found = extract(&other);
-    assert!(
-        found[0].holds && !found[0].equal && !found[0].left[0].is_empty() && !found[0].left[1].is_empty(),
-        "{found:#?}"
-    );
+    assert!(holds(&found[0]) && explained(&found[0]) < region, "{found:#?}");
     // Negative: a callee with a different text explains nothing.
     let different = PART
         .replace("CheckedMul(_1, const u32 = 3)", "CheckedSub(_1, const u32 = 9)")
@@ -66,7 +88,7 @@ fn the_callee_put_in_at_the_call_aligns_with_the_old_region() {
         .replace("CheckedAdd((_3.0: u32), _2)", "CheckedSub((_3.0: u32), _2)")
         .replace("Add((_3.0: u32), _2)", "Sub((_3.0: u32), _2)");
     let found = extract(&different);
-    assert!(!found[0].holds, "{found:#?}");
+    assert!(!holds(&found[0]), "{found:#?}");
 }
 
 // rule+ R94.5-1
@@ -77,10 +99,7 @@ fn a_call_that_is_not_its_inlined_body_gives_no_check() {
     // generic arguments of the call that fit).
     let generic = PART.replace("fn _(_1: u32, _2: u32) -> u32 {", "fn _(_1: T, _2: T) -> T {");
     let found = extract(&generic);
-    assert!(
-        !found[0].holds && found[0].refused.as_deref().is_some_and(|cause| cause.contains("not the signature")),
-        "{found:#?}"
-    );
+    assert!(refused(&found[0], "not the signature"), "{found:#?}");
     // A recursive callee.
     let recursive = PART.replace(
         "_0 = (_4.0: u32);\n        return;",
@@ -111,7 +130,7 @@ fn a_call_that_is_not_its_inlined_body_gives_no_check() {
         Kind::Extract,
         &before,
     );
-    assert!(found[0].refused.as_deref() == Some("a recursive callee"), "{found:#?}");
+    assert!(refused(&found[0], "a recursive callee"), "{found:#?}");
     // A cleanup path: a call with an unwind action that the check does not map.
     let unwind = NEW_TOTAL.replace("-> [return: bb1, unwind continue]", "-> [return: bb1, unwind unreachable]");
     let new_record = record(NEW_TOTAL_EL);
@@ -138,100 +157,23 @@ fn a_call_that_is_not_its_inlined_body_gives_no_check() {
         Kind::Extract,
         &before,
     );
-    assert!(
-        found[0].refused.as_deref().is_some_and(|cause| cause.contains("unwind unreachable")),
-        "{found:#?}"
-    );
+    assert!(refused(&found[0], "unwind unreachable"), "{found:#?}");
     // Negative: the plain callee goes in.
-    assert!(extract(PART)[0].refused.is_none());
+    assert!(extract(PART)[0].is_ok());
 }
 
 // rule+ R94.1-3
 // rule- R94.1-3
 #[test]
 fn two_candidates_of_one_region_are_a_tie() {
-    let one = extract(PART).remove(0);
-    let mut two = Transform {
-        callee: "depot::piece".into(),
-        ..one.clone()
-    };
-    two.call = None;
-    let mut list = vec![one.clone(), two];
+    let one = extract(PART).remove(0).expect("a candidate");
+    let mut list = vec![Ok(one.clone()), Ok(Transform { call: None, ..one.clone() })];
     mark_ties(&mut list);
-    assert!(list.iter().all(|found| found.tie), "{list:#?}");
+    assert!(list.iter().flatten().all(|found| found.tie), "{list:#?}");
     // Negative: one candidate is no tie.
-    let mut list = vec![one];
+    let mut list = vec![Ok(one)];
     mark_ties(&mut list);
-    assert!(!list[0].tie);
-}
-
-const SWAP_OLD: &str = "fn _(_1: u32, _2: u32) -> u32 {\n    let _0: u32;\n    let _3: (u32, bool);\n    let _4: (u32, bool);\n    let _5: (u32, bool);\n    bb0: {\n        _3 = CheckedMul(_1, const u32 = 2);\n        assert(!(_3.1: bool), overflow Mul(_1, const u32 = 2)) -> [success: bb1, unwind continue];\n    }\n    bb1: {\n        _4 = CheckedMul(_2, const u32 = 3);\n        assert(!(_4.1: bool), overflow Mul(_2, const u32 = 3)) -> [success: bb2, unwind continue];\n    }\n    bb2: {\n        _5 = CheckedAdd((_3.0: u32), (_4.0: u32));\n        assert(!(_5.1: bool), overflow Add((_3.0: u32), (_4.0: u32))) -> [success: bb3, unwind continue];\n    }\n    bb3: {\n        _0 = (_5.0: u32);\n        return;\n    }\n}\n";
-const SWAP_EL: &str = r#"{"n": 8, "f": ["src/lib.rs"], "r": [[0, 2, 0, 50, 55], [2, 2, 0, 69, 74], [4, 3, 0, 80, 85], [7, 1, 0, 87, 87]], "s": [["depot::total", 0, 0, 87]], "y": [[0, 8, 0]], "v": 1, "o": 0, "l": [[0, 0, 32, 35], [1, 0, 13, 14, 0, 16, 19], [1, 0, 21, 22, 0, 24, 27], [3, 0, 50, 55], [3, 0, 69, 74], [3, 0, 80, 85]]}"#;
-
-fn swapped(old: &str) -> String {
-    old.replace("_3 = CheckedMul(_1, const u32 = 2)", "#A")
-        .replace("_4 = CheckedMul(_2, const u32 = 3)", "#B")
-        .replace("assert(!(_3.1: bool), overflow Mul(_1, const u32 = 2))", "#C")
-        .replace("assert(!(_4.1: bool), overflow Mul(_2, const u32 = 3))", "#D")
-        .replace("#A", "_3 = CheckedMul(_2, const u32 = 3)")
-        .replace("#B", "_4 = CheckedMul(_1, const u32 = 2)")
-        .replace("#C", "assert(!(_3.1: bool), overflow Mul(_2, const u32 = 3))")
-        .replace("#D", "assert(!(_4.1: bool), overflow Mul(_1, const u32 = 2))")
-}
-
-// rule+ R94.4-3
-// rule- R94.4-2
-#[test]
-fn two_statements_that_each_can_panic_depend_on_each_other() {
-    let el = record(SWAP_EL);
-    let found = permutation((SWAP_OLD, &el), (&swapped(SWAP_OLD), &el)).expect("a new order of the same parts");
-    assert!(
-        found.flips > 0 && found.dependent.iter().any(|(_, _, cause)| cause.contains("each can panic")),
-        "{found:#?}"
-    );
-}
-
-// rule+ R94.4-2
-// rule- R94.4-3
-#[test]
-fn two_statements_with_no_effect_and_no_panic_are_independent() {
-    let pure = SWAP_OLD
-        .replace("CheckedMul(_1, const u32 = 2)", "BitXor(_1, const u32 = 2)")
-        .replace("CheckedMul(_2, const u32 = 3)", "BitOr(_2, const u32 = 3)");
-    let pure = pure
-        .replace(
-            "        assert(!(_3.1: bool), overflow Mul(_1, const u32 = 2)) -> [success: bb1, unwind continue];\n    }\n    bb1: {\n",
-            "",
-        )
-        .replace(
-            "        assert(!(_4.1: bool), overflow Mul(_2, const u32 = 3)) -> [success: bb2, unwind continue];\n    }\n    bb2: {\n",
-            "",
-        );
-    let pure = pure
-        .replace("let _3: (u32, bool);", "let _3: u32;")
-        .replace("let _4: (u32, bool);", "let _4: u32;")
-        .replace("(_3.0: u32)", "_3")
-        .replace("(_4.0: u32)", "_4");
-    let el = record(r#"{"n": 6, "f": ["src/lib.rs"], "r": [[0, 1, 0, 50, 55], [1, 1, 0, 69, 74], [2, 3, 0, 80, 85], [5, 1, 0, 87, 87]], "v": 1}"#);
-    let new = pure.replace(
-        "_3 = BitXor(_1, const u32 = 2);\n        _4 = BitOr(_2, const u32 = 3);",
-        "_3 = BitOr(_2, const u32 = 3);\n        _4 = BitXor(_1, const u32 = 2);",
-    );
-    assert_ne!(new, pure);
-    let found = permutation((&pure, &el), (&new, &el)).expect("a new order of the same parts");
-    assert!(found.flips > 0 && found.dependent.is_empty(), "{found:#?}");
-    // Negative: a change of one value is not a new order.
-    assert!(permutation((&pure, &el), (&new.replace("const u32 = 3", "const u32 = 4"), &el)).is_none());
-}
-
-// rule+ R94.4-1
-#[test]
-fn a_switch_on_values_in_another_order_is_a_new_order() {
-    assert_eq!(
-        sorted_switch("switchInt(_1) -> [1: bb3, 0: bb2, otherwise: bb1]"),
-        "switchInt(_1) -> [0: bb2, 1: bb3, otherwise: bb1]"
-    );
-    assert_eq!(sorted_switch("_3 = CheckedAdd(_1, _2)"), "_3 = CheckedAdd(_1, _2)");
+    assert!(list.iter().flatten().all(|found| !found.tie), "{list:#?}");
 }
 
 // rule+ R94.2-1
@@ -263,10 +205,11 @@ fn the_old_callee_put_in_at_the_old_call_aligns_with_the_new_code() {
         &before,
     );
     assert!(
-        found.len() == 1 && found[0].kind == Kind::Inline && found[0].holds && found[0].equal,
+        found.len() == 1 && holds(&found[0]) && found[0].as_ref().is_ok_and(|found| found.kind == Kind::Inline),
         "{found:#?}"
     );
-    // Negative: an old callee with one other operand does not give equal code.
+    let region = explained(&found[0]);
+    // Negative: an old callee with one other operand explains the code only in part.
     let other = PART.replace("const u32 = 3", "const u32 = 5");
     let found = check(
         [&sides[0], &sides[1]],
@@ -278,7 +221,7 @@ fn the_old_callee_put_in_at_the_old_call_aligns_with_the_new_code() {
         Kind::Inline,
         &before,
     );
-    assert!(!found[0].equal, "{found:#?}");
+    assert!(explained(&found[0]) < region, "{found:#?}");
 }
 
 // rule- R94.1-1
@@ -316,12 +259,12 @@ fn a_callee_with_new_code_is_no_extract() {
         Kind::Extract,
         &before,
     );
-    assert!(found.iter().all(|found| !found.holds), "{found:#?}");
+    assert!(!found.iter().any(holds), "{found:#?}");
     // A callee with the old code and one more operation (`(a * 3 + b) ^ 7`): half of its places
     // are equal, and the `^` has no element of its form in the old code.
     let more = PART.replace("_0 = (_4.0: u32);", "_0 = BitXor((_4.0: u32), const u32 = 7);");
     let found = extract(&more);
-    assert!(found.iter().all(|found| !found.holds), "{found:#?}");
+    assert!(!found.iter().any(holds), "{found:#?}");
     // The plain getter (a field read) is an extract.
     let getter = callee_text
         .replace("        _0 = BitXor(_2, const u32 = 7);\n", "")
@@ -338,7 +281,7 @@ fn a_callee_with_new_code_is_no_extract() {
         Kind::Extract,
         &before,
     );
-    assert!(found.len() == 1 && found[0].holds && found[0].equal, "{found:#?}");
+    assert!(found.len() == 1 && holds(&found[0]), "{found:#?}");
 }
 
 // rule+ R94.1-1
@@ -444,32 +387,22 @@ fn a_generic_callee_takes_the_arguments_of_the_call() {
     assert!(!no_drop_glue("std::string::String") && !no_drop_glue("(u8, std::vec::Vec<u8>)") && !no_drop_glue("T"));
 }
 
-// rule+ R95.2-1
-// rule- R95.2-1
+// rule+ R95.4-1
 #[test]
-fn a_call_whose_summary_has_no_effect_is_no_effect_part() {
+fn a_form_gives_the_body_that_each_call_runs() {
     let form = r#"{"a": 1, "l": [], "t": [], "f": ["src/lib.rs"], "b": [{"s": [], "t": {"k": {"Call": [{"p": "depot::f", "w": "depot::f", "e": {}}, [], {"l": 2}, 1, "C"]}, "r": [0, 10, 14]}}, {"s": [], "t": {"k": {"Call": [{"p": "depot::g", "w": "depot::g", "e": {"p": true}}, [], {"l": 3}, 2, "C"]}, "r": [0, 20, 24]}}, {"s": [], "t": {"k": {"Call": [{"p": "depot::h", "e": {"w": "a static that can change", "p": true}}, [], {"l": 4}, 3, "C"]}, "r": [0, 30, 34]}}, {"s": [], "t": {"k": {"Call": [{"p": "depot::k"}, [], {"l": 5}, 4, "C"]}, "r": [0, 40, 44]}}]}"#;
-    let facts = call_facts(form).expect("the facts");
+    let calls = resolved_calls(form).expect("the calls");
     let at = |start: usize, end: usize| Place {
         file: "src/lib.rs".into(),
         start,
         end,
     };
-    assert_eq!(summary_at(Some(&facts), Some(&at(10, 14))), Some((true, false)));
-    assert_eq!(summary_at(Some(&facts), Some(&at(20, 24))), Some((true, true)));
-    assert_eq!(facts[&at(10, 14)][0].resolved.as_deref(), Some("depot::f"));
-    // Negative: an effect on the world, no summary, and no form at the place: an effect.
-    assert_eq!(summary_at(Some(&facts), Some(&at(30, 34))), Some((false, true)));
-    assert_eq!(summary_at(Some(&facts), Some(&at(40, 44))), None);
-    assert_eq!(summary_at(Some(&facts), Some(&at(50, 54))), None);
-    assert!(call_facts(r#"{"u": "no form: too large"}"#).is_none());
-    // A call with no effect and a `&mut` argument writes its target: an effect part.
-    let text = parse_text("fn _(_1: &mut u32) -> u32 {\n    let _0: u32;\n    bb0: {\n        _0 = const fn(&mut u32) -> u32 {depot::f}(_1) -> [return: bb1, unwind continue];\n    }\n    bb1: {\n        return;\n    }\n}\n", &record(r#"{"n": 2, "f": ["src/lib.rs"], "r": [[0, 1, 0, 10, 14], [1, 1, 0, 15, 15]], "v": 1}"#)).expect("a text");
-    let element = &text.blocks[0].1[0];
-    assert_eq!(
-        effect_facts(&text, &element.text, Some(&facts), element.tokens.as_ref()),
-        (true, true, false, false)
-    );
+    assert_eq!(calls[&at(10, 14)], [Some("depot::f".to_string())]);
+    // Negative: a call that the record does not resolve, no call at the place, and a body with no
+    // form.
+    assert_eq!([&calls[&at(30, 34)], &calls[&at(40, 44)]], [&vec![None], &vec![None]]);
+    assert!(!calls.contains_key(&at(50, 54)));
+    assert!(resolved_calls(r#"{"u": "no form: too large"}"#).is_none());
 }
 
 // rule- R95.4-1
@@ -509,25 +442,16 @@ fn a_trait_call_that_the_records_do_not_resolve_gives_no_check() {
         &before,
         None,
     );
-    assert!(
-        found
-            .iter()
-            .all(|found| !found.holds && found.refused.as_deref().is_some_and(|cause| cause.contains("do not resolve"))),
-        "{found:#?}"
-    );
+    assert!(found.iter().all(|found| refused(found, "do not resolve")), "{found:#?}");
     // A form that resolves the call to an other body: no check either.
-    let mut facts = CallFacts::new();
-    facts.insert(
+    let mut calls = ResolvedCalls::new();
+    calls.insert(
         Place {
             file: "src/lib.rs".into(),
             start: 50,
             end: 60,
         },
-        vec![CallFact {
-            summary: true,
-            resolved: Some("<depot::Fuel as depot::Tax>::part".into()),
-            ..Default::default()
-        }],
+        vec![Some("<depot::Fuel as depot::Tax>::part".into())],
     );
     let found = check_target(
         [&sides[0], &sides[1]],
@@ -539,9 +463,9 @@ fn a_trait_call_that_the_records_do_not_resolve_gives_no_check() {
         &target,
         Kind::Extract,
         &before,
-        Some(&facts),
+        Some(&calls),
     );
-    assert!(found.iter().all(|found| !found.holds), "{found:#?}");
+    assert!(!found.iter().any(holds), "{found:#?}");
 }
 
 // rule+ R95.5-3
@@ -567,23 +491,6 @@ fn a_value_that_goes_to_a_place_through_a_local_is_one_write() {
     assert!(!fold_into_place(&mut text, 3));
 }
 
-// rule+ R95.1-1
-// rule- R95.1-1
-#[test]
-fn a_residue_element_must_differ_in_the_map_of_the_body() {
-    let el = record(SWAP_EL);
-    let changed = swapped(SWAP_OLD)
-        .replace("_5 = CheckedAdd((_3.0: u32), (_4.0: u32))", "_5 = CheckedSub((_3.0: u32), (_4.0: u32))")
-        .replace("overflow Add((_3.0: u32), (_4.0: u32))", "overflow Sub((_3.0: u32), (_4.0: u32))");
-    let diff = elements::diff((SWAP_OLD, &el), (&changed, &el)).expect("a diff");
-    let found = permutation_with((SWAP_OLD, &el), (&changed, &el), [None, None], Some(&diff)).expect("a new order of the region");
-    assert!(found.flips > 0 && found.residue.iter().all(|list| !list.is_empty()), "{found:#?}");
-    // Negative: with no element that differs in the map, the residue does not fit: no new order.
-    assert!(permutation_with((SWAP_OLD, &el), (&changed, &el), [None, None], Some(&ElementDiff::default())).is_none());
-    // Negative: with no diff, the whole body must be a new order.
-    assert!(permutation((SWAP_OLD, &el), (&changed, &el)).is_none());
-}
-
 // rule+ R97.2-1
 // rule- R97.2-1
 #[test]
@@ -594,9 +501,7 @@ fn a_plain_diff_has_a_table_and_a_keyed_diff_has_none() {
     assert_eq!(table.texts, [OLD_TOTAL.to_string(), NEW_TOTAL.to_string()]);
     assert_eq!((table.ranges[0].len(), table.ranges[1].len()), (old.n, new.n));
     assert_eq!((table.same[0].len(), table.same[1].len()), (old.n, new.n));
-    // The arguments and the return local map to themselves, and the last element (the return)
-    // is an equal pair.
-    assert!(table.locals.contains(&(1, 1)) && table.locals.contains(&(2, 2)), "{:?}", table.locals);
+    // The last element (the return) is an equal pair.
     assert!(table.pairs.contains(&(old.n - 1, new.n - 1, true)), "{:?}", table.pairs);
     // Negative: the diff of a check of design 94 (a side with keys) has no table, and two
     // configurations with other tables give none.

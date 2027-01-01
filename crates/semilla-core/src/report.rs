@@ -73,27 +73,6 @@ pub struct FlowReport {
     /// Each body with a result: a body with an edit, and a body whose graph changes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bodies: Vec<FlowBody>,
-    /// The bodies that a change of the step reaches through the reverse call graph (design
-    /// 61.10, part A): each caller with its result.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub reached: Vec<ReachedBody>,
-}
-
-/// One body that the walk of the reverse call graph reached (design 61.10, part A).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReachedBody {
-    /// The MIR name of the body.
-    pub name: String,
-    /// The place of the body: `FILE:LINE`, or `no place`.
-    pub place: String,
-    /// The result: `different through shop::tier: …`, `equivalent (proved after inlining
-    /// shop::tier)`, or `reached through shop::tier, not decided (…)`.
-    pub text: String,
-    /// The chain from the body to a changed body of the step (`shop::bill → shop::cost →
-    /// shop::tier`).
-    pub chain: String,
-    /// The fold key of the step section: the result with no input and no outcome.
-    pub key: String,
 }
 
 /// The result of one body in the control flow section of a step (design 60, C2).

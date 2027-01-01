@@ -26,7 +26,7 @@ mod pairs;
 mod params;
 pub mod paths;
 mod sorted;
-pub mod transform;
+mod transform;
 mod transforms;
 
 use std::cell::OnceCell;
@@ -899,7 +899,7 @@ pub fn compare_with(
         }
     }
     let mut results = run.results;
-    // [R94.1-1] [R94.2-1] [R94.4-2] The checks of design 94 for each changed body pair.
+    // [R94.1-1] [R94.2-1] The checks of design 94 for each changed body pair.
     let started = std::time::Instant::now();
     transforms(&before, &after, &mut results);
     TRANSFORM_NANOS.fetch_add(crate::num::nanos_u64(started.elapsed().as_nanos()), std::sync::atomic::Ordering::Relaxed);
@@ -917,7 +917,7 @@ fn one_text<'g>(side: &'g Side, name: &str) -> Option<(&'g str, &'g elements::Re
     one_body(side, name).map(|(text, record, _)| (text, record))
 }
 
-/// [`one_text`] with the form of the equivalence check of the same record (R95.2-1).
+/// [`one_text`] with the form of the same record (R95.4-1).
 fn one_body<'g>(side: &'g Side, name: &str) -> Option<(&'g str, &'g elements::RecordElements, Option<&'g lazy::LazyText>)> {
     let group = side.group("n0", name)?;
     let texts: BTreeSet<&String> = group.texts.values().flatten().collect();
@@ -1266,8 +1266,8 @@ struct Group {
     /// The control flow graph of each record, by target (at N0), with the rename map on the
     /// call texts (design 60).
     graphs: BTreeMap<String, Vec<Option<std::sync::Arc<graph::RecordGraph>>>>,
-    /// [R95.2-1] The form of the equivalence check of each record, by target (at N0): the
-    /// effect summary of each call (R64.3-1) and the body that rustc resolves it to.
+    /// [R95.4-1] The form of each record, by target (at N0): the body that rustc resolves each
+    /// call to.
     forms: BTreeMap<String, Vec<lazy::LazyText>>,
     /// The source file of the N0 record of each target (design 61.14, R61.14-1).
     files: BTreeMap<String, String>,

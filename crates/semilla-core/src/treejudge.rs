@@ -807,7 +807,6 @@ mod tests {
                     ],
                     ..crate::report::FlowBody::default()
                 }],
-                ..crate::report::FlowReport::default()
             }),
             ..StepFacts::default()
         };

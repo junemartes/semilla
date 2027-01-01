@@ -27,10 +27,8 @@ impl Check {
     /// The possible causes of the body and the words of their dependences.
     fn run(&self) -> (Vec<String>, Vec<&'static str>) {
         let workspace = semilla_syntax::Workspace::default();
-        let flow = FlowReport::default();
         Causes {
             facts: &self.facts,
-            flow: &flow,
             bodies: &[],
             index: crate::checks::BodyIndex::new(&[], &workspace, &workspace),
             sides: [&workspace, &workspace],
@@ -109,7 +107,7 @@ fn a_body_with_equal_mir_text_and_a_changed_verdict_is_a_compiled_difference() {
     assert!(compiled_change(&different, std::slice::from_ref(&different), &BTreeMap::new()));
     // Negative: an equal text with no verdict, or with an equal verdict, is no difference.
     assert!(!compiled_change(&equal, one, &BTreeMap::new()));
-    assert!(!compiled_change(&equal, one, &verdict(Verdict::Equivalent("equal MIR".into()))));
+    assert!(!compiled_change(&equal, one, &verdict(Verdict::Equivalent)));
     // Negative: two bodies of two targets with one name: the verdict is not known to be of this one.
     let two = [equal.clone(), equal.clone()];
     assert!(!compiled_change(&equal, &two, &verdict(Verdict::MirChanges("a constant".into()))));
@@ -125,8 +123,5 @@ fn the_names_of_an_equal_mir_verdict_are_the_changed_callees_or_the_changed_cons
     // Negative: the other words, a changed MIR text, and a proof give no name.
     assert_eq!(verdict_names(&constant, CHANGED_CALLEE), Vec::<String>::new());
     assert_eq!(verdict_names(&Verdict::MirChanges(String::new()), CHANGED_CALLEE), Vec::<String>::new());
-    assert_eq!(
-        verdict_names(&Verdict::Equivalent("equal MIR".into()), CHANGED_CALLEE),
-        Vec::<String>::new()
-    );
+    assert_eq!(verdict_names(&Verdict::Equivalent, CHANGED_CALLEE), Vec::<String>::new());
 }

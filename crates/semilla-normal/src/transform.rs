@@ -7,9 +7,6 @@
 //!   of a changed body to a callee that the step adds (or that does not change), at the place
 //!   of the changed elements (an extract); the reverse for an inline. Each candidate gets one
 //!   check: no search over maps.
-//! - [R94.4-2] [R94.4-3] **A new order of the same parts** (`permutation`): the two texts have
-//!   the same elements under one map of the locals and of the straight runs of blocks, in
-//!   another order. Each pair of elements whose order changes is checked for a dependence.
 //!
 //! The inline of this module works on the canonical text of the driver (the N0 normal form),
 //! with the conditions of the inliner of the driver (`semilla-mir`, `inline.rs`): a direct call
@@ -23,122 +20,50 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use serde::{Deserialize, Serialize};
-
-use crate::elements::{self, Element, ElementDiff, OrderKey, Place, RecordElements};
+use crate::elements::{self, Element, OrderKey, Place, RecordElements};
 
 mod closure;
 mod inline;
-mod items;
-mod permutation;
 mod symmetric;
 mod target;
 
 use closure::prepare_closure;
 use inline::inline;
-use items::items;
-pub use permutation::{permutation, permutation_with};
 use symmetric::canonical_symmetric;
-pub use target::check_target;
+pub(crate) use target::check_target;
 
 /// The kind of a transformation of a body (design 94).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Kind {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
     /// A region of the old body is a new callee: the new body calls it (R94.1-1).
-    #[default]
     Extract,
     /// The old body calls a callee, and the new body has its code (R94.2-1).
     Inline,
 }
 
 /// [R94.1-1] The check of one candidate of an extract or an inline: a callee put in at one call.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Transform {
+#[derive(Clone, Debug)]
+pub(crate) struct Transform {
     pub kind: Kind,
-    /// The def path of the callee.
-    pub callee: String,
     /// The place of the call: in the new body for an extract, in the old body for an inline.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call: Option<Place>,
-    /// [R94.5-1] Why the check cannot put the callee in at the call. Then the other fields have
-    /// no data.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub refused: Option<String>,
     /// True if the check holds: the callee can go in at the call, an element that differed
     /// before is equal after it, and at least half of the places of the callee are equal.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub holds: bool,
     /// [R94.1-3] True if a different candidate of the body explains an element of the same
-    /// region: a tie. A tie gives no pair (a statement of the agent decides it).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    /// region: a tie. The alignment does not use a tie.
     pub tie: bool,
-    /// The count of the element places of the other side that differ before the check and are
-    /// equal after it.
-    #[serde(default)]
-    pub explained: usize,
-    /// The places of the elements of the callee, and how many are equal after the check.
-    #[serde(default)]
-    pub callee_places: usize,
-    #[serde(default)]
-    pub callee_equal: usize,
     /// The places of the other side that the check explains (their tokens).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub region: Vec<Place>,
-    /// The token places of the elements of the callee in the text with the callee (R94.1-2: an
-    /// element of the callee that differs after the check is code that the check does not
-    /// explain).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub callee_at: Vec<Place>,
-    /// The elements that differ after the check: old (0) and new (1).
-    #[serde(default)]
-    pub left: [Vec<Element>; 2],
-    /// True if no element and no other part differs after the check.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub equal: bool,
-    /// [R95.3-1] [R95.4-1] [R95.5-1] [R95.5-2] [R95.6-1] The rules of design 95 that the check
-    /// used, with a short text each (the most specific rule first).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub via: Vec<(String, String)>,
 }
 
-/// [R94.4-2] A new order of the same parts of a body (design 94): the elements of the two texts
-/// are equal under one map of the locals and of the straight runs of blocks.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Reorder {
-    /// The count of the pairs of elements whose order changes.
-    pub flips: usize,
-    /// [R94.4-3] The pairs whose order changes and that depend on each other: the two places
-    /// (old side) and the cause. Empty: the parts are independent.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub dependent: Vec<(Option<Place>, Option<Place>, String)>,
-    /// The places (old side) of the elements whose order changes.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub moved: Vec<Place>,
-    /// [R95.1-1] The places of the elements of each side (old 0, new 1) that are not a part of
-    /// the new order: the real edits of the body (each one an element that differs in the map
-    /// of design 90). Empty: the change is only a new order.
-    #[serde(default, skip_serializing_if = "residue_empty")]
-    pub residue: [Vec<Place>; 2],
-    /// [R95.2-1] The count of the calls of the moved parts whose effect summary has no effect.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub pure_calls: usize,
-}
-
-fn residue_empty(residue: &[Vec<Place>; 2]) -> bool {
-    residue.iter().all(Vec::is_empty)
-}
-
-fn is_zero<T: Default + PartialEq>(count: &T) -> bool {
-    *count == T::default()
-}
+/// One candidate. [R94.5-1] `Err`: why the check cannot put the callee in at the call.
+pub(crate) type Candidate = Result<Transform, String>;
 
 /// The most candidates that one body pair checks.
-pub const MOST_CANDIDATES: usize = 8;
+pub(crate) const MOST_CANDIDATES: usize = 8;
 /// The largest body (elements) that the checks of this module read.
-pub const MOST_ELEMENTS: usize = 2000;
-/// The most pairs of elements that the order check compares in one body.
-pub const MOST_PAIRS: usize = 2_000_000;
+pub(crate) const MOST_ELEMENTS: usize = 2000;
 
 // ---------------------------------------------------------------------------------------------
 // The canonical text.
@@ -379,21 +304,11 @@ impl Text {
 
     /// The element ranges of the printed text, with the symbols of `table` (a list of symbol
     /// entries of the two records), the files, and the declarations of the locals.
-    fn record(
-        &self,
-        files: &[String],
-        table: &[elements::RecordSymbol],
-        own: Option<u32>,
-        version: u8,
-        evaluated: bool,
-        declarations: &BTreeMap<usize, Vec<i64>>,
-    ) -> RecordElements {
+    fn record(&self, files: &[String], table: &[elements::RecordSymbol], version: u8, declarations: &BTreeMap<usize, Vec<i64>>) -> RecordElements {
         let mut out = RecordElements {
             f: files.to_vec(),
             s: table.to_vec(),
             v: version,
-            o: own,
-            c: evaluated,
             ..Default::default()
         };
         let file_index = |file: &str| files.iter().position(|known| known == file).map_or(-1, crate::num::count_i64);
@@ -554,51 +469,18 @@ fn uses(text: &str) -> Vec<(usize, Use)> {
     out
 }
 
-/// True if an element writes through a pointer (a place with a deref before ` = `).
-fn writes_memory(text: &str) -> bool {
-    assigned(text).is_some_and(|place| place.contains("(*")) || text.starts_with("copy_nonoverlapping(")
-}
-
-/// True if an element reads through a pointer.
-fn reads_memory(text: &str) -> bool {
-    let value = assigned(text).map_or(text, |place| &text[place.len()..]);
-    value.contains("(*")
-}
-
 // ---------------------------------------------------------------------------------------------
-// [R95.2-1] The effect summary of a call, from the records of the driver.
+// [R95.4-1] The body that a call runs, from the records of the driver.
 
-/// [R95.2-1] The facts of one call of a body from the form of the equivalence check (the field
-/// `q` of a record, design 61): the effect summary of R64.3-1 and the body that rustc resolves
-/// the call to.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CallFact {
-    /// False if the call has no summary (the call reads and writes the world).
-    pub summary: bool,
-    /// The cause of an effect on the world. `None`: the summary has no such effect.
-    pub world: Option<String>,
-    /// True if the call can stop with no return value (a panic, a loop).
-    pub panics: bool,
-    /// [R95.4-1] The name of the body of the workspace that the call runs (the driver resolves
-    /// the instance of the call): an impl method for a trait method on a concrete type.
-    pub resolved: Option<String>,
-}
+/// [R95.4-1] The calls of a body by their source place, each with the name of the body of the
+/// workspace that the call runs (the driver resolves the instance of the call): an impl method
+/// for a trait method on a concrete type. `None`: the driver resolves the call to no body.
+pub(crate) type ResolvedCalls = BTreeMap<Place, Vec<Option<String>>>;
 
-impl CallFact {
-    /// True if the summary is complete and has no effect on the world: no write, no I/O, and
-    /// no other effect (R64.3-1). It can still panic.
-    #[must_use]
-    pub fn pure(&self) -> bool {
-        self.summary && self.world.is_none()
-    }
-}
-
-/// The facts of the calls of a body, by the source place of the call.
-pub type CallFacts = BTreeMap<Place, Vec<CallFact>>;
-
-/// [R95.2-1] The call facts of a form of the equivalence check. `None` for a form that the
-/// check does not read (no form, or a body with no form: the mark `u`).
-pub fn call_facts(form: &str) -> Option<CallFacts> {
+/// [R95.4-1] The resolved calls of a form of the equivalence check (the field `q` of a record,
+/// design 61). `None` for a form that the check does not read (no form, or a body with no form:
+/// the mark `u`).
+pub(crate) fn resolved_calls(form: &str) -> Option<ResolvedCalls> {
     let value: serde_json::Value = serde_json::from_str(form).ok()?;
     if value.get("u").is_some_and(|cause| !cause.is_null()) {
         return None;
@@ -607,7 +489,7 @@ pub fn call_facts(form: &str) -> Option<CallFacts> {
         .get("f")?
         .as_array()
         .map_or_default(|list| list.iter().filter_map(|file| file.as_str().map(str::to_string)).collect());
-    let mut out: CallFacts = BTreeMap::new();
+    let mut out: ResolvedCalls = BTreeMap::new();
     for block in value.get("b")?.as_array()? {
         let Some(term) = block.get("t") else { continue };
         let Some(call) = term.get("k").and_then(|kind| kind.get("Call")).and_then(|call| call.get(0)) else {
@@ -635,36 +517,16 @@ pub fn call_facts(form: &str) -> Option<CallFacts> {
         ) else {
             continue;
         };
-        let summary = call.get("e").filter(|summary| summary.is_object());
-        let fact = CallFact {
-            summary: summary.is_some(),
-            world: summary
-                .and_then(|summary| summary.get("w"))
-                .and_then(|cause| cause.as_str())
-                .map(str::to_string),
-            panics: summary.is_none_or(|summary| summary.get("p").and_then(serde_json::Value::as_bool).unwrap_or(false)),
-            resolved: call.get("w").and_then(|name| name.as_str()).map(str::to_string),
-        };
+        let resolved = call.get("w").and_then(|name| name.as_str()).map(str::to_string);
         out.entry(Place {
             file: file.clone(),
             start,
             end,
         })
         .or_default()
-        .push(fact);
+        .push(resolved);
     }
     Some(out)
-}
-
-/// [R95.2-1] The summary of the call element at a place: `Some((pure, panics))` if each call of
-/// the form at the place has a complete summary; `None` if a call has no summary or the form has
-/// no call at the place (then the call is an effect, as before).
-fn summary_at(facts: Option<&CallFacts>, place: Option<&Place>) -> Option<(bool, bool)> {
-    let list = facts?.get(place?)?;
-    if list.is_empty() || list.iter().any(|fact| !fact.summary) {
-        return None;
-    }
-    Some((list.iter().all(CallFact::pure), list.iter().any(|fact| fact.panics)))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -704,7 +566,7 @@ fn type_end(text: &str, at: usize) -> usize {
 /// `depot::Wrap::get`, `<depot::Wrap<u32> as depot::Tax>::rate` gives `<depot::Wrap as
 /// depot::Tax>::rate`): a bracket group `<…>` after a name or after `::` goes.
 #[must_use]
-pub fn skeleton(path: &str) -> String {
+pub(crate) fn skeleton(path: &str) -> String {
     let bytes = path.as_bytes();
     let mut out = String::with_capacity(path.len());
     let mut index = 0;
@@ -746,7 +608,7 @@ pub fn skeleton(path: &str) -> String {
 /// (`depot::part::<u32>`), in order. A lifetime argument is not a parameter of the text. `None`
 /// if the two paths do not fit.
 #[must_use]
-pub fn bind_args(call: &str, name: &str, params: &[String]) -> Option<Vec<String>> {
+pub(crate) fn bind_args(call: &str, name: &str, params: &[String]) -> Option<Vec<String>> {
     let mut bound: BTreeMap<&str, String> = BTreeMap::new();
     let (c, n) = (call.as_bytes(), name.as_bytes());
     let (mut i, mut j) = (0usize, 0usize);
@@ -944,7 +806,7 @@ fn instance_form(text: &mut Text) {
 /// `<depot::Food as depot::Tax>::rate`), the name of the body, and the generic arguments of the
 /// call for the generic parameters of the body.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Target {
+pub(crate) struct Target {
     pub path: String,
     pub name: String,
     pub args: Vec<String>,
@@ -955,7 +817,7 @@ pub struct Target {
 /// The def paths of the direct calls of an element text: the text between ` {` and `}(` (a
 /// qualified path `<A as B>::m` has spaces).
 #[must_use]
-pub fn called_paths(text: &str) -> Vec<&str> {
+pub(crate) fn called_paths(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut from = 0;
     while let Some(found) = text[from..].find("}(") {
@@ -1231,7 +1093,7 @@ fn order_keys(text: &Text) -> Vec<OrderKey> {
 /// [R95.6-1] The names of the closure bodies that a canonical text makes (`closure NAME::<…>(…)`
 /// or `closure NAME(…)`).
 #[must_use]
-pub fn closure_bodies(text: &str) -> Vec<String> {
+pub(crate) fn closure_bodies(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for line in text.lines() {
         let Some((_, rest)) = line.split_once(" = closure ") else { continue };
@@ -1401,7 +1263,7 @@ fn references(text: &Text) -> BTreeMap<usize, usize> {
 /// the places that the inline makes: a jump over a block with only a `goto`, the merge of a
 /// block with its only predecessor, and the forward of a copy into the local of the result and
 /// into a new local of an argument, in one block.
-fn normal_form(text: &mut Text, dest: usize, fresh: &[usize]) -> (usize, usize) {
+fn normal_form(text: &mut Text, dest: usize, fresh: &[usize]) {
     let entry = text.blocks.first().map(|(number, _)| *number);
     // [R95.3-1] A block of the callee that no edge reaches (a cleanup block of a generic body
     // with no unwind edge left) never runs.
@@ -1423,7 +1285,6 @@ fn normal_form(text: &mut Text, dest: usize, fresh: &[usize]) -> (usize, usize) 
         .filter_map(|element| element.text.strip_suffix(" = const ()").and_then(plain_local))
         .filter(|local| *local != dest && mentions(text, *local) == 1)
         .collect();
-    let before = text.elements().count();
     for (_, list) in &mut text.blocks {
         list.retain(|element| {
             !(element.callee
@@ -1434,7 +1295,6 @@ fn normal_form(text: &mut Text, dest: usize, fresh: &[usize]) -> (usize, usize) 
                     .is_some_and(|local| units.contains(&local)))
         });
     }
-    let units_removed = before - text.elements().count();
     loop {
         let mut changed = false;
         // Rule 3: a block with only a `goto` (not the entry block).
@@ -1486,11 +1346,7 @@ fn normal_form(text: &mut Text, dest: usize, fresh: &[usize]) -> (usize, usize) 
     }
     // [R95.5-3] A value that goes to a place through a local: `_t = V` and, as the next element
     // of the block, `P = _t`, with no other mention of `_t`, is `P = V`.
-    let mut folded = 0;
-    while (text.args() + 1..=text.top_local()).any(|local| fold_into_place(text, local)) {
-        folded += 1;
-    }
-    (folded, units_removed)
+    while (text.args() + 1..=text.top_local()).any(|local| fold_into_place(text, local)) {}
 }
 
 /// [R95.5-3] The result of a call in a place that is not a local: the old code writes the value
@@ -1631,7 +1487,7 @@ fn reborrows(text: &mut Text, passed: &[usize]) {
 // The candidates of a body pair.
 
 /// The data of one side of a body pair: the text, the element ranges, and the name.
-pub struct Side<'a> {
+pub(crate) struct Side<'a> {
     pub name: &'a str,
     pub text: &'a str,
     pub record: &'a RecordElements,
@@ -1642,29 +1498,9 @@ fn places(list: &[Element]) -> BTreeSet<(Option<Place>, Option<Place>)> {
     list.iter().map(|element| (element.tokens.clone(), element.call.clone())).collect()
 }
 
-/// [R94.1-1] [R94.2-1] Checks one candidate: the callee `callee` put in at its call in the side
-/// `at` (1 for an extract: the new body; 0 for an inline: the old body), then the alignment with
-/// the other side. `before` is the element diff of the body pair before the check.
-#[must_use]
-pub fn check(sides: [&Side; 2], callee: &Side, kind: Kind, before: &ElementDiff) -> Vec<Transform> {
-    check_target(
-        sides,
-        callee,
-        &Target {
-            path: callee.name.to_string(),
-            name: callee.name.to_string(),
-            args: Vec::new(),
-            closure: false,
-        },
-        kind,
-        before,
-        None,
-    )
-}
-
 /// [R95.3-1] The names of the generic parameters of the signature line of a canonical text.
 #[must_use]
-pub fn generic_names(text: &str) -> Vec<String> {
+pub(crate) fn generic_names(text: &str) -> Vec<String> {
     let Some(list) = text
         .lines()
         .next()
@@ -1679,283 +1515,17 @@ pub fn generic_names(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// [R95.3-1] [R95.4-1] [R95.5-1] [R95.5-2] [R95.6-1] The rules of design 95 that a check used,
-/// the most specific first, each with a short text.
-fn via(target: &Target, callee: &Text, closure: Option<&Text>, written: &[(usize, usize)], folded: usize, units: usize) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    if let Some(body) = closure {
-        let by_ref = body
-            .arg_types
-            .iter()
-            .take(body.args().saturating_sub(callee.args().saturating_sub(1)))
-            .filter(|ty| ty.starts_with('&'))
-            .count();
-        let captures = body.args().saturating_sub(callee.args().saturating_sub(1));
-        out.push((
-            "R95.6-1".to_string(),
-            format!("the closure with {captures} capture(s), {by_ref} by reference, called in the body"),
-        ));
-    }
-    if target.path.starts_with('<') && !target.closure {
-        out.push((
-            "R95.4-1".to_string(),
-            format!("the impl method that rustc resolves for the call of `{}`", target.path),
-        ));
-    }
-    if !target.args.is_empty() {
-        let names = callee.generics.iter().map(|(name, _)| name.as_str());
-        let pairs: Vec<String> = names.zip(&target.args).map(|(name, arg)| format!("`{name}` = `{arg}`")).collect();
-        out.push(("R95.3-1".to_string(), format!("the generic arguments of the call: {}", pairs.join(", "))));
-    }
-    for (param, local) in written {
-        out.push((
-            "R95.5-2".to_string(),
-            format!("the callee writes its parameter {param}, and the caller does not read `_{local}` after the call (no copy)"),
-        ));
-    }
-    // An early `return`: the edges into the blocks with only `return` are the ways out of the
-    // callee, and the value of the `if` before the `return` is a write of `()` with no reader.
-    let counts = references(callee);
-    let ways: usize = callee
-        .blocks
-        .iter()
-        .filter(|(_, list)| list.len() == 1 && list[0].text == "return")
-        .map(|(number, _)| counts.get(number).copied().unwrap_or(0))
-        .sum();
-    // The callee has at least one way out: a count of no edge is one way.
-    let ways = std::num::NonZeroUsize::new(ways).unwrap_or(std::num::NonZeroUsize::MIN);
-    if units > 0 {
-        out.push((
-            "R95.5-1".to_string(),
-            format!("an early `return`: {ways} way(s) out of the callee, {units} write(s) of `()` with no reader"),
-        ));
-    }
-    if folded > 0 {
-        out.push(("R95.5-3".to_string(), format!("{folded} value(s) go to their place with no local")));
-    }
-    out
-}
-
 /// [R94.1-3] Marks the ties of the candidates of one body pair: two candidates that hold and
 /// explain a place of the same region (a call of a different callee, or a different call).
-pub fn mark_ties(list: &mut [Transform]) {
-    let holding: Vec<usize> = (0..list.len()).filter(|at| list[*at].holds).collect();
-    let mut tied = BTreeSet::new();
-    for (i, a) in holding.iter().enumerate() {
-        for b in &holding[i + 1..] {
-            let region: BTreeSet<&Place> = list[*a].region.iter().collect();
-            if list[*b].region.iter().any(|place| region.contains(place)) {
-                tied.insert(*a);
-                tied.insert(*b);
-            }
-        }
+pub(crate) fn mark_ties(list: &mut [Candidate]) {
+    let mut holding: Vec<&mut Transform> = list.iter_mut().flatten().filter(|found| found.holds).collect();
+    let mut owners: BTreeMap<Place, usize> = BTreeMap::new();
+    for place in holding.iter().flat_map(|found| found.region.iter().collect::<BTreeSet<_>>()) {
+        *owners.entry(place.clone()).or_default() += 1;
     }
-    for at in tied {
-        list[at].tie = true;
+    for found in &mut holding {
+        found.tie = found.region.iter().any(|place| owners[place] > 1);
     }
-}
-
-// ---------------------------------------------------------------------------------------------
-// A new order of the same parts (R94.4-2, R94.4-3).
-
-/// The class of an element for the dependence rules.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Class {
-    Statement,
-    Call,
-    Assert,
-    Drop,
-    Jump,
-}
-
-fn class(text: &str) -> Class {
-    if text.starts_with("assert(") {
-        Class::Assert
-    } else if text.starts_with("drop(") {
-        Class::Drop
-    } else if text.starts_with("goto ") || text.starts_with("switchInt(") || matches!(text, "return" | "resume" | "unreachable" | "abort") {
-        Class::Jump
-    } else if text.contains("-> [return: ") || text.contains("-> [no return") {
-        Class::Call
-    } else {
-        Class::Statement
-    }
-}
-
-/// The key of the order of the source of an element (design 40.3, rule 3): the file, the start,
-/// and the end from the largest value (a longer place first).
-fn source_key(place: &Place) -> OrderKey {
-    (place.file.clone(), vec![(place.start, usize::MAX - place.end)])
-}
-
-/// The key of a `switchInt` element with its values in one order: a switch on distinct values
-/// has the same meaning in each order of the values.
-fn sorted_switch(text: &str) -> String {
-    let Some((head, list)) = text.split_once(" -> [") else {
-        return text.to_string();
-    };
-    if !head.starts_with("switchInt(") {
-        return text.to_string();
-    }
-    let Some(list) = list.strip_suffix(']') else { return text.to_string() };
-    let mut parts = split_list(list);
-    let otherwise = parts.iter().position(|part| part.starts_with("otherwise: ")).map(|at| parts.remove(at));
-    parts.sort_by(|a, b| {
-        a.split_once(": ")
-            .map(|(value, _)| value)
-            .cmp(&b.split_once(": ").map(|(value, _)| value))
-    });
-    parts.extend(otherwise);
-    format!("{head} -> [{}]", parts.join(", "))
-}
-
-/// One element of a side of the order check.
-// Each bool is an independent fact of the dependence rules.
-#[allow(clippy::struct_excessive_bools)]
-struct Item {
-    key: String,
-    numbers: Vec<Num>,
-    /// The chain of the element and its place in the chain.
-    chain: usize,
-    position: usize,
-    place: Option<Place>,
-    call: Option<Place>,
-    order: OrderKey,
-    text: String,
-    /// [R95.2-1] The facts of the dependence rules: an effect (a call with no summary or with an
-    /// effect, a drop, a write through a reference), a panic (a call that can panic, an
-    /// `assert`, a drop), a read or a write through a reference, and a call whose summary has
-    /// no effect.
-    effect: bool,
-    panics: bool,
-    memory: bool,
-    pure_call: bool,
-    /// The pairs of numbers (indexes of `numbers`) that are the two operands of a symmetric
-    /// operation: the printer gives them the order of their local numbers (design 47, G1).
-    swaps: Vec<(usize, usize)>,
-}
-
-/// The pairs of the indexes of the local numbers of a text that are the two operands of a
-/// symmetric operation (`elements::SYMMETRIC`), each operand with one local.
-fn symmetric_pairs(text: &str) -> Vec<(usize, usize)> {
-    let spans: Vec<(usize, usize, Num)> = numbers(text);
-    let mut out = Vec::new();
-    for op in elements::SYMMETRIC {
-        let mut from = 0;
-        while let Some(found) = text[from..].find(op) {
-            let at = from + found;
-            from = at + op.len();
-            if at > 0 && text[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
-                continue;
-            }
-            let open = at + op.len() - 1;
-            let Some(close) = matching(text, open) else { continue };
-            let inner = &text[open + 1..close];
-            let parts = split_list(inner);
-            let [a, b] = parts.as_slice() else { continue };
-            let (a_start, b_start) = (open + 1, open + 1 + a.len() + 2);
-            let locals_in = |start: usize, end: usize| -> Vec<usize> {
-                spans
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, (s, _, number))| *s >= start && *s < end && matches!(number, Num::Local(_)))
-                    .map(|(index, _)| index)
-                    .collect()
-            };
-            if let ([x], [y]) = (
-                locals_in(a_start, a_start + a.len()).as_slice(),
-                locals_in(b_start, b_start + b.len()).as_slice(),
-            ) {
-                // The index in the list of the numbers that the key keeps (each number).
-                out.push((*x, *y));
-            }
-        }
-    }
-    out
-}
-
-/// [R94.4-3] [R95.2-1] The dependence facts of one element: `(effect, panics, memory, pure
-/// call)`. A call whose effect summary (R64.3-1) is complete and has no effect on the world is
-/// no effect part, unless an argument is a `&mut` reference or a raw pointer (the call writes
-/// its target); it reads through each reference argument; it can panic if its summary says so.
-/// A call with no summary in the records is an effect that can panic, as before.
-fn effect_facts(text: &Text, element: &str, facts: Option<&CallFacts>, place: Option<&Place>) -> (bool, bool, bool, bool) {
-    let memory = reads_memory(element) || writes_memory(element);
-    match class(element) {
-        Class::Call => {
-            let type_of = |local: usize| -> Option<&String> {
-                text.locals
-                    .get(&local)
-                    .or_else(|| local.checked_sub(1).and_then(|at| text.arg_types.get(at)))
-            };
-            let args: Vec<usize> = element
-                .find("}(")
-                .and_then(|at| matching(element, at + 1).map(|close| &element[at + 2..close]))
-                .map_or_default(|list| {
-                    split_list(list)
-                        .iter()
-                        .filter_map(|arg| plain_local(arg.strip_prefix("move ").unwrap_or(arg)))
-                        .collect()
-                });
-            let types: Vec<&String> = args.iter().filter_map(|local| type_of(*local)).collect();
-            let writes = types
-                .iter()
-                .any(|ty| ty.starts_with("&mut ") || ty.starts_with("*mut ") || ty.starts_with("*const "));
-            let reads = types.iter().any(|ty| ty.starts_with('&'));
-            match summary_at(facts, place) {
-                Some((true, panics)) if !writes && types.len() == args.len() => (false, panics, memory || reads, true),
-                _ => (true, true, memory, false),
-            }
-        }
-        Class::Drop => (true, true, memory, false),
-        Class::Assert => (writes_memory(element), true, memory, false),
-        Class::Jump => (false, false, memory, false),
-        Class::Statement => (writes_memory(element), false, memory, false),
-    }
-}
-
-/// [R94.4-3] The cause of a dependence of two elements, or `None` if they are independent.
-fn depends(a: &Item, b: &Item) -> Option<String> {
-    let (x, y) = (class(&a.text), class(&b.text));
-    if x == Class::Jump || y == Class::Jump {
-        return Some("a jump between the parts".into());
-    }
-    let sets = |text: &str| {
-        let mut reads = BTreeSet::new();
-        let mut writes = BTreeSet::new();
-        for (local, kind) in uses(text) {
-            match kind {
-                Use::Read => {
-                    reads.insert(local);
-                }
-                Use::Write => {
-                    writes.insert(local);
-                }
-                Use::Borrow => {
-                    reads.insert(local);
-                    writes.insert(local);
-                }
-            }
-        }
-        (reads, writes)
-    };
-    let ((reads_a, writes_a), (reads_b, writes_b)) = (sets(&a.text), sets(&b.text));
-    if writes_a.iter().any(|local| reads_b.contains(local) || writes_b.contains(local)) || writes_b.iter().any(|local| reads_a.contains(local)) {
-        return Some("a place that one part writes and the other part reads or writes".into());
-    }
-    if a.effect && b.effect {
-        return Some("two parts with an effect each (a call, a drop, or a write through a reference)".into());
-    }
-    if a.panics && b.panics {
-        return Some("two parts that each can panic".into());
-    }
-    if (a.panics && (b.effect || b.memory)) || (b.panics && (a.effect || a.memory)) {
-        return Some("a part that can panic and a part with an effect or a read through a reference".into());
-    }
-    if (a.effect && b.memory) || (b.effect && a.memory) {
-        return Some("a part with an effect and a read through a reference".into());
-    }
-    None
 }
 
 #[cfg(test)]

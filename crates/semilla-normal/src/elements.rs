@@ -8,8 +8,7 @@
 //! The alignment does not depend on the numbers of the locals and of the blocks:
 //! 1. The key of an element is its text with each local number and each block number removed
 //!    (`_3 = Add(_1, _2)` gives `_ = Add(_, _)`). The printer gives the operands of a symmetric
-//!    operation an order that does not read the text of a local number (design 47, G1). A text
-//!    with a removed projection gets the order of two locals again (`symmetric_order`).
+//!    operation an order that does not read the text of a local number (design 47, G1).
 //! 2. A copy into a temporary (`_t = _p`) that the next element of the same block uses one time,
 //!    with no other use, folds into that element: the use reads `_p`. (One side can have the
 //!    copy and the other not: the normal form forwards a copy only if no borrow of `_p` has a
@@ -40,15 +39,12 @@
 //! elements gives the same blocks.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
-mod dependence;
 mod pairing;
 mod regions;
 
-use dependence::dependence;
 use pairing::diff_body;
 use regions::region_pairs;
 
@@ -69,10 +65,6 @@ pub struct Element {
     pub tokens: Option<Place>,
     /// The range of the outermost macro call, for an element from a macro expansion.
     pub call: Option<Place>,
-    /// For a `switchInt` terminator: the count of its targets.
-    pub targets: Option<usize>,
-    /// True for an exit: `return`, or a call that does not return (a panic).
-    pub exit: bool,
     /// True for a terminator with no value of the source: `goto`, `return`, `resume`,
     /// `unreachable`, and a `drop` (design 40.3). Such an element at the end of a block is the
     /// glue of the blocks.
@@ -84,47 +76,7 @@ pub struct Element {
     /// The symbols that the element names (design 44), with the place of each definition.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub symbols: Vec<Symbol>,
-    /// [R120.8-1] The structs, the enums, and the unions whose values the element holds (a move,
-    /// a copy, a drop, the value of a call): the compiled code of the element depends on their
-    /// layout. `None`: the record has no list of the held types (a driver before that list).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub holds: Option<Vec<Symbol>>,
-    /// The sources of the difference of the element (design 45): one group for each changed
-    /// local and each changed cleanup block of the same body that the difference needs. Empty
-    /// if no exact test passed. The graph goes from an element back to its sources; a later
-    /// batch can follow it forward for the effects of an edit in its body.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub sources: Vec<Group>,
 }
-
-/// A group of sources (design 45): a changed local or a changed cleanup block. An element has a
-/// cause only if each group that does not follow it has one; with no such group, one group
-/// that follows it needs a cause.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct Group {
-    /// True for a local whose type follows the element: the local that it writes, and a local
-    /// that it reads when the local gets its type by inference (a temporary, a user variable with
-    /// no type annotation).
-    pub follows: bool,
-    pub sources: Vec<Source>,
-}
-
-/// A source of the difference of an element (design 45). The side is 0 (old) or 1 (new).
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum Source {
-    /// A declaration range of a changed local: the edits at this place cause the change.
-    Declaration(usize, Place),
-    /// A changed element of the same body, by its place (its tokens and its macro call): the
-    /// causes of the element cause the change.
-    Element(usize, Option<Place>, Option<Place>),
-}
-
-/// The version of the symbol data of a record with the list of the held types (R120.8-1).
-pub const HELD_VERSION: u8 = 2;
-
-/// The kinds of a local in the record of the driver (design 45, `spans.rs` of the driver).
-pub const LOCAL_USER: i64 = 2;
-pub const LOCAL_TEMPORARY: i64 = 3;
 
 /// A symbol that an element or a definition names (design 44): the def path, and the place of
 /// the definition in a file of the workspace.
@@ -193,42 +145,16 @@ pub struct ElementDiff {
     /// True if a part of the text that is not an element differs: the signature line, or a
     /// line after the body.
     pub other: bool,
-    /// The token ranges of the aligned element pairs (old, new), for the MIR check of the
-    /// statement map (design 41.8).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub pairs: Vec<(Place, Place)>,
     /// True if a record of the body has no symbol data (design 44): a driver before 8f.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_symbols: bool,
-    /// The symbol of the function of the body on each side (design 44): the signature line
-    /// (`other`) names it.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub own: Vec<(usize, Symbol)>,
-    /// True for a body that rustc evaluates at compile time (design 44): the body of a
-    /// `const fn` that it names counts.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub evaluated: bool,
-    /// [R90.1-1] The token ranges of the pairs of elements that differ (old, new): two elements
-    /// that differ in one aligned region, paired by the definitions that they name, then by
-    /// their order (design 90). An element that differs and is in no such pair is new or
-    /// removed code.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub changed: Vec<(Place, Place)>,
-    /// [R94.1-1] [R94.2-1] The checks of the candidates of an extract or an inline of the body
-    /// pair (design 94): a callee put in at its call, then the alignment again.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub transforms: Vec<crate::transform::Transform>,
-    /// [R94.4-2] The new order of the same parts of the body pair, when the change is only a new
-    /// order (design 94). `None`: the change is more than a new order, or no data.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reorder: Option<crate::transform::Reorder>,
     /// [R151-2] The position digest of the driver that the two texts of each pair of targets
     /// share, when they differ only in position values. `None`: a pair differs in more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub positions: Option<String>,
     /// [R97.2-1] The element table of the body pair (design 97): the texts, the ranges, the
-    /// pairs, and the map of the locals that the checks of `#[rewrite]` and of the repeated
-    /// edits read. It is data of this process only: no store and no record has it.
+    /// pairs, and the declarations of the locals. It is data of this process only: no store and
+    /// no record has it.
     #[serde(skip)]
     pub table: Option<std::sync::Arc<Table>>,
     /// [R98.1-2] Each distinct element table of the diffs of this body pair (the targets and the
@@ -251,8 +177,6 @@ pub struct Table {
     /// The pairs of the alignment: the old index, the new index, and true for an equal pair
     /// (false: a pair of elements that differ in one region, design 90).
     pub pairs: Vec<(usize, usize, bool)>,
-    /// The map of the locals of the alignment (old, new).
-    pub locals: Vec<(usize, usize)>,
     /// The kind and the first declaration place of each local of each side (design 45).
     pub decls: [Vec<(i64, Option<Place>)>; 2],
     /// True for each element of each side with an equal partner (a folded copy has the state of
@@ -264,14 +188,12 @@ pub struct Table {
 }
 
 impl ElementDiff {
-    /// True for the diff of a body that is equal (no element differs, and no check of design 94).
+    /// True for the diff of a body that is equal (no element differs).
     fn is_empty(&self) -> bool {
-        self.old.is_empty() && self.new.is_empty() && !self.other && self.transforms.is_empty() && self.reorder.is_none()
+        self.old.is_empty() && self.new.is_empty() && !self.other
     }
 
     /// Adds the elements of a different diff (an other target or configuration).
-    /// [R94.1-1] A check of design 94 holds only if it holds in each diff with elements: the
-    /// lists keep the candidates of both diffs, and a candidate holds if it holds in each.
     pub fn merge(&mut self, other: ElementDiff) {
         // [R151-2] Only the position changes when it changes only by the position in each diff.
         self.positions = match (self.is_empty(), other.is_empty()) {
@@ -292,107 +214,19 @@ impl ElementDiff {
             (None, found) if self.is_empty() => found,
             _ => None,
         };
-        if self.is_empty() {
-            self.transforms.clone_from(&other.transforms);
-            self.reorder.clone_from(&other.reorder);
-        } else if !other.is_empty() {
-            self.transforms.retain(|known| {
-                other
-                    .transforms
-                    .iter()
-                    .any(|found| (found.kind, &found.callee, &found.call) == (known.kind, &known.callee, &known.call))
-            });
-            for known in &mut self.transforms {
-                if let Some(found) = other
-                    .transforms
-                    .iter()
-                    .find(|found| (found.kind, &found.callee, &found.call) == (known.kind, &known.callee, &known.call))
-                {
-                    known.holds &= found.holds;
-                    known.equal &= found.equal;
-                    known.tie |= found.tie;
-                    known.explained = known.explained.min(found.explained);
-                    known.refused = known.refused.take().or_else(|| found.refused.clone());
-                    for side in 0..2 {
-                        known.left[side].extend(found.left[side].iter().cloned());
-                        unique(&mut known.left[side]);
-                    }
-                }
-            }
-            self.reorder = match (self.reorder.take(), other.reorder.clone()) {
-                (Some(mut known), Some(found)) => {
-                    known.flips = known.flips.max(found.flips);
-                    for dependent in found.dependent {
-                        if !known.dependent.contains(&dependent) {
-                            known.dependent.push(dependent);
-                        }
-                    }
-                    for place in found.moved {
-                        if !known.moved.contains(&place) {
-                            known.moved.push(place);
-                        }
-                    }
-                    Some(known)
-                }
-                _ => None,
-            };
-        }
         self.old.extend(other.old);
         self.new.extend(other.new);
         unique(&mut self.old);
         unique(&mut self.new);
         self.other |= other.other;
         self.no_symbols |= other.no_symbols;
-        self.evaluated |= other.evaluated;
-        for own in other.own {
-            if !self.own.contains(&own) {
-                self.own.push(own);
-            }
-        }
-        self.pairs.extend(other.pairs);
-        self.pairs.sort();
-        self.pairs.dedup();
-        self.changed.extend(other.changed);
-        self.changed.sort();
-        self.changed.dedup();
     }
 }
 
-/// Sorts a list of elements and removes the copies. Two elements that differ only in their
-/// sources (design 45: the locals of two configurations) or in their held types are one element
-/// with each group and each held type.
+/// Sorts a list of elements and removes the copies.
 fn unique(list: &mut Vec<Element>) {
     list.sort();
-    let mut out: Vec<Element> = Vec::with_capacity(list.len());
-    let same = |a: &Element, b: &Element| {
-        a.tokens == b.tokens
-            && a.call == b.call
-            && a.targets == b.targets
-            && a.exit == b.exit
-            && a.glue == b.glue
-            && a.jump == b.jump
-            && a.symbols == b.symbols
-    };
-    for element in list.drain(..) {
-        match out.last_mut() {
-            // An element with sources and the same element with none (a configuration where no
-            // exact test passed) stay two elements: the second one keeps no cause.
-            Some(previous) if same(previous, &element) && previous.sources.is_empty() == element.sources.is_empty() => {
-                // [R120.8-1] The held types of each copy; no list when a copy has none.
-                previous.holds = previous.holds.take().zip(element.holds).map(|(mut known, found)| {
-                    known.extend(found);
-                    known.sort();
-                    known.dedup();
-                    known
-                });
-                previous.sources.extend(element.sources);
-                previous.sources.sort();
-                previous.sources.dedup();
-            }
-            _ => out.push(element),
-        }
-    }
-    *list = out;
+    list.dedup();
 }
 
 /// The element ranges of a record, as the driver writes them (see the driver, `spans.rs`).
@@ -412,19 +246,9 @@ pub struct RecordElements {
     /// The symbols of the elements: runs `[first, count, symbol…]`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub y: Vec<Vec<u32>>,
-    /// [R120.8-1] The types whose values each element holds: runs in the form of `y`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub h: Vec<Vec<u32>>,
-    /// The version of the symbol data: 0 for a record with no symbol data, 1 with the symbols
-    /// of the elements, [`HELD_VERSION`] with the list `h` too.
+    /// The version of the symbol data: 0 for a record with no symbol data.
     #[serde(default)]
     pub v: u8,
-    /// The index of the symbol of the function of the body in `s`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub o: Option<u32>,
-    /// True for a body that rustc evaluates at compile time (a constant, a static).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub c: bool,
     /// The declaration of each local (design 45): `[kind, file, start, end]`, then `[file,
     /// start, end]` of a type annotation. Empty for a record before 8g.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -436,13 +260,6 @@ impl RecordElements {
     #[must_use]
     pub fn symbols(&self) -> Option<Vec<Vec<Symbol>>> {
         self.runs(&self.y)
-    }
-
-    /// [R120.8-1] The types whose values each element holds. `None` if the record has no such
-    /// list (a version before [`HELD_VERSION`]) or the data is not valid.
-    #[must_use]
-    pub fn holds(&self) -> Option<Vec<Vec<Symbol>>> {
-        (self.v >= HELD_VERSION).then(|| self.runs(&self.h)).flatten()
     }
 
     /// The symbol list of each element from runs `[first, count, symbol…]` of the table `s`.
@@ -649,69 +466,6 @@ fn number_spans(text: &str) -> Vec<(usize, usize, Number)> {
     out
 }
 
-/// A projection that went away: its key with the types as `?T`, and the type of the field.
-type Projection = (String, String);
-
-/// The text of an element with each field or downcast projection of a changed local replaced
-/// by the local (`(_3.0: u32)` and `((_3 as Some).Some.0: u32)` give `_3`; a deref or an index
-/// stops it), and for each local of the text in order, the projection that went away (its key
-/// with the types as `?T`) and the type of the field that it reads, or `None` (fix round 1 of
-/// design 46). Rule 3c of the normal form forwards such a place, not a deref or an index.
-fn unprojected(text: &str, changed: &BTreeSet<usize>) -> (String, Vec<(usize, Option<Projection>)>) {
-    // The end of the parenthesis that opens at `open`.
-    let matching = |open: usize| -> Option<usize> {
-        let mut depth = 0usize;
-        for (at, c) in text[open..].char_indices() {
-            match c {
-                '(' => depth += 1,
-                ')' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return Some(open + at);
-                    }
-                }
-                _ => {}
-            }
-        }
-        None
-    };
-    // A layer after the inner place: `.0: T`, `.Some.0: T` (a field), or ` as Some` (a downcast).
-    let plain = |part: &str| !part.is_empty() && !part.contains([' ', '(', ')', ',']);
-    let layer = |rest: &str| -> bool {
-        if let Some(path) = rest.strip_prefix('.').and_then(|rest| rest.split_once(": ")).map(|(path, _)| path) {
-            return plain(path) && path.ends_with(|c: char| c.is_ascii_digit());
-        }
-        rest.strip_prefix(" as ").is_some_and(plain)
-    };
-    let mut out = String::with_capacity(text.len());
-    let mut tags = Vec::new();
-    let mut at = 0;
-    for (start, end, number) in number_spans(text) {
-        let Number::Local(local) = number else { continue };
-        let mut range = (start, end);
-        // The type of the field that the outermost layer reads (none for a downcast).
-        let mut field = String::new();
-        if changed.contains(&local) {
-            while range.0 > at && text.as_bytes()[range.0 - 1] == b'(' {
-                match matching(range.0 - 1) {
-                    Some(close) if layer(&text[range.1..close]) => {
-                        field = text[range.1..close].split_once(": ").map_or_default(|(_, ty)| ty.to_string());
-                        range = (range.0 - 1, close + 1);
-                    }
-                    _ => break,
-                }
-            }
-        }
-        let tag = (range != (start, end)).then(|| (key(&projected(&text[range.0..range.1], &BTreeSet::from([local]))).0, field));
-        out.push_str(&text[at..range.0]);
-        out.push_str(&text[start..end]);
-        tags.push((local, tag));
-        at = range.1;
-    }
-    out.push_str(&text[at..]);
-    (out, tags)
-}
-
 /// The operations whose operands the printer sorts (see the driver, `print.rs`, `binary`): the
 /// order of the operands has no effect.
 pub(crate) const SYMMETRIC: &[&str] = &[
@@ -728,50 +482,11 @@ pub(crate) const SYMMETRIC: &[&str] = &[
     "CheckedMul(",
 ];
 
-/// The text of an element with the two locals of each symmetric operation in the order of their
-/// numbers. This is the tie rule of the printer (design 47, G1), for a text that the verifier
-/// changes after the print: [`projected`] removes a projection, and the printer sorted the
-/// operand with the projection. The text of the printer itself needs no new order.
-fn symmetric_order(text: &str) -> std::borrow::Cow<'_, str> {
-    if !SYMMETRIC.iter().any(|op| text.contains(op)) {
-        return std::borrow::Cow::Borrowed(text);
-    }
-    let local = |part: &str| -> Option<usize> { part.strip_prefix('_')?.parse().ok() };
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some((at, op)) = SYMMETRIC.iter().filter_map(|op| rest.find(op).map(|at| (at, *op))).min() {
-        let before_ok = at == 0 || !rest[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
-        let open = at + op.len();
-        out.push_str(&rest[..open]);
-        rest = &rest[open..];
-        if !before_ok {
-            continue;
-        }
-        let Some(close) = rest.find(')') else { continue };
-        let inner = &rest[..close];
-        if let Some((a, b)) = inner.split_once(", ")
-            && let (Some(x), Some(y)) = (local(a), local(b))
-        {
-            let _ = if x <= y { write!(out, "{a}, {b}") } else { write!(out, "{b}, {a}") };
-            rest = &rest[close..];
-        }
-    }
-    out.push_str(rest);
-    std::borrow::Cow::Owned(out)
-}
-
 /// The most cells of the table of the longest common subsequence. A larger middle part is not
 /// aligned: each of its elements differs (a doubt gives "different", never "equal").
 const MOST_CELLS: usize = 4_000_000;
 
-/// The pairs of the longest common subsequence of two key lists, with a weight: a pair with
-/// `anchored` counts two times (the two places have the same length and the same offset from
-/// the start or from the end of the body). The common start and end with anchored pairs align first.
-pub(crate) fn align(old: &[String], new: &[String], anchored: impl Fn(usize, usize) -> bool) -> Vec<(usize, usize)> {
-    align_weighted(old, new, anchored, |_, _| None)
-}
-
-/// [R100.5-1] [`align`] with the source node of each pair (design 100): `node(i, j)` is
+/// [R100.5-1] The alignment with the source node of each pair (design 100): `node(i, j)` is
 /// `Some(true)` when the two places are the same source node (the same layout of the element
 /// places around them, [`fingerprints`]), `Some(false)` when they are two other nodes, and `None`
 /// when no layout is known. A pair of the same source node counts two times more, so the parts of
@@ -1002,15 +717,6 @@ impl Bijection {
     }
 }
 
-/// The branch data of a terminator text.
-fn branch(text: &str) -> (Option<usize>, bool) {
-    if text.starts_with("switchInt(") {
-        let targets = text.rsplit_once(" -> [").map_or(0, |(_, list)| list.matches("bb").count());
-        return (Some(targets), false);
-    }
-    (None, text == "return" || text.contains("-> [no return"))
-}
-
 /// The diffs that this process computed (design 40.6): the configurations of a step often
 /// have the same two texts. The key is a hash of the two texts and their ranges.
 static DIFFS: std::sync::Mutex<Option<std::collections::HashMap<u64, Option<ElementDiff>>>> = std::sync::Mutex::new(None);
@@ -1163,40 +869,16 @@ struct Rest<'a> {
     types: [&'a BTreeMap<usize, &'a str>; 2],
 }
 
-/// The changed elements that write a changed local, and the elements that read it.
-type Users = (Vec<usize>, Vec<usize>);
-
-/// An element with no fold of a copy: its index, its text, its numbers, and the type of each local.
-type Stripped = (usize, String, Vec<Number>, Vec<Option<String>>);
-
 /// Pairs of element indexes.
 type Pairs = Vec<(usize, usize)>;
 
-/// The data of one side of a diff for the dependence rule (design 45).
+/// The data of one side of a diff.
 struct Side<'a> {
     parsed: &'a Parsed<'a>,
-    keys: &'a [(String, Vec<Number>)],
     same: &'a [bool],
     blocks: &'a [usize],
     ranges: &'a [(Option<Place>, Option<Place>)],
-    heads: &'a BTreeMap<usize, usize>,
     record: &'a RecordElements,
-}
-
-impl Side<'_> {
-    /// The source that names an element of this side by its place.
-    fn element(&self, side: usize, index: usize) -> Source {
-        let (tokens, call) = self.ranges[near(self.blocks, self.ranges, index)].clone();
-        Source::Element(side, tokens, call)
-    }
-
-    /// The locals of an element, in the order of its text.
-    fn locals(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
-        self.keys[index].1.iter().filter_map(|number| match number {
-            Number::Local(local) => Some(*local),
-            Number::Block(_) => None,
-        })
-    }
 }
 
 /// The local that an element writes: the local of the place before ` = ` (`_3 = …`,
@@ -1211,128 +893,10 @@ fn written(text: &str) -> Option<usize> {
     digits.parse().ok()
 }
 
-/// The unwind action of a terminator.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Unwind {
-    /// `unwind: bbN`.
-    Block(usize),
-    /// An other action (`continue`, `unreachable`, `terminate`).
-    Other,
-}
-
-/// The unwind action of a terminator text, or `None` with no unwind action.
-fn unwind_of(text: &str) -> Option<Unwind> {
-    let at = text.rfind("unwind")?;
-    let rest = &text[at..];
-    Some(
-        rest.strip_prefix("unwind: bb")
-            .and_then(|rest| rest.chars().take_while(char::is_ascii_digit).collect::<String>().parse().ok())
-            .map_or(Unwind::Other, Unwind::Block),
-    )
-}
-
-/// The text of an element with the type of each field projection of a changed local replaced by
-/// `?T` (`(_3.0: u32)` gives `(_3.0: ?T)`): the type of the field follows the type of the local
-/// (design 45). A projection through a deref (`((*_3).0: u32)`) counts too.
-fn projected(text: &str, changed: &BTreeSet<usize>) -> String {
-    let mut out = text.to_string();
-    for local in changed {
-        for open in [format!("(_{local}."), format!("((*_{local})."), format!("((_{local} as ")] {
-            let mut from = 0;
-            while let Some(found) = out[from..].find(&open) {
-                let start = from + found;
-                // The matching parenthesis of the projection.
-                let mut depth = 0i32;
-                let mut close = None;
-                for (at, c) in out[start..].char_indices() {
-                    match c {
-                        '(' => depth += 1,
-                        ')' => {
-                            depth -= 1;
-                            if depth == 0 {
-                                close = Some(start + at);
-                                break;
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                let Some(close) = close else { break };
-                match out[start..close].rfind(": ") {
-                    Some(colon) => {
-                        out.replace_range(start + colon + 2..close, "?T");
-                        from = start + colon + 2;
-                    }
-                    None => from = close,
-                }
-            }
-        }
-    }
-    out
-}
-
-/// The key of an element with the types of its changed locals replaced by `?T`, and each
-/// unwind action replaced by `unwind ?` (design 45, the exact test of an element with no
-/// partner). A type of a local goes with its references removed (`&Wrapping<u32>` gives
-/// `Wrapping<u32>` too): an operator and a method call name the type of the value. A type
-/// matches at a word boundary; a literal suffix (`3_u32`) and the form in a path
-/// (`Vec::<u8>::new`, fix round 1) count.
-fn shape(key: &str, types: &[&str]) -> String {
-    let mut words: Vec<String> = Vec::new();
-    for ty in types {
-        let mut ty = *ty;
-        loop {
-            if !words.iter().any(|word| word == ty) && !ty.is_empty() && ty != "()" {
-                words.push(ty.to_string());
-                // The form of the type in a path: `std::vec::Vec::<u8>::new` (fix round 1).
-                if let Some(at) = ty
-                    .find('<')
-                    .filter(|at| *at > 0 && !ty[..*at].ends_with("::") && !ty.starts_with(['<', '(', '[']))
-                {
-                    words.push(format!("{}::{}", &ty[..at], &ty[at..]));
-                }
-            }
-            match ty
-                .strip_prefix("&mut ")
-                .or_else(|| ty.strip_prefix('&'))
-                .or_else(|| ty.strip_prefix("*const "))
-                .or_else(|| ty.strip_prefix("*mut "))
-            {
-                Some(inner) => ty = inner,
-                None => break,
-            }
-        }
-    }
-    words.sort_by_key(|word| std::cmp::Reverse(word.len()));
-    let word_char = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    let mut out = String::with_capacity(key.len());
-    let mut at = 0;
-    'scan: while at < key.len() {
-        for word in &words {
-            if key[at..].starts_with(word) {
-                let before = key[..at].chars().next_back();
-                let suffix = before == Some('_') && key[..at].chars().rev().nth(1).is_some_and(|c| c.is_ascii_digit());
-                let left = before.is_none_or(|c| !word_char(c)) || suffix || !word.starts_with(word_char);
-                let right = key[at + word.len()..].chars().next().is_none_or(|c| !word_char(c)) || !word.ends_with(word_char);
-                if left && right {
-                    out.push_str("?T");
-                    at += word.len();
-                    continue 'scan;
-                }
-            }
-        }
-        let next = key[at..].chars().next().map_or(1, char::len_utf8);
-        out.push_str(&key[at..at + next]);
-        at += next;
-    }
-    for action in ["unwind: bb", "unwind continue", "unwind unreachable", "unwind terminate"] {
-        out = out.replace(action, "unwind ?");
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::*;
 
     fn record(n: usize) -> RecordElements {
@@ -1371,8 +935,7 @@ mod tests {
         let new = text(&["_2 = Add(_1, const u32 = 2)", "_0 = _2", "return"]);
         let diff = super::diff((&old, &record(3)), (&new, &record(3))).unwrap();
         assert_eq!((diff.old.len(), diff.new.len()), (1, 1), "{diff:?}");
-        assert_eq!(diff.changed.len(), 1, "{diff:?}");
-        assert_eq!((diff.changed[0].0.start, diff.changed[0].1.start), (0, 0));
+        assert_eq!(changed(&diff), vec![(0, 0)], "{diff:?}");
     }
 
     // rule- R90.1-1
@@ -1382,7 +945,7 @@ mod tests {
         let new = text(&["_2 = Add(_1, const u32 = 1)", "_3 = Mul(_1, const u32 = 3)", "_0 = _2", "return"]);
         let diff = super::diff((&old, &record(3)), (&new, &record(4))).unwrap();
         assert!(diff.old.is_empty() && diff.new.len() == 1, "{diff:?}");
-        assert!(diff.changed.is_empty(), "{diff:?}");
+        assert!(changed(&diff).is_empty(), "{diff:?}");
     }
 
     // rule+ R90.1-2 R90.7-4
@@ -1406,7 +969,7 @@ mod tests {
             assert!(started.elapsed().as_secs() < 60, "{count}: {:?}", started.elapsed());
             assert_eq!(first, second);
             // Each element that differs is in one region with its partner.
-            assert_eq!(first.changed.len(), first.old.len().min(first.new.len()), "{count}");
+            assert_eq!(changed(&first).len(), first.old.len().min(first.new.len()), "{count}");
             assert_ne!(first.new, [] as [crate::elements::Element; 0]);
         }
     }
@@ -1431,7 +994,7 @@ mod tests {
     }
 
     #[test]
-    fn a_swap_of_two_targets_differs_and_a_switch_has_its_targets() {
+    fn a_swap_of_two_targets_differs() {
         let old = text(&[
             "switchInt(_1) -> [0: bb1, otherwise: bb2]",
             "_0 = const u32 = 1",
@@ -1448,11 +1011,6 @@ mod tests {
         ]);
         let diff = super::diff((&old, &record(5)), (&new, &record(5))).unwrap();
         assert!(!diff.old.is_empty() && !diff.new.is_empty(), "{diff:?}");
-        let old = text(&["_0 = _1", "return"]);
-        let new = text(&["switchInt(_1) -> [0: bb1, otherwise: bb2]", "_0 = _1", "return"]);
-        let diff = super::diff((&old, &record(2)), (&new, &record(3))).unwrap();
-        assert_eq!(diff.new[0].targets, Some(2));
-        assert!(diff.new.iter().all(|element| !element.exit));
     }
 
     #[test]
@@ -1540,10 +1098,9 @@ mod tests {
             &["_0 = _3", "return"],
         ]);
         let diff = super::diff((&old, &record_at(&[0, 10, 20, 30])), (&new, &record_at(&[0, 8, 10, 20, 30]))).unwrap();
-        let starts: Vec<(usize, usize)> = diff.changed.iter().map(|(a, b)| (a.start, b.start)).collect();
-        assert_eq!(starts, vec![(10, 10)], "{diff:?}");
+        assert_eq!(changed(&diff), vec![(10, 10)], "{diff:?}");
         // The negative case: the `goto` (at 8) is new code with no partner.
-        assert!(!diff.changed.iter().any(|(_, b)| b.start == 8), "{diff:?}");
+        assert!(!changed(&diff).iter().any(|(_, b)| *b == 8), "{diff:?}");
         assert!(
             diff.new
                 .iter()
@@ -1569,8 +1126,20 @@ mod tests {
             &["_0 = _3", "return"],
         ]);
         let diff = super::diff((&old, &record_at(&[0, 10, 20, 30])), (&new, &record_at(&[0, 8, 10, 20, 30]))).unwrap();
-        let starts: Vec<(usize, usize)> = diff.changed.iter().map(|(a, b)| (a.start, b.start)).collect();
-        assert_eq!(starts, vec![(10, 10)], "{diff:?}");
+        assert_eq!(changed(&diff), vec![(10, 10)], "{diff:?}");
+    }
+
+    /// The starts of the places of each pair of two elements that differ: (old, new).
+    fn changed(diff: &ElementDiff) -> Vec<(usize, usize)> {
+        let table = diff.table.as_ref().expect("a table");
+        let start = |side: usize, index: usize| table.ranges[side][index].0.as_ref().map(|place| place.start);
+        let pairs: BTreeSet<(usize, usize)> = table
+            .pairs
+            .iter()
+            .filter(|(.., equal)| !equal)
+            .filter_map(|(a, b, _)| Some((start(0, *a)?, start(1, *b)?)))
+            .collect();
+        pairs.into_iter().collect()
     }
 
     /// The callee of each pair of two calls of a diff: (old callee, new callee).
@@ -1704,8 +1273,7 @@ mod tests {
             "return",
         ]]);
         let diff = super::diff((&old, &record_at(&[0, 10, 20, 30])), (&new, &record_at(&[0, 10, 20, 30]))).unwrap();
-        let starts: Vec<(usize, usize)> = diff.changed.iter().map(|(a, b)| (a.start, b.start)).collect();
-        assert_eq!(starts, vec![(10, 10), (20, 20)], "{diff:?}");
+        assert_eq!(changed(&diff), vec![(10, 10), (20, 20)], "{diff:?}");
         // The negative case: a statement never pairs with a terminator of the region.
         let new = blocks(&[
             &["_2 = Add(_1, const u32 = 1)", "switchInt(_2) -> [0: bb1, otherwise: bb2]"],
@@ -1713,7 +1281,7 @@ mod tests {
             &["_0 = const u32 = 2", "return"],
         ]);
         let diff = super::diff((&old, &record_at(&[0, 10, 20, 30])), (&new, &record_at(&[0, 10, 20, 30, 40, 50]))).unwrap();
-        assert!(!diff.changed.iter().any(|(a, b)| a.start == 10 && b.start == 10), "{diff:?}");
+        assert!(!changed(&diff).contains(&(10, 10)), "{diff:?}");
     }
 
     // rule+ R100.2-1
@@ -1775,10 +1343,10 @@ mod tests {
             end: 15,
         }]);
         let diff = super::diff_explained((&old, &old_record), (&new, &new_record), [&explained, &BTreeSet::new()]).unwrap();
-        assert!(!diff.changed.iter().any(|(a, _)| a.start == 10), "{diff:?}");
+        assert!(!changed(&diff).iter().any(|(a, _)| *a == 10), "{diff:?}");
         // The negative case: with no explained element, the two statements pair.
         let diff = super::diff_explained((&old, &old_record), (&new, &new_record), [&BTreeSet::new(), &BTreeSet::new()]).unwrap();
-        assert!(diff.changed.iter().any(|(a, b)| a.start == 10 && b.start == 10), "{diff:?}");
+        assert!(changed(&diff).contains(&(10, 10)), "{diff:?}");
     }
 
     #[test]
@@ -1810,7 +1378,7 @@ mod tests {
                 .filter_map(|element| element.tokens.as_ref().map(|place| place.start))
                 .collect()
         };
-        assert_eq!((starts(&found.old), starts(&found.new)), (vec![0], vec![0, 0]), "{found:?}");
+        assert_eq!((starts(&found.old), starts(&found.new)), (vec![0], vec![0]), "{found:?}");
         // The same switch with the old targets now goes to the other value: it differs.
         let swapped = blocks(&[
             &["switchInt(_1) -> [0: bb1, otherwise: bb2]"],
@@ -1846,45 +1414,12 @@ mod tests {
         let new = text(&["_3 = Add(_1, _2)", "_0 = _3", "return"]);
         let found = super::diff((&old, &record(3)), (&new, &record(3))).unwrap();
         assert!(found.old.is_empty() && found.new.is_empty(), "{found:?}");
-        // The tie rule for a text that the verifier changes after the print.
-        assert_eq!(symmetric_order("_101 = CheckedAdd(_100, _99)"), "_101 = CheckedAdd(_99, _100)");
-        assert_eq!(
-            symmetric_order("assert(!(_101.1: bool), overflow Add(_100, _99)) -> [success: bb72]"),
-            "assert(!(_101.1: bool), overflow Add(_99, _100)) -> [success: bb72]"
-        );
-        assert_eq!(symmetric_order("_3 = Sub(_10, _9)"), "_3 = Sub(_10, _9)");
-        assert_eq!(symmetric_order("_3 = Add(_10, const u32 = 1)"), "_3 = Add(_10, const u32 = 1)");
         // Negative: a swap of the operands that the printer keeps is a change (`Sub`, or an
         // addition of a type with no exact symmetric operation).
         let old = text(&["_3 = Sub(_1, _2)", "_0 = _3", "return"]);
         let new = text(&["_3 = Sub(_2, _1)", "_0 = _3", "return"]);
         let found = super::diff((&old, &record(3)), (&new, &record(3))).unwrap();
         assert!(!found.old.is_empty() && !found.new.is_empty(), "{found:?}");
-    }
-
-    /// A body with the given signature line, locals, and blocks.
-    fn typed_body(signature: &str, locals: &[(usize, &str)], blocks: &[&[&str]]) -> String {
-        let mut out = format!("{signature} {{\n");
-        for (local, ty) in locals {
-            let _ = writeln!(out, "    let _{local}: {ty};");
-        }
-        for (index, block) in blocks.iter().enumerate() {
-            let _ = writeln!(out, "    bb{index}: {{");
-            for element in *block {
-                let _ = writeln!(out, "        {element};");
-            }
-            out.push_str("    }\n");
-        }
-        out.push_str("}\n");
-        out
-    }
-
-    /// A record with an element at each start (length 5) and the declarations of the locals.
-    fn record_with(starts: &[usize], declarations: Vec<Vec<i64>>) -> RecordElements {
-        RecordElements {
-            l: declarations,
-            ..record_at(starts)
-        }
     }
 
     #[test]
@@ -1915,332 +1450,7 @@ mod tests {
     }
 
     #[test]
-    fn a_changed_type_of_a_local_explains_the_elements_that_read_it() {
-        // Design 45: `let x: u32 = a.into();` → `let x: u16 = a.into();`. The local `_2` has no
-        // partner (its type differs). The call has the same key after the type of `_2` is
-        // replaced (test 2); the cast reads `_2` (test 1). Each takes the sources of `_2`: the
-        // declaration and the writer. The element that reads the cast is the same.
-        let call = |ty: &str| format!("_2 = const fn(u8) -> {ty} {{<u8 as std::convert::Into<{ty}>>::into}}(_1) -> [return: bb1, unwind continue]");
-        let body = |ty: &str| {
-            typed_body(
-                "fn _(_1: u8) -> u64",
-                &[(0, "u64"), (2, ty), (3, "u64")],
-                &[&[&call(ty)], &["_3 = _2 as u64 (IntToInt)", "_0 = Add(_3, const u64 = 1)", "return"]],
-            )
-        };
-        let declarations = vec![vec![0], vec![1], vec![2, 0, 40, 41, 0, 43, 46], vec![3, 0, 60, 70]];
-        let (old, new) = (body("u32"), body("u16"));
-        let found = super::diff(
-            (&old, &record_with(&[50, 60, 80, 90], declarations.clone())),
-            (&new, &record_with(&[50, 60, 80, 90], declarations)),
-        )
-        .unwrap();
-        assert_eq!((found.old.len(), found.new.len()), (2, 2), "{found:?}");
-        let declaration = Source::Declaration(
-            0,
-            Place {
-                file: "src/lib.rs".into(),
-                start: 43,
-                end: 46,
-            },
-        );
-        for element in found.old.iter().chain(&found.new) {
-            assert!(
-                element
-                    .sources
-                    .iter()
-                    .flat_map(|group| &group.sources)
-                    .any(|source| *source == declaration),
-                "{element:?}"
-            );
-            assert!(
-                element
-                    .sources
-                    .iter()
-                    .flat_map(|group| &group.sources)
-                    .any(|source| matches!(source, Source::Element(1, Some(place), _) if place.start == 50)),
-                "{element:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_read_of_a_different_value_is_no_dependence() {
-        // Design 45: `t - a` → `t - k` with a new local `k`. The local of the old side has its
-        // partner: the element reads a different value, and no changed local explains it.
-        let old = typed_body(
-            "fn _(_1: u32) -> u32",
-            &[(0, "u32"), (2, "u32")],
-            &[&["_2 = Add(_1, const u32 = 1)", "_0 = Sub(_2, _1)", "return"]],
-        );
-        let new = typed_body(
-            "fn _(_1: u32) -> u32",
-            &[(0, "u32"), (2, "u32"), (3, "u32")],
-            &[&["_2 = Add(_1, const u32 = 1)", "_3 = Add(_1, const u32 = 7)", "_0 = Sub(_2, _3)", "return"]],
-        );
-        let found = super::diff((&old, &record_at(&[0, 10, 20])), (&new, &record_at(&[0, 5, 10, 20]))).unwrap();
-        assert!(found.old.iter().chain(&found.new).all(|element| element.sources.is_empty()), "{found:?}");
-        assert_ne!(found.new, [] as [crate::elements::Element; 0]);
-    }
-
-    #[test]
-    fn a_projection_of_a_changed_local_goes_away_only_for_a_field_or_a_downcast() {
-        // Fix round 1 of design 46: the forms of a place that rule 3c forwards.
-        let changed = BTreeSet::from([4, 5]);
-        let (text, tags) = unprojected("_0 = Lt(_3, (_4.0: usize))", &changed);
-        assert_eq!(text, "_0 = Lt(_3, _4)");
-        assert_eq!(
-            tags,
-            vec![(0, None), (3, None), (4, Some(("(_.0: ?T)".to_string(), "usize".to_string())))]
-        );
-        let (text, tags) = unprojected(
-            "_3 = f(((_5 as std::ops::ControlFlow::Continue).std::ops::ControlFlow::Continue.0: u32)) -> [return: bb1, unwind continue]",
-            &changed,
-        );
-        assert_eq!(text, "_3 = f(_5) -> [return: bb1, unwind continue]");
-        assert_eq!(
-            tags[1].1,
-            Some((
-                "((_ as std::ops::ControlFlow::Continue).std::ops::ControlFlow::Continue.0: ?T)".to_string(),
-                "u32".to_string()
-            ))
-        );
-        // Two fields of one local: each place keeps its own projection.
-        let (text, tags) = unprojected("_8 = Eq((_4.0: usize), (_4.1: usize))", &changed);
-        assert_eq!(text, "_8 = Eq(_4, _4)");
-        assert!(
-            tags[1].1.as_ref().is_some_and(|(tag, _)| tag == "(_.0: ?T)") && tags[2].1.as_ref().is_some_and(|(tag, _)| tag == "(_.1: ?T)"),
-            "{tags:?}"
-        );
-        // A deref, a local that is not changed, and the parenthesis of a call stay.
-        for text in [
-            "_0 = ((*_4).0: u32)",
-            "_0 = Lt(_3, (_6.0: usize))",
-            "_2 = f(_4, _5) -> [return: bb1, unwind continue]",
-        ] {
-            let (out, tags) = unprojected(text, &changed);
-            assert!(out == text && tags.iter().all(|(_, tag)| tag.is_none()), "{text}: {out} {tags:?}");
-        }
-    }
-
-    #[test]
-    fn a_use_that_reads_a_forwarded_place_on_one_side_takes_the_causes_of_the_changed_locals() {
-        // Fix round 1 of design 46, test 2b: `let n = a / 2;` → `let n = a * 2;` with the use
-        // `a < n`. The new binding copies a place (`(_2.0: usize)`), and rule 3c forwards it
-        // into the use on that side only.
-        let old = typed_body(
-            "fn _(_1: usize) -> bool",
-            &[(0, "bool"), (2, "usize")],
-            &[&["_2 = Div(_1, const usize = 2)", "_0 = Lt(_1, _2)", "return"]],
-        );
-        let new = typed_body(
-            "fn _(_1: usize) -> bool",
-            &[(0, "bool"), (2, "(usize, bool)")],
-            &[
-                &[
-                    "_2 = CheckedMul(_1, const usize = 2)",
-                    "assert(!(_2.1: bool), \"x\") -> [success: bb1, unwind continue]",
-                ],
-                &["_0 = Lt(_1, (_2.0: usize))", "return"],
-            ],
-        );
-        let found = super::diff((&old, &record_at(&[0, 10, 20])), (&new, &record_at(&[0, 5, 10, 20]))).unwrap();
-        let at = |list: &[Element], start: usize| {
-            list.iter()
-                .find(|element| element.tokens.as_ref().is_some_and(|place| place.start == start))
-                .cloned()
-                .unwrap_or_else(|| panic!("{start}: {found:?}"))
-        };
-        let (use_old, use_new) = (at(&found.old, 10), at(&found.new, 10));
-        assert_eq!(use_old.sources, use_new.sources, "{found:?}");
-        let writers = [
-            Source::Element(
-                0,
-                Some(Place {
-                    file: "src/lib.rs".into(),
-                    start: 0,
-                    end: 5,
-                }),
-                None,
-            ),
-            Source::Element(
-                1,
-                Some(Place {
-                    file: "src/lib.rs".into(),
-                    start: 0,
-                    end: 5,
-                }),
-                None,
-            ),
-        ];
-        assert!(
-            writers
-                .iter()
-                .all(|writer| use_new.sources.iter().any(|group| group.sources.contains(writer))),
-            "{use_new:?}"
-        );
-        // Negative: the place is a field of a parameter, which is not changed (`let (n, _) =
-        // pair;`). The use reads a different value: no cause.
-        let old = typed_body(
-            "fn _(_1: usize, _2: (usize, usize)) -> bool",
-            &[(0, "bool"), (3, "usize")],
-            &[&["_3 = Div(_1, const usize = 2)", "_0 = Lt(_1, _3)", "return"]],
-        );
-        let new = typed_body(
-            "fn _(_1: usize, _2: (usize, usize)) -> bool",
-            &[(0, "bool")],
-            &[&["_0 = Lt(_1, (_2.0: usize))", "return"]],
-        );
-        let found = super::diff((&old, &record_at(&[0, 10, 20])), (&new, &record_at(&[10, 20]))).unwrap();
-        assert!(
-            at(&found.old, 10).sources.is_empty() && at(&found.new, 10).sources.is_empty(),
-            "{found:?}"
-        );
-        // Negative: two different fields of changed locals. The projections do not agree.
-        let old = typed_body(
-            "fn _(_1: usize) -> bool",
-            &[(0, "bool"), (2, "(usize, usize)")],
-            &[
-                &["_2 = f(_1) -> [return: bb1, unwind continue]"],
-                &["_0 = Lt(_1, (_2.0: usize))", "return"],
-            ],
-        );
-        let new = typed_body(
-            "fn _(_1: usize) -> bool",
-            &[(0, "bool"), (2, "(usize, usize, usize)")],
-            &[
-                &["_2 = g(_1) -> [return: bb1, unwind continue]"],
-                &["_0 = Lt(_1, (_2.1: usize))", "return"],
-            ],
-        );
-        let found = super::diff((&old, &record_at(&[0, 10, 20])), (&new, &record_at(&[0, 10, 20]))).unwrap();
-        assert!(
-            at(&found.old, 10).sources.is_empty() && at(&found.new, 10).sources.is_empty(),
-            "{found:?}"
-        );
-    }
-
-    #[test]
-    fn a_temporary_for_a_changed_reader_and_a_cleanup_block_are_sources() {
-        // Design 45, test 3: `x.get()` with `x: W` → `x: &W`. The old auto-ref `_4 = &_2`
-        // has no counterpart; it writes a changed temporary that the changed call reads.
-        // `_2` has a type annotation: its group does not follow its reader.
-        let declarations = vec![vec![0], vec![1], vec![2, 0, 1, 2, 0, 3, 4], vec![3, 0, 30, 37], vec![3, 0, 30, 31]];
-        let old = typed_body(
-            "fn _(_1: u32) -> u32",
-            &[(0, "u32"), (2, "W"), (3, "u32"), (4, "&W")],
-            &[
-                &[
-                    "_2 = adt W fields {W.0: _1}",
-                    "_4 = &shared _2",
-                    "_3 = const fn(&W) -> u32 {W::get}(_4) -> [return: bb1, unwind continue]",
-                ],
-                &["_0 = _3", "return"],
-            ],
-        );
-        let new = typed_body(
-            "fn _(_1: u32) -> u32",
-            &[(0, "u32"), (2, "&W"), (3, "u32")],
-            &[
-                &["_2 = make(_1) -> [return: bb1, unwind continue]"],
-                &["_3 = const fn(&W) -> u32 {W::get}(_2) -> [return: bb2, unwind continue]"],
-                &["_0 = _3", "return"],
-            ],
-        );
-        let found = super::diff(
-            (&old, &record_with(&[0, 30, 32, 40, 45], declarations.clone())),
-            (&new, &record_with(&[0, 32, 40, 45], declarations)),
-        )
-        .unwrap();
-        let at = |list: &[Element], start: usize| {
-            list.iter()
-                .find(|element| element.tokens.as_ref().is_some_and(|place| place.start == start))
-                .cloned()
-                .unwrap_or_else(|| panic!("{start}: {found:?}"))
-        };
-        // The temporary `_4` pairs with the new `_2` (the same type): the call is the same, and
-        // the borrow takes the sources of the borrowed local `_2` of the old side.
-        let borrow = at(&found.old, 30);
-        assert_eq!(borrow.sources.len(), 1, "{borrow:?}");
-        assert!(
-            !borrow.sources[0].follows
-                && borrow.sources[0].sources.contains(&Source::Declaration(
-                    0,
-                    Place {
-                        file: "src/lib.rs".into(),
-                        start: 1,
-                        end: 2
-                    }
-                )),
-            "{borrow:?}"
-        );
-        assert!(
-            borrow.sources[0].sources.contains(&Source::Element(
-                0,
-                Some(Place {
-                    file: "src/lib.rs".into(),
-                    start: 0,
-                    end: 5
-                }),
-                None
-            )),
-            "{borrow:?}"
-        );
-        // An unwind edge of one side only goes to a cleanup block whose first element differs.
-        let old = blocks(&[
-            &["_2 = Add(_1, const u32 = 1)", "assert(!_2, \"x\") -> [success: bb1, unwind: bb2]"],
-            &["_0 = _2", "return"],
-            &["drop(_4) -> [return: bb3, unwind terminate]"],
-            &["resume"],
-        ]);
-        let new = blocks(&[
-            &["_2 = Add(_1, const u32 = 1)", "assert(!_2, \"x\") -> [success: bb1, unwind continue]"],
-            &["_0 = _2", "return"],
-        ]);
-        let found = super::diff((&old, &record_at(&[0, 10, 20, 30, 40, 50])), (&new, &record_at(&[0, 10, 20, 30]))).unwrap();
-        let check = at(&found.old, 10);
-        assert_eq!(
-            check.sources,
-            vec![Group {
-                follows: false,
-                sources: vec![Source::Element(
-                    0,
-                    Some(Place {
-                        file: "src/lib.rs".into(),
-                        start: 40,
-                        end: 45
-                    }),
-                    None
-                )]
-            }],
-            "{found:?}"
-        );
-    }
-
-    #[test]
-    fn the_shape_of_an_element_replaces_the_types_of_its_changed_locals() {
-        assert_eq!(
-            shape("_ = <u8 as Into<u32>>::into(copy _, const 3_u32)", &["u32"]),
-            "_ = <u8 as Into<?T>>::into(copy _, const 3_?T)"
-        );
-        assert_eq!(
-            shape(
-                "_ = <Wrapping<u32> as PartialEq>::eq(_, _) -> [return: bb, unwind: bb]",
-                &["&Wrapping<u32>"]
-            ),
-            "_ = <?T as PartialEq>::eq(_, _) -> [return: bb, unwind ?]"
-        );
-        // A word that only contains the type is not the type.
-        assert_eq!(shape("_ = u320(_)", &["u32"]), "_ = u320(_)");
-        // The form of a type in a path (fix round 1).
-        assert_eq!(
-            shape("_ = std::vec::Vec::<u8>::new() -> [return: bb, unwind continue]", &["std::vec::Vec<u8>"]),
-            "_ = ?T::new() -> [return: bb, unwind ?]"
-        );
-        assert_eq!(
-            projected("_0 = (_9.std::num::Wrapping.0: u32) as u64 (IntToInt)", &BTreeSet::from([9])),
-            "_0 = (_9.std::num::Wrapping.0: ?T) as u64 (IntToInt)"
-        );
+    fn an_element_writes_the_local_of_its_place() {
         assert_eq!(written("(_3.0: u32) = Add(_1, _2)"), Some(3));
         assert_eq!(written("drop(_3) -> [return: bb1, unwind continue]"), None);
     }
@@ -2259,7 +1469,7 @@ mod tests {
             found[1].1.iter().map(|place| (place.start, place.end)).collect::<Vec<_>>(),
             vec![(4, 5), (7, 10)]
         );
-        assert_eq!((found[2].0, found[2].1.len()), (LOCAL_TEMPORARY, 1));
+        assert_eq!((found[2].0, found[2].1.len()), (3, 1));
         // A file index that is not valid gives no range.
         assert_eq!(found[3].1, [] as [crate::elements::Place; 0]);
     }

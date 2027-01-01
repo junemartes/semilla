@@ -212,7 +212,7 @@ impl Referenced {
     /// drop glue, the layouts, the constants).
     pub(crate) fn verdict(&self) -> Verdict {
         if self.is_empty() {
-            return Verdict::Equivalent("equal MIR".into());
+            return Verdict::Equivalent;
         }
         let quoted = |list: &[String]| list.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
         let parts: Vec<String> = [

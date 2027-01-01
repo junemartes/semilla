@@ -18547,3 +18547,19 @@ Date: 2027-01-01. The decision of the user of 2026-12-31 (section 166) removed t
 
 - A manifest, a lock file, or a tool chain file differs only in its line endings, and a body with no other cause differs. The difference had the class "no cause in the source" because of the line endings fact. Now it is a mismatch of the map check, unless a record of the compiler ties the body to the file (R151-1).
 - A changed file differs only in a `use` line with the same names. The fact of this line can be a direct cause of a compiled difference. Before, it could be an indirect cause only.
+
+## 170. The compiled compare keeps only what a view reads
+
+Date: 2027-01-01. The user asked to remove each part of the code with no use. The solver (section 61) and the review of the facts (section 166) are gone. Some results of the compiled compare had no other reader.
+
+1. [R170-1] **An element that differs has its places, its symbols, and two flags** (a drop or a jump; a jump). Its branch targets, its held types (R120.8-1), and its sources (section 45) are gone, with the search for the sources. Two elements of one place with equal symbols are one element in the list now, also when their branch targets differ. The count of the elements that differ also selects the pairs of the targets of a body with two or three targets of one name (R103.7-4), so such a body can get a different pairing in a rare case.
+2. [R170-2] **The table of a body pair is the only list of its pairs** (R97.2-1). The separate lists of the equal pairs and of the changed pairs came from the same alignment, and nothing read them.
+3. [R170-3] **The check of an extract and of an inline (sections 94 and 95) gives only the places that it explains.** The alignment of the rest of the body reads them (R100.3-1), and the control flow shows the result. The counts, the rest of the elements, and the names of the rules that the check used are gone. A refusal is an error with its cause.
+4. [R170-4] **The check of a new order of the same parts is gone** (R94.4-1 to R94.4-3, R95.1-1, R95.2-1). Only the review of the facts showed it.
+5. [R170-5] **The equal-MIR check has two results**: equal, or a change with its cause. The results `different`, `not decided`, and `not checked` came from the solver, from its budget, and from the builds of R170-6.
+6. [R170-6] **No check builds a tree with the edit of one fact** (R66.11-3, R84.5-1). No query asked for it since the solver went. The variable `SEMILLA_VARIANT_BUILDS` has no effect.
+7. [R170-7] **The walk of the callers of a changed body (section 61.10) is gone.** It gave no report since section 84. The key `reached` of the control flow data was always empty.
+
+The driver still writes the held types and the mark of a constant body into its records. Semilla does not read them.
+
+**No output changes**, except for the rare pairing of R170-1.

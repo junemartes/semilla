@@ -4,10 +4,6 @@
 
 use semilla_syntax::tt::{Delimiter, TokenStream, TokenTree};
 
-/// The changed elements of two arrays of one length: the element form of the size rule
-/// (R71.1-1; R68.6-3 before batch 11c). The rule is in `semilla_core::budget`.
-pub(crate) use semilla_core::budget::array_change;
-
 /// Splits an attribute text into the attributes and keeps the text of each attribute. A `#`
 /// or a `]` in a string literal is text.
 fn attribute_texts(text: &str) -> Vec<String> {

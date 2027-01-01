@@ -3,29 +3,29 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    CallFact, CallFacts, Elem, Kind, MOST_CANDIDATES, MOST_ELEMENTS, Num, OTHER_CLOSURE, Side, Target, Text, Transform, called_paths,
-    canonical_symmetric, closure_cleanup, inline, inline::Inlined, numbers, order_keys, parse_text, places, prepare_closure, substitute, via,
+    Candidate, Elem, Kind, MOST_CANDIDATES, MOST_ELEMENTS, Num, OTHER_CLOSURE, ResolvedCalls, Side, Target, Text, Transform, called_paths,
+    canonical_symmetric, closure_cleanup, inline, inline::Inlined, numbers, order_keys, parse_text, places, prepare_closure, substitute,
 };
 use crate::elements::{self, ElementDiff, Place};
 
 /// The places of the elements of a version: the tokens and the call.
 type Places = BTreeSet<(Option<Place>, Option<Place>)>;
 
-/// [R95.3-1] [R95.4-1] [`check`](super::check) for a callee whose call text is not its name: a
+/// [R95.3-1] [R95.4-1] The check of an extract or of an inline for a callee whose call text is not its name: a
 /// generic callee with the generic arguments of the call, or an impl method that rustc resolves
 /// for a trait method on a concrete type.
 #[must_use]
-pub fn check_target(
+pub(crate) fn check_target(
     sides: [&Side; 2],
     callee: &Side,
     target: &Target,
     kind: Kind,
     before: &ElementDiff,
-    facts: Option<&CallFacts>,
-) -> Vec<Transform> {
+    calls: Option<&ResolvedCalls>,
+) -> Vec<Candidate> {
     let check = match TargetCheck::parse(sides, callee, target, kind, before) {
         Ok(check) => check,
-        Err(cause) => return vec![refusal(kind, callee, cause, None)],
+        Err(cause) => return vec![Err(cause)],
     };
     if !check.quick_test() {
         return Vec::new();
@@ -34,19 +34,8 @@ pub fn check_target(
         .calls()
         .into_iter()
         .take(MOST_CANDIDATES)
-        .filter_map(|(block, index)| check.candidate(block, index, facts))
+        .filter_map(|(block, index)| check.candidate(block, index, calls))
         .collect()
-}
-
-/// The refusal of the check of `callee` at the call `call`.
-fn refusal(kind: Kind, callee: &Side, cause: String, call: Option<Place>) -> Transform {
-    Transform {
-        kind,
-        callee: callee.name.to_string(),
-        call,
-        refused: Some(cause),
-        ..Default::default()
-    }
 }
 
 /// The key of an element for the quick test: its text with `#` for each number.
@@ -123,11 +112,6 @@ impl<'a> TargetCheck<'a> {
         })
     }
 
-    /// The refusal of the check at the call `call`.
-    fn refused(&self, cause: String, call: Option<Place>) -> Transform {
-        refusal(self.kind, self.callee, cause, call)
-    }
-
     /// A quick test before each candidate (a necessary condition of "holds"): at least half of
     /// the element places of the callee have each key of their elements in the other version.
     fn quick_test(&self) -> bool {
@@ -176,40 +160,37 @@ impl<'a> TargetCheck<'a> {
     }
 
     /// The transformation at one candidate call, or `None` for a call that is no candidate.
-    fn candidate(&self, block: usize, index: usize, facts: Option<&CallFacts>) -> Option<Transform> {
+    fn candidate(&self, block: usize, index: usize, calls: Option<&ResolvedCalls>) -> Option<Candidate> {
         let element = &self.outer.blocks[block].1[index];
-        let call_place = element.tokens.clone();
         // Only a call that is new code (an element that differs) is a candidate.
         if !self.before_places[self.at].contains(&(element.tokens.clone(), element.call.clone())) {
             return None;
         }
-        if let Some(cause) = self.unresolved_trait_call(element, facts) {
-            return Some(self.refused(cause, call_place));
+        if let Some(cause) = self.unresolved_trait_call(element, calls) {
+            return Some(Err(cause));
         }
         let prepared = match self.prepare(element, block, index) {
             Ok(prepared) => prepared,
-            Err(cause) => return cause.map(|cause| self.refused(cause, call_place)),
+            Err(cause) => return cause.map(Err),
         };
-        match self.inline_at(prepared.as_ref(), block, index) {
-            Ok(inlined) => Some(self.measure(&inlined, prepared.as_ref().map(|(_, body)| body), call_place)),
-            Err(cause) => Some(self.refused(cause, call_place)),
-        }
+        let inlined = self.inline_at(prepared.as_ref(), block, index);
+        Some(inlined.and_then(|inlined| self.measure(&inlined, element.tokens.clone())))
     }
 
     /// [R95.4-1] A call of a trait method (`<A as B>::m`) goes to the body of the impl method
     /// only if the driver resolves the instance of this call to that body (a concrete self
     /// type: no trait object, no type parameter of the caller). `Some`: the cause of the
     /// refusal.
-    fn unresolved_trait_call(&self, element: &Elem, facts: Option<&CallFacts>) -> Option<String> {
+    fn unresolved_trait_call(&self, element: &Elem, calls: Option<&ResolvedCalls>) -> Option<String> {
         if !self.target.path.starts_with('<') {
             return None;
         }
-        let resolved: Vec<&CallFact> = element
+        let resolved: Vec<Option<&str>> = element
             .tokens
             .as_ref()
-            .and_then(|place| facts?.get(place))
-            .map_or_default(|list| list.iter().collect());
-        (resolved.is_empty() || resolved.iter().any(|fact| fact.resolved.as_deref() != Some(self.target.name.as_str()))).then(|| {
+            .and_then(|place| calls?.get(place))
+            .map_or_default(|list| list.iter().map(Option::as_deref).collect());
+        (resolved.is_empty() || resolved.iter().any(|name| *name != Some(self.target.name.as_str()))).then(|| {
             format!(
                 "the records do not resolve the call of the trait method `{}` to the impl method `{}`",
                 self.target.path, self.target.name
@@ -271,15 +252,13 @@ impl<'a> TargetCheck<'a> {
 
     /// Aligns the text with the callee to the other version and measures how much of the
     /// difference the callee explains.
-    fn measure(&self, inlined: &Inlined, closure: Option<&Text>, call_place: Option<Place>) -> Transform {
+    fn measure(&self, inlined: &Inlined, call: Option<Place>) -> Candidate {
         let (at, other, sides) = (self.at, self.other, self.sides);
         let printed = inlined.text.print();
         let record = inlined.text.record(
             &inlined.files,
             &inlined.table,
-            sides[at].record.o,
             sides[at].record.v.min(self.callee.record.v),
-            sides[at].record.c,
             &inlined.declarations,
         );
         let keys = order_keys(&inlined.text);
@@ -290,7 +269,7 @@ impl<'a> TargetCheck<'a> {
             elements::diff_keyed((&printed, &record), (sides[1].text, sides[1].record), [Some(&keys), Some(&peer_keys)])
         };
         let Some(after) = found else {
-            return self.refused("the alignment has no data for the text with the callee".into(), call_place);
+            return Err("the alignment has no data for the text with the callee".into());
         };
         let after_places = [places(&after.old), places(&after.new)];
         let explained: Vec<Place> = self.before_places[other]
@@ -319,21 +298,12 @@ impl<'a> TargetCheck<'a> {
             .filter(|element| element.callee && after_places[at].contains(&(element.tokens.clone(), element.call.clone())))
             .any(|element| !other_forms.contains(&form(&element.text)));
         let holds = !explained.is_empty() && !callee_places.is_empty() && 2 * callee_equal >= callee_places.len() && !alone;
-        Transform {
+        Ok(Transform {
             kind: self.kind,
-            callee: self.callee.name.to_string(),
-            call: call_place,
-            refused: None,
+            call,
             holds,
             tie: false,
-            explained: explained.len(),
-            callee_places: callee_places.len(),
-            callee_equal,
             region: explained,
-            callee_at: callee_places.iter().filter_map(|(tokens, _)| tokens.clone()).collect(),
-            left: [after.old.clone(), after.new.clone()],
-            equal: after.old.is_empty() && after.new.is_empty() && !after.other,
-            via: via(self.target, &self.generic, closure, &inlined.written, inlined.folded, inlined.units),
-        }
+        })
     }
 }

@@ -1,4 +1,4 @@
-//! The checks of design 94 of each changed body pair: an extract, an inline, and a new order.
+//! The checks of design 94 of each changed body pair: an extract and an inline.
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -8,11 +8,12 @@ use crate::{BodyComparison, BodyStatus, Side, called_paths, elements, one_body, 
 /// The index of the skeletons of the callee paths of one side.
 type Index = OnceCell<BTreeMap<String, Vec<String>>>;
 
-/// [R94.1-1] [R94.2-1] [R94.4-2] The checks of design 94 of each changed body pair with element
-/// data (the source bodies of one name, R61.14-1, get no check): an extract (a call of the new
-/// body to a callee that the step adds or that does not change), an inline (the reverse), and a
-/// new order of the same parts. [R95.3-1] [R95.4-1] A call of a generic callee or of a trait
-/// method that rustc resolves to an impl method of the workspace is a candidate too.
+/// [R94.1-1] [R94.2-1] The checks of design 94 of each changed body pair with element data (the
+/// source bodies of one name, R61.14-1, get no check): an extract (a call of the new body to a
+/// callee that the step adds or that does not change) and an inline (the reverse). [R95.3-1]
+/// [R95.4-1] A call of a generic callee or of a trait method that rustc resolves to an impl
+/// method of the workspace is a candidate too. The checks that hold give a new alignment of the
+/// rest of the body.
 pub(crate) fn transforms(before: &Side, after: &Side, results: &mut [BodyComparison]) {
     let equal: BTreeSet<String> = results
         .iter()
@@ -32,10 +33,10 @@ pub(crate) fn transforms(before: &Side, after: &Side, results: &mut [BodyCompari
         let (Some(old), Some(new)) = (one_body(before, &name), one_body(after, &name)) else {
             continue;
         };
-        // [R95.2-1] The effect summary of each call of the two versions.
-        let facts = [
-            old.2.and_then(|form| form.as_deref()).and_then(transform::call_facts),
-            new.2.and_then(|form| form.as_deref()).and_then(transform::call_facts),
+        // [R95.4-1] The body that each call of the two versions runs.
+        let calls = [
+            old.2.and_then(|form| form.as_deref()).and_then(transform::resolved_calls),
+            new.2.and_then(|form| form.as_deref()).and_then(transform::resolved_calls),
         ];
         let (old, new) = ((old.0, old.1), (new.0, new.1));
         let pair = Pair {
@@ -55,14 +56,12 @@ pub(crate) fn transforms(before: &Side, after: &Side, results: &mut [BodyCompari
                     record: new.1,
                 },
             ],
-            facts: &facts,
+            calls: &calls,
         };
         let mut found = pair.candidates([old.0, new.0], diff);
         transform::mark_ties(&mut found);
         found.truncate(transform::MOST_CANDIDATES);
         align_again(diff, old, new, &found);
-        diff.transforms = found;
-        diff.reorder = transform::permutation_with(old, new, [facts[0].as_ref(), facts[1].as_ref()], Some(diff));
     }
 }
 
@@ -74,12 +73,12 @@ fn align_again(
     diff: &mut elements::ElementDiff,
     old: (&str, &elements::RecordElements),
     new: (&str, &elements::RecordElements),
-    found: &[transform::Transform],
+    found: &[transform::Candidate],
 ) {
     let mut explained: [BTreeSet<elements::Place>; 2] = [BTreeSet::new(), BTreeSet::new()];
     // Only a check that holds: a candidate that does not hold can be a call of an other
     // callee that the step keeps.
-    for candidate in found.iter().filter(|candidate| candidate.holds && !candidate.tie) {
+    for candidate in found.iter().flatten().filter(|candidate| candidate.holds && !candidate.tie) {
         let (at, other) = if candidate.kind == transform::Kind::Extract { (1, 0) } else { (0, 1) };
         explained[other].extend(candidate.region.iter().cloned());
         explained[at].extend(candidate.call.iter().cloned());
@@ -93,28 +92,27 @@ fn align_again(
         && explained.iter().any(|set| !set.is_empty())
         && let Some(again) = elements::diff_explained(old, new, [&explained[0], &explained[1]])
     {
-        diff.changed = again.changed;
         diff.table = again.table;
         diff.graph_tables = again.graph_tables;
     }
 }
 
 /// One changed body pair with the data of the candidate checks: the two trees, their indexes,
-/// the names of the equal bodies, and the effect summary of each call of the two versions.
+/// the names of the equal bodies, and the body that each call of the two versions runs.
 struct Pair<'a> {
     trees: [&'a Side; 2],
     indexes: &'a [Index; 2],
     equal: &'a BTreeSet<String>,
     name: &'a str,
     sides: [transform::Side<'a>; 2],
-    facts: &'a [Option<transform::CallFacts>; 2],
+    calls: &'a [Option<transform::ResolvedCalls>; 2],
 }
 
 impl Pair<'_> {
     /// The candidate checks: an extract from the calls of the new text, then an inline from the
     /// calls of the old text.
-    fn candidates(&self, texts: [&str; 2], diff: &elements::ElementDiff) -> Vec<transform::Transform> {
-        let mut found: Vec<transform::Transform> = Vec::new();
+    fn candidates(&self, texts: [&str; 2], diff: &elements::ElementDiff) -> Vec<transform::Candidate> {
+        let mut found: Vec<transform::Candidate> = Vec::new();
         for (text, kind) in [(texts[1], transform::Kind::Extract), (texts[0], transform::Kind::Inline)] {
             self.callee_checks(text, kind, diff, &mut found);
             self.closure_checks(text, kind, diff, &mut found);
@@ -123,7 +121,7 @@ impl Pair<'_> {
     }
 
     /// The checks of the calls of a text to a callee of the workspace.
-    fn callee_checks(&self, text: &str, kind: transform::Kind, diff: &elements::ElementDiff, found: &mut Vec<transform::Transform>) {
+    fn callee_checks(&self, text: &str, kind: transform::Kind, diff: &elements::ElementDiff, found: &mut Vec<transform::Candidate>) {
         let (at, other) = if kind == transform::Kind::Extract { (1, 0) } else { (0, 1) };
         for path in called_paths(text) {
             let Some(target) = resolve_target(self.trees[at], &self.indexes[at], path) else {
@@ -146,7 +144,7 @@ impl Pair<'_> {
                     &target,
                     kind,
                     diff,
-                    self.facts[at].as_ref(),
+                    self.calls[at].as_ref(),
                 ));
             }
         }
@@ -154,7 +152,7 @@ impl Pair<'_> {
 
     /// [R95.6-1] A closure that the body makes and calls: an extract into a closure that the
     /// step adds, or an inline of a closure that the step removes.
-    fn closure_checks(&self, text: &str, kind: transform::Kind, diff: &elements::ElementDiff, found: &mut Vec<transform::Transform>) {
+    fn closure_checks(&self, text: &str, kind: transform::Kind, diff: &elements::ElementDiff, found: &mut Vec<transform::Candidate>) {
         let (at, other) = if kind == transform::Kind::Extract { (1, 0) } else { (0, 1) };
         for closure in transform::closure_bodies(text) {
             if self.trees[other].names.contains_key(&closure) && !self.equal.contains(&closure) {
@@ -177,7 +175,7 @@ impl Pair<'_> {
                     &target,
                     kind,
                     diff,
-                    self.facts[at].as_ref(),
+                    self.calls[at].as_ref(),
                 ));
             }
         }

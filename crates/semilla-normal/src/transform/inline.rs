@@ -10,12 +10,6 @@ use crate::elements::{self, RecordElements};
 
 /// The result of an inline: the new text, and the ranges of its elements.
 pub(super) struct Inlined {
-    /// [R95.5-2] The parameters that take the local of their argument with no copy.
-    pub(super) written: Vec<(usize, usize)>,
-    /// [R95.5-3] The count of the values that go to their place with no local.
-    pub(super) folded: usize,
-    /// [R95.5-1] The count of the writes of `()` of the callee with no reader that go.
-    pub(super) units: usize,
     pub(super) text: Text,
     pub(super) files: Vec<String>,
     pub(super) table: Vec<elements::RecordSymbol>,
@@ -82,13 +76,10 @@ pub(super) fn inline(
         .iter()
         .filter_map(|arg| plain_local(arg.strip_prefix("move ").unwrap_or(arg)))
         .collect();
-    let (folded, units) = normal_form(&mut out, dest, &args.fresh.iter().map(|(local, _)| *local).collect::<Vec<_>>());
+    normal_form(&mut out, dest, &args.fresh.iter().map(|(local, _)| *local).collect::<Vec<_>>());
     reborrows(&mut out, &passed);
     canonical_symmetric(&mut out);
     Ok(Inlined {
-        written: args.written,
-        folded,
-        units,
         text: out,
         files: records.files,
         table: records.table,
@@ -131,8 +122,6 @@ struct Args {
     fresh: Vec<(usize, String)>,
     /// The place in the caller of each parameter.
     places: BTreeMap<usize, String>,
-    /// [R95.5-2] The parameters that take the local of their argument with no copy.
-    written: Vec<(usize, usize)>,
     /// The locals of the new text, with their types.
     locals: BTreeMap<usize, String>,
 }
@@ -157,7 +146,6 @@ impl Args {
         let mut next_local = base + inner.top_local() + 1;
         let mut fresh: Vec<(usize, String)> = Vec::new();
         let mut places: BTreeMap<usize, String> = BTreeMap::new();
-        let mut written: Vec<(usize, usize)> = Vec::new();
         let mut locals = outer.locals.clone();
         for (index, arg) in call.args.iter().enumerate() {
             let param = index + 1;
@@ -183,7 +171,6 @@ impl Args {
                 }
                 _ if dead.is_some() => {
                     places.insert(param, format!("_{}", dead.unwrap_or_default()));
-                    written.push((param, dead.unwrap_or_default()));
                 }
                 _ => {
                     let local = next_local;
@@ -199,12 +186,7 @@ impl Args {
                 locals.insert(base + local, ty.clone());
             }
         }
-        Self {
-            fresh,
-            places,
-            written,
-            locals,
-        }
+        Self { fresh, places, locals }
     }
 }
 

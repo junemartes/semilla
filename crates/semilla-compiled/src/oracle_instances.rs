@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_verify::equiv::{InstanceLine, type_names};
+use semilla_verify::equiv::InstanceLine;
 
 /// The instances by the root, the generic body (the names of the new tree), and the source body
 /// of the root: its file, if the root name has more than one source body (two packages can each
@@ -163,10 +163,6 @@ impl InstanceLines {
                         self.push(InstanceLine {
                             body: generic.clone(),
                             text: format!("instance {}: call `{call}` resolves to `{target}`{was}", short(text)),
-                            names: [
-                                type_names(&before.iter().map(|(_, b)| b.as_str()).collect::<Vec<_>>().join(" ")),
-                                type_names(target),
-                            ],
                         });
                     }
                 }
@@ -176,16 +172,11 @@ impl InstanceLines {
             if removed.len() == 1 && added.len() == 1 {
                 // The instance of one root changes: name the old instance.
                 let (was, now) = (removed[0], added[0]);
-                let names = [
-                    type_names(was).into_iter().filter(|name| !type_names(now).contains(name)).collect(),
-                    type_names(now).into_iter().filter(|name| !type_names(was).contains(name)).collect(),
-                ];
                 let calls = &y[now];
                 if calls.is_empty() {
                     self.push(InstanceLine {
                         body: generic.clone(),
                         text: format!("instance {} (before: the instance {})", short(now), short(was)),
-                        names: names.clone(),
                     });
                 }
                 for (call, target) in calls {
@@ -196,7 +187,6 @@ impl InstanceLines {
                             short(now),
                             short(was)
                         ),
-                        names: names.clone(),
                     });
                 }
             } else {
@@ -204,14 +194,12 @@ impl InstanceLines {
                     self.push(InstanceLine {
                         body: generic.clone(),
                         text: format!("− instance {}", short(text)),
-                        names: [type_names(text), Vec::new()],
                     });
                 }
                 for text in added {
                     self.push(InstanceLine {
                         body: generic.clone(),
                         text: format!("+ instance {}", short(text)),
-                        names: [Vec::new(), type_names(text)],
                     });
                 }
             }
@@ -229,14 +217,9 @@ impl InstanceLines {
             }
             let mut parts: Vec<String> = y.difference(x).map(|ty| format!("+`{ty}`")).collect();
             parts.extend(x.difference(y).map(|ty| format!("−`{ty}`")));
-            let names = [
-                x.difference(y).flat_map(|ty| type_names(ty)).collect(),
-                y.difference(x).flat_map(|ty| type_names(ty)).collect(),
-            ];
             self.push(InstanceLine {
                 body: format!("dyn {name}"),
                 text: format!("the candidates of a call through `dyn {name}`: {}", parts.join(", ")),
-                names,
             });
         }
     }
