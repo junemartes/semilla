@@ -1,0 +1,506 @@
+step "Semilla does not read the front end record of a unit (design section 171, R171-1). The review of the facts read the exported names of a library from this record (section 114), and that review is gone since section 166. The driver still writes the file `<unit>.front.json` into its records folder." {
+    step "The file `semilla-core/src/front.rs` goes. It held the form of the record (`Record`, `RecordName`), the index of the exported names of the units of one tree (`FrontIndex`, `Export`), the state of a tree (`FrontState`: an index, a wait, or a cause), and the text of the cause of a missing record. Only the readers of the next substep used these types. `docs/name-lists.md` loses the row of `add_exports`, because a row with no list in the source is an error of the test of the names." {
+        remove file "crates/semilla-core/src/front.rs"
+        file "crates/semilla-core/src/lib.rs" { remove mod front }
+        file "docs/name-lists.md" changed {
+            delete "| `crates/semilla-core/src/front.rs` | `fn add_exports \"u\"` | tool | the marks of the front end record of the driver for a name of an import (`u` a `use` line, `g` a glob import, `e` an `extern crate` line; the own data of Semilla, R114-6) |\n"
+        }
+    }
+    step "The path of the record from the file to the workspace goes. `front_record` read the file of each unit, `ExpansionUnit` kept the record in `front`, `front_state` made the index of a tree, the trait of the oracle and the guard gave it, and `verify_step` put it into the two workspaces. No rule of a step read it there. The name record takes its own path (`names`), which stays as it is." {
+        file "crates/semilla-compiled/src/recstore.rs" {
+            remove fn front_record
+            in fn read_expansions { remove { front: front_record(&file) } }
+            in fn generic_expansions { remove { front: front_record(…) } }
+        }
+        file "crates/semilla-compiled/src/guard.rs" { remove fn front }
+        file "crates/semilla-verify/src/expand.rs" {
+            in struct ExpansionUnit { remove field front }
+            remove fn front_state in impl { ExpansionUnit }
+            in mod tests { remove { front: None } }
+        }
+        file "crates/semilla-verify/src/lib.rs" {
+            remove fn front in trait BodyOracle
+            in fn verify_step { remove { if let Some([old, new]) = bodies.front(input.step) { … } } }
+        }
+    }
+    step "A workspace has one cell for a record of the compiler, the cell of its name record. `RecordCell<T>` served the two records, so it becomes the type `NameCell` with the type of the name index in it. The cell works as before: an empty cell at the start, `get` and `set` with a lock, and a copy that shares the index. The debug text has the new name of the type." {
+        file "crates/semilla-syntax/src/load.rs" {
+            in struct Workspace { remove field front }
+            remove type NameCell
+            remove type FrontCell
+            remove impl { Default for RecordCell<T> }
+            rename struct RecordCell => NameCell
+            doc struct RecordCell
+            in struct RecordCell {
+                add { #[derive(Default)] }
+                replace { pub struct RecordCell<T>(std::sync::RwLock<Option<std::sync::Arc<T>>>); } => { pub struct NameCell(std::sync::RwLock<Option<std::sync::Arc<semilla_core::namerec::NameIndex>>>); }
+            }
+            rewrite { impl<T> RecordCell<T> { $..body } } => { impl NameCell { $..body } }
+            rewrite { impl<T> Clone for RecordCell<T> { $..body } } => { impl Clone for NameCell { $..body } }
+            rewrite { impl<T> std::fmt::Debug for RecordCell<T> { $..body } } => { impl std::fmt::Debug for NameCell { $..body } }
+            text "The record, or `None`: the step has no record" => "The index of the record, or `None`: the step has no record"
+            rewrite { std::sync::Arc<T> } => { std::sync::Arc<semilla_core::namerec::NameIndex> }
+            text "RecordCell({})" => "NameCell({})"
+        }
+    }
+    step "The store gets no copy of the file any more, and `front_file`, which made its name, goes. The two files of the macro record still go to the store with the record file. `front_unit` stays: a build still has the file in its records folder, and it must not report it as a file of a program of the build." {
+        file "crates/semilla-compiled/src/oracle_records.rs" {
+            remove { let front = semilla_normal::front_file(file); }
+            text "The two files of the macro record go with it too, by content." => "The two files of the macro record go with the record file, by content."
+            replace { [front, index, code] } => { [index, code] }
+        }
+        file "crates/semilla-normal/src/cargo.rs" { remove fn front_file }
+        file "crates/semilla-normal/src/lib.rs" { in use cargo { remove { front_file } } }
+    }
+    step "Five comments name the name record as the record that a command with no build reads from the store." {
+        file "crates/semilla-compiled/src/guard.rs" {
+            doc fn macro_units
+            doc fn names
+            text "it gives the front end\n    /// record and the name record of a version that an earlier build made." => "it gives the name\n    /// record of a version that an earlier build made."
+        }
+        file "crates/semilla-compiled/src/level.rs" { text "reads the front end records of the store" => "reads the name records of the store" }
+        file "crates/semilla-verify/src/lib.rs" { doc fn macro_units in trait BodyOracle }
+    }
+}
+step "The units of a build that runs count by their name records only (R171-2, R112.2-9). Before, a live build gave its units when each front end record was there, and it gave their names when each name record was there too." {
+    step "The live file of a build loses the start of the build and the list of the fresh units. Only the test of the front end files read them: a file counted when its time was not before the start, or when cargo gave its unit as fresh. The list `ended` has each unit with a message of cargo, also a fresh unit, as before." {
+        file "crates/semilla-compiled/src/live.rs" {
+            doc file "crates/semilla-compiled/src/live.rs"
+            in struct State {
+                remove field start
+                remove field fresh
+                text "The record files of the units whose message cargo gave." => "The possible record files of the units whose message cargo gave."
+            }
+            in fn start in impl { Live } {
+                remove { let start = …; }
+                remove { start: … }
+            }
+            in fn line in impl { Live } {
+                remove { let fresh = …; }
+                replace {
+                    {
+                        let mut state = $lock;
+                        if fresh { state.fresh.extend(names.iter().cloned()); }
+                        state.ended.extend(names);
+                    }
+                } => { $lock.ended.extend(names); }
+            }
+        }
+    }
+    step "`named` replaces `seen` and its result `Seen`. It gives the record files of `ended` whose crate is in the unit graph, and the count of the units of the graph. A file counts only when the records folder has it: the message of a test unit gives two possible file names, and the driver writes one of the two files. Without this condition, the message of a test unit alone would stand for the library unit of the same crate too. `all_named` gives the same files when each crate has at least as many files as it has units in the graph, which is the count rule of before." {
+        file "crates/semilla-compiled/src/live.rs" {
+            remove { use std::time::{Duration, SystemTime, UNIX_EPOCH}; }
+            remove struct Seen
+            rename fn seen => named
+            doc fn seen
+            in fn seen {
+                replace { Option<Seen> } => { Option<(Vec<&str>, usize)> }
+                remove { let start = …; }
+                remove { let mut front: Vec<String> = …; }
+                remove { front.sort(); }
+                replace { let names: Vec<String> = front.iter().filter(|unit| self.ended.contains(*unit)).cloned().collect(); } => { let named = self.ended.iter().map(String::as_str).filter(|unit| units.contains_key(crate_of(unit)) && records.join(unit).is_file()); }
+                remove { let done = …; }
+                replace { Some(Seen { front_done: done(&front), names_done: done(&names), total: $total, front, names, }) } => { Some((named.collect(), $total)) }
+            }
+            add fn all_named
+            in fn seen { move { |(name, count)| list.iter().filter(|unit| crate_of(unit) == name).count() >= *count } to fn all_named { rename local list => named } }
+        }
+    }
+    step "`units` gives the units of a live build when `all_named` gives their files. Each unit has its configuration, its target, and its name record; the other fields are empty, as before. The function does not give the flag that says if the names are there, because a result always has them now." {
+        file "crates/semilla-compiled/src/live.rs" {
+            doc fn units
+            in fn units {
+                replace { Option<(Vec<ExpansionUnit>, bool)> } => { Option<Vec<ExpansionUnit>> }
+                remove { let seen = …; }
+                replace {
+                    let units = seen.front.iter().map(|unit| {
+                        let file = files.records.join(unit);
+                        ExpansionUnit {
+                            $config,
+                            $target,
+                            package: String::new(),
+                            root: String::new(),
+                            cfg: Vec::new(),
+                            list: Vec::new(),
+                            names: seen.names_done.then(|| crate::recstore::unit_names(&file)).flatten(),
+                            front: crate::recstore::front_record(&file),
+                            macros: None,
+                        }
+                    }).collect();
+                    Some((units, seen.names_done))
+                } => {
+                    let units = state.all_named(&files.records)?.into_iter().map(|unit| ExpansionUnit {
+                        $config,
+                        $target,
+                        names: crate::recstore::unit_names(&files.records.join(unit)),
+                        ..ExpansionUnit::default()
+                    });
+                    Some(units.collect())
+                }
+            }
+        }
+    }
+    step "`join` goes, and `stored_units` has its rule: a tree has units only when each configuration of the list gives its units, and a list with no configuration gives none. The units keep the order of the configurations. The part of `join` that cleared the names of a tree goes, because `units` gives a configuration only after the count rule of `all_named` holds." {
+        file "crates/semilla-compiled/src/live.rs" { remove fn join }
+        file "crates/semilla-compiled/src/oracle_checked.rs" {
+            doc fn stored_units
+            in fn stored_units {
+                replace { crate::live::join($configs.map(|config| { $..body })) } => {
+                    let units: Option<Vec<Vec<_>>> = $configs.map(|config| { $..body }).collect();
+                    units.filter(|units| !units.is_empty()).map(|units| units.concat())
+                }
+                replace { ($units, true) } => { $units }
+            }
+        }
+    }
+    step "The line of `semilla status` about a build that runs has the count of the units with their name record. It had the count of the units with their front end record too." {
+        file "crates/semilla-compiled/src/live.rs" {
+            doc fn progress_lines
+            in fn progress_line {
+                replace {
+                    Some(seen) => format!(
+                        "the front end record of {} of {} unit(s), the name record of {} of {} unit(s)",
+                        seen.front.len(), seen.total, seen.names.len(), seen.total
+                    )
+                } => { Some((named, total)) => format!("the name record of {} of {total} unit(s)", named.len()) }
+                text "when each unit has the record that it reads (R112.2-9)" => "when each unit has its name record (R112.2-9)"
+            }
+        }
+    }
+    step "The tests make a live build with one helper, `build`: it writes the live file with the units that ended and the record files of a second list, and it holds the lock. The test of the units gives the two possible names of each test unit. It asks for no result while the library unit has no record file, for the three units in order when each one has its file, and for no result for a different tree and after the end of the lock. The checks of the file times, of the fresh units, and of `join` go with the code that they tested." {
+        file "crates/semilla-compiled/src/live.rs" {
+            in mod tests {
+                remove const FRONT
+                remove fn put_front
+                remove fn a_tree_has_the_name_records_only_when_each_configuration_has_each_name_record
+                text "with the state of `edit`." => "with the units `ended`, and the\n    /// record files `written`. Holds the lock of the build."
+                replace { fn put_state(base: &Path, start: SystemTime, edit: impl FnOnce(&mut State)) { $..body } } => {
+                    fn build(base: &Path, ended: &[&str], written: &[&str]) -> std::fs::File {
+                        let records = Files::of(base, "n0").records;
+                        std::fs::create_dir_all(&records).unwrap();
+                        for unit in written { std::fs::write(records.join(unit), "").unwrap(); }
+                        $..body
+                        $file
+                        $take
+                        lock
+                    }
+                } {
+                    file "crates/semilla-compiled/src/live.rs" { in fn the_records_of_a_live_build_count_only_when_each_unit_has_its_record_of_this_build {
+                        remove { std::fs::create_dir_all(base.join("n0-records")).unwrap(); }
+                        move { let lock = std::fs::File::create(Files::of(base, "n0").lock).unwrap(); } to $file
+                        move { lock.lock().unwrap(); } to $take
+                    } }
+                }
+                in fn put_state {
+                    replace { let mut state = $state; } => { let state = $state; }
+                    remove { start: u64::try_from(start.duration_since(UNIX_EPOCH).unwrap().as_nanos()).unwrap() }
+                    replace { ..State::default() } => { ended: ended.iter().map(ToString::to_string).collect() }
+                    remove { edit(&mut state); }
+                }
+                rename fn the_records_of_a_live_build_count_only_when_each_unit_has_its_record_of_this_build => the_records_of_a_live_build_count_only_when_each_unit_has_its_record
+                in fn the_records_of_a_live_build_count_only_when_each_unit_has_its_record_of_this_build {
+                    remove { let start = …; }
+                    remove { let earlier = …; }
+                    replace { let ended = ["k.lib.a.jsonl", "it.test.c.jsonl"]; } => {
+                        // The message of a test unit gives two names, and the driver writes one of the two files.
+                        let ended = ["k.lib.b.jsonl", "k.test.b.jsonl", "it.bin.c.jsonl", "it.test.c.jsonl", "other.lib.d.jsonl"];
+                        let part = build(base, &ended, &["k.test.b.jsonl", "it.test.c.jsonl", "other.lib.d.jsonl"]);
+                    }
+                    remove { put_state(base, start, |state| { state.fresh.insert("it.test.c.jsonl".into()); state.ended.extend(ended.map(String::from)); }); }
+                    remove { put_front(base, "k.lib.a", None); }
+                    remove { put_front(base, "it.test.c", Some(earlier)); }
+                    remove { put_front(base, "k.test.b", Some(earlier)); }
+                    text "a unit has no front end record of this build" => "the library unit of `k` has no name record yet"
+                    add { drop(part); } before { put_front(base, "k.test.b", None); }
+                    add { let lock = build(base, &[&ended[..], &["k.lib.a.jsonl"]].concat(), &["k.lib.a.jsonl"]); } before { put_front(base, "k.test.b", None); }
+                    remove { put_front(base, "k.test.b", None); }
+                    replace { (found, names) } => { found }
+                    text "each unit has its front end record" => "each unit has its name record"
+                    remove { assert!(found.iter().all(|unit| unit.front.is_some()) && !names, …); }
+                    remove { put_state(base, start, |state| { …; state.ended.insert("k.test.b.jsonl".into()); }); }
+                    remove { assert!(units(base, "n0", "t").is_some_and(|(_, names)| names), …); }
+                }
+                rename fn the_status_line_counts_the_units_with_each_record => the_status_line_counts_the_units_with_their_name_record
+                in fn the_status_line_counts_the_units_with_each_record {
+                    remove { std::fs::create_dir_all(base.join("n0-records")).unwrap(); }
+                    remove { let lock = …; }
+                    remove { lock.lock().unwrap(); }
+                    replace { put_state(&base, SystemTime::now() - Duration::from_secs(1), |state| { state.ended.insert("k.lib.a.jsonl".into()); }); } => { let _lock = build(&base, &["k.lib.b.jsonl", "k.test.b.jsonl"], &["k.test.b.jsonl"]); }
+                    remove { put_front(&base, "k.lib.a", None); }
+                    text "the front end record of 1 of 3 unit(s), the name record of 1 of 3 unit(s); a statement that waits gets its result when each unit has the record that it reads" => "the name record of 1 of 3 unit(s); a statement that waits gets its result when each unit has its name record"
+                }
+            }
+        }
+    }
+}
+step "The definitions of a unit record go (R171-4, design 44). The record has each definition of a crate with the symbols that it names. The links from a changed symbol to a fact read them, and these links are gone since section 169." {
+    step "`RecordDefs` was the form of the definitions in the record, with the function that gave each definition and its symbols. `UnitRecord` loses its field `defs`. The driver still writes the key, and serde ignores it, so a record of each driver still reads." {
+        file "crates/semilla-normal/src/elements.rs" {
+            remove struct RecordDefs
+            remove impl { RecordDefs }
+        }
+        file "crates/semilla-normal/src/lib.rs" { in struct UnitRecord { remove field defs } }
+    }
+    step "The oracle joined the definitions of all units of a tree into one map (`DefMap`, `Def`), and the core check gave the map to the search for the owner of a changed body. The search did not read it. It also did not read the step and the map of the renamed items, so `Input` loses the three fields. A read of the definitions that failed gave an empty map, so no error of a step goes away." {
+        file "crates/semilla-compiled/src/oracle.rs" { remove fn defs }
+        file "crates/semilla-compiled/src/guard.rs" { remove fn defs }
+        file "crates/semilla-verify/src/lib.rs" {
+            remove type DefMap
+            remove struct Def
+            remove fn defs in trait BodyOracle
+        }
+        file "crates/semilla-verify/src/corecheck.rs" {
+            remove { let defs = …; }
+            remove { defs: &defs }
+            remove { renames: &renames.items }
+            in let owner_input { remove { step, } }
+        }
+        file "crates/semilla-verify/src/owners.rs" {
+            in use semilla_core { remove { Step } }
+            in struct Input {
+                remove field step
+                remove field defs
+                remove field renames
+            }
+        }
+        file "crates/semilla-verify/src/tests.rs" {
+            in fn the_final_assertion_finds_a_changed_body_with_no_owner {
+                remove { let step = step(); }
+                remove { step: &step }
+                remove { defs: &Default::default() }
+                remove { renames: &BTreeMap::new() }
+            }
+        }
+    }
+    step "A `cfg` attribute of the name index loses `removes`, the name of the item that a false `cfg` removes, with its key `s` in the record. No rule read it. The sort and the removal of equal entries do not use it any more: two attributes of one place with equal texts and values are one entry now, also when two records name a different item. The readers ask for the places, the values, the kinds, and the texts, so their answers stay." {
+        file "crates/semilla-core/src/namerec.rs" {
+            in struct RecordCfg { remove field s }
+            in struct Cfg { remove field removes }
+            doc fn add_cfgs
+            in fn add_cfgs { remove { removes: cfg.s.clone() } }
+            in fn finish { remove { &a.removes } remove { &b.removes } }
+        }
+    }
+}
+step "The verifier loses data that it made for the review of the facts and that no check reads (R171-4)." {
+    step "The list of the `cfg` ranges of a file has only the attributes. It also had a range for each macro call with a `cfg` condition in its input, and its one reader, `target_hidden`, left these ranges out. An attribute has one condition, so a range has the field `pred` in place of a list. `conditions` of `cfgcond.rs` goes with its one caller." {
+        file "crates/semilla-verify/src/uncompiled.rs" {
+            in struct Region {
+                replace { preds: Vec<Pred> } => { pred: Pred }
+                text "The conditions. An attribute has one. The input of a macro call can have more." => "The condition."
+                remove field macro_input
+                doc field text
+            }
+            in fn regions {
+                in use semilla_syntax::rs { remove { ast } }
+                replace { preds: vec![pred] } => { pred }
+                remove { macro_input: false }
+                remove { continue; }
+                remove { let (first, tree, name) = …; }
+                remove { let (Some(first), Some(tree)) = … else { … }; }
+                remove { let input: TokenStream = …; }
+                remove { let mut preds: Vec<Pred> = …; }
+                remove { for condition in cfgcond::conditions(input) { … } }
+                remove { if !preds.is_empty() { … } }
+            }
+            in fn target_hidden {
+                replace { let regions: Vec<Region> = regions(text).into_iter().filter(|region| !region.macro_input && region.preds.len() == 1).collect(); } => { let regions = regions(text); }
+                replace { &region.preds[0] } => { &region.pred }
+            }
+        }
+        file "crates/semilla-verify/src/cfgcond.rs" { remove fn conditions }
+    }
+    step "The texts of the types and the items that stop a proof go: `stop_uses` kept them for each item, `stop_text` made one text, and `part_cause` and `find_part_cause` searched the condition of a type, with a memo. No code read `stop_uses` outside the code that filled it. The rule that decides if an item stops a proof (`stops`) stays, and so do the other lists of the uses." {
+        file "crates/semilla-verify/src/opaque.rs" {
+            in struct Opaque {
+                remove field stop_uses
+                remove field part_causes
+            }
+            remove fn stop_text
+            remove fn part_cause
+            remove fn find_part_cause
+            in fn note { remove { if let Some(text) = self.stop_text((side, &path), entry) { … } } }
+            in fn callee {
+                remove { let texts: Vec<String> = …; }
+                remove { self.stop_uses.borrow_mut()[side].entry(path.clone()).or_default().extend(texts); }
+            }
+        }
+        file "crates/semilla-verify/src/opaque.rs", "crates/semilla-verify/src/opaque/build.rs" {
+            rewrite { stop_uses: RefCell::default(), part_causes: RefCell::default(), } => { }
+        }
+    }
+    step "The rules for the fact of a manifest key and of a file mode go. Since section 169, a fact with a file and no item is only the fact of a changed file of a host package, with the part `FILE:` and the description `FILE: added`, `removed`, or `changed`. So it has no key and no mode: `is_mode_fact` was always false for it, and `is_build_key` was always true. `package_key_reader` and the list `DESCRIPTIVE` served only a key. The owner of each body stays the same. `docs/name-lists.md` loses the row of the list." {
+        file "crates/semilla-verify/src/files.rs" {
+            doc file "crates/semilla-verify/src/files.rs"
+            remove { use semilla_core::Fact; }
+            remove const DESCRIPTIVE
+            remove fn package_key_reader
+            remove fn is_build_key
+            remove fn is_mode_fact
+        }
+        file "crates/semilla-verify/src/owners.rs" {
+            doc file "crates/semilla-verify/src/owners.rs"
+            rewrite { |fact| { $keep && !crate::files::is_mode_fact(input.before, input.after, fact) } } => { |fact| $keep }
+            in fn included_owner { replace { $a && $b && !crate::files::is_mode_fact(input.before, input.after, fact) && $c } => { $a && $b && $c } }
+            in fn included_owner { replace { let Evidence { input, report, .. } = *self; } => { let report = self.report; } }
+            doc fn build_inputs
+            in fn build_inputs {
+                remove { if crate::files::is_mode_fact(input.before, input.after, fact) { … } }
+                remove { let key = …; }
+                remove { let read = …; }
+                remove { if fact.description.ends_with(": format only") || … { … } }
+            }
+        }
+        file "docs/name-lists.md" changed {
+            delete "| `crates/semilla-verify/src/files.rs` | `const DESCRIPTIVE` | default mode | the package keys of cargo that do not change the build; a key that the code reads through `CARGO_PKG_<KEY>` is a build input (R65.3-5, a scan of the text); the compiled mode: a changed expansion with the source \"the environment variable\" (R65.1-2) |\n"
+        }
+    }
+    step "The list of the changed files of the host packages has only the paths. Each entry also had the cause, which was the same text for each file, and the code that makes the facts did not read it. The list is also a part of the key of a stored step result; the key has the identity of the Semilla binary too, so no command reads a result of an earlier version." {
+        file "crates/semilla-repo/src/buildcode.rs" {
+            doc fn host_files
+            in fn host_files {
+                replace { Vec<(String, String)> } => { Vec<String> }
+                replace { ($path, part.why.clone()) } => { $path }
+            }
+        }
+        file "crates/semilla-verify/src/lib.rs" { text "Each entry is the path and the cause." => "Each entry is the path." }
+        file "crates/semilla-compiled/src/guard.rs", "crates/semilla-verify/src/lib.rs" {
+            in fn build_code_files { rewrite { Vec<(String, String)> } => { Vec<String> } }
+        }
+        file "crates/semilla-verify/src/corecalls.rs" { replace { |(file, _)| $body } => { |file| $body } }
+    }
+}
+step "Functions that only tests called go, and the tests call the function that the program uses (R171-3)." {
+    step "`suggest_renames` gave the pairs of an old and a new body with equal content hashes. Only tests and the case runner called it. The case runner needs such a map to compare with renames, so it has the small helper `equal_bodies` over `body_hashes`, which the program uses. The checks of the hints in three tests go; their checks of the compare stay." {
+        file "crates/semilla-normal/src/lib.rs" { remove fn suggest_renames }
+        file "crates/semilla-normal/src/tests.rs" {
+            doc file "crates/semilla-normal/src/tests.rs"
+            remove { assert_eq!(suggest_renames(&before, &after), vec![("k::helper".to_string(), "k::add_one".to_string())]); }
+            remove { assert_eq!(suggest_renames(&before, &after), [] as [(std::string::String, std::string::String); 0]); }
+        }
+        file "crates/semilla-normal/tests/cargo_workspace.rs" {
+            in use semilla_normal { remove { suggest_renames } }
+            text "the renamed function is uncovered, and a hint finds it." => "the renamed function is uncovered."
+            remove { assert!(suggest_renames(&before, &after).contains(…), …); }
+        }
+        file "crates/semilla/tests/cases.rs" {
+            add fn equal_bodies
+            replace { let suggested: BTreeMap<String, String> = semilla_normal::suggest_renames(&old_full_levels, &new_full_levels).into_iter().collect(); } => { let suggested = equal_bodies(old_full, new_full); }
+        }
+    }
+    step "`Workspace::load_with_metadata` was `load_with_store` with no store. The program calls `load_with_store` directly. The type `NoStore` stays for the loader of the tests, so it is in a build only with the tests or the feature `cargo-load`. `CargoMetadata::one_library` made the record of a crate with one library and no cargo run. Its last callers were the tests of the macro compare. They write a manifest now and use the loader of the tests, which runs `cargo metadata`." {
+        file "crates/semilla-syntax/src/load.rs" {
+            in enum NoStore { add { #[cfg(any(test, feature = "cargo-load"))] } }
+            in impl { FileSyntaxStore for NoStore } { add { #[cfg(any(test, feature = "cargo-load"))] } }
+            remove fn load_with_metadata
+            doc fn load_with_store
+            doc fn load_for_tests
+        }
+        file "crates/semilla-syntax/src/metadata.rs" { remove fn one_library }
+        file "crates/semilla-verify/src/macros/tests.rs" {
+            remove { let metadata = …; }
+            add { std::fs::write(dir.join("Cargo.toml"), …).unwrap(); }
+            replace { Workspace::load_with_metadata(&dir, &metadata) } => { Workspace::load_for_tests(&dir) }
+        }
+    }
+    step "`find_item_by_range` was `find_item_in` with new line tables. The program calls `find_item_in` with the tables of a workspace, and the test calls it with empty tables. `Workspace::item_at` had no caller: the verifier has its own function of this name in `inputs.rs`." {
+        file "crates/semilla-verify/src/checks.rs" {
+            remove fn find_item_by_range
+            doc fn find_item_in
+            add { pub(crate) } before { fn find_item_in }
+        }
+        file "crates/semilla-syntax/src/load.rs" { remove fn item_at in impl { Workspace } }
+        file "crates/semilla-verify/src/tests.rs" {
+            add { let found = |file: &str, range| …; }
+            rewrite { checks::find_item_by_range($file, $range, &ws) } => { found($file, $range) }
+        }
+    }
+    step "`body_renames` was `body_renames_read` with no list of the read files. The longer function takes the name `body_renames`. The tests give `[None, None]` for the files: each item can give a body, as in the short function. `docs/hand-made.md` names the function in three rows." {
+        file "crates/semilla-verify/src/checks.rs" {
+            remove { pub fn body_renames(…) -> BTreeMap<String, String> { body_renames_read(renames, before, after, [None, None]) } }
+            rename fn body_renames_read => body_renames
+            doc fn body_renames_read
+        }
+        file "crates/semilla-verify/src/corecompile.rs" { rename fn body_renames_read => body_renames }
+        file "crates/semilla-verify/src/tests.rs" {
+            rewrite { checks::body_renames($a, $b, $c) } => { checks::body_renames($a, $b, $c, [None, None]) }
+            rename fn body_renames_read => body_renames
+        }
+        file "docs/hand-made.md" changed {
+            replace "`identity::OwnPaths` (`checks::body_renames_read`)" => "`identity::OwnPaths` (`checks::body_renames`)"
+            replace "`load::compiled_path` (`checks::body_renames_read`," => "`load::compiled_path` (`checks::body_renames`,"
+            replace "`checks::declares` (`body_renames_read`)" => "`checks::declares` (`body_renames`)"
+        }
+    }
+    step "`flowalign::align` paired the points of two graphs with no reason for a pair of two texts. The program calls `align_with`, which asks for a reason. The test of the pairs calls `align_with`. Its first two calls refuse each pair of two different texts: they compare two equal graphs, so each pair of the votes has equal texts and needs no reason, and in the second call the reason also refuses the later repair of the two calls with no pair. The third call accepts each reason, so only the different kinds of the two points refuse their pair." {
+        file "crates/semilla-verify/src/flowalign.rs" {
+            remove fn align
+            text "[`align`]" => "[`align_with`]"
+        }
+        file "crates/semilla-verify/src/flow.rs" {
+            text "from the point pairs of the alignment (`flowalign::align`)" => "from the point pairs of the alignment (`flowalign::align_with`)"
+            text "the pairs of the alignment (`flowalign::align`)," => "the pairs of the alignment (`flowalign::align_with`),"
+        }
+        file "crates/semilla-verify/src/tests98.rs" {
+            in use crate::flowalign { replace { align } => { align_with } }
+            replace { align($graphs, $links, &all) } => { align_with($graphs, $links, &all, |_, _| false) }
+            replace { align($graphs, $links, &without) } => { align_with($graphs, $links, &without, |_, _| false) }
+            replace { align($graphs, $links, &crossed) } => { align_with($graphs, $links, &crossed, |_, _| true) }
+            replace { !pairs.iter().any(|(a, _)| *a == 1) } => { !pairs.contains(&(1, 2)) }
+        }
+    }
+    step "`Records::same_list` was a test for one list in memory. The tests of the sharing compare the pointers directly, with the same meaning. `FACT_LINES`, the limit of the control flow lines under a fact, had no reader: no report shows a fact." {
+        file "crates/semilla-normal/src/lib.rs" { remove fn same_list }
+        file "crates/semilla-normal/src/tests.rs" {
+            rewrite { $a.same_list(&records) } => { std::sync::Arc::ptr_eq(&$a.0, &records.0) }
+        }
+        file "crates/semilla-compiled/src/recstore.rs" {
+            replace { $list.same_list(&records) } => { Arc::ptr_eq(&$list.0, &records.0) }
+        }
+        file "crates/semilla-verify/src/flow.rs" { remove const FACT_LINES }
+    }
+}
+step "Comments and README lines that describe removed parts follow the code. No code changes in this step, except for one lint attribute." {
+    step "The comments of `semilla` and `semilla-compiled` do not name the solver: a stored report has no solver in the identity of its tools, the adapters give only the normal forms, and no walk proves a caller equivalent." {
+        file "crates/semilla/src/background.rs" {
+            text "the MIR driver, the solver, the toolchain" => "the MIR driver, the toolchain"
+            text "a run with another solver or another driver" => "a run with another driver"
+        }
+        file "crates/semilla-compiled/src/oracle.rs" { doc file "crates/semilla-compiled/src/oracle.rs" }
+        file "crates/semilla-compiled/src/reach.rs" { doc field must_inline }
+    }
+    step "The comments on the causes of a compiled difference speak of the edits, the changes, and the facts of a step, not of the entries of the map. A difference with no class is a mismatch of the map check." {
+        file "crates/semilla-core/src/causes.rs" { doc file "crates/semilla-core/src/causes.rs" }
+        file "crates/semilla-verify/src/causes.rs" {
+            doc file "crates/semilla-verify/src/causes.rs"
+            doc fn placed
+            doc fn build_input
+        }
+    }
+    step "The docs of the report name the facts that the verifier still makes and the three parts that a fact can have. `Fact` has no field of the type `bool`, so it needs no exception from the lint about many such fields." {
+        file "crates/semilla-core/src/report.rs" {
+            doc field names_gap
+            doc field facts
+            in struct Fact {
+                remove { #[allow(clippy::struct_excessive_bools)] }
+                doc field part
+            }
+        }
+    }
+    step "Four more comments name only what the code has: the attributes that `facts.rs` reads, a declared module with no `file` fact, the data of a body that stays for the causes, and the evidence rules with no numbers of the symbol links." {
+        file "crates/semilla-verify/src/facts.rs" { doc file "crates/semilla-verify/src/facts.rs" }
+        file "crates/semilla-syntax/src/load.rs" { doc fn load_declared }
+        file "crates/semilla-verify/src/corecompile.rs" { text "The data of the rules (`config`, `stopped`) stays for the notes." => "The data of the rules (`config`) stays for the causes." }
+        file "crates/semilla-verify/src/owners.rs" { text "symbol data (rules 1, 1b, and 4 are symbol links)." => "symbol data." }
+    }
+    step "The README says when a body has equal compiled code, because a fact has no compare result. It does not promise the note about a build condition that no configuration covers, because section 169 removed the notes." {
+        file "README.md" changed {
+            replace "A fact is `code equal` only if each of its bodies is equal in each checked configuration." => "A body has equal compiled code only if it is equal in each checked configuration."
+            replace "each output names them. A changed body that\n   uses a condition that is not covered (`cfg!`, a `cfg` attribute, `option_env!`) gets a note.\n" => "each output names them.\n"
+        }
+    }
+}
+step "The design document gets section 171 at its end, with the rules of this change and the output that changes." {
+    file "docs/design.md" changed { insert "\n## 171. The front end record and the definitions of a unit have no reader\n\nDate: 2027-01-01. The user asked to remove each part of the code with no use.\n\n1. [R171-1] **Semilla does not read the front end record of a unit** (R112.2-1). The review of the facts read the exported names of a library from it (section 114), and that review is gone (section 166). The driver still writes the file `<unit>.front.json` into its records folder, but Semilla does not copy it to the store.\n2. [R171-2] **The records of a live build count when each unit has its name record** (R112.2-9). Before, a live build gave its units when each front end record was there, and the names waited for more time. A statement reads only the names, so its result comes at the same time as before.\n3. [R171-3] **Functions that only tests called are gone**: the hints for a rename from equal body hashes, a loader of a workspace with no store, and three variants of functions with fewer parameters.\n4. [R171-4] **Data that no check reads is gone**: the definitions of the unit records with the symbols that they name (design 44), the `cfg` conditions in the input of a macro call, the cause that an item of the driver stops a proof (batch 7b, part 4.1), the item that a false `cfg` removes, and the rules for the fact of a manifest key and of a file mode. No code makes such a fact since section 169. The driver keeps its format.\n\n**The output that changes.** The line of `semilla status` about a build that runs has only the count of the units with their name record. It had the count of the units with their front end record too.\n" at end }
+}
+step "Add the reviewed intent of pull request 417 to the pull request." { add file "crates/semilla-transform/tests/dogfood/417.intent" }
