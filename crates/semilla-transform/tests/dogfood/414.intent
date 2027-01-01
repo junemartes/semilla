@@ -1,0 +1,1204 @@
+step "A step has no claim, no reason, and no tag any more. Since pull request 397 each step has a tree intent file, and the check refuses a step with none, so the four lists that a step or a change set held for claims could only be empty. The types of the stored data lose them (design section 168, R168-1 and R168-2)." {
+    step "`Step` loses `reasons` and `tags`, and its field `claims` gets the new type `NoClaims`. `NoClaims` writes the empty list and reads each value, then drops it. The key must stay in the stored step, because a Semilla binary of an earlier version refuses a step with no key `claims`, and a step goes to other machines in a git note. With `default` the reader also accepts a step with no such key. `Claim`, `Role`, `Subgroup`, `ChangeSet::claim`, and the field `subgroups` go. Serde ignores an unknown key, so an old stored step with claims, reasons, tags, or subgroups still reads; its reasons do not get to a fact any more." {
+        file "crates/semilla-core/src/claim.rs" {
+            doc file "crates/semilla-core/src/claim.rs"
+            remove { use crate::anchor::Anchor; }
+            remove struct Claim
+            remove impl { Claim }
+            doc struct Step
+            in struct Step {
+                replace { pub claims: Vec<Claim> } => { #[serde(default)] pub claims: NoClaims }
+                doc field claims
+                remove field reasons
+                remove field tags
+            }
+            add struct NoClaims
+            add impl { Serialize for NoClaims }
+            add impl { Deserialize<'de> for NoClaims }
+            remove enum Role
+            remove impl { Role }
+            remove struct Subgroup
+            doc struct ChangeSet
+            in struct ChangeSet { remove field subgroups }
+            remove impl { ChangeSet }
+        }
+        file "crates/semilla-core/src/lib.rs" {
+            in use claim {
+                remove { Claim }
+                remove { Role }
+                remove { Subgroup }
+                add { NoClaims }
+            }
+        }
+    }
+    step "The test of the JSON form of a claim becomes the test of the two promises of the stored step: a step with a claim, a reason, and a tag reads, and the written step has the key `claims` with an empty list and none of the other keys." {
+        file "crates/semilla-core/src/claim.rs" {
+            in mod tests {
+                rename fn claim_json_shape => a_stored_step_with_claims_reads_and_the_key_stays_for_an_earlier_reader
+                in fn claim_json_shape {
+                    replace { r#"{"id":"c1","op":"add-if","at":"a::f/S0","args":{"cond":"x > 0"}}"# } => { r#"{"index":0,"intent":"a","claims":[{"id":"c1","op":"add-if"}],"tree_before":"x","tree_after":"y","reasons":{"a":"b"},"tags":["t"]}"# }
+                    replace { let claim: Claim = $read; } => { let step: Step = $read; }
+                    replace {
+                        assert_eq!(claim.arg_str("cond"), Some("x > 0"));
+                        assert_eq!(claim.at.unwrap().to_string(), "a::f/S0");
+                    } => {
+                        let stored = serde_json::to_string(&step).unwrap();
+                        assert_eq!(stored, r#"{"index":0,"intent":"a","claims":[],"tree_before":"x","tree_after":"y"}"#);
+                    }
+                }
+            }
+        }
+    }
+    step "The program makes its steps with `NoClaims`. `OpenStep`, the step that the session holds before its end, loses the same three lists. Each place that ended an open step copied them, and they were always empty. The import of `BTreeMap` in `onestep_tree.rs` had no other use." {
+        file "crates/semilla/src/app.rs" {
+            in use semilla_core {
+                remove { Claim }
+                add { NoClaims }
+            }
+            in struct OpenStep {
+                remove field claims
+                remove field reasons
+                remove field tags
+            }
+            rewrite { claims: open.claims } => { claims: NoClaims }
+            rewrite { claims: Vec::new() } => { claims: NoClaims }
+            rewrite { reasons: open.reasons, } => { }
+            rewrite { tags: open.tags, } => { }
+            rewrite { reasons: BTreeMap::default(), } => { }
+            rewrite { tags: Vec::new(), } => { }
+        }
+        file "crates/semilla/src/onestep_tree.rs" {
+            remove { use std::collections::BTreeMap; }
+            replace { semilla_core::Step { $index, $intent, claims: Vec::new(), $before, $after, reasons: BTreeMap::new(), $syntax, $build, $types, $agent, tags: Vec::new(), $configurations } } => { semilla_core::Step { $index, $intent, claims: semilla_core::claim::NoClaims, $before, $after, $syntax, $build, $types, $agent, $configurations } }
+            replace { OpenStep { $intent, $before, claims: Vec::new(), reasons: BTreeMap::new(), $build, $types, $agent, tags: Vec::new(), $configurations } } => { OpenStep { $intent, $before, $build, $types, $agent, $configurations } }
+        }
+    }
+    step "The command line of a step that Semilla prints for a new run has no `--claim` and no `--reason` part. The two loops read the empty lists, and `semilla step` does not have these options, so the printed command stays the same." {
+        file "crates/semilla/src/app.rs" {
+            remove { for claim in &step.claims { … } }
+            remove { for (key, reason) in &step.reasons { … } }
+        }
+    }
+    step "The error about commits between the steps does not speak of a claim any more: the changes between the two trees `are in no step`. This is the only text of the output that changes. The condition of the error stays, in the review of the parent of HEAD, in the check of the base tree, and in `semilla tag`." {
+        file "crates/semilla/src/app.rs", "crates/semilla/src/app_tag.rs" { text "have no claim" => "are in no step" }
+    }
+    step "A subgroup was a slice of the claims of a group. `organize.rs` loses the suggestion of the roles and the subgroups, the rules of a group kind for the operations of its claims, the rules of the subgroups, and `place_new_claims`. Each of them started from the claims of a step, or returned at once with no subgroup. The rules that read the steps stay: the chain of the trees, the groups that must be present, and one group for each step. `group_set` of the program does not load the workspaces of all trees for the list of the test items any more: only `place_new_claims` used the list." {
+        file "crates/semilla-report/src/organize.rs" {
+            doc file "crates/semilla-report/src/organize.rs"
+            remove { use std::collections::{BTreeMap, BTreeSet}; }
+            remove { use semilla_core::ops::{self, OpLevel}; }
+            in use semilla_core {
+                remove { GroupKind }
+                remove { Role }
+                remove { Subgroup }
+            }
+            remove fn suggested_role
+            remove fn role_title
+            remove fn suggest
+            doc fn check
+            in fn check {
+                remove { check.kind_rules(); check.subgroup_rules(); check.one_subgroup_for_each_claim(); }
+            }
+            remove fn kind_rules
+            remove fn subgroup_rules
+            remove fn one_subgroup_for_each_claim
+            remove fn kind_problem
+            remove fn role_problem
+            remove fn place_new_claims
+        }
+        file "crates/semilla/src/app.rs" {
+            in fn group_set {
+                remove { let test_items = …; }
+                remove { semilla_report::organize::place_new_claims(…); }
+            }
+            remove fn test_items
+            comment "----- pair warnings -----" => ""
+            comment "----- groups and subgroups -----" => "// ----- groups -----"
+        }
+    }
+    step "The fixtures and the tests of the other crates make a step and a change set with the new fields. Their expected values stay. The comment of the test of the step memory names the inputs of the key that exist now." {
+        file "crates/semilla-ui/src/fixture/changeset.rs" { remove { subgroups: Vec::new() } }
+        file "crates/semilla-ui/src/fixture.rs" {
+            in fn step {
+                replace { claims: Vec::new() } => { claims: semilla_core::NoClaims }
+                remove { reasons: BTreeMap::default() }
+                remove { tags: Vec::new() }
+            }
+        }
+        file "crates/semilla-compiled/src/stepmemo.rs" {
+            in mod store_tests {
+                in fn step {
+                    replace { claims: Vec::new() } => { claims: semilla_core::NoClaims }
+                    remove { reasons: super::BTreeMap::default() }
+                    remove { tags: Vec::new() }
+                }
+                text "the intent files, the configuration list, the claims, the syntax state" => "the intent file, the configuration list, the syntax state"
+            }
+        }
+    }
+}
+step "The table of the operations and the result of a claim go. Nothing outside the claim checkers and the group rules read them." {
+    step "`ops.rs` had one row for each operation that a claim could name, with its level, its kind, its role, and its arguments, and the lists of the retired operations and arguments. The file keeps the two enums that a fact has: `Category` and `Compare`. The tests of the table go. The test of the old names of a category stays with a new name, and it loses its last loop, which read the table." {
+        file "crates/semilla-core/src/ops.rs" {
+            doc file "crates/semilla-core/src/ops.rs"
+            remove { use crate::claim::Role; }
+            remove enum OpLevel
+            remove enum OpKind
+            remove struct OpInfo
+            remove { macro_rules! ops { … } }
+            remove const R
+            remove const M
+            remove const A
+            remove const X
+            remove const D
+            remove const S
+            remove const O
+            remove const MC
+            remove { ops! { … } }
+            remove fn op
+            remove fn optional_args
+            remove const RETIRED
+            remove fn retired_arg
+            remove fn retired
+            in mod tests {
+                remove fn names_are_unique
+                remove fn free_ops_are_expression_level
+                remove fn retired_ops_give_a_clear_error
+                remove fn doc_changes_have_their_own_subgroup
+                remove fn lookup
+                rename fn the_old_names_of_8c_read_as_semantics => the_old_names_of_a_category_read_as_semantics
+                in fn the_old_names_of_8c_read_as_semantics {
+                    comment "Design 42: a stored record" => "// A stored record can have the old names."
+                    remove { for info in OPS { … } }
+                }
+            }
+        }
+        file "crates/semilla-core/src/lib.rs" {
+            doc file "crates/semilla-core/src/lib.rs"
+            in use ops {
+                remove { OpInfo }
+                remove { OpKind }
+                remove { OpLevel }
+            }
+            in use report {
+                remove { ClaimResult }
+                remove { ClaimStatus }
+            }
+        }
+    }
+    step "`report.rs` loses the result of a claim: `ClaimResult`, `ClaimStatus`, and `Effect`. `StepFacts` loses the list of these results." {
+        file "crates/semilla-core/src/report.rs" {
+            remove enum ClaimStatus
+            remove impl { ClaimStatus }
+            remove enum Effect
+            remove struct ClaimResult
+            in struct StepFacts {
+                remove field claims
+                doc field facts
+            }
+            doc struct ConfigAdded
+        }
+    }
+    step "The mark `panics` of the standard macros goes. Its readers were the check of `no-panic`, the change of the count of the panic sites, and the line for a test with no assertion, and all three go in this change. Each row of the table loses its third value; the other three values stay in their order. The test loses the loop over the panic macros." {
+        file "crates/semilla-core/src/names.rs" {
+            in struct StdMacro { remove field panics }
+            in fn m {
+                remove { panics: bool }
+                remove { panics, }
+            }
+            in const STD_MACROS {
+                rewrite { m($name, $expressions, true, $file, $place) } => { m($name, $expressions, $file, $place) }
+                rewrite { m($name, $expressions, false, $file, $place) } => { m($name, $expressions, $file, $place) }
+                remove { panics: false }
+            }
+            remove fn panics
+            in mod tests {
+                rename fn assert_file_and_panic_views => assert_file_views
+                doc fn assert_file_and_panic_views
+                in fn assert_file_and_panic_views { remove { for name in ["panic", …] { … } } }
+            }
+        }
+    }
+}
+step "The checkers of the claims go, with the code that only they used. No path of the program reached them: a step has no claim, so the loop over the claims ran for no element." {
+    step "Seven files of `semilla-verify` go as a whole. `checks/property.rs` checked `no-panic`, `no-unsafe`, `no-io`, `calls-only`, and `tested-by`. `scope.rs` and `scope/walk.rs` decided if a function of a different crate does I/O, for `no-io`. `sites.rs` decided the sure binding of a local name, for `rename-local`. `pattern.rs` checked `rewrite-pattern`. `identitycheck.rs` checked that a step with a rename or a move changes nothing else. `reexport.rs` read the export tables of a module, for the public API line of a renamed or moved item." {
+        remove file "crates/semilla-verify/src/checks/property.rs"
+        remove file "crates/semilla-verify/src/scope.rs"
+        remove file "crates/semilla-verify/src/scope/walk.rs"
+        remove file "crates/semilla-verify/src/sites.rs"
+        remove file "crates/semilla-verify/src/pattern.rs"
+        remove file "crates/semilla-verify/src/identitycheck.rs"
+        remove file "crates/semilla-verify/src/reexport.rs"
+        file "crates/semilla-verify/src/lib.rs" {
+            remove mod identitycheck
+            remove mod reexport
+            remove mod scope
+            remove mod sites
+            remove mod pattern
+        }
+    }
+    step "`checks.rs` keeps the index of the MIR bodies and the names of the bodies. The function `check` and its helper for each operation go, with `Context` and `Outcome`. The walks over the calls of a test (`live_call`, `sure_call`, `Walk`) and the lists of the panic sites and of the allowed calls go too: they served the property claims. `config_names` served the spotlight list, which goes below." {
+        file "crates/semilla-verify/src/checks.rs" {
+            doc file "crates/semilla-verify/src/checks.rs"
+            remove { use semilla_core::ops::{self, OpKind, OpLevel}; }
+            remove { use semilla_core::report::Effect; }
+            remove { use semilla_core::{Anchor, Category, Claim, ClaimStatus, Segment, Step}; }
+            in use semilla_syntax {
+                remove { Renames }
+                remove { Resolved }
+            }
+            in use crate { remove { ExprOracle } }
+            remove mod property
+            remove { use property::check_property; }
+            remove struct Context
+            remove struct Outcome
+            remove impl { Outcome }
+            remove fn config_names in impl { BodyIndex }
+            remove fn declared_new_items
+            remove fn full_path
+            remove fn last_segment
+            remove fn local_name
+            remove fn rename_local_from
+            remove fn is_binding
+            remove fn check
+            remove fn check_rename
+            remove fn check_rename_local
+            remove fn split_statement
+            remove fn check_add_statement
+            remove fn check_remove_if
+            remove fn check_node
+            remove fn check_move_statement
+            remove fn check_wrap
+            remove fn check_condition
+            remove fn const_values_for_tests
+            remove fn with_const_values
+            remove fn check_argument
+            remove fn check_free
+            remove fn check_macro_input
+            remove fn check_rewrite
+            remove fn reach
+            remove fn item_panic_sites
+            remove fn item_index_sites
+            remove enum LiveCall
+            remove fn live_call
+            remove type EndsOf
+            remove fn sure_call
+            remove type Ends
+            remove fn is_top
+            remove fn can_end
+            remove struct Walk
+            remove impl { Walk<'a> }
+            remove fn calls_heads
+            remove fn calls_allow
+            remove fn module_path
+            remove fn calls_entries
+            remove fn is_panic_call
+        }
+    }
+    step "`coreclaims.rs` is now `corecalls.rs`, and `ClaimInputs` is `Calls`. The struct keeps the two parts that a step with no claim uses. `call_facts` asks the oracle for the MIR facts when the body index has data. Before, it first looked for the facts that the property claims had read, and there were none. An error of the oracle still goes to the errors of the step, with the same text, and the function then gives `None`. `build_code` still makes one fact for each changed file of a host package. `check`, `properties`, `report`, and `claim_result` go. `verify_core` makes the struct and calls the two functions in the same order." {
+        file "crates/semilla-verify/src/coreclaims.rs" => "crates/semilla-verify/src/corecalls.rs" {
+            in use super {
+                remove { BTreeSet }
+                remove { BodyComparison }
+                remove { CORE_CLAIMS }
+                remove { CORE_IDENTITY }
+                remove { ClaimResult }
+                remove { ClaimStatus }
+                remove { ExprOracle }
+                remove { identitycheck }
+                remove { is_identity }
+            }
+            remove struct Properties
+            remove struct Claims
+            replace { pub(super) struct ClaimInputs<'s, 'w, B: BodyOracle, E: ExprOracle> { $input, $oracle, pub(super) exprs: &'s E, pub(super) bodies: &'s [BodyComparison], $index, pub(super) renames: &'s semilla_syntax::Renames, } } => { /// The MIR facts of a step and the facts of its build code.
+            pub(super) struct Calls<'s, 'w, B: BodyOracle> { $input, $oracle, $index, } }
+            replace { impl<B: BodyOracle, E: ExprOracle> ClaimInputs<'_, '_, B, E> { $..methods } } => { impl<B: BodyOracle> Calls<'_, '_, B> { $..methods } }
+            remove fn check
+            remove fn properties
+            remove fn report
+            remove fn claim_result
+            doc fn call_facts
+            in fn call_facts {
+                remove { facts: Option<&BTreeMap<String, ItemFacts>> }
+                replace { let Self { $..fields, .. } = *self; } => { let Self { $..fields } = *self; }
+                replace {
+                    let mut call_facts = facts.cloned();
+                    if call_facts.is_none() && body_index.available {
+                        match $found {
+                            Ok(Some(found)) => call_facts = Some($facts),
+                            Ok(None) => {}
+                            Err(error) => $push,
+                        }
+                    }
+                    call_facts
+                } => {
+                    if !body_index.available { return None; }
+                    match $found {
+                        Ok(found) => found.map(|found| $facts),
+                        Err(error) => { $push; None }
+                    }
+                }
+            }
+            comment "The facts: the type-level changes that no claim" => ""
+            doc fn build_code
+            in fn build_code {
+                text "code\", so it needs a reason." => "code\"."
+            }
+        }
+        file "crates/semilla-verify/src/lib.rs" {
+            remove mod coreclaims
+            add mod corecalls
+            remove const CORE_CLAIMS
+            remove const CORE_IDENTITY
+        }
+        file "crates/semilla-verify/src/corecheck.rs" {
+            in use super { replace { coreclaims } => { corecalls } }
+            in fn verify_core {
+                replace {
+                    let claim_input = coreclaims::ClaimInputs { input, oracle, exprs, bodies: &bodies, body_index: &body_index, renames: &renames, };
+                    let coreclaims::Claims { facts, identity_derived, identity_reason, identity_status, } = claim_input.check(&mut report, derived_identity);
+                    let call_facts = claim_input.call_facts(facts.as_ref(), &mut report);
+                    claim_input.build_code(&mut report);
+                } => {
+                    let calls = corecalls::Calls { input, oracle, body_index: &body_index, };
+                    let call_facts = calls.call_facts(&mut report);
+                    calls.build_code(&mut report);
+                }
+            }
+        }
+    }
+    step "The interface of the SMT checks goes: `ExprOracle`, its result `EffectCheck`, and the form of `NoOracle` for it. The solver went before, and the compiled level already gave `NoOracle`. The trait `Oracles` of a change set has one oracle now, so the reference to a body oracle is enough where no cache exists, and the pair with a cache has two members, not three. `verify_step` takes the input and the body oracle: the old `verify_step`, which only a test called, goes, and `verify_step_with` gets its name. The option `derive_edits` goes with the parameter: the program always gave `true`." {
+        file "crates/semilla-verify/src/lib.rs" {
+            remove { use semilla_core::report::Effect; }
+            remove struct EffectCheck
+            remove trait ExprOracle
+            remove impl { ExprOracle for NoOracle }
+            in trait Oracles {
+                remove { type Exprs: ExprOracle; }
+                remove { fn exprs(&self) -> &Self::Exprs; }
+            }
+            doc trait Oracles
+            replace { /// The two oracles with no cache: each step runs its check.
+            impl<B: BodyOracle, E: ExprOracle> Oracles for (&B, &E) { $keep1 type Exprs = E; fn bodies(&self) -> &B { self.0 } fn exprs(&self) -> &E { self.1 } } } => { /// The oracle with no cache: each step runs its check.
+            impl<B: BodyOracle> Oracles for &B { $keep1 fn bodies(&self) -> &B { self } } }
+            replace { /// The two oracles with a cache: a step with a result in the cache does not run its check again.
+            impl<B: BodyOracle, E: ExprOracle, C: StepCache> Oracles for (&B, &E, &mut C) { type Bodies = B; type Exprs = E; $bodies fn exprs(&self) -> &E { self.1 } $..rest } } => { /// The oracle with a cache: a step with a result in the cache does not run its check again.
+            impl<B: BodyOracle, C: StepCache> Oracles for (&B, &mut C) { type Bodies = B; $bodies $..rest } }
+            in impl { Oracles for (&B, &E, &mut C) } {
+                replace { self.2.get($step) } => { self.1.get($step) }
+                replace { self.2.put($..args) } => { self.1.put($..args) }
+            }
+            remove { pub fn verify_step(input: &StepInput, bodies: &impl BodyOracle, exprs: &impl ExprOracle) -> StepOutcome { … } }
+            rename fn verify_step_with => verify_step
+            doc fn verify_step_with
+            in fn verify_step_with {
+                remove { exprs: &impl ExprOracle }
+                remove { derive_edits: bool }
+                replace { verify_step_records($..args, exprs, derive_edits, $guessed) } => { verify_step_records($..args, $guessed) }
+            }
+            doc fn verify_step_records
+            in fn verify_step_records {
+                remove { E: ExprOracle }
+                remove { exprs: &E }
+                remove { derive_edits: bool }
+                replace { verify_core($..args, exprs, derive_edits, false, $bases) } => { verify_core($..args, $bases) } }
+            in fn verify_changeset_shared { replace { verify_step_with($input, $keep1, oracles.exprs(), options.derive_edits) } => { verify_step($input, $keep1) } }
+        }
+        file "crates/semilla-verify/src/corecheck.rs" {
+            in use super { remove { ExprOracle } }
+            in fn verify_core {
+                remove { E: ExprOracle }
+                remove { exprs: &E }
+                remove { derive_edits: bool }
+                remove { derived_identity: bool }
+                remove { derive_edits, } }
+        }
+        file "crates/semilla-verify/src/corefinish.rs" {
+            in struct Finish { remove field derive_edits }
+            in fn apply { remove { derive_edits, } }
+        }
+        file "crates/semilla-report/src/lib.rs" { in struct Options { remove field derive_edits } }
+        file "crates/semilla/src/app_check.rs" { remove { derive_edits: true } }
+        file "crates/semilla-compiled/src/level.rs" {
+            remove { let exprs = semilla_verify::NoOracle; }
+            replace { (&bodies, &exprs, &mut memo) } => { (&bodies, &mut memo) }
+        }
+    }
+    step "The lookup of an item by the words of an agent goes from `lib.rs`: `impl_name_matches` with its helpers found a trait impl by a name in the form of the source, and `name_hint` named the nearest items in the error of a claim. `derived_body`, `names_in_text`, and `path_conditions` helped the check of a rename and of a move." {
+        file "crates/semilla-verify/src/lib.rs" {
+            remove fn impl_name_parts
+            remove fn trait_arguments
+            remove fn no_lifetimes
+            remove fn impl_name_matches
+            remove fn ticks
+            remove fn name_hint
+            remove fn derived_body
+            remove fn is_identity
+            remove fn names_in_text
+            remove fn path_conditions
+        }
+    }
+    step "`semilla-syntax` loses the parts that only a claim checker called. `sites.rs` and `sites/scan.rs` scanned the scopes of a file for the sure binding of a name. `resolve_node` gave the node of an anchor, `Node::walk` visited a node with its role path, and `expr_text_node` parsed the text of a claim pattern. In `semilla-core`, `FrontIndex::exports` gave the export table to `reexport.rs`." {
+        remove file "crates/semilla-syntax/src/sites.rs"
+        remove file "crates/semilla-syntax/src/sites/scan.rs"
+        file "crates/semilla-syntax/src/lib.rs" {
+            remove mod sites
+            remove fn resolve_node
+        }
+        file "crates/semilla-syntax/src/tree.rs" {
+            remove fn walk in impl { Node }
+            remove fn expr_text_node
+        }
+        file "crates/semilla-core/src/front.rs" { remove fn exports in impl { FrontIndex } }
+    }
+    step "Two tests of `semilla-syntax` used a removed helper for a different check, so they stay in a new form. The first test takes the node from `resolve`, and it fails with the anchor when the answer is not a node. The second test visits each node of a body with its own stack: the order of the visit is different, and the assertion holds for each node, so the order has no effect." {
+        file "crates/semilla-syntax/src/lib.rs" {
+            in mod tests {
+                replace { let node = resolve_node$keep1.unwrap(); } => { let Some(Resolved::Node(_, node)) = resolve$keep1 else { panic!("no node at {anchor}") }; }
+            }
+        }
+        file "crates/semilla-syntax/src/tree.rs" {
+            in mod tests {
+                replace { body.walk(&mut Vec::new(), &mut |_, node| { $..body }); } => {
+                    let mut open = vec![body];
+                    while let Some(node) = open.pop() { $..body open.extend(&node.children); }
+                }
+            }
+        }
+    }
+    step "The tests of the removed checks go: the class of an I/O function, the panic sites of a MIR text, the value of a constant in a condition, the forms of the name of a trait impl, the suggested subgroup of a new claim, and the category of the operations that extract or inline. The helper `claim` goes, and `step` makes a step with no parameter. The headers of old test groups with no test under them go too." {
+        file "crates/semilla-verify/src/tests.rs" {
+            in use semilla_core {
+                remove { ChangeSet }
+                remove { Claim }
+                remove { Fact }
+                remove { Group }
+                remove { GroupKind }
+                remove { Role }
+                remove { Subgroup }
+            }
+            remove fn claim
+            in fn step {
+                remove { claims: Vec<Claim> }
+                replace { claims, } => { claims: semilla_core::NoClaims, }
+                remove { reasons: BTreeMap::default() }
+                remove { tags: Vec::new() }
+            }
+            remove fn new_claims_go_to_their_suggested_subgroup
+            remove fn no_io_decides_by_the_crate_that_defines_the_function
+            remove fn the_mir_asserts_are_panic_sites
+            remove fn a_const_is_not_a_free_variable_of_a_condition
+            remove fn checks_const
+            remove fn the_name_of_a_trait_impl_item_accepts_the_forms_of_the_source
+            remove fn the_claims_of_an_extracted_or_an_inlined_variable_or_function_are_move
+            comment "Batch 7c, part 1.1 (design 37.1)." => ""
+            comment "Batch 7c, part 1.2 (design 37.2)." => ""
+            comment "Batch 7c, part 1.3 (design 37.3)." => ""
+            comment "Batch 7c, part 3.3 (design 37.5)." => ""
+            comment "Batch 8c (design 41): the statement mapper, the refactoring facts, and their compare results." => ""
+            comment "Batch 8f fix round 1 (design 44)." => ""
+            comment "Batch 8g (design 45): the dependence in a body." => ""
+            comment "---- Batch 9a (design 50): the syntax tree model is the default ----" => ""
+            comment "---- Batch 9a2 (design 51): the map of a rename is a map of the references to the item ----" => ""
+            comment "---- Batch 9a3 (design 52): the own tokens of a node, a sure binding, a `use` line in a block ----" => ""
+            comment "Batch 9b (design 54): the facts of the agent, the gap list." => ""
+            comment "Batch 9b4b, part P3 (design 56.1): the identity of an item has its target." => ""
+            comment "Batch 9b4b, P1 and P2: the line diff of a step, and the membership rule of a tag." => ""
+            comment "Batch 9b4b, P4 (design 56.2): each member of a block is an item." => ""
+            comment "Batch 9b4b, part P5 (design 56.3): a module with a new source place." => ""
+            comment "---- Batch 9t2 (design 57.6): the tests of the decisions of 51.4 that had no test ----" => ""
+            comment "----- Design 58: the comments of a changed item -----" => ""
+            in fn the_final_assertion_finds_a_changed_body_with_no_owner { replace { step(vec![]) } => { step() } }
+        }
+        file "crates/semilla-verify/src/positions/tests.rs" {
+            replace { crate::tests::step(Vec::new()) } => { crate::tests::step() }
+            replace { verify_step(&input, &NoOracle, &NoOracle) } => { verify_step(&input, &NoOracle) }
+        }
+    }
+}
+step "The derived identity goes, and each changed body has a fact as its owner. Semilla searched a rename or a move in a step with no claim. The search was off since the tree intent file gives the pairs of a step (R140-1): `verify_core` always got `derived_identity: false`. So no result of it reached a report." {
+    step "The public API line of a renamed or moved item goes from `lib.rs`. `identity_api_facts` started from the facts with the part `identity` and from the identity claims, and no code made one of them. `is_public`, `Reach`, and `api_reach` had no other reader, and no test of the visibility has a subject now." {
+        file "crates/semilla-verify/src/lib.rs" {
+            in use semilla_core {
+                remove { Anchor }
+                remove { ClaimResult }
+                remove { ClaimStatus }
+            }
+            remove const OTHER_CHANGE
+            in struct StepOutcome {
+                remove field identity_reason
+                remove field stated_causes
+            }
+            in fn verify_step_records { remove { if derive_edits { identity_api_facts(input, &mut plain); } } }
+            remove fn is_public
+            remove enum Reach
+            remove impl { Reach }
+            remove fn api_reach
+            remove fn identity_api_change
+            remove fn identity_api_facts
+            in fn verify_changeset_shared {
+                remove { identity_reason: None }
+                remove { stated_causes: BTreeMap::new() }
+            }
+            doc const CORE_PHASE
+            doc const CORE_RUNS
+        }
+        file "crates/semilla-verify/src/corecheck.rs" {
+            in fn verify_core { replace { StepOutcome::from_core($..args, identity_reason, selections) } => { StepOutcome::from_core($..args, selections) } }
+            in fn from_core {
+                remove { identity_reason: Option<String> }
+                remove { identity_reason, }
+                remove { stated_causes: BTreeMap::new() }
+            }
+        }
+        file "crates/semilla-verify/src/tests98.rs" {
+            remove { identity_reason: None }
+            remove { stated_causes: BTreeMap::default() }
+        }
+        file "crates/semilla-verify/src/tests68.rs" {
+            remove const U4_SOURCE
+            remove fn the_effective_visibility_of_the_compiler_decides_the_public_api
+            remove fn a_tree_with_no_record_has_no_answer_and_a_removed_name_does_not_change_the_answer
+        }
+    }
+    step "The path helpers of the identity go. `identity.rs` keeps the owner, the name, and the twin number of a path; the module of an item and the target of a name through the `use` lines served the search. `OwnPaths` keeps the name of the compiled body of an item, which the rename map of the bodies needs. The comparison of two impl heads goes, and with it the field `bounds` of `Head`. One effect stays inside the rename map: before, a name record of an impl with no bounds gave no head, and now it gives one. The driver writes the bounds of each impl, so only a record of an old driver has none. `Workspace::value_type` had no other caller." {
+        file "crates/semilla-verify/src/identity.rs" {
+            doc file "crates/semilla-verify/src/identity.rs"
+            remove { use semilla_syntax::rs::UseTree; }
+            remove { use semilla_syntax::{ItemKind, Workspace}; }
+            in use paths {
+                remove { head_change }
+                remove { one_item }
+            }
+            remove fn module_of
+            remove fn use_names
+            remove fn target_in
+        }
+        file "crates/semilla-verify/src/identity/paths.rs" {
+            remove { use super::name; }
+            replace { #[derive(Clone, Debug, PartialEq, Eq)] pub(crate) struct Head {
+                $..fields
+                /// The bounds of the head of the impl block.
+                bounds: String,
+            } } => { struct Head { $..fields } }
+            doc fn of_block
+            in fn of_block { remove { bounds: block.bounds.clone()? } }
+            remove fn text in impl { Head }
+            remove fn of in impl { OwnPaths<'a> }
+            remove fn method_path in impl { OwnPaths<'a> }
+            remove fn one_item
+            remove fn same_path
+            remove fn head_change
+        }
+        file "crates/semilla-syntax/src/compiled.rs" { remove fn value_type in impl { Workspace } }
+    }
+    step "`records.rs` loses the answers for the test code and the public API: `Missing`, `unseen`, `compiled`, `test_code`, `place_units`, and `built`. Their readers were the count of the panic sites, the spotlight of a test with no assertion, and `api_reach`. The answer about `unsafe` code stays. The helper of the tests names `own_name` by its crate, because the import goes." {
+        file "crates/semilla-verify/src/records.rs" {
+            in use semilla_core::namerec { remove { PlaceUnits } }
+            in use semilla_syntax {
+                remove { Item }
+                remove { own_name }
+            }
+            remove enum Missing
+            remove fn unseen
+            remove fn compiled
+            remove fn test_code
+            remove fn place_units
+            remove fn built
+            in mod testing { replace { super::own_name(def.item) } => { semilla_syntax::own_name(def.item) } }
+        }
+    }
+    step "The owner of a changed body was an enum with two forms: a claim or a fact. It is now the index of the fact (R168-4). `record` adds the body to the `affected` list of the fact with this index, and an index outside the list still does nothing." {
+        file "crates/semilla-verify/src/owners.rs" {
+            remove enum Owner
+            rewrite { Owner } => { usize } except in enum Owner, fn record, fn note_signature
+            rewrite { Owner::Fact(index) } => { index } except in fn record, fn note_signature
+            replace { let manifest = $search; manifest.map(Owner::Fact) } => { $search }
+            in fn record {
+                replace { owner: Owner } => { index: usize }
+                replace {
+                    let list = match owner {
+                        Owner::Claim(index) => match report.claims.get_mut(index) { Some(claim) => &mut claim.affected, None => return, },
+                        Owner::Fact(index) => match $keep1 { Some(fact) => &mut fact.affected, None => return, },
+                    };
+                    if !list.iter().any$keep2 { list.push$keep3; list.sort(); }
+                } => {
+                    let Some(fact) = $keep1 else { return };
+                    if !fact.affected.iter().any$keep2 { fact.affected.push$keep3; fact.affected.sort(); }
+                }
+            }
+            in fn note_signature {
+                replace { owner: Owner } => { index: usize }
+                remove { let Owner::Fact(index) = owner else { return }; }
+            }
+            doc fn evidence
+        }
+        file "crates/semilla-verify/src/owners/assign.rs" {
+            in use super { remove { Owner } }
+            in struct Assign { replace { BTreeMap<String, Owner> } => { BTreeMap<String, usize> } }
+        }
+        file "crates/semilla-verify/src/owners/assign/causes.rs" {
+            in use super::super { remove { Owner } }
+            replace { let Owner::Fact(index) = owner } => { let index = owner }
+            replace { Owner::Fact(*cause) } => { *cause }
+            replace { Owner::Fact(causes[0]) } => { causes[0] }
+        }
+    }
+    step "The rules that gave a body to an identity claim go: a derived body that shows the name of a renamed type, a body of a renamed or moved item, and a body with the name of a pair in its text (`names_pair`). Each rule needed the index of an identity claim, and there was none. `claim_owner` is now `fact_owner`: a fact whose `affected` list has the body owns it, only for a body with no symbol data. The final assertion `check` asks for a fact with the body in its list. A claim in the report and a rejected claim no longer count, because the list of the claims was empty. The input of the owners loses the five fields of the identity." {
+        file "crates/semilla-verify/src/owners.rs" {
+            doc file "crates/semilla-verify/src/owners.rs"
+            in use semilla_core { remove { ClaimStatus } }
+            in struct Input {
+                remove field identity_owned
+                remove field identity_derived
+                remove field rename_targets
+                remove field identity_claim
+                remove field identity_pairs
+            }
+            doc fn assign
+            remove fn names_pair
+            doc fn check
+            in fn check {
+                replace { $harness || input.identity_owned.contains(&body.name) } => { $harness }
+                replace {
+                    let by_fact = $fact;
+                    let by_claim = report.claims.iter().any(|claim| claim.affected.contains(&name));
+                    // A claim that is wrong rejects the step.
+                    let rejected = report.claims.iter().any(|claim| matches!(claim.status, ClaimStatus::Refuted { .. } | ClaimStatus::Malformed { .. }));
+                    if !(by_fact || by_claim || rejected) { $push }
+                } => { if !$fact { $push } }
+            }
+        }
+        file "crates/semilla-verify/src/owners/assign.rs" {
+            in use super {
+                remove { names_pair }
+                remove { record }
+            }
+            doc fn text_owner
+            in fn text_owner {
+                remove { if input.identity_owned.contains(&body.name) { … } }
+                replace { self.claim_owner(body, name, symbols) } => { self.fact_owner(name, symbols) }
+            }
+            rename fn claim_owner => fact_owner
+            doc fn claim_owner
+            in fn claim_owner {
+                remove { body: &BodyComparison }
+                remove { let input = self.input; }
+                remove { let target = …; }
+                remove { if (target.is_some() || input.rename_targets.contains(&name) || …) && let Some(claim) = … { … } }
+                replace { Owner::Fact(index) } => { index }
+                remove { if let Some(claim) = names_pair(input, &name) { … } }
+            }
+        }
+        file "crates/semilla-verify/src/corecheck.rs" {
+            in use super {
+                remove { hints }
+                remove { is_identity }
+            }
+            in fn verify_core {
+                remove { let identity_verified = …; }
+                remove { let identity_owned: BTreeSet<String> = …; }
+                remove { let rename_targets: BTreeSet<String> = …; }
+                remove { let identity_claim = …; }
+                remove { let identity_pairs = …; }
+                remove { identity_owned: &identity_owned, identity_derived: &identity_derived, rename_targets: &rename_targets, identity_claim, identity_pairs: &identity_pairs, }
+                comment "The definitions of the two sides, for the symbol links." => "// The owner of each changed body: the evidence gives a fact. Else a new fact with the\n// spotlight owns the body: \"indirect change, cause not known\".\n// The definitions of the two sides, for the symbol links."
+            }
+            remove impl { coreclaims::ClaimInputs<'_, '_, B, E> }
+        }
+        file "crates/semilla-verify/src/tests.rs" {
+            in fn the_final_assertion_finds_a_changed_body_with_no_owner {
+                remove { let none = BTreeSet::new(); }
+                remove { identity_owned: &none, identity_derived: &none, rename_targets: &none, identity_claim: None, identity_pairs: &[], }
+            }
+        }
+    }
+    step "The rule for the dead edits loses its first part: `refute_identity_claims` made a verified rename or move false when its item had code that no configuration compiles. The two other parts stay with new numbers. Each fact around a dead line still gets the spotlight, and a dead line with no fact still gets a new fact." {
+        file "crates/semilla-verify/src/uncompiled/spotlight.rs" {
+            doc file "crates/semilla-verify/src/uncompiled/spotlight.rs"
+            in use semilla_core {
+                remove { ClaimStatus }
+                remove { Step }
+            }
+            in use semilla_syntax { remove { Renames } }
+            remove fn hit
+            doc fn apply
+            in fn apply {
+                remove { step: &Step }
+                remove { renames: &Renames }
+                remove { refute_identity_claims(…); }
+            }
+            remove fn refute_identity_claims
+            doc fn fact_spans
+            doc fn new_facts
+        }
+        file "crates/semilla-verify/src/corefinish.rs" { replace { uncompiled::apply($..args, step, renames, report) } => { uncompiled::apply($..args, report) } }
+    }
+    step "`edits.rs` goes. Its two functions folded the facts of the edits of a step (`edit`, `body`, and the parts of a signature) into one fact for equal edits. No code makes a fact with such a part any more: the statements of the tree intent file show the edits. So the two calls in `corefinish.rs` changed no fact, and the test of the fold had only facts that it made itself." {
+        remove file "crates/semilla-verify/src/edits.rs"
+        file "crates/semilla-verify/src/lib.rs" { remove mod edits }
+        file "crates/semilla-verify/src/corefinish.rs" {
+            in use super { remove { edits } }
+            in fn apply { remove { if derive_edits { … } } }
+        }
+        file "crates/semilla-verify/src/tests.rs" { remove fn the_fold_key_has_no_compiled_data_and_the_folded_fact_joins_the_compiled_labels }
+    }
+}
+step "A fact has no reason, and the step has no spotlight list. An agent gave a reason with `--reason`, and the option is gone, so each fact had none. A stored step of an earlier version can have reasons, and Semilla does not read them any more (R168-1)." {
+    step "`Fact` loses `reason`, `reason_key`, `reason_item`, and `reason_covers`, and the function `reason_place`. No output shows one of them: a command shows only the `StepReport` of a step. The rule for the possible causes of an indirect change asked for a fact with no reason; it now reads only the spotlight, the category, and the bodies." {
+        file "crates/semilla-core/src/report.rs" {
+            in struct Fact {
+                remove field reason
+                remove field reason_key
+                remove field reason_item
+                remove field reason_covers
+            }
+            remove fn reason_place in impl { Fact }
+        }
+        file "crates/semilla-verify/src/causes.rs" { replace { fact.spotlight && fact.reason.is_none() && $category } => { fact.spotlight && $category } }
+    }
+    step "The functions that make a fact do not look for its reason in the step. The value was always `None`, because `Step::reasons` was empty. The spotlight and its text stay as they were. `body_fact` does not need the input any more, and `new_facts` puts the fact into the list directly." {
+        file "crates/semilla-verify/src/corefacts.rs" {
+            in fn build_inputs {
+                remove { let step = self.step; }
+                remove { fact.reason = step.reasons.get(&fact.part).cloned(); }
+            }
+            in fn file_notes {
+                remove { let step = self.step; }
+                remove { if fact.reason.is_none() { … } }
+            }
+        }
+        file "crates/semilla-verify/src/owners.rs" {
+            in fn body_fact {
+                remove { input: &Input }
+                remove { let place = anchor.to_string(); }
+                remove { reason: if spotlight { … } else { None } }
+            }
+            remove { fact.reason = input.step.reasons.get(&fact.reason_place()).cloned(); }
+            in fn source_files { remove { let place = anchor.to_string(); } }
+            remove { reason_covers: 0 }
+            remove { reason_key: None }
+            remove { reason_item: None }
+            remove { reason: input.step.reasons.get(&place).cloned() }
+        }
+        file "crates/semilla-verify/src/coreclaims.rs" { remove { reason: step.reasons.get(&place).cloned() } }
+        file "crates/semilla-verify/src/owners/assign/causes.rs" {
+            remove { fact.reason = self.input.step.reasons.get(&fact.part).cloned(); }
+            in fn unknown_fact {
+                remove { let place = anchor.to_string(); }
+                remove { reason_covers: 0 }
+                remove { reason_key: None }
+                remove { reason_item: None }
+                remove { reason: input.step.reasons.get(&place).cloned() }
+            }
+            in fn crate_facts {
+                remove { let input = self.input; }
+                replace { body_fact(input, $..args) } => { body_fact($..args) }
+                remove { reason: input.step.reasons.get(&anchor.to_string()).cloned() }
+            }
+        }
+        file "crates/semilla-verify/src/uncompiled/spotlight.rs" {
+            remove fn reason_of
+            in fn apply {
+                replace { spotlight_causes(causes, step, report) } => { spotlight_causes(causes, report) }
+                replace { new_facts(free, &whole_files, step, report) } => { new_facts(free, &whole_files, report) }
+            }
+            in fn spotlight_causes {
+                remove { step: &Step }
+                remove { if fact.reason.is_none() { … } }
+            }
+            in fn new_facts {
+                remove { step: &Step }
+                replace { let mut fact = Fact { $..fields }; fact.reason = reason_of(step, &fact); report.facts.push(fact); } => { report.facts.push(Fact { $..fields }); }
+            }
+        }
+    }
+    step "The list `spotlight` of a step goes, with the change of the count of the panic sites, the level of the public API change, and its list. They were working data with no reader: no command shows them, and the judgment of a statement does not read them. The spotlight of a fact and the spotlight of a statement are other data, and they stay. So the functions that only filled the list go: the lines for the files that the code reads at build time, for the claims, for the modules with their `mod` line in a macro input, and for the files that no unit reads." {
+        file "crates/semilla-core/src/report.rs" {
+            in struct StepFacts {
+                remove field panic_delta
+                remove field api_level
+                remove field api_changes
+                remove field spotlight
+            }
+        }
+        file "crates/semilla-verify/src/corefacts.rs" {
+            in use super {
+                remove { checks }
+                remove { is_identity }
+                remove { is_public }
+                remove { records }
+            }
+            remove fn config_spotlight
+            remove fn claim_spotlight
+        }
+        file "crates/semilla-verify/src/facts.rs" {
+            replace { pub(crate) const INCLUDE_SPOTLIGHT: &str = $text; } => { const INCLUDE_SPOTLIGHT: &str = $text; }
+            remove fn reads_files
+        }
+        file "crates/semilla-verify/src/corecheck.rs" {
+            in use super { remove { panic_sites } }
+            in fn verify_core {
+                remove { report.panic_delta = …; }
+                remove { owner_input.config_spotlight(&mut report, &carried); }
+            }
+        }
+        file "crates/semilla-verify/src/corefinish.rs" { remove { owner_input.claim_spotlight(report); } }
+        file "crates/semilla-verify/src/lib.rs" {
+            in fn verify_step_records { remove { macro_module_spotlight(input, &mut plain.report); } }
+            remove fn macro_module_spotlight
+            remove fn panic_sites
+        }
+        file "crates/semilla-verify/src/uncompiled/spotlight.rs" {
+            in use super { remove { START } }
+            in fn apply { remove { whole_file_lines(sides, &whole_files, report); } }
+            remove fn whole_file_lines
+        }
+    }
+    step "The passes that join the bodies of the facts do not read the bodies of the claims. `build_inputs` and `carried` ask if a fact shows an item, and the last pass gives the names of the bodies to the `affected` list of each fact." {
+        file "crates/semilla-verify/src/corefacts.rs" {
+            in fn build_inputs {
+                replace { $shown.chain(report.claims.iter().flat_map(|claim| claim.affected.iter().cloned())).collect() } => { $shown.collect() }
+                comment "The items with a changed body that a fact or a claim owns" => "// The items with a changed body that a fact owns: the report shows them."
+            }
+            in fn carried {
+                replace { $shown.chain(report.claims.iter().flat_map(|claim| claim.affected.iter().cloned())).collect() } => { $shown.collect() }
+                text "that a fact or a claim of this step shows" => "that a fact of this step shows"
+            }
+        }
+        file "crates/semilla-verify/src/corefinish.rs" {
+            in fn apply {
+                replace {
+                    let lists = $keep1.map(|fact| &mut fact.affected).chain(report.claims.iter_mut().map(|claim| &mut claim.affected));
+                    lists.for_each(|list| {
+                        let mut shown: Vec<String> = list.iter().flat_map($bodies).collect();
+                        $sort
+                        $dedup
+                        *list = shown;
+                    });
+                } => {
+                    $keep1.for_each(|fact| {
+                        let mut shown: Vec<String> = fact.affected.iter().flat_map($bodies).collect();
+                        $sort
+                        $dedup
+                        fact.affected = shown;
+                    });
+                }
+            }
+        }
+    }
+}
+step "The compare of the bodies loses two parameters that had one value only. A claim could declare new bodies (`extract-function`), and the list `added` told the compare not to report them. With no claim the list was always empty, so no result of a compare changes." {
+    step "`semilla_normal::compare` and `compare_with` lose the parameter `added`, with the field `added` and the function `declared` of `Compare`. A body that exists only after the step now always gives `AfterOnly`; this was the result before, because no name was declared. `is_child` had no other caller. The docs of the crate do not speak of a claim any more." {
+        file "crates/semilla-normal/src/compare.rs" {
+            in use crate { remove { is_child } }
+            in struct Compare { remove field added }
+            remove fn declared in impl { Compare<'_> }
+            remove { let declared = self.declared(name); }
+            replace { (false, true) if !declared => } => { (false, true) => }
+        }
+        file "crates/semilla-normal/src/lib.rs" {
+            in enum BodyStatus { doc variant AfterOnly }
+            doc fn compare
+            in fn compare {
+                remove { added: &[String] }
+                replace { compare_with($..args, added, $before, $after) } => { compare_with($..args, $before, $after) }
+            }
+            in fn compare_with {
+                remove { added: &[String] }
+                remove { added, }
+                remove { let declared = run.declared(name); }
+                replace { $matched && !declared } => { $matched }
+            }
+            doc fn usable_renames
+            doc fn suggest_renames
+            remove fn is_child unlike fn is_child: "`semilla-verify` has its own function `is_child` in `checks.rs`, which also accepts a field after a dot; it stays with no change"
+            doc fn without_test_positions
+        }
+    }
+    step "Each test of the compare gives one argument less. The expected results stay. The test of the declared new bodies goes, because a caller cannot declare one. Four comments name the rename map in place of a claim." {
+        file "crates/semilla-normal/src/tests.rs", "crates/semilla-normal/tests/cargo_workspace.rs", "crates/semilla/tests/cases.rs" {
+            rewrite { compare($old, $new, $renames, &[]) } => { compare($old, $new, $renames) }
+        }
+        file "crates/semilla/tests/cases.rs" { rewrite { semilla_normal::compare($old, $new, $renames, &[]) } => { semilla_normal::compare($old, $new, $renames) } }
+        file "crates/semilla-normal/src/tests.rs" {
+            rewrite { compare_with($old, $new, $renames, &[], $before, $after) } => { compare_with($old, $new, $renames, $before, $after) }
+            remove fn added_bodies_are_not_reported
+            text "Without a claim, the renamed" => "Without the rename map, the renamed"
+            text "Without the claim, the hashes" => "Without the rename map, the hashes"
+            text "The claim renames" => "The map renames"
+        }
+        file "crates/semilla-normal/tests/cargo_workspace.rs" { text "Without the claim, the renamed" => "Without the rename map, the renamed" }
+    }
+    step "The body oracle of the compiled level loses the same parameter, in `compare`, `compare_with`, and `compare_n0`, and in the guard that gives no comparison for a step with no build. The key of a comparison in memory loses the list too. The list had one value in each key, so two calls that shared a stored comparison still share it, and no other two do." {
+        file "crates/semilla-compiled/src/guard.rs" {
+            in fn compare {
+                remove { added: &[String] }
+                replace { inner.compare($..args, added) } => { inner.compare($..args) }
+            }
+            in fn compare_with {
+                remove { added: &[String] }
+                replace { inner.compare_with($..args, added, opaque) } => { inner.compare_with($..args, opaque) }
+            }
+        }
+        file "crates/semilla-compiled/src/oracle.rs" {
+            in struct Added { doc field compared }
+            doc type CompareKey
+            in type CompareKey { remove { Vec<String> } }
+            in fn compare_n0 {
+                remove { added: &[String] }
+                remove { added.to_vec() }
+            }
+            in fn compare in impl { BodyOracle for NormalOracle } {
+                remove { added: &[String] }
+                replace { self.compare_with($..args, added, $all) } => { self.compare_with($..args, $all) }
+            }
+            in fn compare_with in impl { BodyOracle for NormalOracle } {
+                remove { added: &[String] }
+                replace { self.compare_n0($..args, added, config, $..rest) } => { self.compare_n0($..args, config, $..rest) }
+                replace { semilla_normal::compare_with($old, $new, $renames, added, $..marks) } => { semilla_normal::compare_with($old, $new, $renames, $..marks) }
+                remove { added.to_vec() }
+            }
+        }
+        file "crates/semilla-verify/src/lib.rs" {
+            in trait BodyOracle {
+                doc fn compare
+                in fn compare { remove { added: &[String] } }
+                in fn compare_with {
+                    remove { added: &[String] }
+                    replace { self.compare($..args, added) } => { self.compare($..args) }
+                }
+            }
+            in fn compare in impl { BodyOracle for NoOracle } { remove { _: &[String] } }
+        }
+        file "crates/semilla-verify/src/corecompile.rs" {
+            remove { let added: Vec<String> = …; }
+            text "the two trees and the claims only" => "the two trees only"
+            text "The MIR names the members of a type by their paths" => "2. The MIR bodies.\nThe MIR names the members of a type by their paths"
+            rewrite { added: &added, } => { }
+            remove { added: &'s [String], }
+            in let { Self { … } } { remove { added, } }
+            replace { bodies.compare_with($..args, added, $opaque) } => { bodies.compare_with($..args, $opaque) }
+        }
+    }
+    step "`Joint::settle` loses the parameter `property`. It was true for a step with a property claim, and it then kept the joint check for a body that is not equal. With no claim the value was always `false`, so `proved` reads only the status of the body. The tests of `settle` give one argument less, and the part of a test for the value `true` goes." {
+        file "crates/semilla-verify/src/joint.rs" {
+            doc fn settle in impl { Joint<'_> }
+            in fn settle {
+                remove { property: bool }
+                replace { property || $equal } => { $equal }
+            }
+            in mod tests {
+                rewrite { joint.settle($plain, $atoms, false, $added, &run) } => { joint.settle($plain, $atoms, $added, &run) }
+                remove { let (out, wanted) = joint.settle(plain.clone(), &set(&["fa", "fb"]), true, &[], &run).unwrap(); }
+                remove { assert_eq!(out[0].status, BodyStatus::Different { cfg_changed: true }, "{status:?}"); }
+                remove { assert!(out[0].config[0].starts_with(GAP), "{:?}", out[0].config); }
+                remove { assert!(!wanted.is_empty(), "{status:?}"); }
+                comment "No property claim: the plain result stands" => "// The plain result stands, with no gap and no selection."
+            }
+        }
+        file "crates/semilla-verify/src/corecompile.rs" {
+            remove { let property = …; }
+            replace { joint.settle($..args, property, selections, $run) } => { joint.settle($..args, selections, $run) }
+        }
+    }
+    step "The function that added the pairs of the nested bodies to the rename map did two things: it first paired a closure that moved into a declared new function, and then it paired the nested bodies of each body. The first part needed a declared name, so it returned the map with no change; it goes with `with_moved_closures`. `moved_closures` is now `nested_pairs`, and its memory is `nested`, with a key of the record set and the rename map." {
+        file "crates/semilla-compiled/src/oracle.rs" {
+            rename type MovedMemo => NestedMemo
+            in type MovedMemo { remove { Vec<String> } }
+            in struct Added {
+                rename field moved => nested
+                doc field moved
+            }
+            rename fn moved_closures => nested_pairs
+            doc fn moved_closures
+            in fn moved_closures {
+                remove { added: &[String] }
+                replace { |entry: &&(SidesKey, $renames, Vec<String>, $made)| { $keep1 && entry.2 == added } } => { |entry: &&(SidesKey, $renames, $made)| $keep1 }
+                rewrite { $guard.moved } => { $guard.nested }
+                replace { entry.3.clone() } => { entry.2.clone() }
+                replace { &with_moved_closures(renames, added, &sides.before, &sides.after) } => { renames }
+                remove { added.to_vec() }
+            }
+            in fn sides_now { replace { added.moved.clear() } => { added.nested.clear() } }
+            in fn compare_n0 { replace { self.moved_closures($..args, added, $sides) } => { self.nested_pairs($..args, $sides) } }
+            remove fn with_moved_closures
+        }
+    }
+    step "Two comments of the equal-MIR check spoke of the full compare that only a claim ran. The solver of that compare is gone, so the comments keep only what the check does." {
+        file "crates/semilla-compiled/src/oracle.rs" {
+            in fn equivalence { comment "[R84.1-1] The equal-MIR check" => "// [R84.1-1] The equal-MIR check of each changed body (design 84): the compare of the MIR\n// texts of the two versions after the normal forms that need no solver. It starts no\n// solver process and has no budget in solver steps." }
+            comment "[R84.1-3] No walk of the reverse" => "// [R84.1-3] No walk of the reverse call graph for the step section: the walk checks each\n// caller with the solver (design 61.10), and the trait method of the oracle gives no report."
+        }
+    }
+}
+step "The facts of a body have only the data that the verifier reads. `BodyFacts` had 21 fields, and 17 of them were data for the property claims. Two of the 17, the casts and the layouts, had no reader left." {
+    step "`facts_of` in the compiled level fills the name, the place, the callees, and the change of the signature. It does not copy the external calls, the types, the live callees, and the sure ends of a record any more, and it does not search the MIR text for panic sites, casts, and layouts. The closure `tag`, which put the name of the configuration on a target, had no other use. The records of the driver keep their fields and their format (R168-5), so the cache stays valid." {
+        file "crates/semilla-compiled/src/oracle.rs" {
+            in fn facts { comment "The facts of each checked configuration (batch 5s, A5)" => "// The facts of each checked configuration (batch 5s, A5). The verifier joins the facts\n// of the bodies of an item.\n// Each configuration has its own thread (design 37.20). The facts join in the order of\n// the configurations." }
+            in fn facts_of {
+                remove { let tag = …; }
+                remove { panics: … }
+                remove { origins: … }
+                remove { externals: … }
+                remove { indirect: … }
+                remove { reach_types: … }
+                remove { drop_types: … }
+                remove { drop_calls: … }
+                remove { impl_of: … }
+                remove { drop_of: … }
+                remove { target: … }
+                remove { live: … }
+                remove { sure: … }
+                remove { ends: … }
+                remove { param_types: … }
+                remove { const_types: … }
+                remove { casts: … }
+                remove { layouts: … }
+            }
+        }
+    }
+    step "The verifier's `BodyFacts` and `ItemFacts` lose the same fields, with the functions `layout_types`, `discriminant_casts`, and `assert_sites` that read a MIR text for them. `item_facts` joins the callees and the signature mark of the bodies of an item, by the same rules: a closure belongs to its function, and the signature of a closure is not a signature of the item. The owners of the changed bodies read only these two. The test of the casts and the layouts goes." {
+        file "crates/semilla-verify/src/lib.rs" {
+            doc struct BodyFacts
+            in struct BodyFacts {
+                remove field externals
+                remove field panics
+                remove field indirect
+                remove field casts
+                remove field layouts
+                remove field origins
+                remove field reach_types
+                remove field drop_types
+                remove field drop_calls
+                remove field impl_of
+                remove field drop_of
+                remove field param_types
+                remove field const_types
+                remove field target
+                remove field live
+                remove field sure
+                remove field ends
+            }
+            in struct ItemFacts {
+                remove field externals
+                remove field panics
+                remove field indirect
+                remove field casts
+                remove field layouts
+                remove field origins
+                remove field reach_types
+                remove field drop_types
+                remove field drop_calls
+                remove field drop_real
+                remove field impl_of
+                remove field drop_of
+                remove field param_types
+                remove field const_types
+                remove field live
+                remove field sure
+                remove field ends
+            }
+            remove fn layout_types
+            remove fn discriminant_casts
+            remove fn assert_sites
+            in fn item_facts {
+                comment "A body with no syntax item" => "// A body with no syntax item (a derived impl, generated code) keeps its own name."
+                remove { entry.externals.extend(…); }
+                remove { entry.panics.extend(…); }
+                remove { entry.origins.extend(…); }
+                remove { entry.reach_types.extend(…); }
+                remove { entry.drop_types.extend(…); }
+                remove { for (path, _) in &body.drop_types { … } }
+                remove { entry.impl_of.extend(…); }
+                remove { entry.drop_of.extend(…); }
+                remove { entry.param_types.extend(…); }
+                remove { entry.const_types.extend(…); }
+                remove { if let Some(live) = &body.live { … } }
+                remove { if let Some(sure) = &body.sure { … } }
+                remove { entry.casts.extend(…); }
+                remove { entry.layouts.extend(…); }
+                remove { for (index, call) in body.indirect.iter().enumerate() { … } }
+            }
+        }
+        file "crates/semilla-verify/src/tests.rs" { remove fn the_mir_text_gives_the_casts_and_the_layouts }
+    }
+}
+step "Two parts of the code get a simpler form." {
+    step "The loop of the background worker is a `while let`. It takes the first job of the queue and stops when the queue has none, as the `loop` with its `break` did. The list of the jobs is read again for each turn, as before." {
+        file "crates/semilla/src/background.rs" {
+            replace { loop { let $keep1 = $jobs else { break }; $..body } } => { while let $keep1 = $jobs { $..body } }
+        }
+    }
+    step "`UnicodeFacts` had one field, the step, for the reasons of the facts. With no reason it needs no state, so it is a unit type, and its functions take no `self`. It still marks a character that is not ASCII in a new literal or a new name, in the same order." {
+        file "crates/semilla-verify/src/coreunicode.rs" {
+            in use super { remove { Step } }
+            replace { pub(super) struct UnicodeFacts<'a> { pub(super) step: &'a Step, } } => { pub(super) struct UnicodeFacts; }
+            doc struct UnicodeFacts
+            replace { impl UnicodeFacts<'_> { $..methods } } => { impl UnicodeFacts { $..methods } }
+            in fn apply {
+                remove { &self }
+                replace { self.fact($..args) } => { Self::fact($..args) }
+            }
+            in fn fact {
+                remove { &self }
+                remove { let step = self.step; }
+                remove { if fact.reason.is_none() { … } }
+            }
+        }
+        file "crates/semilla-verify/src/corecheck.rs" { replace { coreunicode::UnicodeFacts { step }.apply($report) } => { coreunicode::UnicodeFacts::apply($report) } }
+    }
+}
+step "The documents and the comments describe the program with no claim." {
+    step "Four texts of code outside the verifier named a claim: the statement numbers of an anchor, the data that each output must escape, the content of the folder `.semilla`, and the text of a fact that has no package." {
+        file "crates/semilla-core/src/anchor.rs" { doc file "crates/semilla-core/src/anchor.rs" }
+        file "crates/semilla-core/src/text.rs" { doc file "crates/semilla-core/src/text.rs" }
+        file "crates/semilla-repo/src/git.rs" { doc fn state_dir }
+        file "crates/semilla-syntax/src/rs.rs" { doc const EDITIONS }
+    }
+    step "The docs and the comments of the verifier do not name a claim: the crate, the file facts, the answer `MirChanges` of the equal-MIR check, and the results of that check." {
+        file "crates/semilla-verify/src/lib.rs" { doc file "crates/semilla-verify/src/lib.rs" }
+        file "crates/semilla-verify/src/files.rs" { doc file "crates/semilla-verify/src/files.rs" }
+        file "crates/semilla-verify/src/equiv.rs" { in enum Verdict { doc variant MirChanges } }
+        file "crates/semilla-verify/src/equiv/run.rs" { comment "[R77.1-2] The results of the body" => "// [R77.1-2] The results of the body." }
+    }
+    step "The register of the hand-made logic says which rows describe code that is gone, and that the mark `Claims only` is a mark of the past. The rows stay, because the register keeps the earlier findings." {
+        file "docs/hand-made.md" changed {
+            insert "\nThe claims are removed (design 168). The rows N3, N4, A1, A2, K3, K4, and L2 describe code that is\ngone, and so do the parts of N2, X4, T2, and T3 that name a function of `edits.rs` or `sites.rs`,\n`one_item`, `head_change`, or `panics`.\n" after "a different row describe code that is gone.\n"
+            replace "reaches: the claims stay as a library, and no\ntree step has a claim." => "reached. The claim checkers are gone (design\n168)."
+        }
+    }
+    step "The list of the name lists loses the rows of the eight lists whose code is gone: the retired operations, the keywords and prefixes of the scanner of `sites.rs`, the names of the property claims, the modules of the check of `no-io`, and the path keywords of the binding search." {
+        file "docs/name-lists.md" changed {
+            delete "| `crates/semilla-core/src/ops.rs` | `const RETIRED` | tool | the names of the claim operations that Semilla does not accept any more (its own options) |\n"
+            delete "| `crates/semilla-syntax/src/sites.rs` | `fn keyword \"as\"` | language | the keywords of the Rust language |\n"
+            delete "| `crates/semilla-syntax/src/sites.rs` | `fn lex \"r\"` | language | the prefixes of the raw and byte string literals of the Rust language |\n"
+            delete "| `crates/semilla-syntax/src/sites.rs` | `fn places \"fn\"` | language | the item keywords of the Rust language |\n"
+            delete "| `crates/semilla-verify/src/coreclaims.rs` | `fn properties \"no-io\"` | tool | the names of the claim operations of Semilla (its own options) |\n"
+            delete "| `crates/semilla-verify/src/scope.rs` | `const PLAIN_TYPES` | tool | the modules of the standard library whose types hold no code (no trait object, no function pointer); a type outside the list can hold code (the safe side) |\n"
+            delete "| `crates/semilla-verify/src/scope.rs` | `const STD_NO_IO` | default mode | the modules of the standard library with no input or output; each other function of `std` counts as I/O (the safe side); the compiled mode: the effect summary of each call (R64.3-1) |\n"
+            delete "| `crates/semilla-verify/src/sites.rs` | `fn use_path \"crate\"` | language | the path keywords of the Rust language (`crate`, `self`, `super`) |\n"
+        }
+    }
+    step "The harness of the spike `s1` gave the list `added` of a case to the compare. It now drops the results of the declared bodies itself, so a case with a declared new body can still pass as neutral. In each case with such a list the body exists only after the change. The new function `declares` has the rule of the removed `is_child`: the body itself, or a body inside it. The harness drops each result of a declared body, not only `AfterOnly`; the README and the docs say this." {
+        file "spikes/s1/src/main.rs" {
+            doc file "spikes/s1/src/main.rs"
+            in struct Case {
+                doc field rename
+                doc field added
+            }
+            add impl { Case } unlike { name . strip_prefix ( new . … ) }: "the removed code compared a body with the new name of an identity pair; this function compares a body of a spike case with its list `added`"
+            replace { let results = semilla_normal::compare($..args, &case.added); } => {
+                let mut results = semilla_normal::compare($..args);
+                results.retain(|result| !case.declares(&result.name));
+            }
+        }
+        file "spikes/s1/README.md" changed {
+            replace "and `added` (full def paths) are the claims of the case. The harness gives them to `semilla_normal::compare` as they are. The harness has no rename logic of its own." => "goes to `semilla_normal::compare` as it is. The harness has no rename logic of its own. `added` (full def paths) names the new bodies: their results do not count."
+        }
+    }
+    step "The design document gets section 168 at its end, with the rules of this change, the outputs that change, and the data that stays." {
+        file "docs/design.md" changed { insert "\n## 168. The claims are gone\n\nDate: 2027-01-01. The decision of the user of 2026-12-31 (section 166) removed the review of the facts. The claims were a part of it: a step with a tree intent file has no claim, and each step has such a file (R144-1).\n\n1. [R168-1] **A step has no claim, no reason, and no tag.** A new step writes the key `claims` with an empty list, so that a Semilla binary of an earlier version can read the step from a git note. A step of an earlier version can have these keys: Semilla does not read them.\n2. [R168-2] **The checks of the claims are gone**: the operation table, the renames and the moves that an agent stated, the shape checks of a statement, the property claims (`no-panic`, `no-unsafe`, `no-io`, `calls-only`, `tested-by`), and the scope walk of `no-io`. The change set has no subgroup, because a subgroup listed claims.\n3. [R168-3] **The derived identity is gone.** Semilla searched a rename or a move in a step with no claim, and it checked the public API of each pair. The pairs of the tree intent file give the renames of a step now (R140-1).\n4. [R168-4] **Each changed body has a fact as its owner** (invariant I1). A claim was the other owner.\n5. [R168-5] **The facts of a body are its callees and the change of its signature.** The verifier reads only these two. The records of the driver keep their format, so they still hold the data of the property claims.\n\n**The outputs that change.** The error about a commit between the steps says `the changes between them are in no step`, in place of `have no claim`. No other output changes.\n" at end }
+    }
+}
+step "Add the reviewed intent of pull request 414 to the pull request." { add file "crates/semilla-transform/tests/dogfood/414.intent" }
