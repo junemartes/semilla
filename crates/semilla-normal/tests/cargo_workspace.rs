@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use semilla_normal::{BodyStatus, Levels, compare, group_levels, read_records, run_cargo_check, suggest_renames};
+use semilla_normal::{BodyStatus, Levels, compare, group_levels, read_records, run_cargo_check};
 
 const WORKSPACE: &str = r#"[workspace]
 resolver = "3"
@@ -350,15 +350,10 @@ fn two_versions_of_a_two_crate_workspace() {
     check_operand_results(&before, &results);
     check_rename_results(&results);
 
-    // Without the rename map, the renamed function is uncovered, and a hint finds it.
+    // Without the rename map, the renamed function is uncovered.
     let results = compare(&before, &after, &BTreeMap::new());
     assert_eq!(status(&results, "core_a::helper"), &BodyStatus::BeforeOnly);
     assert_eq!(status(&results, "core_a::add_one"), &BodyStatus::AfterOnly);
-    assert!(
-        suggest_renames(&before, &after).contains(&("core_a::helper".to_string(), "core_a::add_one".to_string())),
-        "{:?}",
-        suggest_renames(&before, &after)
-    );
 
     check_missing_dependency(&scratch, &target);
 }

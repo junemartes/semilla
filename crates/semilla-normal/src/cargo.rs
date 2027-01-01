@@ -396,13 +396,6 @@ pub(crate) fn error_text(stdout: &str, stderr: &str) -> String {
     format!("{}\n\n{rest}", causes.join("\n\n"))
 }
 
-/// [R112.2-1] The name of the front end record of the record file of a unit (`k.lib.1a2b.jsonl`
-/// has `k.lib.1a2b.front.json`).
-#[must_use]
-pub fn front_file(unit: &str) -> String {
-    format!("{}.front.json", unit.strip_suffix(".jsonl").unwrap_or(unit))
-}
-
 /// [R112.1-1] The name of the record file of the unit of a front end record
 /// (`k.lib.1a2b.front.json` is the record of `k.lib.1a2b.jsonl`), or of a file of the macro
 /// record (`k.lib.1a2b.macros.json` and `k.lib.1a2b.macros.nodes`, R117.1-1). A records folder

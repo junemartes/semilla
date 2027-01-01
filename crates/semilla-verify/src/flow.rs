@@ -621,9 +621,6 @@ fn whole(graph: &FlowGraph, side: usize, lines: &mut Lines) -> Vec<Element> {
         .collect()
 }
 
-/// The most `control flow:` lines under one fact (design 60, C1).
-pub const FACT_LINES: usize = 3;
-
 /// [R98.2-1] The graph changes of one body (the first result, the worst configuration), for the
 /// causes of the compiled differences.
 #[derive(Clone, Debug, Default)]

@@ -83,7 +83,7 @@ impl<B: BodyOracle> CompileInputs<'_, '_, B> {
             renames.items.extend(kept.map(|(from, to)| (from.clone(), to.clone())));
         }
         let renames = renames;
-        let body_renames = tree_renames.unwrap_or_else(|| checks::body_renames_read(&renames.items, input.before, input.after, [read(0), read(1)]));
+        let body_renames = tree_renames.unwrap_or_else(|| checks::body_renames(&renames.items, input.before, input.after, [read(0), read(1)]));
         let settled = Comparison {
             input,
             bodies,

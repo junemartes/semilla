@@ -982,18 +982,10 @@ pub(crate) fn read_expansions(folder: &Path) -> Option<Vec<semilla_verify::expan
             cfg: unit.cfg,
             list: unit.expansions?,
             names: unit.names.map(Arc::new),
-            front: front_record(&file),
             macros: macros_index(&file),
         });
     }
     Some(out)
-}
-
-/// [R112.2-1] The front end record of the unit of a record file, or `None`.
-pub(crate) fn front_record(file: &Path) -> Option<Arc<semilla_core::front::Record>> {
-    let name = file.file_name()?.to_string_lossy();
-    let text = std::fs::read_to_string(file.with_file_name(semilla_normal::front_file(&name))).ok()?;
-    semilla_core::front::Record::parse(&text).map(Arc::new)
 }
 
 /// [R112.2-9] The name record of the unit of a record file (the first line of the file), or
@@ -1025,7 +1017,6 @@ fn generic_expansions(folder: &Path) -> Option<Vec<semilla_verify::expand::Expan
         units
             .into_iter()
             .map(|unit| semilla_verify::expand::ExpansionUnit {
-                front: front_record(&folder.join(format!("{}.jsonl", unit.target))),
                 macros: macros_index(&folder.join(format!("{}.jsonl", unit.target))),
                 config: String::new(),
                 target: unit.target,
@@ -1139,7 +1130,7 @@ mod tests {
         );
         // The files go away: each value comes from memory, with no copy.
         std::fs::remove_file(dir.path().join("k.lib.1.jsonl")).unwrap();
-        assert!(store.records(dir.path()).unwrap().same_list(&records));
+        assert!(Arc::ptr_eq(&store.records(dir.path()).unwrap().0, &records.0));
         assert!(Arc::ptr_eq(&store.units(dir.path()).unwrap(), &units));
         assert!(Arc::ptr_eq(&store.expansions(dir.path()).unwrap(), &expansions));
     }

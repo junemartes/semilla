@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::flow::{FlowGraph, FlowPoint, FlowResult, diff_pairs, graph_diff};
-use crate::flowalign::{TableSide, align, entries_only, identity, link};
+use crate::flowalign::{TableSide, align_with, entries_only, identity, link};
 
 fn at(start: usize, end: usize) -> MirPlace {
     ("src/lib.rs".to_string(), start, end)
@@ -66,19 +66,19 @@ fn the_points_pair_through_the_pairs_of_the_alignment() {
     assert_eq!(linked.elements[1], vec![0, 1]);
     let all: Vec<(usize, usize, bool)> = (0..5).map(|index| (index, index, true)).collect();
     assert_eq!(
-        align([&body(), &body()], [&linked, &linked], &all),
+        align_with([&body(), &body()], [&linked, &linked], &all, |_, _| false),
         vec![(0, 0), (1, 1), (2, 2), (3, 3), (4, 4)]
     );
     // The negative cases: two calls with equal texts whose elements the alignment does not pair
     // are a removed point and an added point (no pair by the text, as R60.3-2 did); a pair of
     // elements of two points of two kinds pairs no point.
     let without: Vec<(usize, usize, bool)> = all.iter().copied().filter(|(old, _, _)| *old != 2).collect();
-    let pairs = align([&body(), &body()], [&linked, &linked], &without);
+    let pairs = align_with([&body(), &body()], [&linked, &linked], &without, |_, _| false);
     assert!(!pairs.contains(&(2, 2)), "{pairs:?}");
     let found = diff_pairs(&body(), &body(), &pairs);
     assert_eq!((found.removed.clone(), found.added.clone()), (vec![2], vec![2]));
     let crossed: Vec<(usize, usize, bool)> = vec![(1, 2, false), (0, 0, true), (4, 4, true)];
-    let pairs = align([&body(), &body()], [&linked, &linked], &crossed);
+    let pairs = align_with([&body(), &body()], [&linked, &linked], &crossed, |_, _| false);
     assert!(!pairs.iter().any(|(a, _)| *a == 1), "{pairs:?}");
     // The diff never pairs two points of two kinds, also when a pair is given.
     let mut panic = body();

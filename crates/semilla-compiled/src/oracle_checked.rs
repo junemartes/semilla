@@ -122,15 +122,14 @@ impl NormalOracle {
 
 impl NormalOracle {
     /// [R112.2-6] The unit records of the two trees of a step from the store, with no build: the
-    /// units of the folders of each configuration of the list, with their front end record and
-    /// their name record. `None`: a folder of the tree is not complete, so the tree waits for
+    /// units of the folders of each configuration of the list, with their
+    /// name record. `None`: a folder of the tree is not complete, so the tree waits for
     /// its records. The configurations are the configurations of the list of the step (a build
     /// can still remove one that does not build: the folder of such a configuration is not
     /// complete, so the tree waits).
     ///
     /// [R112.2-9] A folder that a build of the background check makes now gives the units of
-    /// the build when each unit has its front end record (`crate::live`); the units of the tree
-    /// have their name records only when each unit of each configuration has its name record.
+    /// the build when each unit has its name record (`crate::live`).
     pub(crate) fn stored_units(&self, step: &Step) -> [Option<Vec<semilla_verify::expand::ExpansionUnit>>; 2] {
         use crate::recstore::RecordStore as _;
         let configs: Vec<Configuration> = match self.list_of(step) {
@@ -145,13 +144,17 @@ impl NormalOracle {
         .collect();
         let store = crate::recstore::store();
         [&step.tree_before, &step.tree_after].map(|tree| {
-            crate::live::join(configs.iter().map(|config| {
-                let (root, cache, _, name) = self.cache_folder(tree, "n0", config).ok()?;
-                if store.is_complete(&cache) {
-                    return store.expansions(&cache).map(|units| (units.to_vec(), true));
-                }
-                crate::live::units(&root.join("build"), &name, tree)
-            }))
+            let units: Option<Vec<Vec<_>>> = configs
+                .iter()
+                .map(|config| {
+                    let (root, cache, _, name) = self.cache_folder(tree, "n0", config).ok()?;
+                    if store.is_complete(&cache) {
+                        return store.expansions(&cache).map(|units| units.to_vec());
+                    }
+                    crate::live::units(&root.join("build"), &name, tree)
+                })
+                .collect();
+            units.filter(|units| !units.is_empty()).map(|units| units.concat())
         })
     }
 }

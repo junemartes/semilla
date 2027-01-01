@@ -107,29 +107,11 @@ pub struct ExpansionUnit {
     pub list: Vec<Expansion>,
     /// The name record of the unit (design 70, R70.1-1), or `None`.
     pub names: Option<std::sync::Arc<semilla_core::namerec::Record>>,
-    /// [R112.2-1] The front end record of the unit (design 112), or `None`.
-    pub front: Option<std::sync::Arc<semilla_core::front::Record>>,
     /// [R118-1] The index file of the macro record of the unit (design 117), or `None`.
     pub macros: Option<PathBuf>,
 }
 
 impl ExpansionUnit {
-    /// [R112.2-1] The front end state of the units of one version: the index of their front end
-    /// records, or the cause when no unit has one.
-    #[must_use]
-    pub fn front_state(units: &[ExpansionUnit]) -> semilla_core::front::FrontState {
-        use semilla_core::front::{FrontIndex, FrontState, NO_RECORD};
-        let records: Vec<(&str, &semilla_core::front::Record)> = units
-            .iter()
-            .filter_map(|unit| unit.front.as_deref().map(|record| (unit.target.as_str(), record)))
-            .collect();
-        if records.is_empty() {
-            FrontState::Gap(NO_RECORD.to_string())
-        } else {
-            FrontState::Index(FrontIndex::of_units(records))
-        }
-    }
-
     /// [R70.1-1] True when a unit of one version has a name record.
     #[must_use]
     pub fn have_names(units: &[ExpansionUnit]) -> bool {
@@ -889,7 +871,6 @@ mod tests {
             cfg: Vec::new(),
             list,
             names: None,
-            front: None,
             macros: None,
         }
     }

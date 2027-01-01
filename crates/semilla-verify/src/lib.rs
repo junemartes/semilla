@@ -508,17 +508,9 @@ pub trait BodyOracle {
 
     /// [R119-8] The units of the two trees of the step with their macro records (design 117):
     /// the units of the expansions, or, for a step that the command does not build, the units
-    /// of the store by the key of the front end record (R112.2-6). `None`: no data.
+    /// of the store by the key of the name record (R112.2-6). `None`: no data.
     fn macro_units(&self, step: &Step) -> Option<std::sync::Arc<[Vec<expand::ExpansionUnit>; 2]>> {
         self.expansions(step)
-    }
-
-    /// [R112.2-1] The front end records of the two trees of the step (design 112): the records
-    /// of the units of the expansion records. `None`: no data (an oracle of a test, a virtual
-    /// crate).
-    fn front(&self, step: &Step) -> Option<[semilla_core::front::FrontState; 2]> {
-        let units = self.expansions(step)?;
-        Some([0, 1].map(|side| expand::ExpansionUnit::front_state(&units[side])))
     }
 
     /// The name records of the two trees of the step (design 70, R70.1-1): the records of the
@@ -717,12 +709,6 @@ pub fn verify_step(input: &StepInput, bodies: &impl BodyOracle) -> StepOutcome {
         // No data and no cause: the workspaces keep their state (a virtual crate has none).
         NameState::None => None,
     };
-    // [R163-1] The front end records of the two trees: the exported names of each library. No
-    // data: the workspaces keep their state.
-    if let Some([old, new]) = bodies.front(input.step) {
-        input.before.front.set(Some(std::sync::Arc::new(old)));
-        input.after.front.set(Some(std::sync::Arc::new(new)));
-    }
     let mut outcome = verify_step_records(input, bodies, &guessed);
     outcome.report.shown.names_gap = names_gap;
     outcome

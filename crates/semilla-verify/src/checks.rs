@@ -109,13 +109,6 @@ fn find_item(body: &BodyComparison, workspace: &Workspace, lines: &mut LineTable
     find_item_by(&body.name, body.span.as_ref(), workspace)
 }
 
-/// Finds the smallest function item of a file that contains a byte range of the file as
-/// written (design 40.2). `None` if the workspace does not have the file, or no function
-/// contains the range.
-pub fn find_item_by_range(file: &str, range: (usize, usize), workspace: &Workspace) -> Option<String> {
-    find_item_in(file, range, workspace, &mut LineTables::default())
-}
-
 /// The byte offset of the start of each line of the files of one workspace, made at the first
 /// use of each file (R89.3-1).
 #[derive(Default)]
@@ -138,8 +131,9 @@ impl LineTables {
     }
 }
 
-/// [`find_item_by_range`] with the line tables of the workspace.
-fn find_item_in(file: &str, range: (usize, usize), workspace: &Workspace, lines: &mut LineTables) -> Option<String> {
+/// Finds the smallest function item of a file that contains a byte range of the file as written
+/// (design 40.2). `None` if the workspace does not have the file, or no function contains the range.
+pub(crate) fn find_item_in(file: &str, range: (usize, usize), workspace: &Workspace, lines: &mut LineTables) -> Option<String> {
     let text = workspace.rust_files.get(file)?;
     let (start, end) = (lines.place(file, text, range.0)?, lines.place(file, text, range.1)?);
     let inside = |item: &&semilla_syntax::Item| {
@@ -338,15 +332,12 @@ pub(crate) fn no_twin_numbers(path: &str) -> String {
 /// of the compiled body has no number, so the key did not match. A key with a number gets the
 /// name with no number if no other item of its tree can have this name. Else the key stays as
 /// it is, it matches no body, and the compare result stays `code different`.
-pub fn body_renames(renames: &BTreeMap<String, String>, before: &Workspace, after: &Workspace) -> BTreeMap<String, String> {
-    body_renames_read(renames, before, after, [None, None])
-}
-
-/// [`body_renames`] with the files that a checked unit of each tree reads (design 38.10). An
+///
+/// `read` has the files that a checked unit of each tree reads (design 38.10), if known. An
 /// item in a file that no checked unit reads gives no compiled body: it does not take the
 /// name of a twin (`sys#1::f` in `sys/windows.rs` does not take `sys::f` from `sys#0::f`).
 /// `None`: the files are not known, so each item can give a body.
-pub fn body_renames_read(
+pub fn body_renames(
     renames: &BTreeMap<String, String>,
     before: &Workspace,
     after: &Workspace,

@@ -130,7 +130,7 @@ impl semilla_verify::BodyOracle for Guard<'_> {
     }
 
     /// [R119-8] A step that this command does not build has the macro records of the store, by
-    /// the same key and reader as its front end record (R112.2-6). With no stored record of a
+    /// the same key and reader as its name record (R112.2-6). With no stored record of a
     /// version, the fit on the expanded code waits.
     fn macro_units(&self, step: &Step) -> Option<std::sync::Arc<[Vec<semilla_verify::expand::ExpansionUnit>; 2]>> {
         match self.on(step) {
@@ -143,29 +143,8 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         }
     }
 
-    /// [R112.2-1] A step that this command does not build (the fast run, the map of pass A
-    /// before the build) has the front end record of each version that the store has
-    /// (R112.2-6); each other version waits for the front end. A step whose build code the
-    /// command does not run never gets the record: the cause says so (R113-2). The check of the
-    /// virtual crate of an expansion compare has no compiler data.
-    fn front(&self, step: &Step) -> Option<[semilla_core::front::FrontState; 2]> {
-        use semilla_core::front::FrontState;
-        match self.on(step) {
-            Some(inner) => inner.front(step),
-            None if step.syntax_only => None,
-            None if self.skip.contains(&step.index) => {
-                Some([(); 2].map(|()| FrontState::Gap("the command does not run the build code that the change set changes".to_string())))
-            }
-            None => Some(
-                self.stored
-                    .stored_units(step)
-                    .map(|units| units.map_or(FrontState::Waits, |units| semilla_verify::expand::ExpansionUnit::front_state(&units))),
-            ),
-        }
-    }
-
     /// [R112.2-6] A step that this command does not build has the name record of each version
-    /// that the store has (the same reader as the front end record); each other version has no
+    /// that the store has; each other version has no
     /// index, so its names wait.
     fn names(&self, step: &Step) -> semilla_verify::NameState {
         use semilla_verify::expand::ExpansionUnit;

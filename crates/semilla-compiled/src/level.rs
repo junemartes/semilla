@@ -242,7 +242,7 @@ impl Level for Compiled {
         let Ask { at, set, skip, code, .. } = ask;
         let log = self.config_log.clone();
         let normal = self.check_normal(&ask, &log);
-        // A command with no build reads the front end records of the store.
+        // A command with no build reads the name records of the store.
         let reader = Self::oracle(at, code.clone());
         if let Some(oracle) = &normal {
             Self::put_tree_pairs(&ask.pairs, oracle);

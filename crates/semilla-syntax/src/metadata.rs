@@ -124,34 +124,6 @@ impl CargoMetadata {
         serde_json::from_slice(bytes)
     }
 
-    /// The record of a crate that Semilla writes itself: one member package `name` with one
-    /// library target at `lib`. The manifest that Semilla writes names each of these facts.
-    #[must_use]
-    pub fn one_library(dir: &Path, name: &str, edition: &str, lib: &Path) -> CargoMetadata {
-        let id = format!("path+file://{}#{name}@0.0.0", dir.display());
-        CargoMetadata {
-            packages: vec![Package {
-                name: name.to_string(),
-                version: "0.0.0".to_string(),
-                id: id.clone(),
-                manifest_path: dir.join("Cargo.toml").to_string_lossy().into_owned(),
-                edition: edition.to_string(),
-                targets: vec![TargetMeta {
-                    name: name.to_string(),
-                    kind: vec!["lib".to_string()],
-                    src_path: lib.to_string_lossy().into_owned(),
-                    edition: edition.to_string(),
-                    required_features: Vec::new(),
-                }],
-                features: BTreeMap::new(),
-                dependencies: Vec::new(),
-            }],
-            workspace_members: vec![id],
-            workspace_root: dir.to_string_lossy().into_owned(),
-            resolve: None,
-        }
-    }
-
     /// The members of the workspace, in the order of the package list.
     pub fn members(&self) -> impl Iterator<Item = &Package> {
         self.packages.iter().filter(|package| self.workspace_members.contains(&package.id))

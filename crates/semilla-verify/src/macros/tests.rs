@@ -32,8 +32,12 @@ fn trees(old: &str, new: &str) -> [Workspace; 2] {
         let dir = root.join(side);
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(dir.join("src/lib.rs"), text).unwrap();
-        let metadata = semilla_syntax::metadata::CargoMetadata::one_library(&dir, "demo", "2021", &dir.join("src/lib.rs"));
-        Workspace::load_with_metadata(&dir, &metadata).expect("the text parses")
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        Workspace::load_for_tests(&dir).expect("the text parses")
     })
 }
 
