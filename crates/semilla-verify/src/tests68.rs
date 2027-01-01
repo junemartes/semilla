@@ -4,7 +4,7 @@
 // rule+ R71.1-1
 #[test]
 fn two_arrays_of_one_length_show_their_changed_elements() {
-    use crate::facts::array_change;
+    use semilla_core::budget::array_change;
     assert_eq!(
         array_change("[1, 2, 3, 4]", "[1, 2, 9, 4]").as_deref(),
         Some("[2] 3 → 9 (1 of 4 elements differ)")
@@ -15,26 +15,17 @@ fn two_arrays_of_one_length_show_their_changed_elements() {
     assert!(text.starts_with("[0] 0 → 100, [1] 1 → 101,"), "{text}");
     // R71.1-1: each changed element shows (before batch 11c: at most 8, then "and 2 more").
     assert!(text.ends_with("[8] 8 → 108, [9] 9 → 109 (10 of 20 elements differ)"), "{text}");
-    assert_eq!(
-        crate::equiv::outcomes("returns [1, 2, 3]", "returns [1, 5, 3]"),
-        "before and after return arrays that differ at [1] 2 → 5 (1 of 3 elements differ)"
-    );
 }
 
 // rule- R71.1-1
 #[test]
 fn other_values_keep_their_full_text() {
-    use crate::facts::array_change;
+    use semilla_core::budget::array_change;
     // A scalar, two lengths, each element changed, one element.
     assert_eq!(array_change("7", "6"), None);
     assert_eq!(array_change("[1, 2]", "[1, 2, 3]"), None);
     assert_eq!(array_change("[1, 2]", "[3, 4]"), None);
     assert_eq!(array_change("[1]", "[2]"), None);
-    assert_eq!(crate::equiv::outcomes("returns 7", "returns 6"), "before returns 7, after returns 6");
-    assert_eq!(
-        crate::equiv::outcomes("returns [1, 2]", "panics (index)"),
-        "before returns [1, 2], after panics (index)"
-    );
 }
 
 const U12_OLD: &str = "#[cfg(target_feature = \"sse2\")]\npub fn width() -> u32 {\n    16\n}\n\n#[cfg(not(any(target_feature = \"sse2\", target_feature = \"avx2\")))]\npub fn width() -> u32 {\n    8\n}\n\n#[cfg(all(feature = \"simd\", target_os = \"windows\"))]\npub fn wide() -> u32 {\n    1\n}\n\n#[cfg(feature = \"simd\")]\npub fn simd() -> u32 {\n    2\n}\n\n#[cfg(unix)]\npub fn host() -> u32 {\n    3\n}\n\nmacro_rules! pick { ($($t:tt)*) => { $($t)* }; }\npick! {\n    #[cfg(target_os = \"windows\")]\n    pub fn made() -> u32 { 4 }\n}\n";

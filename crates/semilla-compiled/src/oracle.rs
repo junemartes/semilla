@@ -119,9 +119,6 @@ pub struct Added {
     /// The rename map with the pairs of the nested bodies, by the record set and the rename map
     /// (design 37.20).
     nested: NestedMemo,
-    /// The variant trees of the equivalence check of one fact (design 61, part D): each has the
-    /// build code of the base, because the two trees of its step have it.
-    variants: std::collections::BTreeSet<String>,
     /// [R86.1-1] The expansions of a step, by the key of each folder that they come from (the
     /// folder and the time of its `.complete` file, in the order of the checked configurations
     /// and of the trees). A folder that a build makes again gives a new key.
@@ -870,14 +867,7 @@ impl NormalOracle {
     /// Returns an error when the tree has no build code state, or when the tree has changed build
     /// code and the command does not run build code.
     pub fn root(&self, tree: &str) -> Result<(std::path::PathBuf, bool)> {
-        if self.code.clean.contains(tree)
-            || self
-                .added
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .variants
-                .contains(tree)
-        {
+        if self.code.clean.contains(tree) {
             let key = if self.code.shared.is_empty() {
                 format!("tree-{}", self.code.base)
             } else {
@@ -1891,81 +1881,18 @@ fn mir_diff(diff: semilla_normal::elements::ElementDiff) -> semilla_verify::MirD
         path: symbol.path,
         place: place(symbol.place),
     };
-    let source = |source: semilla_normal::elements::Source| match source {
-        semilla_normal::elements::Source::Declaration(side, at) => semilla_verify::MirSource::Declaration(side, (at.file, at.start, at.end)),
-        semilla_normal::elements::Source::Element(side, tokens, call) => semilla_verify::MirSource::Element(side, place(tokens), place(call)),
-    };
     let element = |element: semilla_normal::elements::Element| semilla_verify::MirElement {
         tokens: place(element.tokens),
         call: place(element.call),
-        targets: element.targets,
-        exit: element.exit,
         glue: element.glue,
         jump: element.jump,
         symbols: element.symbols.into_iter().map(symbol).collect(),
-        holds: element.holds.map(|holds| holds.into_iter().map(symbol).collect()),
-        sources: element
-            .sources
-            .into_iter()
-            .map(|group| semilla_verify::MirGroup {
-                follows: group.follows,
-                sources: group.sources.into_iter().map(source).collect(),
-            })
-            .collect(),
     };
-    let pairs = diff
-        .pairs
-        .into_iter()
-        .map(|(old, new)| ((old.file, old.start, old.end), (new.file, new.start, new.end)))
-        .collect();
-    let changed = diff
-        .changed
-        .into_iter()
-        .map(|(old, new)| ((old.file, old.start, old.end), (new.file, new.start, new.end)))
-        .collect();
-    // [R94.1-1] [R94.4-2] The checks of design 94.
-    let at = |place: semilla_normal::elements::Place| (place.file, place.start, place.end);
-    let transforms = diff
-        .transforms
-        .into_iter()
-        .map(|found| {
-            let [old, new] = found.left;
-            semilla_verify::MirTransform {
-                inline: found.kind == semilla_normal::transform::Kind::Inline,
-                callee: found.callee,
-                call: found.call.map(at),
-                refused: found.refused,
-                holds: found.holds,
-                tie: found.tie,
-                explained: found.explained,
-                callee_places: found.callee_places,
-                callee_equal: found.callee_equal,
-                region: found.region.into_iter().map(at).collect(),
-                callee_at: found.callee_at.into_iter().map(at).collect(),
-                left: [old.into_iter().map(element).collect(), new.into_iter().map(element).collect()],
-                equal: found.equal,
-                via: found.via,
-            }
-        })
-        .collect();
-    let reorder = diff.reorder.map(|found| semilla_verify::MirReorder {
-        flips: found.flips,
-        dependent: found.dependent.into_iter().map(|(a, b, cause)| (a.map(at), b.map(at), cause)).collect(),
-        moved: found.moved.into_iter().map(at).collect(),
-        residue: found.residue.map(|list| list.into_iter().map(at).collect()),
-        pure_calls: found.pure_calls,
-    });
     semilla_verify::MirDiff {
-        changed,
         old: diff.old.into_iter().map(element).collect(),
         new: diff.new.into_iter().map(element).collect(),
         other: diff.other,
-        pairs,
         no_symbols: diff.no_symbols,
-        evaluated: diff.evaluated,
-        own: diff.own.into_iter().map(|(side, own)| (side, symbol(own))).collect(),
-        transforms,
-        reorder,
         positions: diff.positions,
         table: mir_table(diff.table),
         graph_tables: diff.graph_tables.into_iter().filter_map(|table| mir_table(Some(table))).collect(),
@@ -2143,45 +2070,6 @@ impl semilla_verify::OpaqueInputs for AllOpaque {
     }
 }
 
-/// The key of the variant of a query: the configuration and the files.
-fn query_key(query: &semilla_verify::equiv::Query, files: &BTreeMap<String, String>) -> (String, BTreeMap<String, String>) {
-    (query.config.clone(), files.clone())
-}
-
-/// [R66.11-3] The variant builds of a step in the order of the configurations: the variant of
-/// each fact in the first configuration (`rank` 0), then each fact in the next one; in one
-/// configuration, the order of the queries. So a stop of the budget leaves each fact a result in
-/// at least one configuration when it can, as the bodies of the step (R61.14-5). Each item: the
-/// first query of the variant, the configuration, and the files.
-fn variant_order(queries: &[semilla_verify::equiv::Query], rank: &impl Fn(&str) -> usize) -> Vec<(usize, String, BTreeMap<String, String>)> {
-    let mut keys: Vec<(usize, String, BTreeMap<String, String>)> = Vec::new();
-    for (index, query) in queries.iter().enumerate() {
-        if let Some(files) = &query.variant
-            && !keys.iter().any(|(_, config, known)| *config == query.config && known == files)
-        {
-            keys.push((index, query.config.clone(), files.clone()));
-        }
-    }
-    keys.sort_by_key(|(index, config, _)| (rank(config), *index));
-    keys
-}
-
-/// [R77.2-2] The most builds of a variant (a tree with one edit of a fact) for each step, in the
-/// order of R66.11-3. The case set uses at most 8 in a step.
-pub(crate) const VARIANT_BUILDS: usize = 8;
-
-/// The count of variant builds of a step: `VARIANT_BUILDS`, or `SEMILLA_VARIANT_BUILDS=N` (for a
-/// test of the count).
-fn variant_builds() -> usize {
-    std::env::var("SEMILLA_VARIANT_BUILDS")
-        .ok()
-        .and_then(|text| text.trim().parse::<usize>().ok())
-        .unwrap_or(VARIANT_BUILDS)
-}
-/// [R77.2-3] The safety time limit of the equivalence check of one step (the body checks, the
-/// walk, and the builds of the variants). It never decides a result on a usual machine.
-pub(crate) const SAFETY_STEP: std::time::Duration = std::time::Duration::from_mins(20);
-
 /// The N0 records of one side of a configuration, for the equivalence check: by name.
 pub(crate) struct EquivSide<'a> {
     pub(crate) records: BTreeMap<&'a str, Vec<&'a semilla_normal::BodyRecord>>,
@@ -2295,30 +2183,21 @@ fn equal_mir(
     old: &EquivSide,
     new: &EquivSide,
     renames: &[(String, String)],
-    with_renames: bool,
     closure: &reach::ConfigReach,
-) -> Option<semilla_verify::equiv::Answer> {
-    use semilla_verify::equiv::{Answer, Verdict};
+) -> Option<semilla_verify::equiv::Verdict> {
     let a = old.find(&query.old.0, &query.old.1, "")?;
     let b = new.find(&query.new.0, &query.new.1, &a.unit)?;
-    let rename_text = |text: &str| {
-        if with_renames {
-            semilla_normal::paths::rename(text, renames)
-        } else {
-            text.to_string()
-        }
-    };
+    let rename_text = |text: &str| semilla_normal::paths::rename(text, renames);
     let scope = refs::ReferenceScope {
         changed: &closure.must_inline,
         trait_methods: &closure.trait_methods,
         rename: &rename_text,
     };
-    let verdict = if semilla_normal::same_after_renames(a, b, if with_renames { renames } else { &[] }) {
+    Some(if semilla_normal::same_after_renames(a, b, renames) {
         scope.changed_of(a, b).with_chains(&closure.toward).verdict()
     } else {
-        Verdict::MirChanges(String::new())
-    };
-    Some(Answer { verdict })
+        semilla_verify::equiv::Verdict::MirChanges(String::new())
+    })
 }
 
 impl BodyOracle for NormalOracle {
@@ -2374,8 +2253,7 @@ impl BodyOracle for NormalOracle {
         step: &Step,
         renames: &BTreeMap<String, String>,
         queries: &[semilla_verify::equiv::Query],
-    ) -> Vec<Option<semilla_verify::equiv::Answer>> {
-        use semilla_verify::equiv::{Answer, Verdict};
+    ) -> Vec<Option<semilla_verify::equiv::Verdict>> {
         // [R84.1-1] The equal-MIR check of each changed body (design 84): the compare of the MIR
         // texts of the two versions after the normal forms that need no solver. It starts no
         // solver process and has no budget in solver steps.
@@ -2384,14 +2262,11 @@ impl BodyOracle for NormalOracle {
         };
         let renames: Vec<(String, String)> = renames.iter().map(|(old, new)| (old.clone(), new.clone())).collect();
         let started = std::time::Instant::now();
-        let safety = started + SAFETY_STEP;
-        let answer = |verdict: Verdict| Some(Answer { verdict });
-        let mut answers: Vec<Option<Answer>> = vec![None; queries.len()];
+        let mut answers: Vec<Option<semilla_verify::equiv::Verdict>> = vec![None; queries.len()];
         // The bodies of the step: one set of sides and one closure (R84.1-2) for each
         // configuration.
-        let plain: Vec<usize> = (0..queries.len()).filter(|index| queries[*index].variant.is_none()).collect();
         for config in &checked {
-            let jobs: Vec<usize> = plain.iter().copied().filter(|index| queries[*index].config == config.name()).collect();
+            let jobs: Vec<usize> = (0..queries.len()).filter(|index| queries[*index].config == config.name()).collect();
             if jobs.is_empty() {
                 continue;
             }
@@ -2401,79 +2276,12 @@ impl BodyOracle for NormalOracle {
             let new = EquivSide::new(sides.after.get("n0").unwrap_or(&empty));
             let closure = reach::closure_config(&old, &new, &renames);
             for index in jobs {
-                answers[index] = equal_mir(&queries[index], &old, &new, &renames, true, &closure);
+                answers[index] = equal_mir(&queries[index], &old, &new, &renames, &closure);
             }
         }
-        semilla_repo::timing::timing(&format!("the equal-MIR check of {} bodies", plain.len()), started);
-        // [R84.5-1] The variant of each fact (the result "alone", R66.11-3): the build of the
-        // variant and its equal-MIR compare. The count of the builds stays (R77.2-2).
-        let rank = |config: &str| checked.iter().position(|known| known.name() == config).unwrap_or(usize::MAX);
-        let keys = variant_order(queries, &rank);
-        let clean = self.code.clean.contains(&step.tree_before) && self.code.clean.contains(&step.tree_after);
-        for (at, (_, config_name, files)) in keys.iter().enumerate() {
-            let key = (config_name.clone(), files.clone());
-            let jobs: Vec<usize> = (0..queries.len())
-                .filter(|index| {
-                    queries[*index]
-                        .variant
-                        .as_ref()
-                        .is_some_and(|files| query_key(&queries[*index], files) == key)
-                })
-                .collect();
-            let config = checked.iter().find(|config| config.name() == key.0);
-            if at >= variant_builds() {
-                for index in jobs {
-                    answers[index] = answer(Verdict::NotChecked(semilla_verify::equiv::BUDGET_CAUSE.into()));
-                }
-                continue;
-            }
-            if std::time::Instant::now() >= safety {
-                for index in jobs {
-                    answers[index] = answer(Verdict::NotChecked(semilla_verify::equiv::SAFETY_CAUSE.into()));
-                }
-                continue;
-            }
-            let found = config.filter(|_| clean).and_then(|config| {
-                let files: BTreeMap<String, Option<String>> = key.1.iter().map(|(path, text)| (path.clone(), Some(text.clone()))).collect();
-                let tree = self.repo.tree_with(&step.tree_before, &files).ok()?;
-                self.added
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .variants
-                    .insert(tree.clone());
-                let records = self.records_with(&tree, "n0", config).ok()?;
-                let sides = self.sides(step, config).ok()?;
-                Some((records, sides))
-            });
-            match found {
-                Some((records, sides)) => {
-                    let empty = semilla_normal::Records::default();
-                    let old = EquivSide::new(sides.before.get("n0").unwrap_or(&empty));
-                    let new = EquivSide::new(&records);
-                    let closure = reach::closure_config(&old, &new, &[]);
-                    for index in jobs {
-                        answers[index] = equal_mir(&queries[index], &old, &new, &[], false, &closure);
-                    }
-                }
-                None => {
-                    for index in jobs {
-                        answers[index] = answer(Verdict::NotChecked("the variant with only this edit does not compile".into()));
-                    }
-                }
-            }
-        }
-        semilla_repo::timing::timing(&format!("the builds and the equal-MIR checks of {} variants", keys.len()), started);
+        semilla_repo::timing::timing(&format!("the equal-MIR check of {} bodies", queries.len()), started);
         answers
     }
-
-    fn equivalence_budget(&self, _step: &Step) -> Option<String> {
-        // [R84.5-1] The equal-MIR check has no budget in solver steps; the count of the variant
-        // builds stays.
-        Some(format!("{} variant builds", variant_builds()))
-    }
-
-    // [R84.1-3] No walk of the reverse call graph for the step section: the walk checks each
-    // caller with the solver (design 61.10), and the trait method of the oracle gives no report.
 
     fn defs(&self, step: &Step) -> Result<[semilla_verify::DefMap; 2]> {
         let checked = self.checked(step)?;
@@ -2920,7 +2728,6 @@ fn mir_table(table: Option<std::sync::Arc<semilla_normal::elements::Table>>) -> 
         texts: table.texts.clone(),
         ranges: [ranges(&table.ranges[0]), ranges(&table.ranges[1])],
         pairs: table.pairs.clone(),
-        locals: table.locals.clone(),
         decls: [decls(&table.decls[0]), decls(&table.decls[1])],
         same: table.same.clone(),
         moved: table.moved.clone(),
@@ -3146,45 +2953,6 @@ mod tests {
             changed_target_spans(&old, &old),
             [] as [(std::string::String, (std::string::String, usize)); 0]
         );
-    }
-
-    // R66.11-3: the variant of each fact in the first configuration comes before each variant in
-    // the next one. The negative case: in one configuration, the order of the queries stays, and
-    // the queries of the step (no variant) build nothing.
-    // rule+ R66.11-3
-    // rule- R66.11-3
-    #[test]
-    fn the_variant_builds_give_each_fact_its_first_configuration_first() {
-        let query = |config: &str, file: Option<&str>| semilla_verify::equiv::Query {
-            config: config.into(),
-            old: ("o".into(), "t".into()),
-            new: ("n".into(), "t".into()),
-            variant: file.map(|text| BTreeMap::from([("src/lib.rs".to_string(), text.to_string())])),
-        };
-        let rank = |config: &str| ["dev", "release"].iter().position(|known| *known == config).unwrap_or(usize::MAX);
-        let queries = [
-            query("dev", None),
-            query("dev", Some("a")),
-            query("release", Some("a")),
-            query("dev", Some("b")),
-            query("release", Some("b")),
-            query("release", Some("b")),
-        ];
-        let order: Vec<(String, String)> = variant_order(&queries, &rank)
-            .into_iter()
-            .map(|(_, config, files)| (config, files["src/lib.rs"].clone()))
-            .collect();
-        let pair = |config: &str, file: &str| (config.to_string(), file.to_string());
-        assert_eq!(
-            order,
-            vec![pair("dev", "a"), pair("dev", "b"), pair("release", "a"), pair("release", "b")]
-        );
-        let one = [query("dev", Some("b")), query("dev", Some("a")), query("dev", None)];
-        let order: Vec<String> = variant_order(&one, &rank)
-            .into_iter()
-            .map(|(_, _, files)| files["src/lib.rs"].clone())
-            .collect();
-        assert_eq!(order, vec!["b", "a"]);
     }
 
     // Batch 10o, part E (R61.16-1, `by_name` of `merge_prepared`): one body name has records

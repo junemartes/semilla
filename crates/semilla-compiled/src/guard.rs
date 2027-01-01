@@ -103,7 +103,7 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         step: &Step,
         renames: &BTreeMap<String, String>,
         queries: &[semilla_verify::equiv::Query],
-    ) -> Vec<Option<semilla_verify::equiv::Answer>> {
+    ) -> Vec<Option<semilla_verify::equiv::Verdict>> {
         self.on(step)
             .map_or_else(|| vec![None; queries.len()], |inner| inner.equivalence(step, renames, queries))
     }
@@ -178,13 +178,5 @@ impl semilla_verify::BodyOracle for Guard<'_> {
                     .map(|units| ExpansionUnit::name_index(&units))
             })),
         }
-    }
-
-    fn equivalence_budget(&self, step: &Step) -> Option<String> {
-        self.on(step).and_then(|inner| inner.equivalence_budget(step))
-    }
-
-    fn reach(&self, step: &Step, renames: &BTreeMap<String, String>) -> Option<semilla_verify::equiv::ReachReport> {
-        self.on(step).and_then(|inner| inner.reach(step, renames))
     }
 }

@@ -63,14 +63,10 @@ fn the_element_ranges_are_offsets_in_the_file_as_written() {
         b"[package]\nname = \"ranges\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\npath = \"src/lib.rs\"\n\n[workspace]\n",
     );
     // The root file has a BOM and CRLF line ends. The module has CRLF line ends only.
-    write(&root.join("src/lib.rs"), b"\xef\xbb\xbfmod crlf;\r\nmod held;\r\nmod promoted;\r\nmacro_rules! twice {\r\n    ($e:expr) => { $e * 2 };\r\n}\r\n\r\npub fn bom(a: u32) -> u32 {\r\n    let b = twice!(a + 1);\r\n    b - 3\r\n}\r\n");
+    write(&root.join("src/lib.rs"), b"\xef\xbb\xbfmod crlf;\r\nmod promoted;\r\nmacro_rules! twice {\r\n    ($e:expr) => { $e * 2 };\r\n}\r\n\r\npub fn bom(a: u32) -> u32 {\r\n    let b = twice!(a + 1);\r\n    b - 3\r\n}\r\n");
     write(
         &root.join("src/crlf.rs"),
         b"// A comment.\r\npub fn crlf(x: u64) -> u64 {\r\n    let y = x * 7;\r\n    y + 11\r\n}\r\n",
-    );
-    write(
-        &root.join("src/held.rs"),
-        b"pub struct Bag {\n    pub n: u32,\n}\n\npub fn take(bag: Bag) -> Bag {\n    bag\n}\n\npub fn look(bag: &Bag) -> u32 {\n    bag.n\n}\n",
     );
     write(
         &root.join("src/promoted.rs"),
@@ -101,15 +97,6 @@ fn the_element_ranges_are_offsets_in_the_file_as_written() {
             .any(|(tokens, call)| tokens.as_deref() == Some("$e * 2") && call.as_deref() == Some("twice!(a + 1)")),
         "{bom:?}"
     );
-    // [R120.8-1] `take` moves a value of `Bag`; `look` reads `Bag` only through a reference.
-    let held = |name: &str| -> Vec<String> {
-        let elements = find(name).elements.as_ref().expect("an N0 record has its element data");
-        assert_eq!(elements.v, semilla_normal::elements::HELD_VERSION, "{name}");
-        let holds = elements.holds().expect("a list of the held types");
-        holds.into_iter().flatten().map(|symbol| symbol.path).collect()
-    };
-    assert!(held("ranges::held::take").contains(&"ranges::held::Bag".to_string()));
-    assert_eq!(held("ranges::held::look"), Vec::<String>::new());
     // [R128-13] The promoted constant `&LIMIT` of the generic `read`: its MIR is in the text of
     // the element that holds it, the text has one element line for each element of the record,
     // and that element names `LIMIT`.

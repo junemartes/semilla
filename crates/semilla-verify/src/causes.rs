@@ -25,7 +25,6 @@ pub(crate) const PHASE: &str = "the causes of the compiled differences (design 1
 /// The data of the step that the classes read.
 struct Causes<'a> {
     facts: &'a [Fact],
-    flow: &'a FlowReport,
     bodies: &'a [BodyChanges],
     index: crate::checks::BodyIndex,
     /// The two sides of the step.
@@ -183,7 +182,7 @@ impl Causes<'_> {
         );
         // The call graph of the compiler gives the changed callee; the entries with an edit in the
         // callee are the causes, not each entry that lists the callee.
-        let callees = self.callees(name);
+        let callees = self.verdict_names(name, crate::equiv::CHANGED_CALLEE);
         found.add(
             callees
                 .iter()
@@ -199,25 +198,12 @@ impl Causes<'_> {
         );
     }
 
-    /// The changed callees of a body: the end of each chain of the closure of the changed bodies
-    /// (R84.1-2), and each changed callee of its equal-MIR verdict.
-    fn callees(&self, name: &str) -> BTreeSet<String> {
-        self.flow
-            .reached
-            .iter()
-            .filter(|reached| reached.name == name)
-            .filter_map(|reached| reached.chain.rsplit(" → ").next())
-            .map(str::to_string)
-            .chain(self.verdict_names(name, crate::equiv::CHANGED_CALLEE))
-            .collect()
-    }
-
     /// [R128-4] The changed definitions that a body names by reference: its changed callees, the
     /// constants of its equal-MIR verdict, and the changed body at the end of the way of each
     /// changed callee that is no changed body of its own.
     fn links(&self, name: &str) -> Vec<chain::Link> {
         let named = self
-            .callees(name)
+            .verdict_names(name, crate::equiv::CHANGED_CALLEE)
             .into_iter()
             .chain(self.verdict_names(name, crate::equiv::CHANGED_CONSTANT))
             .map(|name| chain::Link::named(&name));
@@ -390,7 +376,6 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
     let facts = &outcome.report.facts;
     let causes = Causes {
         facts,
-        flow,
         bodies: &outcome.flow_changes,
         index: crate::checks::BodyIndex::new(&outcome.bodies, input.after, input.before),
         sides: [input.before, input.after],
@@ -465,7 +450,7 @@ fn compiled_change(
         || (one_name
             && verdicts
                 .get(&body.name)
-                .is_some_and(|list| list.iter().any(|(_, verdict)| matches!(verdict, crate::equiv::Verdict::MirChanges(_)))))
+                .is_some_and(|list| list.iter().any(|(_, verdict)| verdict.changes())))
 }
 
 /// [R140-2] The bodies with equal compiled code at the pairs of a tree intent file.
@@ -541,7 +526,7 @@ impl TreeEqual<'_> {
     /// the normal form whose texts are equal.
     fn proof(&self, body: &crate::BodyComparison) -> String {
         if let Some(list) = self.outcome.verdicts.get(&body.name) {
-            return crate::equiv::joined(list, true, false);
+            return crate::equiv::joined(list);
         }
         match &body.status {
             crate::BodyStatus::Equal { level, proof } if proof.is_empty() => format!("equal MIR text at {level}"),

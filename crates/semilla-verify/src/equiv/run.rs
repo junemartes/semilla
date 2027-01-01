@@ -6,36 +6,27 @@ use std::fmt::Write as _;
 
 use semilla_core::report::FlowReport;
 
-use super::{Answer, BodyCheck, Query, Verdict, cause_text, joined, reach_lines};
+use super::{BodyCheck, Query, Verdict, joined};
 
 /// Asks the oracle for the checks of the bodies with a line, and adds the lines of the output.
 pub(crate) fn apply(input: &crate::StepInput, oracle: &(impl crate::BodyOracle + ?Sized), outcome: &mut crate::StepOutcome, checks: &[BodyCheck]) {
     let Some(mut flow) = outcome.report.flow.take() else { return };
-    let (before, after) = (input.before, input.after);
     let renames: BTreeMap<String, String> = outcome.renames.items.iter().map(|(old, new)| (old.clone(), new.clone())).collect();
     let mut run = EquivRun::new(checks);
     let (queries, owner) = run.queries();
     if queries.is_empty() {
         outcome.report.flow = Some(flow);
-        reach_lines(input, oracle, outcome);
         return;
     }
-    let mut answers = oracle.equivalence(input.step, &renames, &queries);
-    // The source text and the line of each cause (design 61.10, C2).
-    for answer in answers.iter_mut().flatten() {
-        if let Verdict::NotDecided(cause) = &answer.verdict {
-            answer.verdict = Verdict::NotDecided(cause_text(cause, before, after).0);
-        }
-    }
+    let answers = oracle.equivalence(input.step, &renames, &queries);
     run.take_answers(&queries, &owner, answers);
     run.body_lines(outcome, &mut flow);
     run.nested_lines(&mut flow);
     outcome.report.flow = Some(flow);
-    reach_lines(input, oracle, outcome);
 }
 
-/// The result of one configuration of a body: the configuration, the verdict, and the answer.
-type BodyResult = (String, Verdict, Option<Answer>);
+/// The result of one configuration of a body: the configuration and the verdict.
+type BodyResult = (String, Verdict);
 
 /// The state of the equivalence check of the bodies of one step.
 struct EquivRun<'c> {
@@ -62,18 +53,17 @@ impl<'c> EquivRun<'c> {
                     config: config.clone(),
                     old: old.clone(),
                     new: new.clone(),
-                    variant: None,
                 });
                 owner.push(index);
             }
         }
         (queries, owner)
     }
+
     /// The results of each body.
-    fn take_answers(&mut self, queries: &[Query], owner: &[usize], answers: Vec<Option<Answer>>) {
+    fn take_answers(&mut self, queries: &[Query], owner: &[usize], answers: Vec<Option<Verdict>>) {
         for ((query, index), answer) in queries.iter().zip(owner).zip(answers) {
-            let Some(answer) = answer else { continue };
-            self.body_results[*index].push((query.config.clone(), answer.verdict.clone(), Some(answer)));
+            self.body_results[*index].extend(answer.map(|verdict| (query.config.clone(), verdict)));
         }
     }
 
@@ -85,69 +75,53 @@ impl<'c> EquivRun<'c> {
             if results.is_empty() {
                 continue;
             }
-            let plain: Vec<(String, Verdict)> = results.iter().map(|(config, verdict, _)| (config.clone(), verdict.clone())).collect();
             // [R77.1-2] The results of the body.
             outcome
                 .verdicts
                 .entry(flow.bodies[check.index].name.clone())
                 .or_default()
-                .extend(plain.iter().cloned());
+                .extend(results.iter().cloned());
             let body = &mut flow.bodies[check.index];
-            let _ = write!(body.line, "; {}", joined(&plain, true, false));
+            let _ = write!(body.line, "; {}", joined(results));
             body.details.extend(answer_details(results));
         }
     }
 
-    /// R71.2-1: the result of an item adds up over the bodies of the item. The line of the body
-    /// of the item names a worse result of a nested body (a closure, a constant block): "with its
-    /// nested bodies: different in `shop::f::{closure#0}`". Each body keeps its own result.
+    /// R71.2-1: the result of an item adds up over the bodies of the item. The line of a body of
+    /// the item with no change names the nested bodies that change (a closure, a constant block):
+    /// "with its nested bodies: MIR changes in `shop::f::{closure#0}`". Each body keeps its own
+    /// result.
     fn nested_lines(&self, flow: &mut FlowReport) {
-        let checks = self.checks;
-        let body_results = &self.body_results;
-        let worst = |results: &[BodyResult]| results.iter().map(|(_, verdict, _)| verdict.rank()).min();
-        for (index, check) in checks.iter().enumerate() {
-            let Some(own) = worst(&body_results[index]) else { continue };
-            let prefix = format!("{}::{{", check.name);
-            let nested: Vec<(u8, &str, &'static str)> = checks
-                .iter()
-                .enumerate()
-                .filter(|(other, found)| *other != index && found.item.is_some() && found.item == check.item && found.name.starts_with(&prefix))
-                .filter_map(|(other, found)| {
-                    let rank = worst(&body_results[other])?;
-                    let word = body_results[other]
-                        .iter()
-                        .find(|(_, verdict, _)| verdict.rank() == rank)
-                        .map(|(_, verdict, _)| verdict.word())?;
-                    Some((rank, found.name.as_str(), word))
-                })
-                .collect();
-            let Some(best) = nested.iter().map(|(rank, _, _)| *rank).min().filter(|rank| *rank < own) else {
+        let changes = |results: &[BodyResult]| results.iter().any(|(_, verdict)| verdict.changes());
+        for (check, results) in self.checks.iter().zip(&self.body_results) {
+            if results.is_empty() || changes(results) {
                 continue;
-            };
-            let names: Vec<String> = nested
+            }
+            let prefix = format!("{}::{{", check.name);
+            let names: Vec<String> = self
+                .checks
                 .iter()
-                .filter(|(rank, _, _)| *rank == best)
-                .map(|(_, name, _)| format!("`{name}`"))
+                .zip(&self.body_results)
+                .filter(|(found, results)| found.item.is_some() && found.item == check.item && found.name.starts_with(&prefix) && changes(results))
+                .map(|(found, _)| format!("`{}`", found.name))
                 .collect();
-            let word = nested.iter().find(|(rank, _, _)| *rank == best).map_or_default(|(_, _, word)| *word);
-            let _ = write!(flow.bodies[check.index].line, "; with its nested bodies: {word} in {}", names.join(", "));
+            if !names.is_empty() {
+                let _ = write!(
+                    flow.bodies[check.index].line,
+                    "; with its nested bodies: MIR changes in {}",
+                    names.join(", ")
+                );
+            }
         }
     }
 }
 
-/// `status --verbose`: the answer of a body, once for each configuration and text.
+/// `status --verbose`: the result of a body, once for each configuration and text.
 fn answer_details(results: &[BodyResult]) -> Vec<String> {
-    let mut details = Vec::new();
-    let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
-    for (config, verdict, answer) in results {
-        if answer.is_none() {
-            continue;
-        }
-        let text = format!("{}{}", verdict.word(), verdict.rest(false));
-        if !seen.insert((config.clone(), text.clone())) {
-            continue;
-        }
-        details.push(format!("equivalence (in {config}): {text}"));
-    }
-    details
+    let mut seen = BTreeSet::new();
+    results
+        .iter()
+        .map(|(config, verdict)| format!("equivalence (in {config}): {}{}", verdict.word(), verdict.rest(false)))
+        .filter(|line| seen.insert(line.clone()))
+        .collect()
 }

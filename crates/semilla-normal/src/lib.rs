@@ -26,7 +26,7 @@ mod pairs;
 mod params;
 pub mod paths;
 mod sorted;
-pub mod transform;
+mod transform;
 mod transforms;
 
 use std::cell::OnceCell;

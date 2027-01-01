@@ -55,7 +55,7 @@ fn an_equal_text_with_a_changed_glue_or_a_changed_callee_of_another_crate_is_no_
     assert_eq!(verdict_names(&both, CHANGED_GLUE), ["k::Opts"]);
     // Negative: the same glue and no changed callee is a proof; the set of the changed bodies
     // decides for a call of another crate.
-    assert_eq!(changed_of(&none, &old, &old), Verdict::Equivalent("equal MIR".into()));
+    assert_eq!(changed_of(&none, &old, &old), Verdict::Equivalent);
     let other: BTreeSet<String> = ["core::panicking::panic".to_string()].into();
     assert_eq!(
         changed_of(&other, &old, &old),
@@ -70,10 +70,7 @@ fn an_equal_text_with_a_changed_glue_or_a_changed_callee_of_another_crate_is_no_
         trait_methods: &methods,
         rename: &str::to_string,
     };
-    assert_eq!(
-        scope.changed_of(&calls_trait, &calls_trait).verdict(),
-        Verdict::Equivalent("equal MIR".into())
-    );
+    assert_eq!(scope.changed_of(&calls_trait, &calls_trait).verdict(), Verdict::Equivalent);
     // A glue of one record only is a changed glue.
     let no_glue = record(&externals, &serde_json::json!([]));
     assert_eq!(verdict_names(&changed_of(&none, &no_glue, &new), CHANGED_GLUE), ["k::Opts"]);
@@ -118,7 +115,7 @@ fn a_body_that_library_code_runs_for_a_record_is_a_callee() {
     let changed: BTreeSet<String> = ["<k::Item as core::clone::Clone>::clone".to_string()].into();
     let verdict = changed_of(&changed, &record, &record);
     assert_eq!(verdict_names(&verdict, CHANGED_CALLEE), ["<k::Item as core::clone::Clone>::clone"]);
-    assert_eq!(changed_of(&BTreeSet::new(), &record, &record), Verdict::Equivalent("equal MIR".into()));
+    assert_eq!(changed_of(&BTreeSet::new(), &record, &record), Verdict::Equivalent);
 }
 
 /// A record of `k::size` with an equal text and the layouts that it reads.
@@ -139,7 +136,7 @@ fn an_equal_text_with_a_changed_layout_is_no_proof() {
     let verdict = changed_of(&none, &old, &new);
     assert_eq!(verdict_names(&verdict, CHANGED_LAYOUT), ["k::Plain"]);
     assert_eq!(verdict_names(&verdict, CHANGED_GLUE), Vec::<String>::new());
-    assert_eq!(changed_of(&none, &old, &old), Verdict::Equivalent("equal MIR".into()));
+    assert_eq!(changed_of(&none, &old, &old), Verdict::Equivalent);
     let no_read = with_layouts(&serde_json::json!([]));
     assert_eq!(verdict_names(&changed_of(&none, &no_read, &new), CHANGED_LAYOUT), ["k::Plain"]);
 }
