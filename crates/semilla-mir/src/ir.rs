@@ -31,6 +31,7 @@ use serde::Serialize;
 pub(crate) const MAX_BLOCKS: usize = 400;
 /// The most types in the table of one body.
 const MAX_TYPES: usize = 200;
+
 /// The form of one body.
 #[derive(Serialize, Default, Clone)]
 pub(crate) struct Ir {
@@ -94,7 +95,8 @@ pub(crate) enum IrTy {
     },
     /// A closure (design 66, part A): the name of its body, the type of each capture (a capture
     /// by reference is a reference), and the key of the closure for a closure of a generic item
-    /// with concrete arguments or of the standard library. The check also gives a closure value the identity of its body.
+    /// with concrete arguments or of the standard library. The check also gives a closure value
+    /// the identity of its body.
     Clo {
         n: String,
         v: Vec<u32>,
@@ -1451,8 +1453,8 @@ pub(crate) struct CloInfo {
     /// The key of the closure: the name, with the generic arguments of its parent item if it has
     /// some. Two closure types with one key have one body and one type of each capture.
     pub key: String,
-    /// True if the form of the body is the form of an instance:
-    /// a closure of a generic item with concrete arguments, or a closure of the standard library.
+    /// True if the form of the body is the form of an instance: a closure of a generic item with
+    /// concrete arguments, or a closure of the standard library.
     pub instance: bool,
     /// False if the check cannot know the form of the body: a closure of a generic item whose
     /// arguments are not concrete and are not the parameters of the item.

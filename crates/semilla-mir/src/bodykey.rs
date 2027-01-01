@@ -19,12 +19,11 @@
 //!   local impls of each trait method that it names, the constants and the statics that it
 //!   reads);
 //! - the places: the source ranges of its elements and of the symbols that they name (`el`),
-//!   its span, its macro call, and the place (the span of the
-//!   definition) of each local item that it can reach. The stable hash of a span is relative
-//!   to its item, so a line above the item does not change the MIR hash. [R99.8-1] Each place
-//!   is relative to the innermost item of the unit that holds it (`anchors.rs`, design 99.8):
-//!   a line above an item does not change the key, and Semilla moves the places of a stored
-//!   record by the start of each item in the new tree.
+//!   its span, its macro call, and the place (the span of the definition) of each local item that
+//!   it can reach. The stable hash of a span is relative to its item, so a line above the item
+//!   does not change the MIR hash. [R99.8-1] Each place is relative to the innermost item of the
+//!   unit that holds it (`anchors.rs`, design 99.8): a line above an item does not change the key,
+//!   and Semilla moves the places of a stored record by the start of each item in the new tree.
 //!
 //! A body whose work calls `print::unique` gets no key: its text is never equal to another.
 
