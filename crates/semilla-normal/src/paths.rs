@@ -1,4 +1,4 @@
-//! Token-aware substitution of def paths in a text (a body name, a MIR text, or a term).
+//! Token-aware substitution of def paths in a text (a body name or a MIR text).
 //!
 //! A def path is a token: the character before it and the character after it are not identifier
 //! characters. So `crate::foo` does not match in `crate::foo_bar` or in `other::crate::foo`.

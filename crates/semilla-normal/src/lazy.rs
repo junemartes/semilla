@@ -1,7 +1,7 @@
-//! [R86.2-1] The large texts of a record that only some rules read (the forms `q` and `qx` of the
-//! equivalence check, design 61). A record from a cache folder keeps the place of each such text
-//! in its file, and the text loads on its first read. The file stays open, so a later build of
-//! the folder (a new file) does not change the text of a record in memory.
+//! [R86.2-1] The large text of a record that only some rules read (the form `q` of the
+//! equivalence check, design 61). A record from a cache folder keeps the place of this text in its
+//! file, and the text loads on its first read. The file stays open, so a later build of the folder
+//! (a new file) does not change the text of a record in memory.
 
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, OnceLock};
@@ -105,14 +105,43 @@ impl<'de> Deserialize<'de> for LazyText {
     }
 }
 
+/// The members of a record line that the parse of a record skips: the form `q` loads on its first
+/// read, and no check reads the forms of the small callees of the standard library (`qx`).
+const SKIPPED: [&str; 2] = ["q", "qx"];
+
+/// The parts of a record line: a JSON object with each member but the members of [`SKIPPED`], and
+/// the range of the text `q` in the line (`None` for a line with no such text). The result is
+/// `None` if the line does not have the plain form, if it has two members `q`, or if `q` is not a
+/// text: then the full parse reads the line, with its errors.
+#[must_use]
+pub fn parts(line: &[u8]) -> Option<(Vec<u8>, Option<std::ops::Range<usize>>)> {
+    let members = members(line)?;
+    let forms: Vec<_> = members
+        .iter()
+        .filter(|(key, _, _)| *key == "q")
+        .map(|(_, _, value)| value.clone())
+        .collect();
+    let form = match &forms[..] {
+        [] => None,
+        [value] if &line[value.clone()] == b"null" => None,
+        [value] if line[value.start] == b'"' => Some(value.clone()),
+        _ => return None,
+    };
+    let read: Vec<&[u8]> = members
+        .iter()
+        .filter(|(key, _, _)| !SKIPPED.contains(key))
+        .map(|(_, member, _)| &line[member.clone()])
+        .collect();
+    Some(([&b"{"[..], &read.join(&b','), &b"}"[..]].concat(), form))
+}
+
 /// A member of a record line: the key, the range of the member, and the range of the value.
-pub type Member<'a> = (&'a str, std::ops::Range<usize>, std::ops::Range<usize>);
+type Member<'a> = (&'a str, std::ops::Range<usize>, std::ops::Range<usize>);
 
 /// The members of the top object of a JSON line: the key and the byte range of the member
 /// (from the key to the end of the value) and of the value. `None` if the line is not one
 /// object with keys that are plain texts.
-#[must_use]
-pub fn members(line: &[u8]) -> Option<Vec<Member<'_>>> {
+fn members(line: &[u8]) -> Option<Vec<Member<'_>>> {
     let mut at = skip_space(line, 0);
     if line.get(at) != Some(&b'{') {
         return None;

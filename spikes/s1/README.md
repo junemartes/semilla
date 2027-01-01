@@ -9,7 +9,7 @@ cargo build -p semilla-mir
 cargo run -p semilla-s1
 ```
 
-The canonical MIR (`.mir`) and the N4 term (`.term`) of each body go to `target/s1/<case>/<level>/<side>/`, for a manual diff.
+The canonical MIR (`.mir`) of each body goes to `target/s1/<case>/<level>/<side>/`, for a manual diff.
 
 Each case in `cases/` has a `before.rs`, an `after.rs`, and a `case.toml`:
 

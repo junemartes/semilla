@@ -13,8 +13,7 @@
 //! the `added` list does not count.
 //!
 //! Build the driver first: `cargo build -p semilla-mir`. Then run: `cargo run -p semilla-s1`.
-//! The canonical MIR and the terms of each case go to `target/s1/<case>/<level>/`, for a manual
-//! diff.
+//! The canonical MIR of each case goes to `target/s1/<case>/<level>/`, for a manual diff.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -227,7 +226,7 @@ fn short(name: &str) -> String {
     name.strip_prefix("s1case::").unwrap_or(name).to_string()
 }
 
-/// Writes the text (`.mir`) and the term (`.term`) of each body to `<dir>/<level>/<side>/`.
+/// Writes the text (`.mir`) of each body to `<dir>/<level>/<side>/`.
 fn write_bodies(dir: &Path, side: &str, levels: &Levels) {
     for (level, records) in levels {
         let folder = dir.join(level).join(side);
@@ -236,9 +235,6 @@ fn write_bodies(dir: &Path, side: &str, levels: &Levels) {
         for record in records {
             let stem = short(&record.name).replace("::", "__");
             std::fs::write(folder.join(format!("{stem}.mir")), &record.text).expect("the output file can be written");
-            if let Some(term) = &record.term {
-                std::fs::write(folder.join(format!("{stem}.term")), term).expect("the output file can be written");
-            }
         }
     }
 }

@@ -9,43 +9,27 @@ fn record(name: &str, level: &str, text: &str, callees: &[&str]) -> BodyRecord {
         text: text.to_string(),
         shape: "0:return->".to_string(),
         callees: callees.iter().map(std::string::ToString::to_string).collect(),
-        loop_free: true,
-        term: None,
         span: None,
         target: String::new(),
         externals: Vec::new(),
         indirect: Vec::new(),
-        reach_types: Vec::new(),
-        drop_types: Vec::new(),
-        drop_calls: Vec::new(),
         impl_of: Vec::new(),
-        drop_of: None,
         tm: None,
         glue: Vec::new(),
         layouts: Vec::new(),
-        live_callees: None,
         value: false,
-        sure_callees: None,
-        sure_ends: None,
-        param_types: Vec::new(),
-        const_types: Vec::new(),
         config: Vec::new(),
         positions: None,
-        inlined: Vec::new(),
         adts: Vec::new(),
         names: Vec::new(),
         elements: None,
         graph: None,
         q: crate::lazy::LazyText::default(),
-        qx: crate::lazy::LazyText::default(),
         cv: Vec::new(),
         sv: Vec::new(),
         inst: Vec::new(),
         lib: Vec::new(),
         dyn_casts: Vec::new(),
-        callee_texts: Vec::new(),
-        def_paths: Vec::new(),
-        variant_fields: Vec::new(),
         unit: String::new(),
         known: crate::index::Known::default(),
     }
@@ -297,7 +281,7 @@ fn records_round_trip_as_json_lines() {
     assert_eq!(parsed, vec![first.clone(), first]);
     // The old driver format (name, level, text only) still parses.
     let old = parse_records("{\"name\":\"k::f\",\"level\":\"n0\",\"text\":\"a\"}").unwrap();
-    assert_eq!(old[0].term, None);
+    assert_eq!(old[0].text, "a");
 }
 
 #[test]
@@ -1255,7 +1239,7 @@ fn a_form_of_a_record_loads_on_its_first_read() {
     let records = read_records(dir.path()).unwrap();
     assert_eq!(records.len(), 1);
     assert!(!records[0].q.is_loaded());
-    assert!(records[0].q.is_some() && records[0].qx.is_none());
+    assert!(records[0].q.is_some());
     assert_eq!(records[0].text, "a \"q\": {");
     assert_eq!(records[0].callees, ["k::g"]);
     assert_eq!(records[0].unit, "unix");
@@ -1363,7 +1347,7 @@ fn a_change_of_a_shared_list_copies_it_and_leaves_the_other_reader() {
 
 /// A record with the facts of the index.
 fn indexed(mut record: BodyRecord) -> BodyRecord {
-    record.known = index::Known::index(std::sync::Arc::new(index::TextFacts::of(&record.text, &record.shape)));
+    record.known = index::Known::index(std::sync::Arc::new(index::TextFacts::of(&record.text)));
     record
 }
 
@@ -1469,7 +1453,7 @@ fn a_wrong_digest_in_the_index_gives_another_compare() {
     let plain = || record("k::f", "n0", "fn f() -> u32 { 1 }", &[]);
     let full = compare(&group_levels(vec![plain()]), &group_levels(vec![plain()]), &BTreeMap::new());
     let mut wrong = plain();
-    wrong.known = index::Known::index(std::sync::Arc::new(index::TextFacts::of("fn f() -> u32 { 2 }", &wrong.shape)));
+    wrong.known = index::Known::index(std::sync::Arc::new(index::TextFacts::of("fn f() -> u32 { 2 }")));
     let by_wrong = compare(&group_levels(vec![wrong]), &group_levels(vec![indexed(plain())]), &BTreeMap::new());
     assert_ne!(full, by_wrong);
 }

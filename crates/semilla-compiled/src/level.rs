@@ -223,9 +223,6 @@ impl Level for Compiled {
         // The parts of that time.
         crate::oracle::MARK_TIME.print("give the records to the build configuration rules");
         crate::oracle::N0_TIME.print("compare the bodies at N0");
-        crate::oracle::FORM_TIME.print("read the forms of the body checks");
-        crate::oracle::STD_FORM_TIME.print("read the forms of the callees of the body checks");
-        crate::oracle::SOLVE_TIME.print("run the body checks");
         // The count of the forms that loaded on need.
         let loaded = semilla_normal::lazy::LOADED.swap(0, std::sync::atomic::Ordering::Relaxed);
         if loaded > 0 {
