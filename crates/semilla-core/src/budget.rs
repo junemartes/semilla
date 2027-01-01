@@ -404,13 +404,12 @@ pub fn large_pair(old: &str, new: &str) -> Option<String> {
     }
     let parts: Vec<String> = token_parts(old, new).into_iter().map(|(from, to)| format!("`{from}` → `{to}`")).collect();
     let mut length = 0;
-    let fits = parts.iter().take_while(|part| {
-        length += part.len();
-        length <= CHANGED_MOST
-    });
     // The first part shows at each length.
-    let shown = fits.count().max(1).min(parts.len());
-    let count = parts.len();
+    let shown = parts.iter().enumerate().take_while(|(index, part)| {
+        length += part.len();
+        *index == 0 || length <= CHANGED_MOST
+    });
+    let (shown, count) = (shown.count(), parts.len());
     let words = if shown < count {
         format!(
             "{count} changed parts, the first {shown} shown (over {} kB of changed text)",

@@ -166,8 +166,8 @@ impl FlowPoint {
         let (x, y) = (self, to);
         let mark = |point: &FlowPoint| point.mark.as_ref().map_or_default(|mark| format!(" [{mark}]"));
         let (from, to) = (&x.text, &y.text);
-        let gone = x.calls.iter().filter(|text| !y.calls.contains(text)).map(|text| format!("−`{}`", text));
-        let added = y.calls.iter().filter(|text| !x.calls.contains(text)).map(|text| format!("+`{}`", text));
+        let gone = x.calls.iter().filter(|text| !y.calls.contains(text)).map(|text| format!("−`{text}`"));
+        let added = y.calls.iter().filter(|text| !x.calls.contains(text)).map(|text| format!("+`{text}`"));
         let callees = gone.chain(added).collect::<Vec<_>>().join(" ");
         let same = x.text == y.text && x.mark == y.mark;
         match (same, callees.is_empty()) {
