@@ -2,8 +2,8 @@
 //!
 //! The driver writes two files for each unit: the index `<unit>.macros.json` (the files, the
 //! expansions, the definitions, and the regions with a digest) and the code
-//! `<unit>.macros.nodes` (one JSON line for each region inside no other region: its mark, its
-//! marked text, and one row for each node). The index is small, and [`MacroRecord::read`] reads
+//! `<unit>.macros.nodes` (one JSON line for each region inside no other region: its mark and its
+//! marked text). The index is small, and [`MacroRecord::read`] reads
 //! it in full. The code file is large: [`MacroRecord::codes`] reads only the lines of the
 //! regions that a caller names. The reader gives the data of the compiler. It decides nothing.
 

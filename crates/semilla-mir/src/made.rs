@@ -1,25 +1,7 @@
-//! The items of the expanded code, with the place of the macro call that makes each one
-//! (batch 6b, part 2; design 34.2).
-//!
-//! The syntax tree of Semilla does not expand a macro call. The compiler does: after the
-//! expansion, each item has a span, and the span of an item from a macro has the place of the
-//! outermost call. The front end record (`front.rs`) gives each item with that place.
+//! The places of a body from a macro expansion, and the facts of its definition path (design 139
+//! and 149).
 
 use rustc_middle::ty::TyCtxt;
-use rustc_span::def_id::LocalDefId;
-
-/// One item of the expanded code.
-#[derive(Clone)]
-pub(crate) struct MadeItem {
-    /// The file of the place, relative to the workspace root.
-    pub file: String,
-    /// The line (from 1) and the column (from 0, in characters) of the place: the start of the
-    /// outermost macro call, or the start of the item for an item with no macro.
-    pub line: usize,
-    pub col: usize,
-    /// True if the item is a `#[test]` function.
-    pub test: bool,
-}
 
 /// [R149-1] True when a part of the definition path of an item has no name from the source (the
 /// compiler gives it a number: a closure, an anonymous constant, a coroutine). Two such parts
@@ -131,78 +113,4 @@ pub(crate) fn lines(tcx: TyCtxt<'_>, span: rustc_span::Span) -> Option<(String, 
     let (file, first, _) = place(tcx, span)?;
     let last = tcx.sess.source_map().lookup_char_pos(site.hi()).line;
     Some((file, first, last))
-}
-
-/// Reads the items after the macro expansion. Call it before the compiler lowers the syntax
-/// tree.
-pub(crate) fn collect(tcx: TyCtxt<'_>) -> Vec<(Option<LocalDefId>, MadeItem)> {
-    let (resolver, krate) = tcx.resolver_for_lowering();
-    let (resolver, krate) = (resolver.borrow(), krate.borrow());
-    let mut out = Vec::new();
-    walk(tcx, &|id| resolver.owners.get(&id).map(|owner| owner.def_id), &krate.items, &mut out);
-    out
-}
-
-fn walk<D: Fn(rustc_ast::NodeId) -> Option<LocalDefId>>(
-    tcx: TyCtxt<'_>,
-    def_id: &D,
-    items: &[Box<rustc_ast::Item>],
-    out: &mut Vec<(Option<LocalDefId>, MadeItem)>,
-) {
-    use rustc_ast::{ItemKind, ModKind};
-    // The test harness makes a constant for each `#[test]` function, with the same name.
-    let marker = |item: &rustc_ast::Item| item.attrs.iter().any(|attr| attr.has_name(rustc_span::sym::rustc_test_marker));
-    let tests: Vec<rustc_span::Symbol> = items
-        .iter()
-        .filter(|item| marker(item))
-        .filter_map(|item| item.kind.ident())
-        .map(|ident| ident.name)
-        .collect();
-    for item in items {
-        if marker(item) {
-            continue;
-        }
-        // The expansion of `#[test]` adds `extern crate test;` next to the function.
-        if !tests.is_empty()
-            && item.span.from_expansion()
-            && matches!(item.kind, ItemKind::ExternCrate(..))
-            && item.kind.ident().is_some_and(|ident| ident.name == rustc_span::sym::test)
-        {
-            continue;
-        }
-        let Some((file, line, col)) = place(tcx, item.span) else { continue };
-        let is_test = matches!(item.kind, ItemKind::Fn(_)) && item.kind.ident().is_some_and(|ident| tests.contains(&ident.name));
-        out.push((
-            def_id(item.id),
-            MadeItem {
-                file,
-                line,
-                col,
-                test: is_test,
-            },
-        ));
-        // An associated item that a macro call in the block makes (batch 10c, R63.4-2): the
-        // item of the block has no place in the call, so the made item has its own record.
-        let assoc = match &item.kind {
-            ItemKind::Impl(value) if !item.span.from_expansion() => Some(&value.items),
-            ItemKind::Trait(value) if !item.span.from_expansion() => Some(&value.items),
-            _ => None,
-        };
-        let made = assoc.into_iter().flatten().filter(|inner| inner.span.from_expansion());
-        out.extend(made.filter_map(|inner| {
-            let (file, line, col) = place(tcx, inner.span)?;
-            Some((
-                def_id(inner.id),
-                MadeItem {
-                    file,
-                    line,
-                    col,
-                    test: false,
-                },
-            ))
-        }));
-        if let ItemKind::Mod(_, _, ModKind::Loaded(inner, ..)) = &item.kind {
-            walk(tcx, def_id, inner, out);
-        }
-    }
 }

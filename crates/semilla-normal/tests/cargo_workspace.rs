@@ -368,13 +368,11 @@ fn check_unit_records(scratch: &Path) {
     for prefix in ["core_a.lib.", "app_b.lib.", "app_b.bin.", "app_b.test."] {
         assert!(files.iter().any(|file| file.starts_with(prefix)), "no {prefix}* file in {files:?}");
     }
-    // Each record file has its front end record and the two files of its macro record next to
-    // it, and the folder has no other file.
-    let (macros, files): (Vec<&String>, Vec<&String>) = files
+    // Each record file has the two files of its macro record next to it, and the folder has no
+    // other file.
+    let (macros, records): (Vec<&String>, Vec<&String>) = files
         .iter()
         .partition(|file| file.ends_with(".macros.json") || file.ends_with(".macros.nodes"));
-    let (fronts, records): (Vec<&String>, Vec<&String>) = files.into_iter().partition(|file| file.ends_with(".front.json"));
-    assert_eq!(fronts.len(), records.len(), "{fronts:?} {records:?}");
     assert_eq!(macros.len(), 2 * records.len(), "{macros:?}");
     // Batch 5t, part A: each record file starts with the record of its compile unit. The `cfg`
     // set and the list of the source files come from the compiler.

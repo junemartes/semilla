@@ -75,5 +75,4 @@ fn the_unit_graph_of_cargo_gives_each_unit_that_gets_a_record() {
         "the library and its test build, the binary and its test build, the test target and the bench target; no build script"
     );
     assert_eq!(counts(&out, ".jsonl"), units, "the record files");
-    assert_eq!(counts(&out, ".front.json"), units, "the front end records");
 }

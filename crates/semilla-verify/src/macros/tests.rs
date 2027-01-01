@@ -186,10 +186,10 @@ fn side_of<'a>(tree: &'a Workspace, calls: &[(&str, &str, usize, usize)], defini
         })
         .collect();
     let regions: Vec<String> = (0..calls.len())
-        .map(|index| format!("{{\"x\":{index},\"k\":\"i\",\"m\":{index},\"h\":\"h\"}}"))
+        .map(|index| format!("{{\"x\":{index},\"m\":{index},\"h\":\"h\"}}"))
         .collect();
     let index = format!(
-        "{{\"v\":1,\"f\":[\"src/lib.rs\"],\"x\":[{}],\"d\":[{{\"k\":\"rules\",\"p\":\"demo::m\",\"c\":\"demo\",\"s\":[0,{},{}],\"i\":\"text 1\"}}],\"r\":[{}]}}",
+        "{{\"v\":2,\"f\":[\"src/lib.rs\"],\"x\":[{}],\"d\":[{{\"k\":\"rules\",\"p\":\"demo::m\",\"c\":\"demo\",\"s\":[0,{},{}],\"i\":\"text 1\"}}],\"r\":[{}]}}",
         expansions.join(","),
         definition.0,
         definition.1,

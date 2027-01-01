@@ -203,8 +203,8 @@ pub fn run_cargo_check_delta_config_with<L: UnitListener>(
             built.records.push(name);
             continue;
         }
-        // [R112.1-1] The front end record of a unit of the build stays next to its record file.
-        if front_unit(&name).is_some_and(|unit| units.contains(&unit)) {
+        // [R117.1-1] The macro record of a unit of the build stays next to its record file.
+        if side_unit(&name).is_some_and(|unit| units.contains(&unit)) {
             continue;
         }
         if entry.file_type()?.is_dir() {
@@ -212,8 +212,8 @@ pub fn run_cargo_check_delta_config_with<L: UnitListener>(
         } else {
             std::fs::remove_file(entry.path())?;
         }
-        // [R112.1-1] The front end record of a unit of an earlier build is a file of Semilla too.
-        if !known.contains(&name) && !front_unit(&name).is_some_and(|unit| known.contains(&unit)) {
+        // [R117.1-1] The macro record of a unit of an earlier build is a file of Semilla too.
+        if !known.contains(&name) && !side_unit(&name).is_some_and(|unit| known.contains(&unit)) {
             built.other.push(name);
         }
     }
@@ -288,12 +288,12 @@ pub(crate) fn error_text(stdout: &str, stderr: &str) -> String {
     format!("{}\n\n{rest}", causes.join("\n\n"))
 }
 
-/// [R112.1-1] The name of the record file of the unit of a front end record
-/// (`k.lib.1a2b.front.json` is the record of `k.lib.1a2b.jsonl`), or of a file of the macro
-/// record (`k.lib.1a2b.macros.json` and `k.lib.1a2b.macros.nodes`, R117.1-1). A records folder
-/// of an earlier Semilla can have a doc test record (`k.lib.1a2b.doctests.json`): it is a file of
-/// Semilla too, and no program of the build made it. `None`: the file is no such record.
-pub(crate) fn front_unit(name: &str) -> Option<String> {
+/// [R117.1-1] The name of the record file of the unit of a file of the macro record
+/// (`k.lib.1a2b.macros.json` and `k.lib.1a2b.macros.nodes` are of `k.lib.1a2b.jsonl`). A records
+/// folder of an earlier Semilla can have a front end record (`k.lib.1a2b.front.json`) and a doc
+/// test record (`k.lib.1a2b.doctests.json`): they are files of Semilla too, and no program of the
+/// build made them. `None`: the file is no such record.
+pub(crate) fn side_unit(name: &str) -> Option<String> {
     name.strip_suffix(".front.json")
         .or_else(|| name.strip_suffix(".doctests.json"))
         .or_else(|| name.strip_suffix(".macros.json"))
