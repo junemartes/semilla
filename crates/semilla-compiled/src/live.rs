@@ -7,7 +7,8 @@
 //! the driver writes a record for (the unit graph of cargo), and the units whose compile ended
 //! (the message of cargo for the unit, also for a unit that cargo does not compile again). A
 //! command with no build reads it while the build holds the lock of its folder: the name record
-//! of a unit is there when cargo gave the message of the unit.
+//! of a unit is there when cargo gave the message of the unit and the folder has the record file.
+//! The message of a test unit gives two possible file names, and the driver writes one of them.
 //!
 //! The records of a tree count only when each unit of the graph has its record: a part of the
 //! units never gives a result (a name is never "not there" for a unit that is not there).
@@ -35,7 +36,7 @@ struct State {
     config: String,
     /// The units with a record, by crate name; `None` before cargo gives the graph.
     units: Option<UnitCounts>,
-    /// The record files of the units whose message cargo gave.
+    /// The possible record files of the units whose message cargo gave.
     ended: BTreeSet<String>,
 }
 
@@ -86,15 +87,19 @@ impl Files {
 impl State {
     /// The record files of the units of the build whose name records are there, and the count of
     /// the units. `None`: cargo did not give the units of the build yet.
-    fn named(&self) -> Option<(Vec<&str>, usize)> {
+    fn named(&self, records: &Path) -> Option<(Vec<&str>, usize)> {
         let units = self.units.as_ref()?;
-        let named = self.ended.iter().map(String::as_str).filter(|unit| units.contains_key(crate_of(unit)));
+        let named = self
+            .ended
+            .iter()
+            .map(String::as_str)
+            .filter(|unit| units.contains_key(crate_of(unit)) && records.join(unit).is_file());
         Some((named.collect(), units.values().sum()))
     }
 
     /// The record files of the units, when each unit of the build has its name record.
-    fn all_named(&self) -> Option<Vec<&str>> {
-        let (named, _) = self.named()?;
+    fn all_named(&self, records: &Path) -> Option<Vec<&str>> {
+        let (named, _) = self.named(records)?;
         let full = self
             .units
             .iter()
@@ -170,7 +175,7 @@ impl Drop for Live {
 pub(crate) fn units(base: &Path, name: &str, tree: &str) -> Option<Vec<ExpansionUnit>> {
     let files = Files::of(base, name);
     let state = files.state(tree)?;
-    let units = state.all_named()?.into_iter().map(|unit| ExpansionUnit {
+    let units = state.all_named(&files.records)?.into_iter().map(|unit| ExpansionUnit {
         config: state.config.clone(),
         target: unit.strip_suffix(".jsonl").unwrap_or(unit).to_string(),
         names: crate::recstore::unit_names(&files.records.join(unit)),
@@ -203,7 +208,7 @@ fn progress_line(files: &Files, trees: &[(usize, String)]) -> Option<String> {
     let state: State = serde_json::from_str(&text).ok()?;
     let (step, _) = trees.iter().find(|(_, tree)| *tree == state.tree)?;
     files.state(&state.tree)?;
-    let counts = match state.named() {
+    let counts = match state.named(&files.records) {
         Some((named, total)) => format!("the name record of {} of {total} unit(s)", named.len()),
         None => "cargo does not give the units of the build yet".to_string(),
     };
@@ -237,10 +242,14 @@ impl<L: semilla_normal::cargo::UnitListener> semilla_normal::cargo::UnitListener
 mod tests {
     use super::*;
 
-    /// Writes the live file of a build of the tree `t` in `base` with the units `ended`, and holds
-    /// the lock of the build.
-    fn build(base: &Path, ended: &[&str]) -> std::fs::File {
-        std::fs::create_dir_all(base.join("n0-records")).unwrap();
+    /// Writes the live file of a build of the tree `t` in `base` with the units `ended`, and the
+    /// record files `written`. Holds the lock of the build.
+    fn build(base: &Path, ended: &[&str], written: &[&str]) -> std::fs::File {
+        let records = Files::of(base, "n0").records;
+        std::fs::create_dir_all(&records).unwrap();
+        for unit in written {
+            std::fs::write(records.join(unit), "").unwrap();
+        }
         let state = State {
             tree: "t".into(),
             config: "dev".into(),
@@ -257,10 +266,18 @@ mod tests {
     fn the_records_of_a_live_build_count_only_when_each_unit_has_its_record() {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path();
-        let part = build(base, &["k.lib.a.jsonl", "it.test.c.jsonl", "other.lib.d.jsonl"]);
-        assert!(units(base, "n0", "t").is_none(), "the test unit of `k` has no name record yet");
+        // The message of a test unit gives two names, and the driver writes one of the two files.
+        let ended = [
+            "k.lib.b.jsonl",
+            "k.test.b.jsonl",
+            "it.bin.c.jsonl",
+            "it.test.c.jsonl",
+            "other.lib.d.jsonl",
+        ];
+        let part = build(base, &ended, &["k.test.b.jsonl", "it.test.c.jsonl", "other.lib.d.jsonl"]);
+        assert!(units(base, "n0", "t").is_none(), "the library unit of `k` has no name record yet");
         drop(part);
-        let lock = build(base, &["k.lib.a.jsonl", "it.test.c.jsonl", "k.test.b.jsonl"]);
+        let lock = build(base, &[&ended[..], &["k.lib.a.jsonl"]].concat(), &["k.lib.a.jsonl"]);
         let found = units(base, "n0", "t").expect("each unit has its name record");
         assert_eq!(
             found.iter().map(|unit| unit.target.as_str()).collect::<Vec<_>>(),
@@ -280,7 +297,7 @@ mod tests {
     fn the_status_line_counts_the_units_with_their_name_record() {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().join("shared").join("key").join("build");
-        let _lock = build(&base, &["k.lib.a.jsonl"]);
+        let _lock = build(&base, &["k.lib.b.jsonl", "k.test.b.jsonl"], &["k.test.b.jsonl"]);
         let lines = progress_lines(dir.path(), &[(2, "t".into())]);
         assert_eq!(
             lines,

@@ -78,8 +78,8 @@ fn the_points_pair_through_the_pairs_of_the_alignment() {
     let found = diff_pairs(&body(), &body(), &pairs);
     assert_eq!((found.removed.clone(), found.added.clone()), (vec![2], vec![2]));
     let crossed: Vec<(usize, usize, bool)> = vec![(1, 2, false), (0, 0, true), (4, 4, true)];
-    let pairs = align_with([&body(), &body()], [&linked, &linked], &crossed, |_, _| false);
-    assert!(!pairs.iter().any(|(a, _)| *a == 1), "{pairs:?}");
+    let pairs = align_with([&body(), &body()], [&linked, &linked], &crossed, |_, _| true);
+    assert!(!pairs.contains(&(1, 2)), "{pairs:?}");
     // The diff never pairs two points of two kinds, also when a pair is given.
     let mut panic = body();
     panic.points[2].kind = "panic".into();

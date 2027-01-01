@@ -394,7 +394,7 @@ pub trait BodyOracle {
 
     /// The changed files of the step that are build code by the dependency graph (design 28): a
     /// file of a host package (a proc macro crate, or a crate that a proc macro crate or a build
-    /// script uses). Each entry is the path and the cause. The syntax does not show this role.
+    /// script uses). Each entry is the path. The syntax does not show this role.
     fn build_code_files(&self, _step: &Step) -> Vec<String> {
         Vec::new()
     }

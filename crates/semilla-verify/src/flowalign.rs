@@ -347,7 +347,7 @@ fn check_panic(graph: &FlowGraph, check: usize) -> Option<usize> {
         .map(|(_, to, _)| *to)
 }
 
-/// [R125-6] The point pairs of [`align`] with a reason from pass A (`reason`: old point, new
+/// [R125-6] The point pairs of [`align_with`] with a reason from pass A (`reason`: old point, new
 /// point). A pair of two points with two texts that `reason` refuses is a removed point and an
 /// added point. Then two points with no pair, of one kind and one callee name, pair when
 /// `reason` accepts them and each one is the only such partner of the other (`repair`). The

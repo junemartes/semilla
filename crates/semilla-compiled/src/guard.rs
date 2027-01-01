@@ -19,8 +19,8 @@ use crate::oracle::NormalOracle;
 pub struct Guard<'a> {
     /// The normal oracle of the command, or `None` for a command with no normal oracle.
     pub inner: Option<&'a NormalOracle>,
-    /// [R112.2-6] The reader of the store of a command with no build: it gives the front end
-    /// record and the name record of a version that an earlier build made.
+    /// [R112.2-6] The reader of the store of a command with no build: it gives the name
+    /// record of a version that an earlier build made.
     pub stored: &'a NormalOracle,
     /// The index of each step that the command does not check.
     pub skip: &'a BTreeSet<usize>,
