@@ -63,35 +63,12 @@ impl FlowPoint {
     /// The name of the point in a line: the kind, the text, and the mark.
     #[must_use]
     pub fn label(&self) -> String {
-        self.label_with(&self.text)
-    }
-
-    /// The name of the point in a fact line: the text of a callee in its short form
-    /// ([`short_path`]).
-    #[must_use]
-    pub fn short_label(&self) -> String {
-        self.label_with(&self.short_text())
-    }
-
-    fn label_with(&self, text: &str) -> String {
         let mark = self.mark.as_ref().map_or_default(|mark| format!(" [{mark}]"));
-        if text.is_empty() {
+        if self.text.is_empty() {
             format!("{}{mark}", self.kind)
         } else {
-            format!("{} `{text}`{mark}", self.kind)
+            format!("{} `{}`{mark}", self.kind, self.text)
         }
-    }
-
-    /// True if the text of the point is the path of a callee (R60.2-11): a call that the MIR
-    /// resolves, or a direct call of a panic function.
-    fn callee(&self) -> bool {
-        self.mark.is_none() && (self.kind == "call" || (self.kind == "panic" && self.calls.is_empty()))
-    }
-
-    /// The text for a fact line: the short form of a callee, else the text.
-    #[must_use]
-    pub fn short_text(&self) -> String {
-        if self.callee() { short_path(&self.text) } else { self.text.clone() }
     }
 
     /// True if two points have the same text, the same mark, and the same callees.
@@ -101,57 +78,6 @@ impl FlowPoint {
     pub fn same_text(&self, other: &FlowPoint) -> bool {
         (self.text == other.text || (self.value.is_some() && self.value == other.value)) && self.mark == other.mark && self.calls == other.calls
     }
-}
-
-/// The short form of a path for a fact line (Decided by Claude): each path loses its module
-/// part. A segment that starts with a lowercase letter or `_` and that is followed by `::` and
-/// a name or `{` is a module part: `shop::price` → `price`, `<shop::Food as shop::Tax>::rate` →
-/// `<Food as Tax>::rate`, `std::vec::Vec::<u32>::push` → `Vec::<u32>::push`,
-/// `shop::total::{closure#0}` → `{closure#0}`. A fact line shows the short forms of a changed
-/// text only if they differ (see `elements`): else it shows the full texts.
-#[must_use]
-pub fn short_path(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let name_char = |c: char| c.is_alphanumeric() || c == '_';
-    let mut out = String::with_capacity(text.len());
-    let mut at = 0;
-    while at < chars.len() {
-        let starts = name_char(chars[at])
-            && !chars[at].is_ascii_digit()
-            && (at == 0 || !(name_char(chars[at - 1]) || at >= 2 && chars[at - 1] == ':' && chars[at - 2] == ':'));
-        if !starts {
-            out.push(chars[at]);
-            at += 1;
-            continue;
-        }
-        // The module segments at the start of the path.
-        let mut cut = at;
-        loop {
-            let mut end = cut;
-            while end < chars.len() && name_char(chars[end]) {
-                end += 1;
-            }
-            let lower = chars[cut].is_lowercase() || chars[cut] == '_';
-            let next = chars.get(end + 2).copied();
-            if end > cut
-                && lower
-                && chars.get(end) == Some(&':')
-                && chars.get(end + 1) == Some(&':')
-                && next.is_some_and(|c| (name_char(c) && !c.is_ascii_digit()) || c == '{')
-            {
-                cut = end + 2;
-            } else {
-                break;
-            }
-        }
-        at = cut;
-        // The rest of the name.
-        while at < chars.len() && name_char(chars[at]) {
-            out.push(chars[at]);
-            at += 1;
-        }
-    }
-    out
 }
 
 /// The graph of one body.
@@ -497,43 +423,18 @@ impl<'a> Lines<'a> {
     }
 }
 
-/// The name of a point with its place: `branch `x > 3` (src/lib.rs:6)`. `short`: the label of
-/// a fact line.
-fn named(lines: &mut Lines, side: usize, graph: &FlowGraph, point: usize, short: bool) -> String {
+/// The name of a point with its place: `branch `x > 3` (src/lib.rs:6)`.
+fn named(lines: &mut Lines, side: usize, graph: &FlowGraph, point: usize) -> String {
     let point = &graph.points[point];
-    format!(
-        "{} ({})",
-        if short { point.short_label() } else { point.label() },
-        lines.text(side, point)
-    )
+    format!("{} ({})", point.label(), lines.text(side, point))
 }
 
-/// The target of an arrow in a line: `return`, ``call `shop::price` ``.
-fn target(graph: &FlowGraph, point: usize, short: bool) -> String {
-    if short {
-        graph.points[point].short_label()
-    } else {
-        graph.points[point].label()
-    }
-}
-
-/// One arrow in a line: `true → return`, ``→ call `f` `` for an arrow with no label.
-fn arrow_text(graph: &FlowGraph, label: &str, to: usize, short: bool) -> String {
-    if label.is_empty() {
-        format!("→ {}", target(graph, to, short))
-    } else {
-        format!("{label} → {}", target(graph, to, short))
-    }
-}
-
-/// One element of a diff, for the lines of a fact and of `status --verbose`.
+/// One element of a diff, for the lines of `status --verbose`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Element {
-    /// The text of the line.
-    pub(crate) text: String,
-    /// The arrows that the line shows (to skip them as arrow lines): side and index.
+    /// The arrows that the lines show (to skip them as elements of their own): side and index.
     arrows: Vec<(usize, usize)>,
-    /// The lines of `status --verbose`: one line for the point, and one line for each arrow.
+    /// The lines: one line for the point, and one line for each arrow.
     pub(crate) details: Vec<String>,
     /// The side of the place (0: old, 1: new) and the places of the element on its sides.
     places: Vec<(usize, MirPlace)>,
@@ -565,30 +466,19 @@ fn point_tokens(graph: &FlowGraph, side: usize, point: usize) -> Vec<(usize, Mir
 }
 
 /// The line of one arrow: `+ arrow branch `x > 3` (src/lib.rs:6) → return (src/lib.rs:9) (true)`.
-fn arrow_line(sign: &str, graph: &FlowGraph, side: usize, index: usize, lines: &mut Lines, short: bool) -> String {
+fn arrow_line(sign: &str, graph: &FlowGraph, side: usize, index: usize, lines: &mut Lines) -> String {
     let (from, to, label) = &graph.arrows[index];
     let label = if label.is_empty() { String::new() } else { format!(" ({label})") };
     format!(
         "{sign} arrow {} → {}{label}",
-        named(lines, side, graph, *from, short),
-        named(lines, side, graph, *to, short)
+        named(lines, side, graph, *from),
+        named(lines, side, graph, *to)
     )
 }
 
-/// The element of one point with its arrows that are not shared. The text of the fact line has
-/// the short labels; the lines of `status --verbose` have the full texts.
+/// The element of one point with its arrows that are not shared.
 fn point_element(sign: &str, graph: &FlowGraph, side: usize, point: usize, arrows: Vec<usize>, lines: &mut Lines) -> Element {
-    let shown: Vec<String> = arrows
-        .iter()
-        .map(|index| arrow_text(graph, &graph.arrows[*index].2, graph.arrows[*index].1, true))
-        .collect();
-    let head = format!("{sign} {}", named(lines, side, graph, point, true));
-    let text = if shown.is_empty() {
-        head.clone()
-    } else {
-        format!("{head}: {}", shown.join(", "))
-    };
-    // The line of `status --verbose` has the callees of a construct or of the panic of a macro.
+    // The callees of a construct or of the panic of a macro.
     let calls = &graph.points[point].calls;
     let callees = if calls.is_empty() {
         String::new()
@@ -598,11 +488,10 @@ fn point_element(sign: &str, graph: &FlowGraph, side: usize, point: usize, arrow
             calls.iter().map(|text| format!("`{text}`")).collect::<Vec<_>>().join(", ")
         )
     };
-    let mut details = vec![format!("{sign} {}{callees}", named(lines, side, graph, point, false))];
-    details.extend(arrows.iter().map(|index| arrow_line(sign, graph, side, *index, lines, false)));
+    let mut details = vec![format!("{sign} {}{callees}", named(lines, side, graph, point))];
+    details.extend(arrows.iter().map(|index| arrow_line(sign, graph, side, *index, lines)));
     Element {
         places: graph.points[point].place().cloned().map(|at| (side, at)).into_iter().collect(),
-        text,
         arrows: arrows.into_iter().map(|index| (side, index)).collect(),
         details,
         point: Some((side, point)),
@@ -1060,24 +949,14 @@ impl UnitMoves {
                 let outcome = &mut results[here.0].outcomes[0];
                 // "moved check `bounds: v[k]` (src/lib.rs:2) from `shop::pick::{closure#0}`": the
                 // word `moved` is in place of the sign `+` or `−`.
-                let mark = format!(" {word} `{}`", names[there.0]);
-                let move_text = |text: &str| -> String {
-                    let text = text
-                        .strip_prefix("+ ")
-                        .or_else(|| text.strip_prefix("− "))
-                        .map_or_else(|| text.to_string(), |rest| format!("moved {rest}"));
-                    match text.split_once("): ") {
-                        Some((head, arrows)) => format!("{head}){mark}: {arrows}"),
-                        None => format!("{text}{mark}"),
-                    }
-                };
-                for element in outcome.elements.iter_mut().filter(|element| element.point == Some((here.1, here.2))) {
-                    if element.text.starts_with("moved ") {
-                        continue;
-                    }
-                    element.text = move_text(&element.text);
-                    if let Some(detail) = element.details.first_mut() {
-                        *detail = move_text(detail);
+                let details = outcome
+                    .elements
+                    .iter_mut()
+                    .filter(|element| element.point == Some((here.1, here.2)))
+                    .filter_map(|element| element.details.first_mut());
+                for detail in details {
+                    if let Some(rest) = detail.strip_prefix("+ ").or_else(|| detail.strip_prefix("− ")) {
+                        *detail = format!("moved {rest} {word} `{}`", names[there.0]);
                     }
                 }
             }
@@ -1180,58 +1059,23 @@ mod tests {
             &[(0, 1, ""), (1, 3, "true"), (1, 2, "false"), (2, 3, "return")],
         );
         let found = diff(&old, &new, &[(0, 0), (1, 2), (2, 3)]);
-        let texts: Vec<String> = elements(&old, &new, &found, &mut lines).into_iter().map(|element| element.text).collect();
+        let texts: Vec<String> = elements(&old, &new, &found, &mut lines)
+            .into_iter()
+            .flat_map(|element| element.details)
+            .collect();
         assert_eq!(
             texts,
             [
-                "+ branch `qty == 0` (no place): true → return, false → call `price`",
+                "+ branch `qty == 0` (no place)",
+                "+ arrow branch `qty == 0` (no place) → return (no place) (true)",
+                "+ arrow branch `qty == 0` (no place) → call `demo::price` (no place) (false)",
                 "+ arrow entry (no place) → branch `qty == 0` (no place)",
-                "− arrow entry (no place) → call `price` (no place)"
+                "− arrow entry (no place) → call `demo::price` (no place)"
             ]
         );
         // The negative case: a shared arrow and a pair with an equal text have no line.
         let found = diff(&old, &old.clone(), &same(3));
         assert_eq!(elements(&old, &old.clone(), &found, &mut lines), [] as [crate::flow::Element; 0]);
-    }
-
-    // rule+ R60.4-7
-    // rule- R60.4-7
-    #[test]
-    fn a_fact_line_shows_the_short_form_of_a_callee_only_if_the_short_forms_differ() {
-        assert_eq!(short_path("<shop::Food as shop::Tax>::rate"), "<Food as Tax>::rate");
-        assert_eq!(short_path("std::vec::Vec::<u32>::push"), "Vec::<u32>::push");
-        assert_eq!(short_path("shop::parse::<u32>"), "parse::<u32>");
-        assert_eq!(
-            short_path("<std::iter::Map<std::slice::Iter<'_, u32>, shop::total::{closure#1}> as std::iter::Iterator>::sum::<u32>"),
-            "<Map<Iter<'_, u32>, {closure#1}> as Iterator>::sum::<u32>"
-        );
-        let ws = semilla_syntax::Workspace::default();
-        let mut lines = Lines::new(&ws, &ws);
-        let changed = |from: &str, to: &str, lines: &mut Lines| {
-            let old = graph(
-                vec![point("entry", "", 0), point("call", from, 10), point("return", "", 30)],
-                &[(0, 1, ""), (1, 2, "return")],
-            );
-            let new = graph(
-                vec![point("entry", "", 0), point("call", to, 10), point("return", "", 30)],
-                &[(0, 1, ""), (1, 2, "return")],
-            );
-            let found = diff(&old, &new, &same(3));
-            elements(&old, &new, &found, lines)
-                .into_iter()
-                .map(|element| (element.text, element.details))
-                .next()
-                .unwrap()
-        };
-        let (text, details) = changed("<shop::Food as shop::Tax>::rate", "<shop::Fuel as shop::Tax>::rate", &mut lines);
-        assert_eq!(text, "~ call `<Food as Tax>::rate` → `<Fuel as Tax>::rate` (no place, no place)");
-        assert_eq!(
-            details,
-            ["~ call `<shop::Food as shop::Tax>::rate` → `<shop::Fuel as shop::Tax>::rate` (no place, no place)"]
-        );
-        // The negative case: two paths with equal short forms show the full forms.
-        let (text, _) = changed("a::Food::new", "b::Food::new", &mut lines);
-        assert_eq!(text, "~ call `a::Food::new` → `b::Food::new` (no place, no place)");
     }
 
     // rule+ R60.2-11
@@ -1251,11 +1095,13 @@ mod tests {
         let ws = semilla_syntax::Workspace::default();
         let texts: Vec<String> = elements(&old, &new, &found, &mut Lines::new(&ws, &ws))
             .into_iter()
-            .map(|element| element.text)
+            .flat_map(|element| element.details)
             .collect();
         assert_eq!(
             texts,
-            ["~ for `make()` (no place, no place): callees −`<Food as Iterator>::next` +`<Fuel as Iterator>::next`"]
+            [
+                "~ for `make()` (no place, no place): callees −`<shop::Food as std::iter::Iterator>::next` +`<shop::Fuel as std::iter::Iterator>::next`"
+            ]
         );
         // The negative case: equal callees keep the graph.
         new.points[1].calls = old.points[1].calls.clone();
