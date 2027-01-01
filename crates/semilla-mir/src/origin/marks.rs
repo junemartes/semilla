@@ -36,27 +36,10 @@ pub(super) enum Kind {
     Item,
     /// An item of an impl, of a trait, or of an `extern` block.
     Sub,
-    /// A name: an identifier or a lifetime.
-    Ident,
-}
-
-impl Kind {
-    /// The code of the kind in the record.
-    pub(super) fn code(self) -> &'static str {
-        match self {
-            Kind::Expr => "e",
-            Kind::Pat => "p",
-            Kind::Block => "b",
-            Kind::Item => "i",
-            Kind::Sub => "s",
-            Kind::Ident => "n",
-        }
-    }
 }
 
 /// One marked node, as the printer gives it.
 pub(super) struct Node {
-    pub(super) kind: Kind,
     pub(super) span: Span,
     /// The expansion of the innermost region that has the node.
     pub(super) region: ExpnId,
@@ -118,8 +101,6 @@ pub(super) struct Walk {
     calls: Calls,
     frames: Vec<Frame>,
     pub(super) nodes: Vec<Node>,
-    /// The count of the names from an expansion outside each region.
-    pub(super) loose: usize,
 }
 
 impl Walk {
@@ -137,15 +118,9 @@ impl Walk {
             .and_then(|frame| frame.marker)
     }
 
-    fn push(&mut self, kind: Kind, span: Span, region: ExpnId, root: bool) -> usize {
+    fn push(&mut self, span: Span, region: ExpnId, root: bool) -> usize {
         let outer = self.outer();
-        self.nodes.push(Node {
-            kind,
-            span,
-            region,
-            root,
-            outer,
-        });
+        self.nodes.push(Node { span, region, root, outer });
         self.nodes.len() - 1
     }
 
@@ -154,7 +129,7 @@ impl Walk {
         let expn = self.calls.of(span);
         let opens = expn != ExpnId::root() && !self.frames.iter().any(|frame| frame.opens == Some(expn));
         let region = if opens { Some(expn) } else { self.region() };
-        let marker = region.map(|region| self.push(kind, span, region, opens));
+        let marker = region.map(|region| self.push(span, region, opens));
         self.frames.push(Frame {
             kind,
             id,
@@ -174,11 +149,8 @@ impl Walk {
 
     /// The printer ends a name.
     fn ident(&mut self, span: Span) -> Option<usize> {
-        let Some(region) = self.region() else {
-            self.loose += usize::from(span.from_expansion());
-            return None;
-        };
-        Some(self.push(Kind::Ident, span, region, false))
+        let region = self.region()?;
+        Some(self.push(span, region, false))
     }
 }
 

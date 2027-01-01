@@ -53,8 +53,6 @@ mod config;
 mod consts;
 mod effects;
 mod expand;
-mod front;
-mod frontnames;
 mod graph;
 mod harness;
 mod inline;
@@ -645,7 +643,6 @@ fn run_compiler_timed(level: Level, rustc_args: &[String], output: Output) -> (E
         level,
         output,
         error: None,
-        made: None,
         expansions: None,
         driver: std::time::Duration::ZERO,
         analysis: None,
@@ -684,9 +681,6 @@ struct Callbacks {
     level: Level,
     output: Output,
     error: Option<String>,
-    /// The items after the macro expansion (batch 6b, part 2). `None`: the driver cannot list
-    /// them.
-    made: Option<Vec<(Option<rustc_span::def_id::LocalDefId>, made::MadeItem)>>,
     /// The expansion of each macro call (batch 10c, design 63). `None`: the driver cannot read
     /// them.
     expansions: Option<Vec<expand::Expansion>>,
@@ -737,23 +731,10 @@ impl Callbacks {
     fn after_expansion_work(&mut self, tcx: TyCtxt<'_>) -> Compilation {
         // The list is large, and Semilla reads it only from the N0 records.
         if self.level == Level::N0 {
-            self.made = parts::timed(parts::Part::Unit, || {
-                parts::timed(parts::Part::UnitMade, || guarded(|| made::collect(tcx)))
-            });
-        }
-        if self.level == Level::N0 {
             self.expansions = parts::timed(parts::Part::Unit, || {
                 parts::timed(parts::Part::UnitExpansions, || {
                     guarded(|| rustc_middle::ty::print::with_no_trimmed_paths!(expand::collect(tcx)))
                 })
-            });
-        }
-        // [R112.1-1] The front end record, before the analysis: also a build that fails later
-        // has it.
-        if let (Output::File(unit), Some(made)) = (&self.output, &self.made) {
-            let calls = self.expansions.as_deref().unwrap_or_default();
-            parts::timed(parts::Part::Unit, || {
-                parts::timed(parts::Part::UnitFront, || front::Front { tcx, made, calls }.write(unit));
             });
         }
         // [R117.1-1] The expanded code of each macro call with the origin of each node.

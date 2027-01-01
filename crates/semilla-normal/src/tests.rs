@@ -724,12 +724,14 @@ fn one_unit_gives_one_record_file() {
     assert_eq!(double, ["speed.bin.0c.jsonl", "speed.test.0c.jsonl"]);
 }
 
-// [R164-3] A records folder of an earlier Semilla can hold a doc test record: it is a file of the
-// unit, and no file of a program of the build.
+// [R164-3, R176-1] A records folder of an earlier Semilla can hold a doc test record and a front
+// end record: they are files of the unit, and no file of a program of the build.
 #[test]
-fn a_doc_test_record_of_an_earlier_semilla_is_a_file_of_its_unit() {
-    assert_eq!(cargo::front_unit("k.lib.1a2b.doctests.json").as_deref(), Some("k.lib.1a2b.jsonl"));
-    assert_eq!(cargo::front_unit("k.lib.1a2b.other.json"), None);
+fn a_record_that_only_an_earlier_semilla_wrote_is_a_file_of_its_unit() {
+    for name in ["k.lib.1a2b.doctests.json", "k.lib.1a2b.front.json"] {
+        assert_eq!(cargo::side_unit(name).as_deref(), Some("k.lib.1a2b.jsonl"));
+    }
+    assert_eq!(cargo::side_unit("k.lib.1a2b.other.json"), None);
 }
 
 #[test]

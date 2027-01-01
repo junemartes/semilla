@@ -13922,6 +13922,8 @@ The decision of the user (2026-11-30): the front end of the compiler (the macro 
 
 ### 112.1 What exists, what this step adds, and when the driver writes each part
 
+Section 176 removes the front end record. The rules R112.1-1 and R112.2-8 are history.
+
 **What exists before this step.** The driver writes each part in the unit record (the first line of the record file `<crate>.<kind>.<hash>.jsonl`), after the analysis:
 
 - the made items (`made`, design 34.2): each item after the expansion, with the place of the outermost macro call. The driver reads them after the expansion, and writes them after the analysis (the `public` value needs the effective visibilities);
@@ -14253,6 +14255,8 @@ The data that the compiler does not give:
   body does not change it. This record hashes the tokens of the body from the metadata.
 
 ### 117.3 The record
+
+Section 176 removes the rows of the nodes and four parts of the index.
 
 The driver writes the record at the end of the expansion (the callback of the front end record),
 for each N0 unit, in two files next to the unit record:
@@ -18626,3 +18630,14 @@ Date: 2027-01-01. Section 174 removed the one part that asked for a configuratio
 2. [R175-2] **Semilla writes and reads no file `added-configurations.json`.** The file had the selections of the last step, so that the builds of the next step started early. A file of an earlier version in the cache folder has no effect.
 3. [R175-3] **The note of the configurations has no key `added`.** A stored report of an earlier version with this key still loads, and the key has no effect. The text "(added for a joint state)" is gone. The configurations that only some steps have stay in `in_steps`.
 4. [R175-4] **The reader of a body record takes no list of types and no list of names** (`adts`, `names`). Only the rules of the build configuration read them. The driver still writes the two lists: its record format does not change.
+
+## 176. The files next to a unit record have only data that Semilla reads
+
+Date: 2027-01-01. The user asked to remove the data of the driver that no reader has. Sections 171 and 173 removed the readers and kept the format of the driver. This section changes the format of the files next to the record file of a unit.
+
+1. [R176-1] **The driver writes no front end record** (`<unit>.front.json`, R112.1-1, with the names of R112.2-8 and the exports of R114-6). The list of the items of the expanded code, which only this record had, is gone too, with the timing lines `unit.made` and `unit.front`. A build removes a front end record of an earlier version from its records folder, with no warning.
+2. [R176-2] **The macro record has no data of a single node** (sections 117.3 and 117.4). A line of the code file has its mark and its marked text. The rows of the nodes (kind, origin, relation, place, and the target of a name, R119-9) are gone. The marks in the text stay: they separate a region from the region that has it.
+3. [R176-3] **The index of the macro record has no kind of a region, no named definitions (`n`), no refused items (`u`), no count of loose names (`l`), and no time (`us`).** The version of the index is 2. Each expansion of each node stays in `x`: the definitions of the chain of a call come from it (R147-3).
+4. [R176-4] **The key of a stored compare of the expanded code (R127-7) has no time of a build.** The key has the bytes of the two files, and the index had the time of its own write. So two builds of one tree gave two keys. Now they give one key when the other data is equal.
+
+**No result of a check changes.** The program is a part of each key of the store, so the first run of this version builds its records one time more.

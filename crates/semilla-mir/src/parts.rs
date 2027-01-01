@@ -45,12 +45,8 @@ pub(crate) enum Part {
     /// A piece of `KeyPlaces`: the text of the place of one span (a span with a known text
     /// adds no run).
     KeySpan,
-    /// A piece of `Unit`: the list of the items after the expansion (`made`).
-    UnitMade,
     /// A piece of `Unit`: the expansion of each macro call (`expand`).
     UnitExpansions,
-    /// A piece of `Unit`: the front end record.
-    UnitFront,
     /// A piece of `Unit`: the expanded code of each macro call with the origin of each node.
     UnitOrigins,
     /// A piece of `Unit`: the unit line (the name record and the definitions).
@@ -58,7 +54,7 @@ pub(crate) enum Part {
 }
 
 /// The names of the parts in the timing line, in the order of [`Part`].
-pub(crate) const NAMES: [&str; 23] = [
+pub(crate) const NAMES: [&str; 21] = [
     "unit",
     "items",
     "mir",
@@ -77,15 +73,13 @@ pub(crate) const NAMES: [&str; 23] = [
     "key.mir",
     "key.query",
     "key.span",
-    "unit.made",
     "unit.expansions",
-    "unit.front",
     "unit.origins",
     "unit.line",
 ];
 
-static NANOS: [AtomicU64; 23] = [const { AtomicU64::new(0) }; 23];
-static COUNTS: [AtomicU64; 23] = [const { AtomicU64::new(0) }; 23];
+static NANOS: [AtomicU64; 21] = [const { AtomicU64::new(0) }; 21];
+static COUNTS: [AtomicU64; 21] = [const { AtomicU64::new(0) }; 21];
 
 /// The time since `started` in nanoseconds. A time above `u64::MAX` nanoseconds (584 years)
 /// saturates: the sum of a part keeps its largest value.

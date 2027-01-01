@@ -1,40 +1,32 @@
-//! [R117.1-1] The record of the expanded code of each macro call, with the origin and the chain
-//! of each node (design 117).
+//! [R117.1-1] The record of the expanded code of each macro call, with the chain of each
+//! expansion (design 117).
 //!
-//! The driver writes this record at the end of the expansion of the crate, next to the front end
-//! record, in two files: the index `<crate>.<kind>.<hash>.macros.json` and the code
+//! The driver writes this record at the end of the expansion of the crate, next to the record
+//! file of the unit, in two files: the index `<crate>.<kind>.<hash>.macros.json` and the code
 //! `<crate>.<kind>.<hash>.macros.nodes`. A reader compares the digests of the index, and reads
 //! the code only for a region whose digest differs. The compiler is the one source of each datum:
 //!
 //! - the text: the printer of the compiler prints each item of the expanded crate that has code
 //!   of an expansion, with a mark before and after each node of that code (`marks.rs`); the text
 //!   of a region is the marked text of its first node;
-//! - the origin of a node: its span (a file and a byte range) and the relation of the span to
-//!   the expansion of its syntax context: `a` the span has no expansion (a copy of source
-//!   text, such as an argument of the call), `d` the span is inside the definition of the macro,
-//!   `c` the span is inside the call site, `x` each other span;
-//! - the chain: the expansion of the syntax context of the span, and the parent of each
+//! - the chain: the expansion of the syntax context of each span, and the parent of each
 //!   expansion (`ExpnData::parent`), up to the source;
 //! - the definition of each macro: its kind, its def path, its crate, its place, and its
 //!   identity (the digest of the source text of a `macro_rules!` macro of this crate, the digest
 //!   of the tokens of a `macro_rules!` macro of another crate, else the hash of its crate).
 //!
-//! The index (`v` 1): `f` the files; `x` the expansions (`k` kind, `n` name, `d` definition, `c`
+//! The index (`v` 2): `f` the files; `x` the expansions (`k` kind, `n` name, `d` definition, `c`
 //! call site, `p` parent); `d` the definitions (`k`, `p` def path, `c` crate, `s` place, `i`
-//! identity); `r` the regions (`x` expansion, `k` kind of the first node, `m` its mark, `o` the
-//! mark of the region that has it, `h` digest of its tokens with no mark); `n` the definitions
-//! that the names of the expanded code name (`p` def path, `n` name, `s` place); `u` each item that
-//! the printer cannot print, with the cause; `l` the count of the names of an expansion outside
-//! each region; `c` the name and the hash of each crate that the unit loads (a macro of another
-//! crate is equal in two versions when its crate has one hash in the two); `us` the time of the
-//! record in microseconds.
+//! identity); `r` the regions (`x` expansion, `m` the mark of its first node, `o` the mark of the
+//! region that has it, `h` digest of its tokens with no mark); `c` the name and the hash of each
+//! crate that the unit loads (a macro of another crate is equal in two versions when its crate
+//! has one hash in the two).
 //!
-//! The code: one JSON line for each region inside no other region: `m` its mark, `t` the marked
-//! text, and `n` one row for each mark from `m` (the kind, the expansion of the region, the
-//! expansion of the syntax context, the relation, the place, and for a name the target that the
-//! resolver gives: an index in `n`, `-1` a local, `-2` a name of the type check).
+//! The code: one JSON line for each region inside no other region: `m` its mark and `t` the
+//! marked text.
 //!
-//! A failed write never fails the build. The record gives data only. It never decides a result.
+//! An item that the printer cannot print has no region. A failed write never fails the build.
+//! The record gives data only. It never decides a result.
 
 mod cut;
 mod marks;
@@ -48,27 +40,10 @@ use rustc_span::{ExpnId, Span};
 use sha2::{Digest, Sha256};
 
 /// The version of the format of the record.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// A place: the index of the file, the start, and the end (bytes in the file).
 type Place = (usize, u32, u32);
-
-/// One row of the table of nodes: the kind, the expansion of the region, the expansion of the
-/// syntax context, the relation of the span, the place, and for a name the target that the
-/// resolver gives (the index of its definition in `n`, `-1` for a local, `-2` for a name whose
-/// meaning only the type check gives).
-type Row = (&'static str, usize, Option<usize>, &'static str, Option<Place>, Option<i64>);
-
-/// [R119-9] One definition that a name of the expanded code names: its def path (with the
-/// crate name first, as the front end record), its name, and its place.
-#[derive(serde::Serialize)]
-struct Named {
-    p: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    n: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    s: Option<Place>,
-}
 
 /// One macro expansion.
 #[derive(serde::Serialize)]
@@ -100,7 +75,6 @@ struct Definition {
 #[derive(serde::Serialize)]
 struct Region {
     x: usize,
-    k: &'static str,
     m: usize,
     /// The mark of the first node of the region that has this region inside it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -111,12 +85,10 @@ struct Region {
 /// One line of the code file: the code of a region inside no other region. The text of a
 /// region inside a region is the part of this text between its two marks.
 #[derive(serde::Serialize)]
-struct Code<'a> {
+struct Code {
     m: usize,
     /// The marked text.
-    t: &'a str,
-    /// The row of each node of the text, from the mark `m`.
-    n: &'a [Row],
+    t: String,
 }
 
 #[derive(serde::Serialize)]
@@ -126,11 +98,7 @@ struct Record {
     x: Vec<Expansion>,
     d: Vec<Definition>,
     r: Vec<Region>,
-    n: Vec<Named>,
-    u: Vec<(Option<Place>, String)>,
-    l: usize,
     c: Vec<(String, String)>,
-    us: u128,
 }
 
 /// The tables of files, expansions, and definitions while the record grows.
@@ -142,8 +110,6 @@ struct Tables<'tcx> {
     expansion_index: HashMap<ExpnId, usize>,
     definitions: Vec<Definition>,
     definition_index: HashMap<DefId, usize>,
-    /// The source range of each definition.
-    ranges: Vec<Span>,
 }
 
 /// The kind word and the name of an expansion.
@@ -168,7 +134,6 @@ impl<'tcx> Tables<'tcx> {
             expansion_index: HashMap::new(),
             definitions: Vec::new(),
             definition_index: HashMap::new(),
-            ranges: Vec::new(),
         }
     }
 
@@ -204,21 +169,6 @@ impl<'tcx> Tables<'tcx> {
             self.files.push(path);
         }
         index
-    }
-
-    /// [R119-9] The definitions of the names of the expanded code, with the places in `f`.
-    fn named(&mut self, names: crate::names::Names) -> Vec<Named> {
-        names
-            .d
-            .into_iter()
-            .map(|def| {
-                let s = def.s.and_then(|[file, start, end]| {
-                    let path = names.f.get(usize::try_from(file).ok()?)?.clone();
-                    Some((self.file(path), u32::try_from(start).ok()?, u32::try_from(end).ok()?))
-                });
-                Named { p: def.p, n: def.n, s }
-            })
-            .collect()
     }
 
     /// The index of an expansion, after the index of each expansion of its chain. `None`: the
@@ -283,7 +233,6 @@ impl<'tcx> Tables<'tcx> {
             i,
         };
         self.definitions.push(entry);
-        self.ranges.push(range);
         let index = self.definitions.len() - 1;
         self.definition_index.insert(def, index);
         index
@@ -317,27 +266,13 @@ impl<'tcx> Tables<'tcx> {
         }
     }
 
-    /// The row of a node.
-    fn row(&mut self, node: &marks::Node, targets: &HashMap<rustc_span::Span, i64>) -> Row {
+    /// The index of the expansion of the region of a node. The expansion of the syntax context of
+    /// the node goes into `x` too, with its chain: a reader takes the definitions of a call from
+    /// each expansion below it.
+    fn region(&mut self, node: &marks::Node) -> usize {
         let region = self.expansion(node.region).unwrap_or_default();
-        let expn = node.span.ctxt().outer_expn();
-        let context = self.expansion(expn);
-        let relation = match context {
-            None => "a",
-            Some(index) => {
-                let data = expn.expn_data();
-                let range = self.expansions[index].d.map_or(data.def_site, |def| self.ranges[def]);
-                if range.contains(node.span) {
-                    "d"
-                } else if data.call_site.contains(node.span) {
-                    "c"
-                } else {
-                    "x"
-                }
-            }
-        };
-        let target = (node.kind == marks::Kind::Ident).then(|| targets.get(&node.span).copied()).flatten();
-        (node.kind.code(), region, context, relation, self.place(node.span), target)
+        self.expansion(node.span.ctxt().outer_expn());
+        region
     }
 }
 
@@ -389,22 +324,19 @@ impl Origins<'_> {
 
     /// The text of the index file and the text of the code file.
     fn texts(&self) -> (String, String) {
-        let started = std::time::Instant::now();
-        let (resolver, krate) = self.tcx.resolver_for_lowering();
-        let (resolver, krate) = (resolver.borrow(), krate.borrow());
+        let (_, krate) = self.tcx.resolver_for_lowering();
+        let krate = krate.borrow();
         let calls = marks::Calls::new();
         let has = |item: &rustc_ast::Item| marks::Expanded(&calls).has(item);
         let items: Vec<&rustc_ast::Item> = krate.items.iter().map(AsRef::as_ref).filter(|item| has(item)).collect();
-        let (checked, refused) = crate::pretty::checked_crate(&krate, has);
+        let checked = crate::pretty::checked_crate(&krate, has);
         let marks = marks::Marks::new(&items, calls);
         let printed = checked.print(self.tcx, &marks);
         let walk = marks.walk.into_inner();
         let marked = cut::Marked::new(printed, walk.nodes.len());
-        let (names, targets) = crate::frontnames::Paths::expanded(self.tcx, &resolver, &items);
         let mut tables = Tables::new(self.tcx);
-        let rows: Vec<Row> = walk.nodes.iter().map(|node| tables.row(node, &targets)).collect();
-        let n = tables.named(names);
-        let (r, texts): (Vec<Region>, Vec<Option<(usize, String)>>) = walk
+        let regions: Vec<usize> = walk.nodes.iter().map(|node| tables.region(node)).collect();
+        let (r, codes): (Vec<Region>, Vec<Option<Code>>) = walk
             .nodes
             .iter()
             .enumerate()
@@ -412,39 +344,27 @@ impl Origins<'_> {
             .filter_map(|(m, node)| {
                 let (t, h) = marked.node(m)?;
                 let region = Region {
-                    x: rows[m].1,
-                    k: node.kind.code(),
+                    x: regions[m],
                     m,
                     o: node.outer,
                     h,
                 };
-                Some((region, node.outer.is_none().then_some((m, t))))
+                Some((region, node.outer.is_none().then_some(Code { m, t })))
             })
             .unzip();
-        let starts: Vec<(usize, String)> = texts.into_iter().flatten().collect();
-        let ends = starts.iter().skip(1).map(|(m, _)| *m).chain([rows.len()]);
-        let code: String = starts
-            .iter()
-            .zip(ends)
-            .map(|((m, t), end)| crate::to_json(&Code { m: *m, t, n: &rows[*m..end] }) + "\n")
-            .collect();
-        let u = refused.into_iter().map(|(span, cause)| (tables.place(span), cause)).collect();
+        let code: String = codes.iter().flatten().map(|code| crate::to_json(code) + "\n").collect();
         let record = Record {
             v: VERSION,
             f: tables.files,
             x: tables.expansions,
             d: tables.definitions,
             r,
-            n,
-            u,
-            l: walk.loose,
             c: self
                 .tcx
                 .crates(())
                 .iter()
                 .map(|krate| (self.tcx.crate_name(*krate).to_string(), self.tcx.crate_hash(*krate).to_string()))
                 .collect(),
-            us: started.elapsed().as_micros(),
         };
         (crate::to_json(&record), code)
     }
