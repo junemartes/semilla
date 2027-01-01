@@ -1,0 +1,30 @@
+step "`semilla-report` does not need `serde_json`. No source of the crate names it, so the manifest and the lock file lose it. The other crates keep their own dependency on it." {
+    file "crates/semilla-report/Cargo.toml" changed { delete "serde_json = \"1\"\n" }
+    file "Cargo.lock" changed { replace " \"semilla-core\",\n \"semilla-syntax\",\n \"serde_json\",\n \"tempfile\",\n]\n" => " \"semilla-core\",\n \"semilla-syntax\",\n \"tempfile\",\n]\n" }
+}
+step "The script of the spike S3 goes. It called the commands `step begin`, `step end`, `claim`, and `check`, which Semilla does not have any more, so it could not run. The measurements of the spike stay." {
+    step "The script file goes. Only the document of the spike named it." {
+        remove file "spikes/s3/run.sh"
+    }
+    step "The document of the spike says that the script is gone. It describes the run of the script in the past tense, and it has no command to start the script. The results do not change." {
+        file "spikes/s3/README.md" changed {
+            replace "This is a historical benchmark. `run.sh` uses the removed commands `step begin`,\n`step end`, `claim`, and `check`; it does not run with the current CLI. The measurements\nbelow describe that version. For a current measurement, follow the\n[agent loop](../../docs/agent-guide.md#the-loop) with a tree intent file and set\n`SEMILLA_TIMING=1` on `semilla step` and `semilla status --wait`." => "This is a historical benchmark. Its script used the removed commands `step begin`, `step end`,\n`claim`, and `check`, so the script is gone. The measurements below describe that version. For a\ncurrent measurement, follow the [agent loop](../../docs/agent-guide.md#the-loop) with a tree\nintent file and set `SEMILLA_TIMING=1` on `semilla step` and `semilla status --wait`."
+            replace "```sh\ncargo build --release -p semilla -p semilla-mir\nspikes/s3/run.sh ~/.cargo/registry/src/<registry>/regex-syntax-0.8.11 /tmp/s3-regex\n```\n\nThe script copies the crate into a new git repository, and measures four commands with `SEMILLA_TIMING=1`:" => "The script copied the crate into a new git repository, and measured four commands with `SEMILLA_TIMING=1`:"
+            replace "The script removes the dev-dependencies and the optional dependencies, because the offline cache does not have all of them." => "The script removed the dev-dependencies and the optional dependencies, because the offline cache did not have all of them."
+        }
+    }
+    step "The list of the experiments in the index of the documents says the same." {
+        file "docs/README.md" changed { replace "Historical benchmark. Its script uses removed CLI commands." => "Historical benchmark: the measurements of an earlier version. Its script is gone, because it used removed CLI commands." }
+    }
+}
+step "The index of the documents loses its last paragraph. It had a link to the list of the JavaScript libraries of the UI. The folder `assets/vendor` with this list went when the flow views left the reports, so the link led to no file." {
+    file "docs/README.md" changed { delete "\nThe UI's [vendor manifest](../crates/semilla-ui/assets/vendor/VERSIONS.txt) records the\nbundled JavaScript version and its license. The upstream license text remains with the asset.\n" }
+}
+step "Three comments of the compiled level do not speak of a solver, because the solver is gone. They say what the code does now. No code changes." {
+    file "crates/semilla-compiled/src/oracle.rs" {
+        doc fn equal_mir
+        in fn equivalence { comment "[R84.1-1] The equal-MIR check of each changed body" => "// [R84.1-1] The equal-MIR check of each changed body (design 84): the compare of the MIR\n// texts of the two versions after the normal forms." }
+    }
+    file "crates/semilla-compiled/src/reach.rs" { doc fn closure_config }
+}
+step "Add the reviewed intent of pull request 420 to the pull request." { add file "crates/semilla-transform/tests/dogfood/420.intent" }
