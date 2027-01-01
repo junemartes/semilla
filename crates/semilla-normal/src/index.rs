@@ -353,13 +353,6 @@ impl<'a> Reader<'a> {
     fn place(&mut self) -> Option<Place> {
         Some((self.number()?, self.number()?))
     }
-    fn form(&mut self) -> Option<Option<Place>> {
-        match self.take(1)?[0] {
-            0 => Some(None),
-            1 => Some(Some(self.place()?)),
-            _ => None,
-        }
-    }
     fn digest(&mut self) -> Option<Digest> {
         self.take(16)?.try_into().ok()
     }
@@ -375,7 +368,11 @@ pub fn decode(bytes: &[u8]) -> Option<UnitIndex> {
     for _ in 0..count {
         let (name, level, target) = (reader.text()?, reader.text()?, reader.text()?);
         let line = reader.place()?;
-        let q = reader.form()?;
+        let q = match reader.take(1)?[0] {
+            0 => None,
+            1 => Some(reader.place()?),
+            _ => return None,
+        };
         let (text, shape) = (reader.digest()?, reader.digest()?);
         let paths = (0..usize::try_from(reader.number()?).ok()?)
             .map(|_| reader.text())
