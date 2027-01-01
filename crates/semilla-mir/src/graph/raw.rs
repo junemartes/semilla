@@ -132,7 +132,6 @@ impl BodyReader<'_, '_> {
         // A branch on a known value follows the one arrow that the value selects (design
         // 61, A1).
         if let Some(crate::consts::Val::Bits { v, .. }) = self.consts.operand(discr) {
-            graph.n.folded_branches += 1;
             return Raw::Pass(
                 targets
                     .branches()
@@ -166,7 +165,6 @@ impl BodyReader<'_, '_> {
         if let Some(crate::consts::Val::Bits { v, .. }) = self.consts.operand(cond)
             && (v == 1) == expected
         {
-            graph.n.folded_checks += 1;
             return Raw::Pass(target);
         }
         let snippet = source_text(self.tcx, span);

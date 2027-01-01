@@ -7,9 +7,8 @@
 //! printer of the compiler: the text has no span, no hygiene number, and one layout, so two
 //! runs give equal text.
 //!
-//! The record of an expansion has the call site, the macro, the definition, the form of the
-//! code (`expr`, `stmts`, `items`, `assoc`, `pat`, `ty`), the text, the items that the code
-//! makes, and the macros that the code uses (the chain: `fee!` uses `base!`).
+//! The record of an expansion has the call site, the macro, the definition, the text,
+//! the items that the code makes, and the macros that the code uses (the chain: `fee!` uses `base!`).
 //!
 //! Each macro call has a record (R65.2-1, batch 10n): also a macro of the standard library
 //! (`format!`, `println!`, `vec!`, `assert!`, `#[test]`). Before batch 10n, a name list of
@@ -37,15 +36,14 @@ use rustc_span::{ExpnId, ExpnKind, Span, Symbol, SyntaxContext};
 /// One macro call and its expanded code.
 #[derive(Clone, serde::Serialize)]
 pub(crate) struct Expansion {
-    /// The place of the call: the file relative to the workspace root, the byte range, and the
-    /// first and the last line and column (lines from 1, columns from 0 in characters). A call
+    /// The place of the call: the file relative to the workspace root, the byte range, the
+    /// first line and column, and the last line (lines from 1, columns from 0 in characters). A call
     /// inside an expansion has the place of its tokens (in the macro definition), or no place.
     pub file: String,
     pub r: [i64; 2],
     pub line: usize,
     pub col: usize,
     pub end_line: usize,
-    pub end_col: usize,
     /// The index of the expansion that has this call in its code (a call inside an expansion).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outer: Option<usize>,
@@ -55,11 +53,6 @@ pub(crate) struct Expansion {
     pub kind: &'static str,
     /// The definition: `src/lib.rs:2` for a macro of the workspace, else `crate serde`.
     pub def: String,
-    /// The form of the code: `expr`, `stmts`, `items`, `assoc`, `pat`, or `ty`.
-    pub form: &'static str,
-    /// For the form `assoc`: the header of the impl or of the trait (`impl Cart`).
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub container: String,
     /// The source text of the call site on one line (at most 200 characters).
     pub call: String,
     /// The expanded code.
@@ -115,7 +108,6 @@ struct Open {
     expn: ExpnId,
     nodes: Vec<Node>,
     module: String,
-    container: String,
     self_ty: String,
     /// The macros that the code uses, at each depth (R63.9-4): `[name, def]`.
     uses: Vec<[String; 2]>,
@@ -228,7 +220,6 @@ struct Walk<'tcx> {
     index: HashMap<ExpnId, usize>,
     stack: Vec<usize>,
     module: Vec<String>,
-    container: String,
     self_ty: String,
     /// The name, the definition, and the identity (R65.1-3) of each macro expansion.
     names: HashMap<ExpnId, Option<ExpansionName>>,
@@ -258,7 +249,6 @@ impl Walk<'_> {
                 expn,
                 nodes: Vec::new(),
                 module: self.module.join("::"),
-                container: self.container.clone(),
                 self_ty: self.self_ty.clone(),
                 uses: Vec::new(),
                 reads: Vec::new(),
@@ -409,21 +399,18 @@ impl<'a> Visitor<'a> for Walk<'_> {
         if let Some(index) = root {
             self.enter(index, Node::Item(item.clone()));
         }
-        let saved = (self.container.clone(), self.self_ty.clone());
+        let saved = self.self_ty.clone();
         let mut pushed = false;
         match &item.kind {
             rustc_ast::ItemKind::Mod(_, ident, _) => {
                 self.module.push(ident.to_string());
                 pushed = true;
             }
-            // The header is a copy of the item with no member: only a block with a member from
-            // an expansion needs it.
+            // Only a block with a member from an expansion needs the text of its type.
             rustc_ast::ItemKind::Impl(value) if value.items.iter().any(|inner| inner.span.from_expansion()) => {
-                self.container = header(item);
                 self.self_ty = crate::pretty::ty(&value.self_ty).unwrap_or_else(|cause| crate::pretty::not_known(&cause));
             }
             rustc_ast::ItemKind::Trait(value) if value.items.iter().any(|inner| inner.span.from_expansion()) => {
-                self.container = header(item);
                 self.self_ty = value.ident.to_string();
             }
             _ => {}
@@ -432,7 +419,7 @@ impl<'a> Visitor<'a> for Walk<'_> {
         if pushed {
             self.module.pop();
         }
-        (self.container, self.self_ty) = saved;
+        self.self_ty = saved;
         if root.is_some() {
             self.stack.pop();
         }
@@ -991,15 +978,15 @@ fn definition(tcx: TyCtxt<'_>, def: Option<rustc_span::def_id::DefId>, def_site:
     format!("crate {}", tcx.crate_name(def.krate))
 }
 
-/// The place of a span: the file, the byte range, the first and the last line and column.
-fn place(tcx: TyCtxt<'_>, span: Span) -> (String, [i64; 2], usize, usize, usize, usize) {
+/// The place of a span: the file, the byte range, the first line and column, and the last line.
+fn place(tcx: TyCtxt<'_>, span: Span) -> (String, [i64; 2], usize, usize, usize) {
     let mut files = Vec::new();
     let Some((_, start, end)) = crate::spans::range(tcx, span, &mut files) else {
-        return (String::new(), [0, 0], 0, 0, 0, 0);
+        return (String::new(), [0, 0], 0, 0, 0);
     };
     let map = tcx.sess.source_map();
     let (lo, hi) = (map.lookup_char_pos(span.lo()), map.lookup_char_pos(span.hi()));
-    (files.remove(0), [start, end], lo.line, lo.col.0, hi.line, hi.col.0)
+    (files.remove(0), [start, end], lo.line, lo.col.0, hi.line)
 }
 
 /// The text with the absolute path of the build folder as `$WORKSPACE` (R63.2-2). A macro that

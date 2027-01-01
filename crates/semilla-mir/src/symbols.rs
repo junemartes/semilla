@@ -1,5 +1,4 @@
-//! The symbols that each MIR element names, and the symbols that each definition names (design
-//! 44).
+//! The symbols that each MIR element names (design 44).
 //!
 //! At N0, rustc copies no body into a different body. So the compiled code of a body can change
 //! with no edit of its text only through a symbol that the body names. The driver records these
@@ -26,13 +25,6 @@
 //! file of the workspace and a byte range in the file as written. The verifier finds the changed
 //! definitions by their places. A symbol outside the workspace is not recorded: no edit of the
 //! step can change it.
-//!
-//! The record of a definition (a unit record at N0) lists the symbols that the definition names:
-//! the types of a signature and its bounds, the type and the value of a constant or a static,
-//! the field types of a struct, an enum, or a union, the aliased type, the header and the items
-//! of an `impl`, the items of a trait. A symbol of the value of a constant has the flag
-//! `EVALUATED` (rustc runs a `const fn` there at compile time); a symbol of the body of a
-//! `const fn` has the flag `BODY`.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -46,17 +38,6 @@ use rustc_public::ty::{ConstantKind, MirConst, RigidTy, TyKind};
 use rustc_public_bridge::IndexedVal;
 use rustc_span::Span;
 use rustc_span::def_id::{DefId, LocalDefId};
-
-/// A symbol of the value of a constant or a static: rustc evaluates it at compile time.
-pub(crate) const EVALUATED: u8 = 1;
-/// A symbol of the body of a `const fn`: it counts only when a constant evaluates the function.
-pub(crate) const BODY: u8 = 2;
-/// The self type of an `impl`: an added or a removed `impl` changes the methods of the type.
-pub(crate) const SELF_TYPE: u8 = 4;
-/// A target of a `use` item.
-pub(crate) const USE_TARGET: u8 = 8;
-/// The name that a `use` item imports: a symbol with no place.
-pub(crate) const USE_NAME: u8 = 16;
 
 /// The most cleanup blocks that the walk of one unwind edge reads.
 const MAX_CLEANUP: usize = 64;
@@ -90,17 +71,6 @@ pub(crate) struct Table {
 }
 
 impl Table {
-    /// The index of a symbol with a name and no place (the name of a `use` item).
-    pub(crate) fn name(&mut self, name: &str) -> u32 {
-        let symbol = Symbol(name.to_string(), -1, 0, 0);
-        if let Some(index) = self.symbols.iter().position(|known| *known == symbol) {
-            crate::cast::index_u32(index)
-        } else {
-            self.symbols.push(symbol);
-            crate::cast::index_u32(self.symbols.len() - 1)
-        }
-    }
-
     /// The index of the symbol of a definition, or `None` for a definition outside the workspace.
     pub(crate) fn add(&mut self, tcx: TyCtxt<'_>, def_id: DefId, files: &mut Vec<String>) -> Option<u32> {
         if let Some(found) = self.index.get(&def_id) {
@@ -766,152 +736,4 @@ fn is_symbol_kind(kind: DefKind) -> bool {
             | DefKind::ForeignTy
             | DefKind::TraitAlias
     )
-}
-
-/// The definitions of the local crate and the symbols that each one names (design 44, part 1.2).
-#[derive(serde::Serialize, Default)]
-pub(crate) struct Defs {
-    /// The files of the places.
-    pub f: Vec<String>,
-    /// The symbol table.
-    pub s: Vec<Symbol>,
-    /// Each definition: the index of its symbol, then pairs of a named symbol and its flags.
-    pub d: Vec<Vec<u32>>,
-}
-
-/// The definitions of the local crate (design 44, part 1.2).
-pub(crate) fn defs(tcx: TyCtxt<'_>) -> Defs {
-    let mut out = Defs::default();
-    let mut table = Table::default();
-    for local in tcx.hir_crate_items(()).definitions() {
-        let kind = tcx.def_kind(local);
-        let wanted = matches!(
-            kind,
-            DefKind::Const
-                | DefKind::Static { .. }
-                | DefKind::Fn
-                | DefKind::AssocFn
-                | DefKind::AssocConst
-                | DefKind::Struct
-                | DefKind::Enum
-                | DefKind::Union
-                | DefKind::TyAlias
-                | DefKind::Trait
-                | DefKind::Impl { .. }
-                | DefKind::AssocTy
-        );
-        if !wanted {
-            continue;
-        }
-        let Some(own) = table.add(tcx, local.to_def_id(), &mut out.f) else {
-            continue;
-        };
-        let mut paths = DefPaths {
-            tcx,
-            found: Vec::new(),
-            flag: 0,
-            typeck: None,
-        };
-        let node = tcx.hir_node_by_def_id(local);
-        match node {
-            rustc_hir::Node::Item(item) => {
-                // The self type of an `impl`.
-                if let rustc_hir::ItemKind::Impl(imp) = &item.kind {
-                    paths.flag = SELF_TYPE;
-                    paths.visit_ty_unambig(imp.self_ty);
-                    paths.flag = 0;
-                }
-                intravisit::walk_item(&mut paths, item);
-            }
-            rustc_hir::Node::ImplItem(item) => intravisit::walk_impl_item(&mut paths, item),
-            rustc_hir::Node::TraitItem(item) => intravisit::walk_trait_item(&mut paths, item),
-            _ => {}
-        }
-        // The value of a constant or a static: rustc evaluates it, with each `const fn` that
-        // it calls. The body of a `const fn` counts only through such a value.
-        let constant = matches!(kind, DefKind::Const | DefKind::Static { .. } | DefKind::AssocConst);
-        let const_fn = matches!(kind, DefKind::Fn | DefKind::AssocFn) && tcx.is_const_fn(local.to_def_id());
-        if (constant || const_fn)
-            && let Some(body) = tcx.hir_maybe_body_owned_by(local)
-        {
-            paths.flag = if constant { EVALUATED } else { BODY };
-            // The type check resolves a type-relative path (`Self::make`) and a method call.
-            paths.typeck = Some(tcx.typeck(local));
-            paths.visit_body(body);
-        }
-        let mut entry = vec![own];
-        let mut seen = BTreeSet::new();
-        for (def_id, flag) in std::mem::take(&mut paths.found) {
-            if def_id == local.to_def_id() {
-                continue;
-            }
-            if let Some(index) = table.add(tcx, def_id, &mut out.f)
-                && seen.insert((index, flag))
-            {
-                entry.push(index);
-                entry.push(u32::from(flag));
-            }
-        }
-        if entry.len() > 1 {
-            out.d.push(entry);
-        }
-    }
-    // The `use` items: the name and the targets of each single import (rule 5 of `links.rs`).
-    for id in tcx.hir_crate_items(()).free_items() {
-        let item = tcx.hir_item(id);
-        let rustc_hir::ItemKind::Use(tree) = item.kind else { continue };
-        let mut imports = Vec::new();
-        use_tree(&tree, item.owner_id.to_def_id(), &mut imports);
-        for (name, targets, use_def) in imports {
-            let Some(own) = table.add(tcx, use_def, &mut out.f) else { continue };
-            let mut entry = vec![own, table.name(name.as_str()), u32::from(USE_NAME)];
-            for target in targets {
-                // A target outside the workspace has its def path and no place.
-                let index = table.add(tcx, target, &mut out.f).unwrap_or_else(|| table.name(&path(tcx, target)));
-                entry.push(index);
-                entry.push(u32::from(USE_TARGET));
-            }
-            out.d.push(entry);
-        }
-    }
-    out.s = table.symbols;
-    out
-}
-
-/// The HIR visitor of the paths of a definition. It does not enter a nested body: the caller
-/// visits the value of a constant and the body of a `const fn`.
-struct DefPaths<'tcx> {
-    tcx: TyCtxt<'tcx>,
-    found: Vec<(DefId, u8)>,
-    flag: u8,
-    typeck: Option<&'tcx ty::TypeckResults<'tcx>>,
-}
-
-impl<'tcx> HirVisitor<'tcx> for DefPaths<'tcx> {
-    fn visit_path(&mut self, path: &rustc_hir::Path<'tcx>, _id: rustc_hir::HirId) {
-        if let Res::Def(kind, def_id) = path.res
-            && is_symbol_kind(kind)
-        {
-            self.found.push((def_id, self.flag));
-        }
-        intravisit::walk_path(self, path);
-    }
-
-    fn visit_nested_body(&mut self, id: rustc_hir::BodyId) {
-        // Only a constant block in a type (an array length) is a part of a definition here.
-        let _ = (id, self.tcx);
-    }
-
-    fn visit_expr(&mut self, expr: &'tcx rustc_hir::Expr<'tcx>) {
-        // A type-relative path (`Self::make`, `Self::FIRST`) and a method call in a value or in
-        // the body of a `const fn`: the definition of the type check (fix round 2, R1).
-        if matches!(
-            expr.kind,
-            rustc_hir::ExprKind::MethodCall(..) | rustc_hir::ExprKind::Path(rustc_hir::QPath::TypeRelative(..))
-        ) && let Some(def_id) = self.typeck.and_then(|typeck| typeck.type_dependent_def_id(expr.hir_id))
-        {
-            self.found.push((def_id, self.flag));
-        }
-        intravisit::walk_expr(self, expr);
-    }
 }

@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use rustc_public::mir::{Body, TerminatorKind, UnwindAction};
+use rustc_public::mir::Body;
 
 use super::raw::{BodyReader, Group, Parts};
 use super::{
@@ -69,7 +69,6 @@ pub(super) fn build_with(
     build.loop_arrows();
     build.point_arrows();
     build.construct_arrows();
-    build.count_unwinds();
     build.finish()
 }
 
@@ -201,7 +200,6 @@ impl Build<'_, '_> {
                 }
             }
         }
-        self.out.graph.n.cleanup = blocks.state.iter().fold(0, |count, seen| count + usize::from(*seen == 0));
     }
 
     /// The point of each raw point: a group of one desugaring expansion is one point.
@@ -307,9 +305,8 @@ impl Build<'_, '_> {
 
     /// The arrow of the entry.
     fn entry_arrow(&mut self) {
-        match self.blocks.resolve(0, None) {
-            Some(first) => self.out.push(0, first, String::new()),
-            None => self.out.graph.n.unreachable += usize::from(!self.blocks.raws.is_empty()),
+        if let Some(first) = self.blocks.resolve(0, None) {
+            self.out.push(0, first, String::new());
         }
     }
 
@@ -339,9 +336,8 @@ impl Build<'_, '_> {
                     break Some(head);
                 }
             };
-            match target {
-                Some(target) => self.out.push(head, target, String::new()),
-                None => self.out.graph.n.unreachable += 1,
+            if let Some(target) = target {
+                self.out.push(head, target, String::new());
             }
         }
     }
@@ -359,10 +355,11 @@ impl Build<'_, '_> {
             };
             for (label, target) in edges {
                 match target {
-                    Target::Block(block) => match blocks.resolve(*block, None) {
-                        Some(to) => out.push(from, to, label.clone()),
-                        None => out.graph.n.unreachable += 1,
-                    },
+                    Target::Block(block) => {
+                        if let Some(to) = blocks.resolve(*block, None) {
+                            out.push(from, to, label.clone());
+                        }
+                    }
                     Target::Fail => {
                         let fail = *out.fail_of.entry(index).or_insert_with(|| {
                             out.points.push(Point {
@@ -486,10 +483,7 @@ impl Build<'_, '_> {
                                         work.push((inner, next_carried.clone()));
                                         break;
                                     }
-                                    Raw::End => {
-                                        out.graph.n.unreachable += 1;
-                                        break;
-                                    }
+                                    Raw::End => break,
                                 }
                                 seen += 1;
                                 if seen > count {
@@ -499,21 +493,6 @@ impl Build<'_, '_> {
                         }
                     }
                 }
-            }
-        }
-    }
-
-    /// The unwind arrows and the drops that the walk reaches.
-    fn count_unwinds(&mut self) {
-        for (index, block) in self.body.blocks.iter().enumerate() {
-            if self.blocks.state[index] == 0 {
-                continue;
-            }
-            if let TerminatorKind::Drop { .. } = &block.terminator.kind {
-                self.out.graph.n.drops += 1;
-            }
-            if let Some(UnwindAction::Cleanup(_)) = block.terminator.kind.unwind() {
-                self.out.graph.n.unwind += 1;
             }
         }
     }
