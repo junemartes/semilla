@@ -227,4 +227,10 @@ step "The design document gets section 175 at its end, with the rules of this ch
             insert "\n## 175. Nothing records an added configuration\n\nDate: 2027-01-01. Section 174 removed the one part that asked for a configuration outside the list of a step. This section removes the parts that kept the answer.\n\n1. [R175-1] **The checked configurations of a step are the configurations of its list.** The oracle has no function that sets more feature selections, and one result for the two trees of a step stays in memory.\n2. [R175-2] **Semilla writes and reads no file `added-configurations.json`.** The file had the selections of the last step, so that the builds of the next step started early. A file of an earlier version in the cache folder has no effect.\n3. [R175-3] **The note of the configurations has no key `added`.** A stored report of an earlier version with this key still loads, and the key has no effect. The text \"(added for a joint state)\" is gone. The configurations that only some steps have stay in `in_steps`.\n4. [R175-4] **The reader of a body record takes no list of types and no list of names** (`adts`, `names`). Only the rules of the build configuration read them. The driver still writes the two lists: its record format does not change.\n" at end
     }
 }
+step "Register the reviewed intent of pull request 421, which merged as `6153890777b1b09aaa7389ced62e4649efa93cb0`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "421\t.\t1537c8d1369c8ffbb7281d49a80c0e32720aaf71\t6153890777b1b09aaa7389ced62e4649efa93cb0\t421.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 422 to the pull request." { add file "crates/semilla-transform/tests/dogfood/422.intent" }
