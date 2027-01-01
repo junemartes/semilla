@@ -1,4 +1,4 @@
-use super::{Category, Compare, ConfigTruth, StepReport, Workspace, cfgcond, checks, facts, files, hints, records, twin_compiled, uncompiled};
+use super::{Category, Compare, ConfigTruth, StepReport, Workspace, cfgcond, checks, files, hints, records, twin_compiled, uncompiled};
 
 /// The inputs of the compare results of the facts of a step.
 pub(crate) struct CompareInputs<'a> {
@@ -15,14 +15,13 @@ impl CompareInputs<'_> {
     /// Sets the compare result of each fact.
     ///
     /// 1. A fact with the result `not checked` keeps it.
-    /// 2. A doc test: `no compare`. The build check of the step does not compile a doc test.
-    /// 3. A failed build: `no compare`, with the cause.
-    /// 4. A syntax check has no MIR: `pending`. A doc text, a comment, and a format change of a manifest
+    /// 2. A failed build: `no compare`, with the cause.
+    /// 3. A syntax check has no MIR: `pending`. A doc text, a comment, and a format change of a manifest
     ///    have no code: `no code`.
-    /// 5. A fact with a changed body (`affected`): `code different`.
-    /// 6. A fact in a function that no checked configuration compiles: `no compare`.
-    /// 7. A doc text, a comment, a manifest key, and a file with no changed body: `no code`.
-    /// 8. Each other fact: `code equal`.
+    /// 4. A fact with a changed body (`affected`): `code different`.
+    /// 5. A fact in a function that no checked configuration compiles: `no compare`.
+    /// 6. A doc text, a comment, a manifest key, and a file with no changed body: `no code`.
+    /// 7. Each other fact: `code equal`.
     pub(crate) fn set_compare(&self, report: &mut StepReport) {
         self.set_unsafe(report);
         Self::set_other_edits(report);
@@ -87,22 +86,7 @@ impl CompareInputs<'_> {
         if fact.compare == Compare::NotChecked {
             return;
         }
-        let no_code = match fact.category {
-            Category::Docs => fact.part != "doc test",
-            Category::Manifest | Category::File | Category::BuildCode => true,
-            _ => false,
-        };
-        // A doc test, and a `doc(test(…))` attribute that changes each doc test of the crate.
-        let doc_test = fact.part == "doc test"
-            || fact
-                .spotlight_why
-                .as_deref()
-                .is_some_and(|why| why.starts_with(facts::DOC_TEST_SPOTLIGHT));
-        if doc_test {
-            fact.compare = Compare::NoCompare;
-            Self::note(fact, format!("{} {}", uncompiled::NO_COMPARE, facts::DOC_TEST_COMPARE));
-            return;
-        }
+        let no_code = matches!(fact.category, Category::Docs | Category::Manifest | Category::File | Category::BuildCode);
         if !self.body_index.available {
             if self.build_failed {
                 fact.compare = Compare::NoCompare;
@@ -136,8 +120,8 @@ impl CompareInputs<'_> {
     }
 
     fn set_compiled(&self, fact: &mut semilla_core::Fact, no_code: bool) {
-        // Rustdoc does not document code that no checked configuration compiles: the
-        // doc text of such a function has no doc test record, so it has no compare too. A plain
+        // Rustdoc does not document code that no checked configuration compiles, so the
+        // doc text of such a function has no compare too. A plain
         // comment, and a doc text of an item that holds such a function, keep `no code`.
         let own_doc = fact.is_doc();
         let inactive = fact.at.as_ref().filter(|_| !no_code || own_doc).and_then(|at| {

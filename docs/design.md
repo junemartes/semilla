@@ -18465,3 +18465,15 @@ Date: 2026-12-31. The decision of the user, after the report of further unused p
 4. [R163-4] **A short entry point that tests of live code use stays**, for example `Files::from_texts` and `compare`. It runs the live code with default values. A function whose only test checks the function itself is dead, and its test goes with it.
 
 **No output changes.** No command used the result of a removed item. One case differs: a front end record with a wrong form in a part that the reader now skips gave no record before, and now it gives its exported names. The driver writes no such record. The doc test records of the two trees have no reader after R163-2, and the build check still makes them. The fields and the variants of the stored values that nothing writes are not in this change.
+
+## 164. A check does not run rustdoc
+
+Date: 2026-12-31. The decision of the user is the decision of section 163.
+
+After the check build of a tree at level N0, Semilla ran `cargo test --doc --unit-graph`, `cargo metadata`, and `cargo doc` with the doc test list of rustdoc (R123-12, R123-16), or `cargo test --doc` when `cargo doc` failed (R123-18). The result went into the store with the other records of the tree. The compare of the doc tests was the only reader, and R163-2 removed it.
+
+1. [R164-1] **The build makes no doc test record.** The run of rustdoc, its record, its state (`DocTestState`), and the readers of the store are gone. A failed run of rustdoc was never an error of the check, so no check becomes weaker: the build check compiles no doc test, as before.
+2. [R164-2] **No fact is a doc test.** No rule made a fact with the part `doc test` any more. Its cases in the compare result, in the map, and in the text report are gone. The case for a changed attribute `doc(test(…))` is gone too: no rule made its spotlight.
+3. [R164-3] **A doc test record of an earlier Semilla is a file of Semilla.** A records folder stays between builds, so it can hold a file `*.doctests.json`. The build does not report such a file as a file that a program of the build made.
+
+**The time.** `semilla verify` on one step of `itertools` 0.14.0 (its dev-dependencies removed), with an empty cache and a debug build of Semilla: rustdoc took 1.9 s to 2.0 s of 18.5 s to 19.5 s in three runs. The output of `verify` is equal with and without the run.

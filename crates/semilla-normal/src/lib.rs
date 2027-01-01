@@ -41,8 +41,8 @@ use params::param_names;
 use transforms::transforms;
 
 pub use cargo::{
-    Built, doctests_file, front_file, macros_file, run_cargo_check, run_cargo_check_delta, run_cargo_check_delta_config,
-    run_cargo_check_delta_features, run_cargo_check_with_trait_table,
+    Built, front_file, macros_file, run_cargo_check, run_cargo_check_delta, run_cargo_check_delta_config, run_cargo_check_delta_features,
+    run_cargo_check_with_trait_table,
 };
 
 /// A call to a function of another crate (design 10.2).

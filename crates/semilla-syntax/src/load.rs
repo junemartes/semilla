@@ -196,10 +196,6 @@ pub struct Workspace {
     /// sets it at the start of the check of a step.
     #[serde(skip)]
     pub front: FrontCell,
-    /// [R123-12] The doc test record of rustdoc for this tree. The verifier sets it at the
-    /// start of the check of a step.
-    #[serde(skip)]
-    pub doc_tests: RecordCell<semilla_core::doctests::DocTestState>,
 }
 
 /// A record of the compiler for a tree, or none: the verifier sets it at the start of the check
@@ -704,9 +700,7 @@ impl Workspace {
             String::from_utf8_lossy(&output.stderr)
         );
         let metadata = CargoMetadata::from_json(&output.stdout).context("the output of `cargo metadata` is not JSON")?;
-        let workspace = Workspace::load_with_store(root, &metadata, store)?;
-        workspace.set_test_doc_tests(root);
-        Ok(workspace)
+        Workspace::load_with_store(root, &metadata, store)
     }
 }
 

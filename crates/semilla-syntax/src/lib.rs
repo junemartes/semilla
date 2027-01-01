@@ -23,8 +23,6 @@ mod num;
 pub mod rs;
 pub mod sites;
 pub mod stored;
-#[cfg(any(test, feature = "cargo-load"))]
-mod testdocs;
 pub mod tree;
 pub mod tt;
 

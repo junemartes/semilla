@@ -68,7 +68,6 @@ pub(crate) fn entries(outcome: &mut StepOutcome) {
     }
     // The check of a step has no edit list: no node of the map belongs to a fact.
     let explained = outcome.explained.clone();
-    let doc_test_facts = outcome.doc_test_facts.clone();
     for fact in &mut outcome.report.facts {
         fact.nodes = Vec::new();
         // [R94.1-2] The entry of the code that a transformation does not explain keeps its
@@ -78,10 +77,7 @@ pub(crate) fn entries(outcome: &mut StepOutcome) {
             _ => no_node_kind(fact),
         };
         fact.kind = Some(kind);
-        // [R123-14] A doc test is compiled code of a test target: its entry is never "syntax only".
-        // [R123-19] So is the entry of a fact that owns the code of a macro call with a changed doc
-        // test of a made item.
-        fact.syntax_only = syntax_only && fact.part != "doc test" && !doc_test_facts.contains(&fact.id);
+        fact.syntax_only = syntax_only;
         fact.check = check;
         fact.check_head = 0;
         // [R94.3-2] [R94.4-3] A transformation whose parts depend on each other.

@@ -800,8 +800,7 @@ fn built_units(stdout: &str, names: &std::collections::BTreeMap<String, String>)
 
 /// The package names by package ID, and each build unit that `cargo check --all-targets` has
 /// for the target list of a workspace (the output of `cargo metadata --no-deps`).
-#[must_use]
-pub fn target_units(metadata: &serde_json::Value) -> (std::collections::BTreeMap<String, String>, Vec<String>) {
+fn target_units(metadata: &serde_json::Value) -> (std::collections::BTreeMap<String, String>, Vec<String>) {
     let mut names = std::collections::BTreeMap::new();
     let mut units = std::collections::BTreeSet::new();
     for package in metadata.get("packages").and_then(|packages| packages.as_array()).into_iter().flatten() {

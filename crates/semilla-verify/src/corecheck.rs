@@ -160,7 +160,6 @@ impl StepOutcome {
             flow_changes: Vec::new(),
             sentence_templates: BTreeMap::new(),
             pair_gates: Vec::new(),
-            doc_test_facts: BTreeSet::new(),
         }
     }
 }
