@@ -9,7 +9,6 @@ fn record(name: &str, level: &str, text: &str, callees: &[&str]) -> BodyRecord {
         text: text.to_string(),
         shape: "0:return->".to_string(),
         callees: callees.iter().map(std::string::ToString::to_string).collect(),
-        term: None,
         span: None,
         target: String::new(),
         externals: Vec::new(),
@@ -282,7 +281,7 @@ fn records_round_trip_as_json_lines() {
     assert_eq!(parsed, vec![first.clone(), first]);
     // The old driver format (name, level, text only) still parses.
     let old = parse_records("{\"name\":\"k::f\",\"level\":\"n0\",\"text\":\"a\"}").unwrap();
-    assert_eq!(old[0].term, None);
+    assert_eq!(old[0].text, "a");
 }
 
 #[test]
@@ -1348,7 +1347,7 @@ fn a_change_of_a_shared_list_copies_it_and_leaves_the_other_reader() {
 
 /// A record with the facts of the index.
 fn indexed(mut record: BodyRecord) -> BodyRecord {
-    record.known = index::Known::index(std::sync::Arc::new(index::TextFacts::of(&record.text, &record.shape)));
+    record.known = index::Known::index(std::sync::Arc::new(index::TextFacts::of(&record.text)));
     record
 }
 
@@ -1454,7 +1453,7 @@ fn a_wrong_digest_in_the_index_gives_another_compare() {
     let plain = || record("k::f", "n0", "fn f() -> u32 { 1 }", &[]);
     let full = compare(&group_levels(vec![plain()]), &group_levels(vec![plain()]), &BTreeMap::new());
     let mut wrong = plain();
-    wrong.known = index::Known::index(std::sync::Arc::new(index::TextFacts::of("fn f() -> u32 { 2 }", &wrong.shape)));
+    wrong.known = index::Known::index(std::sync::Arc::new(index::TextFacts::of("fn f() -> u32 { 2 }")));
     let by_wrong = compare(&group_levels(vec![wrong]), &group_levels(vec![indexed(plain())]), &BTreeMap::new());
     assert_ne!(full, by_wrong);
 }

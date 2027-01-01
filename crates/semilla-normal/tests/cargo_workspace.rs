@@ -406,10 +406,7 @@ fn check_unit_records(scratch: &Path) {
         test_unit.cfg.contains("test") && test_unit.cfg.contains("debug_assertions"),
         "{test_unit:?}"
     );
-    assert_eq!(
-        (lib.package.as_str(), lib.folder.as_str(), lib.root.as_str()),
-        ("app_b", "app_b", "app_b/src/lib.rs")
-    );
+    assert_eq!((lib.folder.as_str(), lib.root.as_str()), ("app_b", "app_b/src/lib.rs"));
     // The file of an `include!` call is a file of the unit.
     assert!(
         lib.files.contains("app_b/src/lib.rs") && lib.files.contains("app_b/src/rate.rs"),
@@ -440,16 +437,14 @@ fn check_unit_records(scratch: &Path) {
     assert_eq!(entry("app_b.lib."), None);
 }
 
-/// The fields of the records of the first version: the span, the target, the term, and the N3 records.
+/// The fields of the records of the first version: the span, the target, and the N3 records.
 fn check_record_fields(before: &Levels) {
     let first = before["n0"].iter().find(|record| record.name == "app_b::get").expect("app_b::get");
     let span = first.span.as_ref().expect("a span");
     assert!(span.file.ends_with("app_b/src/lib.rs"), "{span:?}");
     assert!(span.line_start < span.line_end);
-    assert!(first.term.is_none(), "N0 records have no term");
     assert!(first.target.starts_with("app_b.lib."), "{}", first.target);
-    let n2 = before["n2"].iter().find(|record| record.name == "app_b::get").expect("app_b::get at n2");
-    assert!(n2.term.is_some());
+    assert!(before["n2"].iter().any(|record| record.name == "app_b::get"));
     // N3 records exist only for bodies with an inlined call (`Cart::total` calls `helper`).
     assert!(before["n3"].iter().any(|record| record.name == "core_a::Cart::total"));
     assert!(!before["n3"].iter().any(|record| record.name == "app_b::get"));

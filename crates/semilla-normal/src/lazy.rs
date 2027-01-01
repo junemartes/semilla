@@ -109,7 +109,7 @@ impl<'de> Deserialize<'de> for LazyText {
 /// read, and no check reads the forms of the small callees of the standard library (`qx`).
 const SKIPPED: [&str; 2] = ["q", "qx"];
 
-/// The parts of a record line: a JSON object with each member that the parse of a record reads, and
+/// The parts of a record line: a JSON object with each member but the members of [`SKIPPED`], and
 /// the range of the text `q` in the line (`None` for a line with no such text). The result is
 /// `None` if the line does not have the plain form, if it has two members `q`, or if `q` is not a
 /// text: then the full parse reads the line, with its errors.

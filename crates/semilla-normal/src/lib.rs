@@ -73,9 +73,6 @@ pub struct BodyRecord {
     /// The def paths of the local functions that the body calls or refers to.
     #[serde(default)]
     pub callees: Vec<String>,
-    /// The serialized term of a loop-free body. The normal-form ladder does not compare it.
-    #[serde(default)]
-    pub term: Option<String>,
     /// The source span of the body.
     #[serde(default)]
     pub span: Option<SpanInfo>,
@@ -184,7 +181,7 @@ pub struct BodyRecord {
 impl BodyRecord {
     /// The digests and the paths of the text of the record (R88.3-1).
     pub fn facts(&self) -> &std::sync::Arc<index::TextFacts> {
-        self.known.get(&self.text, &self.shape)
+        self.known.get(&self.text)
     }
 }
 
@@ -405,9 +402,6 @@ pub struct BodyComparison {
 pub struct UnitRecord {
     /// The name of the unit: the stem of the record file. Each body record has it as `target`.
     pub target: String,
-    /// The name of the package.
-    #[serde(default)]
-    pub package: String,
     /// The folder of the package, relative to the workspace root.
     #[serde(default)]
     pub folder: String,
@@ -1083,8 +1077,6 @@ struct Group {
     /// The callees after the rename map.
     callees: BTreeSet<String>,
     shapes: BTreeSet<String>,
-    /// The terms after the rename map (`None` for a body without a term).
-    terms: BTreeMap<String, BTreeSet<Option<String>>>,
     /// True for an N3 group that has only N2 records (no call was inlined).
     from_n2: bool,
     /// The element ranges of each record, by target (at N0). The text of a target is the one
@@ -1365,14 +1357,10 @@ impl Group {
             self.forms.entry(target.clone()).or_default().push(record.q.clone());
             self.positions.entry(target.clone()).or_default().push(record.positions.clone());
         }
-        self.texts.entry(target.clone()).or_default().insert(replaced);
+        self.texts.entry(target).or_default().insert(replaced);
         self.callees
             .extend(record.callees.iter().map(|callee| paths::rename_cow(callee, renames).into_owned()));
         self.shapes.insert(record.shape.clone());
-        self.terms
-            .entry(target)
-            .or_default()
-            .insert(record.term.as_ref().map(|term| paths::rename(term, renames)));
     }
 
     /// The raw texts of each target.
@@ -1399,7 +1387,6 @@ impl Group {
             texts: keep(&self.texts, targets),
             callees: self.callees.clone(),
             shapes: self.shapes.clone(),
-            terms: keep(&self.terms, targets),
             from_n2: self.from_n2,
             elements: keep(&self.elements, targets),
             graphs: keep(&self.graphs, targets),

@@ -1614,12 +1614,6 @@ pub(crate) const BUILD_OTHER: &str = "the builds: the dependencies and cargo (wa
 pub static N0_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
 /// The time to give the records to the rules of the build configurations.
 pub static MARK_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
-/// The time of the parts of the body checks of the equivalence check (design 66, part D).
-pub static FORM_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
-/// The time of the read of the forms of the callees of the body checks.
-pub static STD_FORM_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
-/// The time of the run of the body checks.
-pub static SOLVE_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
 
 use crate::recstore::RecordStore as _;
 
