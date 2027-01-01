@@ -1,0 +1,736 @@
+step "The compare of two bodies reads only their compiled code (design section 174, R174-1). Before, the caller could mark a body by rules on the source text: an `opaque` body had no content hash, and a `stop` body was `different` at each level above N0. Only the rules of the build configuration gave marks." {
+    step "`compare` is the only entry of the compare. Before, it called `compare_with` with no marks. Now it has the statements of that function, without the two parameters for the marks. The type `Marks` goes." {
+        file "crates/semilla-normal/src/lib.rs" {
+            remove struct Marks
+            in fn compare { replace { compare_with(before, after, renames, &Marks::default(), &Marks::default()) } => {
+                let (before, after, use_targets) = compare::sides(before, after, renames);
+                $run
+            } {
+                file "crates/semilla-normal/src/lib.rs" { in fn compare_with { move { let mut run = …; … results } to $run } }
+            } }
+            remove fn compare_with
+        }
+    }
+    step "A version of a compare (`Side`) has no set of marked bodies. Each body with one text has a content hash, so a call of it can be equal by its content." {
+        file "crates/semilla-normal/src/lib.rs" {
+            in struct Side {
+                remove field opaque
+                remove field stop
+            }
+            in fn new in impl { Side } {
+                remove { marks: &Marks }
+                remove { let rename_all = …; }
+                remove { opaque: rename_all(&marks.opaque) }
+                remove { stop: rename_all(&marks.stop) }
+            }
+            in fn replacer in impl { Side } { replace { hash_input(&self.levels[level], &self.opaque) } => { hash_input(&self.levels[level]) } }
+            in fn hash_input {
+                remove { opaque: &BTreeSet<String> }
+                remove { .filter(|(name, _)| !opaque.contains(*name)) }
+                comment "An opaque body has no content hash" => ""
+            }
+            in fn body_hashes { replace { hash_input(&groups, &BTreeSet::new()) } => { hash_input(&groups) } }
+        }
+    }
+    step "The two renames before the compare (a lifetime of an impl item, and a type parameter of a renamed impl item) give only the records with the new names. Before, they also renamed the marks." {
+        file "crates/semilla-normal/src/lib.rs" {
+            in fn lifetime_names {
+                remove { marks: &Marks }
+                replace { Option<(Levels, Marks)> } => { Option<Levels> }
+                remove { let rename = |names: &BTreeSet<String>| names.iter().map(|name| pairs.get(name).unwrap_or(name).clone()).collect(); }
+                replace { Some((levels, Marks { opaque: rename(&marks.opaque), stop: rename(&marks.stop) })) } => { Some(levels) }
+            }
+        }
+        file "crates/semilla-normal/src/params.rs" {
+            in use super { remove { Marks } }
+            in fn param_names {
+                remove { marks: &Marks }
+                replace { Option<(Levels, Marks)> } => { Option<Levels> }
+                replace { Some((levels, Marks { opaque: rename.names(&marks.opaque), stop: rename.names(&marks.stop) })) } => { Some(levels) }
+            }
+            remove fn names in impl { ParamRename }
+        }
+    }
+    step "The run of the compare makes its two sides with no marks, and the status of a body is the result of the levels (`ladder`) with no later change." {
+        file "crates/semilla-normal/src/compare.rs" {
+            doc file "crates/semilla-normal/src/compare.rs"
+            in use crate { remove { Marks } }
+            remove fn stopped in impl { Compare<'_> }
+            rewrite { self.stopped(name, $status) } => { $status }
+            in fn sides {
+                remove { before_marks: &Marks }
+                remove { after_marks: &Marks }
+                replace { lifetime_names(before, after, before_marks) } => { lifetime_names(before, after) }
+                replace { let (before, before_marks) = lifetime_renames.as_ref().map_or((before, before_marks), |(levels, marks)| (levels, marks)); } => { let before = lifetime_renames.as_ref().unwrap_or(before); }
+                replace { param_names(before, after, &rename_pairs, before_marks) } => { param_names(before, after, &rename_pairs) }
+                replace { let (before, before_marks) = params.as_ref().map_or((before, before_marks), |(levels, marks)| (levels, marks)); } => { let before = params.as_ref().unwrap_or(before); }
+                replace { Side::new(before, &rename_pairs, use_targets, before_marks) } => { Side::new(before, &rename_pairs, use_targets) }
+                replace { Side::new(after, &[], use_targets, after_marks) } => { Side::new(after, &[], use_targets) }
+            }
+        }
+    }
+    step "The tests call `compare`. The test of a marked body goes with the marks." {
+        file "crates/semilla-normal/src/tests.rs" {
+            remove fn an_opaque_body_is_not_an_input_of_a_proof
+            rewrite { compare_with($old, $new, $renames, &Marks::default(), &Marks::default()) } => { compare($old, $new, $renames) }
+        }
+    }
+}
+step "A step has one compare in each checked configuration (R174-2). Before, the check ran the compare again with parts of the rules on, and it asked for more configurations until each feature state of a result was checked." {
+    step "The body check of a step reads its compare one time. The loop with its recorder, the change of the results by the rules, and the later restore of the first results are gone. `item_renames` has the part of the old `compile` that makes the rename map of a step with no tree intent file." {
+        file "crates/semilla-verify/src/corecompile.rs" {
+            in use super {
+                remove { BodyStatus }
+                remove { MOST_SELECTIONS }
+                remove { Selection }
+                remove { cfgcond }
+                remove { joint }
+                remove { srcconfig }
+            }
+            in struct Compilation {
+                remove field selections
+                remove field scope
+            }
+            in struct CompileInputs { remove field shared }
+            replace fn compile in impl { CompileInputs<'_, '_, B> }
+            remove fn restore in impl { CompileInputs<'_, '_, B> }
+            add fn item_renames in impl { CompileInputs<'_, '_, B> } unlike { | files | ! files . }: "The old `compile` read the files of the units in the same way. This function is its part for a step with no tree intent file."
+            remove struct Comparison
+            remove impl { Comparison<'_, '_, B> }
+        }
+        file "crates/semilla-verify/src/corecheck.rs" {
+            in use super { remove { joint } }
+            in fn verify_core {
+                replace { <'a, B: BodyOracle> } => { <B: BodyOracle> }
+                replace { StepInput<'_, 'a> } => { StepInput }
+                remove { shared: &joint::OpaqueBases<'a, B::Store> }
+                replace { let corecompile::Compilation { $..a, selections, scope: _scope, facts_span: _facts_span } = corecompile::CompileInputs { $..b, shared }.compile(&mut report); } => { let corecompile::Compilation { $..a, facts_span: _facts_span } = corecompile::CompileInputs { $..b }.compile(&mut report); }
+                replace { StepOutcome::from_core(report, renames, bodies, selections) } => { StepOutcome::from_core(report, renames, bodies) }
+            }
+            in fn from_core {
+                remove { selections: Vec<super::Selection> }
+                remove { selections }
+            }
+        }
+    }
+    step "The check of a step makes no opaque inputs: not with a guess of the configurations while the new tree builds (R96.3-1), and not for the compare. Its outcome has no list of added feature selections." {
+        file "crates/semilla-verify/src/lib.rs" {
+            in struct StepOutcome { remove field selections }
+            in fn verify_step {
+                remove { let guessed = …; }
+                remove { if let Some([ref guess_0, ref guess_1, ..]) = bodies.truths_guess(input.step) { … } }
+                replace { verify_step_records(input, bodies, &guessed) } => { verify_step_records(input, bodies) }
+            }
+            in fn verify_step_records {
+                replace { <'a, B: BodyOracle> } => { <B: BodyOracle> }
+                replace { StepInput<'_, 'a> } => { StepInput }
+                remove { guessed: &joint::OpaqueBases<'a, B::Store> }
+                remove { let bases = …; }
+                remove { if guessed.fits(input.before, input.after) { bases.adopt(guessed); } }
+                replace { verify_core(input, bodies, &bases) } => { verify_core(input, bodies) }
+            }
+            in fn verify_changeset_shared { remove { selections: Vec::new() } }
+        }
+    }
+    step "The questions of the rules to the compiled level go: the compare with the opaque inputs (`compare_with`), the guess of the true `cfg` values (`truths_guess`), the trait `OpaqueInputs` with the names of the expanded code (`ExpandedName`), and their answers in the two implementations." {
+        file "crates/semilla-verify/src/lib.rs" {
+            remove fn compare_with in trait BodyOracle
+            remove fn truths_guess in trait BodyOracle
+            remove struct ExpandedName
+            remove impl { Default for ExpandedName }
+            remove trait OpaqueInputs
+        }
+        file "crates/semilla-compiled/src/guard.rs" {
+            remove fn compare_with
+            remove fn truths_guess
+        }
+        file "crates/semilla-compiled/src/oracle.rs" {
+            remove struct AllOpaque
+            remove impl { semilla_verify::OpaqueInputs for AllOpaque }
+            remove fn compare_with in impl { BodyOracle for NormalOracle }
+            remove fn truths_guess in impl { BodyOracle for NormalOracle }
+        }
+    }
+    step "`NormalOracle::compare` reads the record sets that are not in memory (`read_missing`), makes the state of each configuration (`set_state`), compares each one in its own thread (`SetState::compare`), and joins the results. This is the old `compare_with` without the marks and without the memory of earlier compares: a step asks for its compare one time." {
+        file "crates/semilla-compiled/src/oracle.rs" {
+            in fn compare in impl { BodyOracle for NormalOracle } {
+                replace { self.compare_with(step, renames, &AllOpaque) } => {
+                    $checked
+                    self.read_missing(step, &checked);
+                    // N0 for each configuration, with the rename and move map (N1). Design 35.4: this is the
+                    // compare of a fact. The levels N2 and N3 do not run.
+                    let states: Vec<Result<SetState>> = checked.iter().map(|config| self.set_state(step, renames, config)).collect();
+                    let mut states = states.into_iter().collect::<Result<Vec<_>>>()?;
+                    // [R86.1-4] The compare of each configuration runs in its own thread. The compare is a
+                    // function of its inputs only, and the results join in the order of the configurations:
+                    // the thread order does not change the result.
+                    let started = std::time::Instant::now();
+                    if let [state] = states.as_mut_slice() {
+                        state.compare();
+                    } else {
+                        std::thread::scope(|scope| {
+                            for state in &mut states {
+                                scope.spawn(move || state.compare());
+                            }
+                        });
+                    }
+                    $timing
+                    // The key of a body: its name and its place. Two definitions of one name under `cfg`
+                    // (a twin) have one name and two places, and one configuration compiles only one of
+                    // them. With the name as the key, the result of one definition went to the other
+                    // definition (design 35.8, batch 7b, part 4.4). A name with two places in one
+                    // configuration (two targets with one crate name) keeps the name as its key: the span
+                    // of the changed target is then the place of the body (batch 5n, A4).
+                    let many: std::collections::BTreeSet<String> = states.iter().flat_map(|state| state.sides.two_places.iter().cloned()).collect();
+                    let prepared = states
+                        .into_iter()
+                        .map(|state| {
+                            $own
+                            $spans
+                            (state, own)
+                        })
+                        .collect();
+                    $joined
+                } {
+                    file "crates/semilla-compiled/src/oracle.rs" {
+                    in fn compare_with in impl { BodyOracle for NormalOracle } {
+                        move { let checked = self.checked(step)?; } to $checked
+                        move { semilla_core::timing::add("the compare of the configurations at N0 (wall time)", started); } to $timing
+                        move { let mut own = BTreeMap::new(); } to $own
+                        move { state.spans(&mut own); } to $spans
+                        move { Ok(merge_prepared(prepared, &many)) } to $joined
+                    }
+                    }
+                } unlike { state . sides . two_places . }: "The old function filled this set in its last loop. One expression makes it now."
+            }
+            add fn compare in impl { SetState } unlike { let started = std : : }: "The method measures its own time, as the closure in the old function did."
+            remove fn read_sides in impl { NormalOracle }
+            in fn start_step {
+                move {
+                    let missing: Vec<Configuration> = …;
+                    if !missing.is_empty() && missing.len() <= MOST_SIDES { … }
+                } => { self.read_missing(step, &checked); } to fn read_missing
+            }
+            remove fn nested_pairs in impl { NormalOracle }
+            rename fn compare_n0 => set_state
+            doc fn compare_n0
+            in fn compare_n0 {
+                rename local features => config
+                remove { index: usize }
+                remove { opaque: &(impl semilla_verify::OpaqueInputs + ?Sized) }
+                replace { self.nested_pairs(step, features, renames, &sides) } => { with_nested_pairs(renames, &sides.before, &sides.after) } unlike { with_nested_pairs ( renames , & sides … ) }: "The function that goes kept this value in memory. The state of a configuration is made one time now, so it calls the function directly."
+                remove { let renames = &renames; }
+                remove { let started = std::time::Instant::now(); }
+                remove { for is_after in [false, true] { … } }
+                remove { let marks = …; }
+                remove { let (before_marks, after_marks) = (marks(false), marks(true)); }
+                remove { MARK_TIME.add(started); }
+                remove { let key: CompareKey = …; }
+                remove { let known = …; }
+                remove { if let Some((comparisons, spans)) = known { … } }
+                replace { Ok(SetState { config: features.clone(), renames: renames.clone(), sides, before_marks, after_marks, comparisons: std::sync::Arc::default(), done: None }) } => { Ok(SetState { config: config.clone(), renames, sides, comparisons: Vec::new() }) }
+                comment "The compare runs in `compare_with`" => ""
+            }
+            doc type BodyKey
+        }
+        file "crates/semilla-compiled/src/oracle_merge.rs" { in fn add_comparisons { replace { state.comparisons.iter() } => { &state.comparisons } } }
+    }
+    step "The data of that memory goes: the results and the rename maps of earlier compares, the spans and the expanded names of each record, and the marks of a state. The time line `give the records to the build configuration rules` goes too." {
+        file "crates/semilla-compiled/src/oracle.rs" {
+            remove type NestedMemo
+            remove type RecordInputs
+            remove type CompareKey
+            remove type Compared
+            remove static MARK_TIME
+            in struct Added {
+                remove field compared
+                remove field nested
+            }
+            in fn sides_now { remove { added.nested.clear(); } }
+            in struct Sides { remove field inputs }
+            in fn new in impl { Sides } {
+                remove { let inputs = …; }
+                remove { inputs }
+            }
+            remove fn records in impl { Sides }
+            in struct SetState {
+                remove field before_marks
+                remove field after_marks
+                replace { std::sync::Arc<Vec<semilla_normal::BodyComparison>> } => { Vec<semilla_normal::BodyComparison> }
+                remove field done
+            }
+        }
+        file "crates/semilla-compiled/src/level.rs" { in fn print_times { remove {
+            // The parts of that time.
+            crate::oracle::MARK_TIME.print("give the records to the build configuration rules");
+        } } }
+    }
+    step "The unit tests of the record sets have no marks and no spans. The test of a record set checks the names with two places." {
+        file "crates/semilla-compiled/src/oracle.rs" {
+            in mod tests {
+                rename fn a_record_set_has_the_span_and_the_names_of_each_record => a_record_set_has_the_names_with_two_places
+                comment "Batch 7c, part 6.1" => "/// A name with records at two places in one tree of a record set is in the list of the set."
+                in fn a_record_set_has_the_span_and_the_names_of_each_record {
+                    remove { names: serde_json::Value }
+                    replace { serde_json::json!({ "name": name, "level": "n0", "text": "fn f() {}", "span": { "file": file, "line_start": line, "line_end": line + 2 }, "names": names }) } => { serde_json::json!({ "name": name, "level": "n0", "text": "fn f() {}", "span": { "file": file, "line_start": line, "line_end": line + 2 } }) }
+                    remove { serde_json::json!([{ "word": "len", "member": true, "count": 0 }, { "word": "Vec", "prefix": true, "count": 2, "line": 4 }]) }
+                    rewrite { serde_json::json!([]) } => { }
+                    replace { let sides = Sides::new(levels(&old), levels(&new)); } => { assert_eq!(Sides::new(levels(&old), levels(&new)).two_places, ["demo::main"]); }
+                    remove { let before: Vec<_> = …; }
+                    remove { assert_eq!(before.len(), 2); }
+                    remove { assert_eq!(before[0].0.name, "demo::f"); }
+                    remove { assert_eq!(before[0].1.0, Some(("src/lib.rs".to_string(), 3))); }
+                    remove { let names: Vec<(&str, bool, bool, usize, usize)> = …; }
+                    remove { assert_eq!(names, [("len", true, false, 1, 0), ("Vec", false, true, 2, 4)]); }
+                    remove { assert_eq!((before[1].0.name.as_str(), &before[1].1.0, before[1].1.1.len()), ("demo::g", &None, 0)); }
+                    remove { let after: Vec<_> = …; }
+                    remove { assert_eq!(after, $expected); }
+                    remove { assert_eq!(sides.two_places, ["demo::main"]); }
+                    remove { assert_eq!(sides.two_places, sides.names_with_two_places()); }
+                }
+                in fn a_name_with_records_in_two_files_and_no_split_gets_no_span_by_its_name {
+                    remove { before_marks: semilla_normal::Marks::default() }
+                    remove { after_marks: semilla_normal::Marks::default() }
+                    replace { std::sync::Arc::new(vec![$..all]) } => { vec![$..all] }
+                    remove { done: None }
+                }
+            }
+        }
+    }
+}
+step "The rules go, with their tests: 9 files that read the syntax trees of the two versions for each type, name, and callee that a `cfg` attribute can change." {
+    step "`opaque.rs` and its modules found the items whose meaning a `cfg` attribute can change, and closed this set over the workspace. `joint.rs` and `joint/coverage.rs` kept these constructions, and searched for the feature states of a result that no configuration had. `srcconfig.rs` read the `cfg` uses in the text of a changed body." {
+        remove file "crates/semilla-verify/src/opaque.rs" unlike fn is_punct: "`cfgcond.rs` has its own small function with this name. It was there before and stays."
+        remove file "crates/semilla-verify/src/opaque/apply.rs"
+        remove file "crates/semilla-verify/src/opaque/build.rs"
+        remove file "crates/semilla-verify/src/opaque/close.rs"
+        remove file "crates/semilla-verify/src/opaque/root_kinds.rs"
+        remove file "crates/semilla-verify/src/opaque/roots.rs"
+        remove file "crates/semilla-verify/src/opaque/shadow.rs"
+        remove file "crates/semilla-verify/src/srcconfig.rs"
+        remove file "crates/semilla-verify/src/joint.rs" unlike fn load: "The unit tests of the crate have their own helper with this name. It was there before and stays."
+        remove file "crates/semilla-verify/src/joint/coverage.rs"
+        file "crates/semilla-verify/src/lib.rs" {
+            remove mod joint
+            remove mod opaque
+            remove { pub use opaque::{KNOWN_TRAITS, KnownTrait}; }
+            remove mod srcconfig
+        }
+    }
+    step "Two small functions of these files have other readers, so they move to them: the token diff to the line of the code that the target does not build (`uncompiled.rs`), and `compact` to the conditions (`cfgcond.rs`). `is_lint_tool` had no other reader." {
+        file "crates/semilla-verify/src/opaque.rs" {
+            move { pub(crate) fn token_diff<T>($..a) -> (Vec<bool>, Vec<bool>) { … } } to file "crates/semilla-verify/src/uncompiled.rs" {
+                doc fn token_diff
+                remove { pub(crate) }
+            }
+        }
+        file "crates/semilla-verify/src/srcconfig.rs" { move { pub(crate) fn compact(text: &str) -> String { … } } to file "crates/semilla-verify/src/cfgcond.rs" }
+        file "crates/semilla-verify/src/uncompiled.rs" {
+            rewrite { crate::opaque::token_diff } => { token_diff }
+            replace { crate::srcconfig::compact } => { cfgcond::compact }
+        }
+        file "crates/semilla-verify/src/cfgcond.rs" {
+            remove { use crate::srcconfig::compact; }
+        }
+        file "crates/semilla-verify/src/facts.rs" { remove fn is_lint_tool }
+    }
+    step "The unit tests of the rules go." {
+        file "crates/semilla-verify/src/tests.rs" {
+            remove const OPAQUE_SRC
+            remove fn an_impl_under_cfg_of_a_trait_of_another_crate_makes_its_type_opaque
+            remove fn the_items_of_the_build_configuration_are_opaque_inputs
+            remove const EXACT_SRC
+            remove fn the_exact_rule_uses_the_kind_and_the_scope_of_a_name
+            remove fn an_inner_cfg_attr_puts_no_item_under_cfg_and_a_note_has_a_name
+            remove const SCOPE_SRC
+            remove fn the_scope_of_a_name_uses_the_module_and_the_self_type
+            remove fn the_coarse_rule_stays_for_a_name_with_no_clear_scope
+            remove fn a_file_of_a_test_target_is_a_module
+            remove const EXPANDED_SRC
+            remove fn expanded
+            remove fn a_name_from_a_macro_expansion_is_a_use
+            remove fn a_name_from_an_expansion_belongs_to_its_macro_call
+            remove fn the_value_of_a_constant_and_a_macro_in_a_declaration_are_inputs
+            remove fn the_spotlight_rule_uses_the_token_diff
+            remove fn a_derive_that_semilla_does_not_know_makes_the_type_opaque
+            remove fn a_call_with_a_rival_is_an_input_only_with_a_fact_of_its_kind
+            remove fn a_derive_name_that_an_import_can_hide_makes_the_type_opaque
+            remove fn a_macro_of_a_different_crate_in_a_type_position_makes_the_item_opaque
+            remove fn the_content_of_a_cfg_attr_decides_its_kind
+            remove fn an_equal_list_of_a_body_is_read_one_time
+        }
+    }
+}
+step "The conditions of the source text only give the line of the conditions that the checked configurations do not cover (R174-4). `cfgcond.rs` keeps the parser, the values, and this list." {
+    step "The state of a condition as an answer to the rules goes: the modes that switched a part of the rules on again, the log of the answers and its stored form, the cover and the file of the thread, and the last cover in memory." {
+        file "crates/semilla-verify/src/cfgcond.rs" {
+            remove enum Mode
+            remove fn own_conditions
+            remove type CoverInput
+            remove { thread_local! { … } }
+            remove struct Query
+            remove fn logged
+            remove struct StoredQuery
+            remove impl { Query }
+            remove impl { StoredQuery }
+            remove fn same_answers
+            remove fn answer
+            remove struct Scope
+            remove impl { Scope }
+            remove impl { Drop for Scope }
+            remove fn enter
+            remove fn current
+            remove struct At
+            remove impl { Drop for At }
+            remove fn at
+            remove fn with_mode
+            remove fn covered
+            remove fn covered_call
+            remove fn cached in impl { Cover }
+            remove fn covers in impl { Cover }
+            remove fn atoms in impl { Cover }
+            remove { use std::cell::RefCell; }
+            remove { use std::rc::Rc; }
+        }
+    }
+    step "`Cover` has only the conditions with a place that is not covered. `Side` borrows the units of one tree, and it answers for a condition of a file (`covers`, the old `covered_at`) and for a whole file (`open_conditions`)." {
+        file "crates/semilla-verify/src/cfgcond.rs" {
+            doc file "crates/semilla-verify/src/cfgcond.rs"
+            remove fn covered_at
+            remove fn key
+            in struct Side {
+                remove { #[derive(Debug, Default, Clone)] }
+                add { <'a> } after { Side }
+                replace { Vec<Unit> } => { Vec<&'a Unit> }
+                remove field files
+            }
+            add impl { Side<'_> } unlike { let mut found = Vec : }: "A common line. The removed file filled a different list." unlike { condition . clone ( ) . }: "The removed `Cover::covers` read the tokens of a condition for the rules. This method reads them for the list of the open conditions." unlike { | unit | unit . files }: "`covers` takes the place of `covered_at`. It compares the set of the values, with no loop." unlike { parse ( & condition . clone … ) }: "The loop of `Cover::new` had this expression and stored the parsed condition. Nothing reads a stored condition now."
+            doc struct Cover
+            in struct Cover {
+                remove field sides
+                remove field places
+                remove field preds
+                remove field covered
+                doc field not_covered
+            }
+            in fn new in impl { Cover } {
+                replace { truth.iter().flat_map(|config| config.units.iter().cloned()) } => { truth.iter().flat_map(|config| &config.units) }
+                remove { files: workspace.rust_files.keys().cloned().collect() }
+                replace {
+                    for (file, text) in &workspace.rust_files {
+                        // The fast path: most files have no condition.
+                        if !text.contains("cfg") { continue; }
+                        let Ok(stream) = text.parse::<TokenStream>() else { continue };
+                        let mut found = Vec::new();
+                        scan(stream, &mut found);
+                        for condition in found {
+                            let pred = parse(&condition.clone().into_iter().collect::<Vec<_>>());
+                            let covered = covered_at(&pred, file, &side);
+                            let key = key(&condition);
+                            *cover.places.entry((file.clone(), key.clone())).or_insert(true) &= covered;
+                            cover.preds.insert(key, pred);
+                        }
+                    }
+                } => {
+                    // The fast path: most files have no condition.
+                    for (file, text) in workspace.rust_files.iter().filter(|(_, text)| text.contains("cfg")) {
+                        cover.not_covered.extend(side.open_conditions(file, text));
+                    }
+                }
+                remove { cover.sides.push(side); }
+                remove { let mut states: BTreeMap<&str, bool> = BTreeMap::new(); }
+                remove { for ((_, key), covered) in &cover.places { … } }
+                remove { for (text, covered) in states { … } }
+            }
+        }
+    }
+    step "The two tests of the cover read the list of the conditions that are not covered. The checks of the modes, of the thread state, and of the cover in memory go." {
+        file "crates/semilla-verify/src/cfgcond.rs" {
+            in mod tests {
+                remove fn the_cached_cover_is_the_cover_of_its_input
+                in fn a_condition_is_covered_only_with_a_true_unit_and_a_false_unit {
+                    remove { let closed: Vec<&str> = …; }
+                    remove { assert_eq!(closed, $expected); }
+                    replace { cover.covered.contains("test") } => { !cover.not_covered.contains("test") }
+                    replace { cover.not_covered.contains("not(feature=\"x\")") && cover.covered.contains("debug_assertions") } => { cover.not_covered.contains("not(feature=\"x\")") && !cover.not_covered.contains("debug_assertions") }
+                    remove { let condition = || "debug_assertions".parse::<TokenStream>().unwrap(); }
+                    remove {
+                        assert!(!covered(condition()));
+                        {
+                            let _scope = …;
+                            …
+                        }
+                        assert!(!covered(condition()));
+                    }
+                }
+                replace fn the_units_that_read_the_file_decide
+            }
+        }
+    }
+}
+step "The store of a phase result has one kind of entry, the compare of the expanded code (R127-7), so its questions name no kind (R174-5)." {
+    step "`PhaseStore` has no `PhaseKind`. The oracle has one store for it: `phase_store` takes the meaning of `macro_store`, which goes." {
+        file "crates/semilla-verify/src/lib.rs" {
+            remove enum PhaseKind
+            remove const OPAQUE_FROM_STORE
+            remove const OPAQUE_COMPUTED
+            in trait PhaseStore {
+                rewrite { kind: PhaseKind } => { }
+                doc fn get
+            }
+            in impl { PhaseStore for NoStore } { rewrite { _: PhaseKind } => { } }
+            in trait BodyOracle {
+                doc fn phase_store
+                remove fn macro_store
+            }
+            in fn macro_compare { replace { bodies.macro_store(input.step) } => { bodies.phase_store(input.step) } }
+        }
+        file "crates/semilla-verify/src/macros.rs" { in fn of_store { rewrite { crate::PhaseKind::Macros } => { } } }
+        file "crates/semilla-compiled/src/guard.rs" {
+            doc fn phase_store
+            in fn phase_store {
+                replace { self.inner.and_then(|inner| inner.phase_store(step)) } => { self.on(step).unwrap_or(self.stored).phase_store(step) } unlike { self . on ( step ) }: "The function that goes, `macro_store`, gave this value."
+            }
+            remove fn macro_store
+        }
+    }
+    step "The database writes and reads only entries of the expanded code. Their key text stays, with its first word in a constant now. The two counts of the opaque inputs in the line of the new work go." {
+        file "crates/semilla-compiled/src/recstore.rs" {
+            replace {
+                /// [R89.1-1] The format key of a stored construction of the opaque inputs: the JSON list of the
+                /// queries of the rule of the build configuration with their answers, a line end, and the JSON
+                /// form of the construction.
+                pub(crate) const OPAQUE_FORMAT: &str = "semilla-opaque-1";
+            } => {
+                /// [R127-7] The name of the phase of a stored outcome of the compare of the expanded code in
+                /// its key text.
+                const MACROS_PHASE: &str = "macros";
+            }
+            remove fn kind in impl { PhaseDb }
+            in fn count_work { remove { for name in [semilla_verify::OPAQUE_FROM_STORE, semilla_verify::OPAQUE_COMPUTED] { … } } }
+            in impl { semilla_verify::PhaseStore for PhaseDb } {
+                rewrite { kind: semilla_verify::PhaseKind } => { }
+                rewrite { let (kind, _, format) = PhaseDb::kind(kind); } => { }
+                doc fn key
+                replace { format!("{} {digest} {} {}", PhaseDb::kind(kind).1, $binary, self.pair) } => { format!("{MACROS_PHASE} {digest} {} {}", $binary, self.pair) }
+                replace { self.db.get(kind, key, format, $read) } => { self.db.get(Kind::Item, key, MACROS_FORMAT, $read) }
+                replace { (kind, key.to_string(), format, payload) } => { (Kind::Item, key.to_string(), MACROS_FORMAT, payload) }
+            }
+        }
+    }
+    step "`semilla cache --clean` removes each entry of the opaque inputs. An earlier version wrote them, and no command reads them." {
+        file "crates/semilla-compiled/src/recstore.rs" {
+            doc fn clean_database
+            in fn clean_database { replace { db.remove_where(Kind::Opaque, |key| !keeps(key, &identity, live)) } => { db.remove_where(Kind::Opaque, |_| true) } }
+            in fn keeps {
+                comment "`opaque DIGEST BINARY OLD:NEW SLOT`" => "// `file-syntax TEXT CONTEXT BINARY` (R91.2-1)."
+                replace { ["opaque", _, binary, pair, _] | ["macros", _, binary, pair] | [STEP_PHASE, pair, _, binary] => { $keep } } => { [MACROS_PHASE, _, binary, pair] | [STEP_PHASE, pair, _, binary] => $keep }
+            }
+        }
+        file "crates/semilla-repo/src/db.rs" { in enum Kind { doc variant Opaque } }
+    }
+    step "The tests of the clean and of the key use entries of the expanded code." {
+        file "crates/semilla-compiled/src/recstore.rs" {
+            in mod tests {
+                in fn the_clean_removes_each_entry_that_no_folder_can_use {
+                    replace { (Kind::Opaque, "opaque 00 other-binary".to_string(), OPAQUE_FORMAT, $x) } => { (Kind::Opaque, "opaque 00 binary a:b 0".to_string(), "f", $x) }
+                    replace { db.get(Kind::Opaque, "opaque 00 other-binary", OPAQUE_FORMAT, |_| Some(())) } => { db.get(Kind::Opaque, "opaque 00 binary a:b 0", "f", |_| Some(())) }
+                }
+                in fn the_clean_keeps_each_entry_that_a_folder_can_use {
+                    comment "// A construction of this binary" => "// A result of this binary for the pair of a stored step."
+                    replace { format!("opaque 00 {} a:b 0", $b) } => { format!("{MACROS_PHASE} 00 {} a:b", $b) }
+                }
+                in fn the_clean_removes_the_results_of_a_pair_that_no_stored_step_has {
+                    doc fn the_clean_removes_the_results_of_a_pair_that_no_stored_step_has
+                    replace { "opaque 00 {identity} old:new 0" } => { "{MACROS_PHASE} 00 {identity} old:new" }
+                    replace { "opaque 00 other-binary a:b 0".to_string() } => { format!("{MACROS_PHASE} 00 other-binary a:b") }
+                }
+                in fn the_clean_keeps_the_results_that_a_stored_step_can_use {
+                    doc fn the_clean_keeps_the_results_that_a_stored_step_can_use
+                    replace { format!("opaque 00 {} a:b 3", $b) } => { format!("{MACROS_PHASE} 00 {} a:b", $b) }
+                }
+                rewrite { Kind::Opaque, $key, OPAQUE_FORMAT } => { Kind::Item, $key, MACROS_FORMAT }
+                in fn the_key_of_a_phase_result_has_each_input_and_the_binary {
+                    doc fn the_key_of_a_phase_result_has_each_input_and_the_binary
+                    rewrite { semilla_verify::PhaseKind::Opaque } => { }
+                    replace { key.starts_with("opaque ") } => { key.starts_with("macros ") }
+                    replace { (Kind::Opaque, key.clone(), "semilla-opaque-0", $x) } => { (Kind::Item, key.clone(), "semilla-macros-0", $x) }
+                }
+            }
+        }
+    }
+}
+step "The driver writes no trait table (R174-6). The table had the traits of each loaded crate, and only the test `trait_table` asked for it, to compare the list `KNOWN_TRAITS` of the rules with the compiler. The records of the driver do not change." {
+    step "The writer, its part of the time line, and the option of a build go." {
+        remove file "crates/semilla-mir/src/traits.rs"
+        file "crates/semilla-mir/src/main.rs" {
+            remove mod traits
+            in fn after_analysis_work { remove { if let Err(error) = parts::timed(parts::Part::Unit, || parts::timed(parts::Part::UnitTraits, || traits::write(tcx))) { … } } }
+        }
+        file "crates/semilla-mir/src/parts.rs" {
+            in enum Part {
+                doc variant Unit
+                remove { UnitTraits }
+            }
+            in const NAMES { remove { "unit.traits" } }
+            rewrite { 24 } => { 23 }
+        }
+        file "crates/semilla-normal/src/cargo.rs" {
+            remove fn run_cargo_check_with_trait_table
+            in struct CheckRun { remove field trait_table }
+            in fn run_cargo_check { remove { trait_table: false } }
+            in fn run_cargo_check_delta_config_with { remove { trait_table: false } }
+        }
+        file "crates/semilla-normal/src/cargo/check_build.rs" { remove { if run.trait_table { … } } }
+        file "crates/semilla-normal/src/cargo/units.rs" { remove { trait_table: false } }
+        file "crates/semilla-normal/src/lib.rs" { in use cargo { remove { run_cargo_check_with_trait_table } } }
+    }
+    step "The test goes, with its entry in the manifest and the dependency that only it used." {
+        remove file "crates/semilla/tests/trait_table.rs"
+        file "crates/semilla/Cargo.toml" changed {
+            delete "[[test]]\nname = \"trait_table\"\npath = \"tests/trait_table.rs\"\nrequired-features = [\"compiled\"]\n\n"
+            replace "# The tests `cases` and `trait_table` read the records of the driver: they test the compiled level." => "# The test `cases` reads the records of the driver: it tests the compiled level."
+            delete "semilla-verify = { path = \"../semilla-verify\" }\n" at end
+        }
+        file "Cargo.lock" changed { replace " \"semilla-ui\",\n \"semilla-verify\",\n" => " \"semilla-ui\",\n" }
+    }
+}
+step "The shared name lists keep the two facts that the code reads: a standard macro has a list of expressions, or it reads a file. The rules were the only reader of the built-in attributes and of the macros with no `cfg` in their expansion." {
+    file "crates/semilla-core/src/names.rs" {
+        step "The table of the macros and the table of the attributes go, with their questions." {
+            remove struct StdMacro
+            remove fn m
+            remove const STD_MACROS
+            remove fn std_macro
+            remove fn cfg_free_macro
+            remove struct BuiltinAttribute
+            remove fn a
+            remove const BUILTIN_ATTRIBUTES
+            remove fn attribute_no_mir
+            remove fn attribute_no_cfg
+        }
+        step "One plain list for each question takes the place of the table. The names of each list are the names whose row had `true` for this question." {
+            doc file "crates/semilla-core/src/names.rs"
+            add const EXPRESSION_MACROS
+            add const FILE_MACROS unlike { [ "include" , "include_str" , "include_bytes" … ] }: "An old test had a copy of these names."
+            in fn has_expressions { replace { std_macro(name).is_some_and(|entry| entry.expressions) } => { EXPRESSION_MACROS.contains(&name) } }
+            in fn reads_file { replace { std_macro(name).is_some_and(|entry| entry.reads_file) } => { FILE_MACROS.contains(&name) } }
+        }
+        step "One test checks the three questions. The old tests compared the tables with a copy of the lists of an earlier version." {
+            in mod tests {
+                remove fn each_old_list_is_a_view_of_one_shared_list
+                remove fn assert_std_macro_views
+                remove fn assert_file_views
+                remove fn assert_attribute_views
+                remove fn assert_trait_views_and_names_in_no_list
+                add fn each_question_has_its_own_shared_list
+            }
+        }
+    }
+}
+step "The tests of the program state the behavior with no rules." {
+    step "The full list adds no configuration. The test of the joint state checks the list of the step with a short list and with the full list." {
+        file "crates/semilla/tests/configurations.rs" {
+            remove fn a_list_that_is_not_the_full_list_adds_no_configuration_for_a_joint_state
+            remove fn the_full_list_adds_the_configurations_of_a_joint_state_and_a_shorter_list_adds_none
+            add fn a_list_gets_no_configuration_for_a_joint_state unlike { let repo = joint_state ( dir … ) }: "Each test of a joint state makes its repository with this helper."
+        }
+    }
+    step "Two end-to-end tests take the place of the two tests of the added configurations. The first one has the result of each configuration of a feature set, and a set that does not build. The second one shows the limit: a step that is false with only `fast` on is equal with the full list, and the entry `feature-sets` shows the difference. The checks of the hint file go." {
+        file "crates/semilla/tests/e2e.rs" {
+            remove fn an_added_configuration_is_a_check_and_not_a_proof
+            remove fn a_proof_with_two_conditions_needs_each_joint_state
+            remove fn joint_state_outputs
+            remove fn checked_lines
+            remove fn forged_hints_change_no_result
+            add fn manifest_with_feature_sets
+            add fn alias_of_feature
+            add fn two_features unlike { let dir = setup ( ) }: "The tests of this file start with this line."
+            add fn each_configuration_of_a_feature_set_has_its_own_result unlike { assert ! ( out . contains … ) }: "The removed test had the same check for the twin of `cut`." unlike { let repo = & dir . }: "The tests of this file have this line."
+            add fn a_result_holds_only_for_the_checked_configurations unlike { let repo = & dir . }: "The tests of this file have this line."
+        }
+    }
+    step "The test of a body name of two targets has a new name and the count of the new compare: one compare in each configuration." {
+        file "crates/semilla/tests/e2e.rs" {
+            rename fn a_body_name_of_two_targets_opens_no_body_of_the_joint_check => a_body_name_of_two_targets_keeps_the_body_of_each_target
+            doc fn a_body_name_of_two_targets_opens_no_body_of_the_joint_check
+            in fn a_body_name_of_two_targets_opens_no_body_of_the_joint_check {
+                replace { "[timing] total of give the records to the build configuration rules (" } => { "[timing] total of compare the bodies at N0 (" }
+                replace { Some(2 * configs) } => { Some(configs) }
+                replace { "two runs of the body compare (plain and strict) in each of {configs} configurations\n{err}" } => { "one run of the body compare in each of {configs} configurations\n{err}" }
+            }
+        }
+    }
+    step "The tests of the time line and of the store have no checks of the opaque inputs: no guess runs while the tree builds, and the line of the new work has no count of them." {
+        file "crates/semilla/tests/pipeline96.rs" {
+            comment "rule+ R96.1-1" => "// rule+ R96.1-1\n// rule+ R96.2-1\n// rule+ R96.9-1"
+            comment "rule- R96.1-1" => "// rule- R96.1-1"
+            in fn a_step_after_a_step_runs_its_tasks_while_the_new_tree_builds {
+                remove { let guess = task(&all, "the guess of the opaque inputs"); }
+                remove { assert_eq!(guess.len(), 1, "{err}"); }
+                remove { assert!(guess[0].1 < task(&all, "a build")[0].2, "{err}"); }
+                remove { assert!(count(&err, "the construction of the opaque inputs", "reused") >= 1, "{err}"); }
+            }
+            rename fn the_first_step_makes_no_guess_and_a_stored_step_starts_no_build => the_first_step_builds_one_time_and_a_stored_step_starts_no_build
+            remove { assert!(task(&runs(&err), "the guess of the opaque inputs").is_empty(), "{err}"); }
+        }
+        file "crates/semilla/tests/store88.rs" {
+            remove fn a_warm_step_takes_the_opaque_inputs_from_the_store
+            remove fn the_first_step_computes_the_opaque_inputs
+        }
+    }
+    step "The runner of the case set does not count the constructions from the store in property 15, so it needs no run with the timing lines." {
+        file "crates/semilla/tests/cases.rs" {
+            remove static EMPTY_CHECKS
+            remove fn work_count
+            remove fn semilla_timed
+            remove { static TIMED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+            in fn stored_path_problems {
+                replace { work.semilla_timed(second, &args) } => { work.semilla(second, &args) }
+                comment "[R91.7-1] The timing lines of this run" => ""
+                remove { EMPTY_CHECKS.fetch_add(1, Ordering::SeqCst); }
+                remove { if let Some(count) = work_count(&full.stderr, "opaque inputs from the store").filter(|count| *count > 0) { … } }
+            }
+            in fn semilla in impl { Work } { replace { if TIMED.with(std::cell::Cell::get) { command.env("SEMILLA_TIMING", "1"); } else { command.env_remove("SEMILLA_TIMING"); } } => { command.env_remove("SEMILLA_TIMING"); } }
+            in fn print_property_counts { remove { println!("property 15 (an empty database, R91.7-1): {} command(s) with an empty database", EMPTY_CHECKS.load(Ordering::SeqCst)); } }
+        }
+    }
+}
+step "The documents tell the new rules." {
+    step "The new section 174 has the rules, the outputs that change, and the limit of a result. Each earlier rule that it ends or changes has a note." {
+        file "docs/design.md" changed {
+            replace "atch 5t, part A).** " => "atch 5t, part A).** (Changed by 174: a condition changes no result. The cover only gives the condition line of 8.12.) "
+            replace "part B). Decided by Claude.** " => "part B). Decided by Claude.** (Removed by 174.) "
+            replace "known traits (C2).* " => "known traits (C2).* (Removed by 174.) "
+            replace "atch 5u, part C).** " => "atch 5u, part C).** (Removed by 174.) "
+            delete "| `SEMILLA_TRAIT_TABLE` | the driver prints the trait table | Only a test of the Semilla workspace uses it. No command reads its result. |\n"
+            replace "2. [R61.15-2] " => "2. [R61.15-2] (Removed by 174.) "
+            replace "6. [R65.3-6] " => "6. [R65.3-6] (Removed by 174.) "
+            replace "7. [R65.3-7] " => "7. [R65.3-7] (Removed by 174.) "
+            replace "1. [R65.4-1] " => "1. [R65.4-1] (Changed by 174: the lists are the crates of the standard library, the macros with a list of expressions, and the macros that read a file. Nothing reads the other facts.) "
+            replace "1. [R85.5-1] " => "1. [R85.5-1] (Changed by 174: Semilla adds no configuration to any list.) "
+            replace "1. [R89.1-1] " => "1. [R89.1-1] (Changed by 174: the store keeps no such construction; the rule of the key stays for the results of R127-7.) "
+            replace "1. [R89.5-1] " => "1. [R89.5-1] (Removed by 174.) "
+            replace "s answers fails it] " => "s answers fails it] (Removed by 174.) "
+            replace "1. [R96.3-1] " => "1. [R96.3-1] (Changed by 174: there are no opaque inputs. The read of the records in tasks stays.) "
+            insert "\n## 174. The rules of the build configuration are gone\n\nDate: 2027-01-01. The user asked to remove them. Section 8.2 has the promise of Semilla: a result holds in each checked configuration, and Semilla makes no promise for a configuration that is not in the list. The rules of batches 5k to 5t were older than this promise. They read the syntax trees for each type, name, and callee that a `cfg` attribute can change, and they took the result \"equal\" from a body with such an input.\n\n1. [R174-1] **The compare of two bodies reads only their compiled code.** No rule of the source text changes a status. The hard names, the opaque types and callees, the table of the known traits, and the marks of the compare are gone.\n2. [R174-2] **A step has one compare in each checked configuration.** The joint check of the conditions of a result ran the compare again with a part of the rules on, one time for each condition. It is gone, and Semilla adds no configuration to the full list of 8.12. The setting `feature-sets` and the options of design 85 give a configuration with a given feature state.\n3. [R174-3] **The uses of the build configuration in a body come from the driver only** (R151-1): each macro call whose value comes from the configuration (`cfg!`, `env!`).\n4. [R174-4] **The condition line stays.** It names each `cfg` condition that the checked configurations do not cover (8.12), with the option that checks it (R85.4-1). The line of the code that the target does not build (section 68.12) stays too.\n5. [R174-5] **The store keeps no opaque inputs** (section 89), and a build starts no guess of them (section 96.3). `semilla cache --clean` removes the entries of an earlier version.\n6. [R174-6] **The driver writes no trait table.** `SEMILLA_TRAIT_TABLE` has no effect. Only the test of the table of the known traits set it. The records of the driver do not change.\n\n**The outputs that change.**\n\n- A step can be equal in each checked configuration and different in a feature state that no configuration of the list has (probe d11e: two features that are both off or both on in the full list). The full list found such a state and added it. Now the result is \"equal\", and the output says that it holds for the checked configurations. An entry in `feature-sets` for the state shows the difference.\n- With the full list, the line of the checked configurations has no configuration with the text \"added for a joint state\", and a step builds fewer trees.\n- A body whose only change is the path of a callee with a new name and the same code is equal also when a `cfg` attribute selects this callee.\n- For a body with an edit in a step that also changes a manifest, the cause line \"the body reads the build configuration\" names each macro call that the driver lists, and only these calls. It also named `cfg` attributes of the changed text, and it did not name a `cfg!` call whose condition the list covers.\n" at end
+        }
+    }
+    step "The README tells what a result holds for, and how to check one more feature state. The register of the hand-made logic and the registry of the name lists follow the code." {
+        file "README.md" changed {
+            replace " An equal compare that uses two conditions or more needs each joint state in the list. If a state is missing and Semilla cannot add it, the note of the fact gives the fix:" => ""
+            replace "```\nnot checked together: `feature = \"fast\"` on with `feature = \"slow\"` off. Add `feature-sets = [[\"fast\"]]` to `[workspace.metadata.semilla]`\n```\n" => "A result holds only for the checked configurations. To check a feature state that no configuration of the list has, give its option (`--features fast`), or add a set to `[workspace.metadata.semilla]`: `feature-sets = [[\"fast\"]]`.\n"
+            replace "   holds only for the checked configurations, and each output names them.\n   An equal compare that uses more than one covered condition needs each joint state of the\n   conditions: Semilla adds a configuration with that state (at most 4 for one step). Code that\n   no checked configuration compiles has no compare, and the output names the option that\n   checks it.\n" => "   holds only for the checked configurations, and each output names them. Code that no checked\n   configuration compiles has no compare, and the output names the option that checks it.\n"
+        }
+        file "docs/hand-made.md" changed {
+            replace "`one_item`, `head_change`, or `panics`.\n" => "`one_item`, `head_change`, or `panics`.\n\nThe rules of the build configuration are removed (design 174). The rows N5, X3, C5, C6, and L4\ndescribe code that is gone, and so do the parts of N4, X4, C3, T8, A1, L1, L3, and L5 that name\n`srcconfig.rs`, `opaque.rs` or its modules, `joint.rs`, `own_conditions`, `STD_MACROS`, or\n`cfg_free_macro`.\n"
+        }
+        file "docs/name-lists.md" changed {
+            replace "| `crates/semilla-core/src/names.rs` | `const STD_CRATES` | language | the crate" => "| `crates/semilla-core/src/names.rs` | `const EXPRESSION_MACROS` | language | the macros of the standard prelude whose input is a list of expressions: the syntax tree shows the expressions of their calls |\n| `crates/semilla-core/src/names.rs` | `const FILE_MACROS` | language | the macros of the standard prelude that read a file at build time: a change of the file belongs to the item with the call |\n| `crates/semilla-core/src/names.rs` | `const STD_CRATES` | language | the crate"
+            delete "| `crates/semilla-verify/src/opaque.rs` | `const DOC_FEATURES` | tool | the features of the compiler that change only the documentation |\n| `crates/semilla-verify/src/opaque.rs` | `const NUMERIC` | language | the numeric types of the Rust language |\n| `crates/semilla-verify/src/opaque.rs` | `const PLAIN` | language | the primitive types of the Rust language with no drop code |\n| `crates/semilla-verify/src/opaque.rs` | `const PRELUDE_FNS` | default mode | the functions and the variants of the prelude of the standard library (`drop`, `Some`, `None`, `Ok`, `Err`): a call with one of these names can mean the prelude item; the compiled mode compares the MIR of each configuration |\n| `crates/semilla-verify/src/opaque.rs` | `const STD_TYPES` | default mode | the types of the standard library that an `impl` under `cfg` can name as its self type, by their short names; the compiled mode compares the MIR of each configuration |\n| `crates/semilla-verify/src/opaque.rs` | `const TRUSTED_CRATES` | language | the crates of the standard library (the shared list `STD_CRATES`): their derive names have their meaning; `serde` and `serde_derive` are not on the list any more (R65.3-7) |\n| `crates/semilla-verify/src/opaque.rs` | `const WORDS` | language | the keywords and the primitive types of the Rust language: words that are not names of items |\n| `crates/semilla-verify/src/srcconfig.rs` | `const KEYWORDS` | language | the keywords of the Rust language (each edition) |\n| `crates/semilla-verify/src/srcconfig.rs` | `const LOCAL` | language | the path keywords of the Rust language (`crate`, `self`, `super`) |\n"
+        }
+    }
+}
+step "This intent file describes the change." {
+    add file "crates/semilla-transform/tests/dogfood/421.intent"
+}
