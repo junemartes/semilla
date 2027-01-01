@@ -18529,8 +18529,9 @@ Date: 2027-01-01. The decision of the user of 2026-12-31 (section 166) removed t
 3. [R168-3] **The derived identity is gone.** Semilla searched a rename or a move in a step with no claim, and it checked the public API of each pair. The pairs of the tree intent file give the renames of a step now (R140-1).
 4. [R168-4] **Each changed body has a fact as its owner** (invariant I1). A claim was the other owner.
 5. [R168-5] **The facts of a body are its callees and the change of its signature.** The verifier reads only these two. The records of the driver keep their format, so they still hold the data of the property claims.
+6. [R168-6] **A step with a tree that does not load is an error, and nothing is stored.** A reader of a stored step loads the syntax data of its two trees. The step command loaded them for the list of the test items of the claims, after it stored the step. So a Rust file that is not UTF-8 gave an error, but the session kept the step, and each later command failed too. Now the command loads the two trees before it stores the step. Test: the case `adverse/latin1_rust_file`.
 
-**The outputs that change.** The error about a commit between the steps says `the changes between them are in no step`, in place of `have no claim`. No other output changes.
+**The outputs that change.** The error about a commit between the steps says `the changes between them are in no step`, in place of `have no claim`. After a step with a Rust file that is not UTF-8, `semilla verify` shows the steps that are stored (R168-6). No other output changes.
 
 ## 169. The facts keep only what a judgment reads
 
