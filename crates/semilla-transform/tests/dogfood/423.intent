@@ -1,0 +1,236 @@
+step "The driver writes no front end record (`<unit>.front.json`; design section 176, R176-1). The record had each item of the expanded code, the names of each path, and the exports of each module. No part of Semilla reads it since the reader of this record went." {
+    step "The two modules that made the record go, and the driver does not call them any more. The list of the items after the macro expansion (`made::collect`) goes with them, because only this record had it. The functions of `made.rs` that give the place of a body from a macro stay." {
+        remove file "crates/semilla-mir/src/front.rs" unlike fn write: "The macro record has its own function `write` since before. The two functions only share the form of a file write."
+        remove file "crates/semilla-mir/src/frontnames.rs"
+        file "crates/semilla-mir/src/main.rs" {
+            remove mod front
+            remove mod frontnames
+            in struct Callbacks { remove field made }
+            in fn run_compiler_timed { remove { made: None } }
+            in fn after_expansion_work in impl { Callbacks } {
+                remove { if self.level == Level::N0 { self.made = …; } }
+                add comment "// The list is large, and Semilla reads it only from the N0 records." before { if self.level == Level::N0 { self.expansions = …; } }
+                remove { if let (Output::File(unit), Some(made)) = (&self.output, &self.made) { … } }
+            }
+        }
+        file "crates/semilla-mir/src/made.rs" {
+            doc file "crates/semilla-mir/src/made.rs"
+            remove { use rustc_span::def_id::LocalDefId; }
+            remove struct MadeItem
+            remove fn collect
+            remove fn walk
+        }
+    }
+    step "The timing line of the driver has no part `unit.made` and no part `unit.front`: the driver does not do this work. The line has 21 parts." {
+        file "crates/semilla-mir/src/parts.rs" {
+            in enum Part {
+                remove variant UnitMade
+                remove variant UnitFront
+            }
+            in const NAMES {
+                replace { 23 } => { 21 }
+                remove { "unit.made" }
+                remove { "unit.front" }
+            }
+            in static NANOS { rewrite { 23 } => { 21 } }
+            in static COUNTS { rewrite { 23 } => { 21 } }
+        }
+    }
+    step "`front_unit` has the name `side_unit`, because the files next to a record file are now the two files of the macro record. It still knows the name of a front end record: a build removes such a file of an earlier version from its records folder, with no warning about a file of another program." {
+        rename fn front_unit => side_unit
+        file "crates/semilla-normal/src/cargo.rs" {
+            doc fn front_unit
+            in fn run_cargo_check_delta_config_with {
+                comment "[R112.1-1] The front end record of a unit of the build stays" => "// [R117.1-1] The macro record of a unit of the build stays next to its record file."
+                comment "[R112.1-1] The front end record of a unit of an earlier build" => "// [R117.1-1] The macro record of a unit of an earlier build is a file of Semilla too."
+            }
+        }
+    }
+    step "The test of the front end record goes. The tests that list the files of a records folder expect only the macro record next to each record file, and the test of `side_unit` also has the front end record of an earlier version." {
+        remove file "crates/semilla-normal/tests/front.rs" unlike impl { Probe }: "The test of the macro record has its own type `Probe` since before, with other methods."
+        file "crates/semilla-normal/tests/cargo_workspace.rs" {
+            in fn check_unit_records {
+                comment "Each record file has its front end record" => "// Each record file has the two files of its macro record next to it, and the folder has no\n// other file."
+                replace { let (macros, files): (Vec<&String>, Vec<&String>) = $work; } => { let (macros, records): (Vec<&String>, Vec<&String>) = $work; }
+                remove { let (fronts, records): (Vec<&String>, Vec<&String>) = …; }
+                remove { assert_eq!(fronts.len(), records.len(), "{fronts:?} {records:?}"); }
+            }
+        }
+        file "crates/semilla-normal/tests/units.rs" {
+            in fn the_unit_graph_of_cargo_gives_each_unit_that_gets_a_record { remove { assert_eq!(counts(&out, ".front.json"), units, "the front end records"); } }
+        }
+        rename fn a_doc_test_record_of_an_earlier_semilla_is_a_file_of_its_unit => a_record_that_only_an_earlier_semilla_wrote_is_a_file_of_its_unit
+        file "crates/semilla-normal/src/tests.rs" {
+            comment "[R164-3] A records folder of an earlier Semilla can hold a doc test record" => "// [R164-3, R176-1] A records folder of an earlier Semilla can hold a doc test record and a front\n// end record: they are files of the unit, and no file of a program of the build."
+            in fn a_doc_test_record_of_an_earlier_semilla_is_a_file_of_its_unit {
+                replace { assert_eq!(cargo::front_unit("k.lib.1a2b.doctests.json").as_deref(), Some("k.lib.1a2b.jsonl")); } => { for name in ["k.lib.1a2b.doctests.json", "k.lib.1a2b.front.json"] { assert_eq!(cargo::side_unit(name).as_deref(), Some("k.lib.1a2b.jsonl")); } }
+            }
+        }
+    }
+}
+step "The macro record has only data that Semilla reads (R176-2, R176-3). Its format has the version 2." {
+    step "A line of the code file has the mark and the marked text of a region. The rows of its nodes (kind, origin, relation, place, target of a name) are gone. The index has no kind of a region, no named definitions, no items that the printer refuses, no count of loose names, and no time. The time was in the key of a stored compare of the expanded code, so two builds of one tree gave two keys (R176-4)." {
+        file "crates/semilla-mir/src/origin.rs" {
+            doc file "crates/semilla-mir/src/origin.rs"
+            in const VERSION { replace { 1 } => { 2 } }
+            remove type Row
+            remove struct Named
+            in struct Region { remove field k }
+            replace struct Code
+            in struct Record {
+                remove field n
+                remove field u
+                remove field l
+                remove field us
+            }
+        }
+    }
+    step "`Tables::region` takes the place of `Tables::row`. It gives the expansion of the region of a node. As before, it also registers the expansion of the node itself with its chain, because a reader takes the definitions of a call from each expansion below the call. The table of the source ranges of the definitions had its one use in the relation of a node, so it goes." {
+        file "crates/semilla-mir/src/origin.rs" {
+            in struct Tables { remove field ranges }
+            in fn new in impl { Tables<'tcx> } { remove { ranges: Vec::new() } }
+            in fn definition in impl { Tables<'tcx> } { remove { self.ranges.push(range); } }
+            remove fn named in impl { Tables<'tcx> }
+            remove fn row in impl { Tables<'tcx> }
+            add fn region in impl { Tables<'tcx> } unlike { let region = self . expansion }: "The new function keeps only the first statement of `row`. The rest of `row` made the origin of a node."
+        }
+    }
+    step "`texts` builds the index and the code lines without the rows and without the names of the resolver. Each region inside no other region gives its code line directly." {
+        file "crates/semilla-mir/src/origin.rs" {
+            in fn texts in impl { Origins<'_> } {
+                remove { let started = …; }
+                replace { let (resolver, krate) = (resolver.borrow(), krate.borrow()); } => { let krate = krate.borrow(); }
+                replace { let (resolver, krate) = self.tcx.resolver_for_lowering(); } => { let (_, krate) = self.tcx.resolver_for_lowering(); } unlike { self . tcx . resolver_for_lowering ( … ) }: "The call stays at its place. The module `front` had the same call."
+                replace { let (checked, refused) = $work; } => { let checked = $work; }
+                remove { let (names, targets) = …; }
+                replace { let rows: Vec<Row> } => { let regions: Vec<usize> }
+                replace { tables.row(node, &targets) } => { tables.region(node) }
+                remove { let n = …; }
+                replace { let (r, texts): (Vec<Region>, Vec<Option<(usize, String)>>) } => { let (r, codes): (Vec<Region>, Vec<Option<Code>>) }
+                replace { x: rows[m].1 } => { x: regions[m] }
+                remove { k: node.kind.code() }
+                replace { then_some((m, t)) } => { then_some(Code { m, t }) }
+                remove { let starts: Vec<(usize, String)> = …; }
+                remove { let ends = …; }
+                replace { starts.iter().zip(ends).map(|((m, t), end)| crate::to_json(&Code { m: *m, t, n: &rows[*m..end] }) + "\n") } => { codes.iter().flatten().map(|code| crate::to_json(code) + "\n") }
+                remove { let u = …; }
+                in let record {
+                    remove { n }
+                    remove { u }
+                    remove { l: walk.loose }
+                    remove { us: started.elapsed().as_micros() }
+                }
+            }
+        }
+    }
+    step "The walk of the marks keeps no kind of a node and counts no loose names. A frame keeps its kind, because the walk uses it to find the end of a node." {
+        file "crates/semilla-mir/src/origin/marks.rs" {
+            in enum Kind { remove variant Ident }
+            remove impl { Kind }
+            in struct Node { remove field kind }
+            in struct Walk { remove field loose }
+            in fn push in impl { Walk } {
+                remove { kind: Kind }
+                replace { self.nodes.push(Node { kind, span, region, root, outer }); } => { self.nodes.push(Node { span, region, root, outer }); }
+            }
+            in fn enter in impl { Walk } { replace { self.push(kind, span, region, opens) } => { self.push(span, region, opens) } }
+            in fn ident in impl { Walk } {
+                replace { let Some(region) = self.region() else { self.loose += usize::from(span.from_expansion()); return None; }; } => { let region = self.region()?; }
+                replace { self.push(Kind::Ident, span, region, false) } => { self.push(span, region, false) }
+            }
+        }
+    }
+    step "`checked_crate` gives only the crate for the printer. The list of the refused items with their causes had no reader, and the function `path` had its one call in the front end record." {
+        file "crates/semilla-mir/src/pretty.rs" {
+            remove fn path
+            replace fn checked_crate
+        }
+    }
+    step "The reader of the record did not read the removed data, so only its description changes. The two tests with a record in their text have the new format." {
+        file "crates/semilla-core/src/macros.rs" { doc file "crates/semilla-core/src/macros.rs" }
+        file "crates/semilla-core/src/macros_tests.rs" {
+            in const INDEX { replace { r#"{"v":1,"f":["src/lib.rs"],"x":[{"k":"bang","n":"outer","d":0,"c":[0,40,49],"p":null},{"k":"bang","n":"inner","d":0,"c":[0,10,20],"p":0}],"d":[{"k":"rules","p":"outer","c":"probe","s":[0,0,30],"i":"text ab"}],"r":[{"x":1,"k":"e","m":0,"h":"h0"},{"x":1,"k":"e","m":1,"o":0,"h":"h1"}],"u":[],"l":0,"us":5}"# } => { r#"{"v":2,"f":["src/lib.rs"],"x":[{"k":"bang","n":"outer","d":0,"c":[0,40,49],"p":null},{"k":"bang","n":"inner","d":0,"c":[0,10,20],"p":0}],"d":[{"k":"rules","p":"outer","c":"probe","s":[0,0,30],"i":"text ab"}],"r":[{"x":1,"m":0,"h":"h0"},{"x":1,"m":1,"o":0,"h":"h1"}]}"# } }
+            in fn the_reader_gives_the_index_and_reads_the_code_of_a_named_region_only { replace { "{\"m\":0,\"t\":\"/*<0*/ /*<1*/5 * 3/*1>*/ - 1/*0>*/\",\"n\":[[\"e\",1,1,\"d\",[0,10,20]],[\"e\",1,null,\"a\",[0,45,48]],[\"n\",1,1,\"d\",[0,12,13],0]]}\n{\"m\":7,\"t\":\"x\",\"n\":[]}\n" } => { "{\"m\":0,\"t\":\"/*<0*/ /*<1*/5 * 3/*1>*/ - 1/*0>*/\"}\n{\"m\":7,\"t\":\"x\"}\n" } }
+        }
+        file "crates/semilla-verify/src/macros/tests.rs" {
+            in fn side_of {
+                replace { "{{\"x\":{index},\"k\":\"i\",\"m\":{index},\"h\":\"h\"}}" } => { "{{\"x\":{index},\"m\":{index},\"h\":\"h\"}}" }
+                replace { "{{\"v\":1,\"f\":[\"src/lib.rs\"],\"x\":[{}],\"d\":[{{\"k\":\"rules\",\"p\":\"demo::m\",\"c\":\"demo\",\"s\":[0,{},{}],\"i\":\"text 1\"}}],\"r\":[{}]}}" } => { "{{\"v\":2,\"f\":[\"src/lib.rs\"],\"x\":[{}],\"d\":[{{\"k\":\"rules\",\"p\":\"demo::m\",\"c\":\"demo\",\"s\":[0,{},{}],\"i\":\"text 1\"}}],\"r\":[{}]}}" }
+            }
+        }
+    }
+    step "The test of the macro record checks the text of each region, the chain of each expansion, and the definitions. The checks of the rows of the nodes go with the rows. The helper `tokens` takes the place of `parse`: the record has no kind for the choice of a parser, and the tokens are enough to find the marks." {
+        file "crates/semilla-normal/tests/macros.rs" {
+            doc file "crates/semilla-normal/tests/macros.rs"
+            remove { use ra_ap_syntax::ast::HasModuleItem; }
+            replace { use ra_ap_syntax::{Edition, SourceFile, SyntaxKind, SyntaxNode, ast}; } => { use ra_ap_syntax::{Edition, SourceFile, SyntaxKind, SyntaxToken}; }
+            in struct Record { remove field rows }
+            in fn record in impl { Probe } {
+                remove { let lines: Vec<serde_json::Value> = …; }
+                in let texts { replace { lines.iter() } => { code_text.lines().map(|line| serde_json::from_str::<serde_json::Value>(line).expect("a JSON line")) } }
+                remove { let rows = …; }
+                remove { rows }
+            }
+            remove fn parse
+            add fn tokens unlike { SourceFile : : parse ( text … ) }: "The new helper parses each text as a source file, because it reads only the tokens. `parse` chose a parser by the kind of a region and refused a text with an error."
+            remove fn file in impl { Record }
+            in fn marked in impl { Record } {
+                replace { let tree = parse(outer["k"].as_str().unwrap(), &self.marked(outer)); } => { let text = self.marked(outer); }
+                replace { |text: String| } => { |mark: String| }
+                replace { tree.descendants_with_tokens().filter_map(ra_ap_syntax::NodeOrToken::into_token) } => { tokens(&text).into_iter() }
+                replace { token.text() == text } => { token.text() == mark }
+                replace { panic!("no mark {text}") } => { panic!("no mark {mark}") }
+                remove { let whole = …; }
+                remove { let offset = …; }
+                replace { whole[usize::from(start) - offset..usize::from(end) - offset] } => { text[usize::from(start)..usize::from(end)] }
+            }
+            doc fn plain in impl { Record }
+            in fn plain in impl { Record } {
+                replace { parse(region["k"].as_str().unwrap(), &self.marked(region)).descendants_with_tokens().filter_map(ra_ap_syntax::NodeOrToken::into_token) } => { tokens(&self.marked(region)).into_iter() }
+            }
+            remove fn nodes in impl { Record }
+            remove fn source in impl { Record }
+        }
+    }
+    step "The name of the test says what it checks now. The regions of three calls of one macro have their texts, a built-in derive has its attribute in its chain, and the derive of a proc macro has one region." {
+        rename fn the_macro_record_has_the_text_the_origin_and_the_chain_of_each_node_and_each_definition => the_macro_record_has_the_text_and_the_chain_of_each_region_and_each_definition
+        file "crates/semilla-normal/tests/macros.rs" {
+            in fn the_macro_record_has_the_text_the_origin_and_the_chain_of_each_node_and_each_definition {
+                comment "The text of each region parses into" => "// Each region has a text and a digest."
+                remove { let assert_eq = …; }
+                remove { let copies: Vec<&str> = …; }
+                remove { assert!(copies.contains(&"f(x) * 2") && copies.contains(&"4"), "{copies:?}"); }
+                comment "A node from a `macro_rules!` arm" => "// The regions of three calls of one macro: two of the first arm and one of the second."
+                replace { let arms: Vec<(String, &str)> } => { let arms: Vec<String> }
+                replace { |region| { let root = record.nodes(region)[0]; assert_eq!(root[3], "d", "{root}"); (record.plain(region), record.source(root, LIB).expect("a place in lib.rs")) } } => { |region| record.plain(region) }
+                replace { assert_eq!(arms, vec![("1 + 10".to_string(), "$a + 10"), ("2 + 10".to_string(), "$a + 10"), ("3 * 4".to_string(), "$a * $b")]); } => { assert_eq!(arms, ["1 + 10", "2 + 10", "3 * 4"]); }
+                comment "A node that a built-in derive makes" => "// A built-in derive has its attribute in its chain. A derive of a proc macro has a region too."
+                remove { let nodes = …; }
+                remove { assert_eq!((&nodes[0][3], record.source(nodes[0], LIB)), (&serde_json::json!("c"), Some("Clone"))); }
+                remove { assert!(nodes.iter().any(|row| row[3] == "a" && record.source(row, LIB) == Some("Point")), "{nodes:?}"); }
+                remove { let named = record.regions("pm::Named"); }
+                replace { assert!(record.nodes(named[0]).iter().all(|row| row[3] == "c"), "{named:?}"); } => { assert_eq!(record.regions("pm::Named").len(), 1); }
+                comment "A built-in macro as the whole output" => "// A built-in macro as the whole output of a call: the literal has the span of the call in the\n// source with no expansion, and it is the region of that call."
+                remove { let row = …; }
+                remove { assert_eq!((&row[3], record.source(row, LIB)), (&serde_json::json!("a"), Some("here!()"))); }
+                remove { let via = …; }
+                remove { let named: Vec<&str> = …; }
+                remove { assert!(named.contains(&"probe::f"), "{named:?}"); }
+            }
+        }
+    }
+}
+step "The design document has the new section 176 with the four rules. Section 112.1 says that the driver does not write the front end record any more, and section 117.3 says which data of the macro record is gone." {
+    file "docs/design.md" changed {
+        replace "writes each part\n\n**What exists before this step.**" => "writes each part\n\nSection 176 removes the front end record. The rules R112.1-1 and R112.2-8 are history.\n\n**What exists before this step.**"
+        replace "### 117.3 The record\n\nThe driver" => "### 117.3 The record\n\nSection 176 removes the rows of the nodes and four parts of the index.\n\nThe driver"
+        insert "\n## 176. The files next to a unit record have only data that Semilla reads\n\nDate: 2027-01-01. The user asked to remove the data of the driver that no reader has. Sections 171 and 173 removed the readers and kept the format of the driver. This section changes the format of the files next to the record file of a unit.\n\n1. [R176-1] **The driver writes no front end record** (`<unit>.front.json`, R112.1-1, with the names of R112.2-8 and the exports of R114-6). The list of the items of the expanded code, which only this record had, is gone too, with the timing lines `unit.made` and `unit.front`. A build removes a front end record of an earlier version from its records folder, with no warning.\n2. [R176-2] **The macro record has no data of a single node** (sections 117.3 and 117.4). A line of the code file has its mark and its marked text. The rows of the nodes (kind, origin, relation, place, and the target of a name, R119-9) are gone. The marks in the text stay: they separate a region from the region that has it.\n3. [R176-3] **The index of the macro record has no kind of a region, no named definitions (`n`), no refused items (`u`), no count of loose names (`l`), and no time (`us`).** The version of the index is 2. Each expansion of each node stays in `x`: the definitions of the chain of a call come from it (R147-3).\n4. [R176-4] **The key of a stored compare of the expanded code (R127-7) has no time of a build.** The key has the bytes of the two files, and the index had the time of its own write. So two builds of one tree gave two keys. Now they give one key when the other data is equal.\n\n**No result of a check changes.** The program is a part of each key of the store, so the first run of this version builds its records one time more.\n" at end
+    }
+}
+step "Register the reviewed intent of pull request 422, which merged as `1103e19d3a8c02bf1c931c066605f9f1e90a68ca`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "422\t.\t6153890777b1b09aaa7389ced62e4649efa93cb0\t1103e19d3a8c02bf1c931c066605f9f1e90a68ca\t422.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 423 to the pull request." { add file "crates/semilla-transform/tests/dogfood/423.intent" }
