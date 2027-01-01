@@ -85,12 +85,6 @@ pub struct FlowGraph {
     pub points: Vec<FlowPoint>,
     /// The first point, the second point, the label.
     pub arrows: Vec<(usize, usize, String)>,
-    /// The counts of the parts that are not in the graph: unwind arrows, cleanup blocks,
-    /// drops, arrows to `unreachable`.
-    pub unwind: usize,
-    pub cleanup: usize,
-    pub drops: usize,
-    pub unreachable: usize,
     /// True for a coroutine body whose MIR before the coroutine transform the driver does not
     /// have (R76.2-1): the record shows no graph. A coroutine body with that MIR has its full
     /// graph and no mark.

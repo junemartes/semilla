@@ -2048,10 +2048,6 @@ fn flow_graph(graph: &semilla_normal::graph::RecordGraph) -> semilla_verify::flo
             .filter(|(a, b, _)| (*a as usize) < graph.p.len() && (*b as usize) < graph.p.len())
             .map(|(a, b, label)| (*a as usize, *b as usize, label.clone()))
             .collect(),
-        unwind: graph.n.unwind,
-        cleanup: graph.n.cleanup,
-        drops: graph.n.drops,
-        unreachable: graph.n.unreachable,
         coroutine: graph.co,
         key: None,
     }

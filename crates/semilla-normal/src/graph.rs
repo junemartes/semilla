@@ -18,9 +18,6 @@ pub struct RecordGraph {
     /// The files of the places.
     #[serde(default)]
     pub f: Vec<String>,
-    /// The counts of the parts that are not in the graph.
-    #[serde(default)]
-    pub n: GraphCounts,
     /// True for the body of a coroutine whose MIR before the coroutine transform the driver
     /// does not have (R76.2-1): the record has only the entry (design 60, A6). A coroutine body
     /// with that MIR has its full graph and no mark.
@@ -54,25 +51,6 @@ pub struct RecordPoint {
     /// 61, A1). Two points with equal keys do the same operation on the same values.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub v: Option<String>,
-}
-
-/// The counts of the parts of a body that are not in the graph.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GraphCounts {
-    #[serde(default)]
-    pub unwind: usize,
-    #[serde(default)]
-    pub cleanup: usize,
-    #[serde(default)]
-    pub drops: usize,
-    #[serde(default)]
-    pub unreachable: usize,
-    /// The checks whose condition is a known value (design 61, A1): not points.
-    #[serde(default)]
-    pub folded_checks: usize,
-    /// The branches on a known value: the walk follows one arrow.
-    #[serde(default)]
-    pub folded_branches: usize,
 }
 
 impl RecordGraph {

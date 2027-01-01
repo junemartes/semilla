@@ -446,7 +446,7 @@ fn check_record_fields(before: &Levels) {
     let span = first.span.as_ref().expect("a span");
     assert!(span.file.ends_with("app_b/src/lib.rs"), "{span:?}");
     assert!(span.line_start < span.line_end);
-    assert!(first.loop_free && first.term.is_none(), "N0 records have no term");
+    assert!(first.term.is_none(), "N0 records have no term");
     assert!(first.target.starts_with("app_b.lib."), "{}", first.target);
     let n2 = before["n2"].iter().find(|record| record.name == "app_b::get").expect("app_b::get at n2");
     assert!(n2.term.is_some());

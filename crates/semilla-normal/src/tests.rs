@@ -9,43 +9,28 @@ fn record(name: &str, level: &str, text: &str, callees: &[&str]) -> BodyRecord {
         text: text.to_string(),
         shape: "0:return->".to_string(),
         callees: callees.iter().map(std::string::ToString::to_string).collect(),
-        loop_free: true,
         term: None,
         span: None,
         target: String::new(),
         externals: Vec::new(),
         indirect: Vec::new(),
-        reach_types: Vec::new(),
-        drop_types: Vec::new(),
-        drop_calls: Vec::new(),
         impl_of: Vec::new(),
-        drop_of: None,
         tm: None,
         glue: Vec::new(),
         layouts: Vec::new(),
-        live_callees: None,
         value: false,
-        sure_callees: None,
-        sure_ends: None,
-        param_types: Vec::new(),
-        const_types: Vec::new(),
         config: Vec::new(),
         positions: None,
-        inlined: Vec::new(),
         adts: Vec::new(),
         names: Vec::new(),
         elements: None,
         graph: None,
         q: crate::lazy::LazyText::default(),
-        qx: crate::lazy::LazyText::default(),
         cv: Vec::new(),
         sv: Vec::new(),
         inst: Vec::new(),
         lib: Vec::new(),
         dyn_casts: Vec::new(),
-        callee_texts: Vec::new(),
-        def_paths: Vec::new(),
-        variant_fields: Vec::new(),
         unit: String::new(),
         known: crate::index::Known::default(),
     }
@@ -1255,7 +1240,7 @@ fn a_form_of_a_record_loads_on_its_first_read() {
     let records = read_records(dir.path()).unwrap();
     assert_eq!(records.len(), 1);
     assert!(!records[0].q.is_loaded());
-    assert!(records[0].q.is_some() && records[0].qx.is_none());
+    assert!(records[0].q.is_some());
     assert_eq!(records[0].text, "a \"q\": {");
     assert_eq!(records[0].callees, ["k::g"]);
     assert_eq!(records[0].unit, "unix");

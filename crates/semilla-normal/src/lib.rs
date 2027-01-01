@@ -52,27 +52,6 @@ pub struct ExternalCall {
     pub path: String,
     /// `err` (returns `Result` or `Option`), `mut` (takes `&mut`), `unsafe`, `never` (returns `!`).
     pub badges: Vec<String>,
-    /// The name of the crate that defines the callee. Empty in an old record.
-    #[serde(default)]
-    pub krate: String,
-    /// The def path of the callee in the crate that defines it (no re-export path).
-    #[serde(default)]
-    pub def: String,
-}
-
-/// A type of another crate, with the crate that defines it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TypeRef {
-    pub path: String,
-    pub krate: String,
-}
-
-/// The call that gives a type to generic code: the def path of the type, and the printed path
-/// of the function.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DropCall {
-    pub path: String,
-    pub call: String,
 }
 
 /// One record of the driver: the normalized MIR of one body at one level.
@@ -94,9 +73,6 @@ pub struct BodyRecord {
     /// The def paths of the local functions that the body calls or refers to.
     #[serde(default)]
     pub callees: Vec<String>,
-    /// True if the control flow graph has no cycle.
-    #[serde(default)]
-    pub loop_free: bool,
     /// The serialized term of a loop-free body. The normal-form ladder does not compare it.
     #[serde(default)]
     pub term: Option<String>,
@@ -115,24 +91,9 @@ pub struct BodyRecord {
     /// object, or a trait method on a type parameter (only at N0).
     #[serde(default)]
     pub indirect: Vec<String>,
-    /// The types and the traits whose trait impls the body can run through the code of another
-    /// crate: the types in the generic arguments of its calls and in its unsize casts (only at
-    /// N0).
-    #[serde(default)]
-    pub reach_types: Vec<TypeRef>,
-    /// The types with a destructor that the body can drop (only at N0).
-    #[serde(default)]
-    pub drop_types: Vec<TypeRef>,
-    /// For a type of `drop_types` that the body does not drop itself: the first call that has
-    /// the type in its generic arguments (only at N0).
-    #[serde(default)]
-    pub drop_calls: Vec<DropCall>,
     /// For a method of a trait impl: the types and the trait of the impl header (only at N0).
     #[serde(default)]
     pub impl_of: Vec<String>,
-    /// For the `drop` method of a `Drop` impl: the type (only at N0).
-    #[serde(default)]
-    pub drop_of: Option<String>,
     /// [R128-6] For a method of a trait impl: the trait method that it implements, by its name in
     /// a call (only at N0). A fact of the compiler.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -146,26 +107,6 @@ pub struct BodyRecord {
     /// names the type, not its layout.
     #[serde(rename = "ly", default, skip_serializing_if = "Vec::is_empty")]
     pub layouts: Vec<LayoutUse>,
-    /// The functions that the body can call from a block that its start block reaches after
-    /// the constant conditions fold, through its closures: the def paths (only at N0, not for a
-    /// closure).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub live_callees: Option<Vec<String>>,
-    /// The functions that the body calls on each path from its start to a normal return: the
-    /// names, as in `live_callees` (only at N0, not for a closure).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sure_callees: Option<Vec<String>>,
-    /// The facts for the ends of a run that are not a return (batch 5y, A4): the keys `ends`,
-    /// `calls`, `first`, and `before NAME` (see `reach::sure_callees` of the driver).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sure_ends: Option<std::collections::BTreeMap<String, Vec<String>>>,
-    /// The types in the parameters of the body, through the fields of the types that are not
-    /// of the standard library (only at N0). `dyn`, `fn`, and `param` are markers.
-    #[serde(default)]
-    pub param_types: Vec<TypeRef>,
-    /// The types in the constants and the statics that the body reads (only at N0).
-    #[serde(default)]
-    pub const_types: Vec<TypeRef>,
     /// The uses of the build configuration in the body: the text of each macro call that reads
     /// it (`cfg!(debug_assertions)`). A `debug_assert!` of the standard library is not in the
     /// list.
@@ -175,9 +116,6 @@ pub struct BodyRecord {
     /// replaced by one mark, when the text has a position value (from the driver).
     #[serde(rename = "pd", default, skip_serializing_if = "Option::is_none")]
     pub positions: Option<String>,
-    /// The callees that the inline step put into the body, at each depth (only at N3).
-    #[serde(default)]
-    pub inlined: Vec<String>,
     /// The types with a definition outside the standard library that the body uses (only at
     /// N0). `?` if the driver has no list.
     #[serde(default)]
@@ -210,10 +148,6 @@ pub struct BodyRecord {
     /// It loads on its first read (R86.2-1).
     #[serde(default, skip_serializing_if = "lazy::LazyText::is_none")]
     pub q: lazy::LazyText,
-    /// The forms of the small callees of the standard library, by the callee text (design 61,
-    /// C3; only at N0).
-    #[serde(default, skip_serializing_if = "lazy::LazyText::is_none")]
-    pub qx: lazy::LazyText,
     /// The values of the constant items that the body reads: the path and the value (design
     /// 61, A2; only at N0).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -235,19 +169,6 @@ pub struct BodyRecord {
     /// B3; only at N0).
     #[serde(rename = "dyn", default, skip_serializing_if = "Vec::is_empty")]
     pub dyn_casts: Vec<(String, String)>,
-    /// [R101.4-1] The canonical texts of the small callees of a closure of the intent crate: the
-    /// def path of each callee and its text (design 101; only at N0, only in the intent crate).
-    #[serde(rename = "ct", default, skip_serializing_if = "Vec::is_empty")]
-    pub callee_texts: Vec<(String, String)>,
-    /// [R103.6-1] The printed path and the path of the definition of each item of a tree that a
-    /// record of the intent crate names by a visible path (design 103; only at N0, only in the
-    /// intent crate).
-    #[serde(rename = "dp", default, skip_serializing_if = "Vec::is_empty")]
-    pub def_paths: Vec<(String, String)>,
-    /// [R103.7-2] The count of the fields of each variant of each enum in the types of the
-    /// locals of a closure of the intent crate (design 103; only at N0, only in the intent crate).
-    #[serde(rename = "vf", default, skip_serializing_if = "Vec::is_empty")]
-    pub variant_fields: Vec<(String, usize)>,
     /// The build settings of the unit of the record with no feature (R61.16-2): the `cfg`
     /// names of its unit record that do not start with `feature=`, joined. Two units of one
     /// target name (a library that cargo builds with `panic="unwind"` and with
@@ -500,9 +421,6 @@ pub struct UnitRecord {
     /// The target triple.
     #[serde(default)]
     pub triple: String,
-    /// The identity of the crate (`StableCrateId`, 16 hex digits; design 78.1).
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub identity: String,
 }
 
 #[derive(Deserialize)]
@@ -674,19 +592,8 @@ pub fn read_records(dir: &Path) -> Result<Vec<BodyRecord>> {
     Ok(records)
 }
 
-/// The member of a record that loads on its first read (R86.2-1): the two forms of the
-/// equivalence check, the members `q` and `qx` of [`BodyRecord`]. This is the format of the
-/// records of Semilla, not a name of the code under review.
-pub(crate) fn lazy_member(key: &str) -> Option<bool> {
-    match key {
-        "q" => Some(false),
-        "qx" => Some(true),
-        _ => None,
-    }
-}
-
-/// [R86.2-1] The records of one file, with each member of `LAZY_MEMBERS` at its place in the
-/// file: the parse skips it. `None` if a line does not have the plain form (then
+/// [R86.2-1] The records of one file, with each form `q` at its place in the file: the parse
+/// skips it. `None` if a line does not have the plain form (then
 /// [`parse_records`] reads the file, with its errors).
 fn read_lazy(file: &Path) -> Option<Vec<BodyRecord>> {
     let bytes = std::fs::read(file).ok()?;
@@ -707,51 +614,14 @@ fn read_lazy(file: &Path) -> Option<Vec<BodyRecord>> {
         if line.trim_ascii().is_empty() {
             continue;
         }
-        let members = lazy::members(line)?;
-        let lazy: Vec<&(&str, std::ops::Range<usize>, std::ops::Range<usize>)> =
-            members.iter().filter(|(key, _, _)| lazy_member(key).is_some()).collect();
-        let mut record: BodyRecord = if lazy.is_empty() {
-            serde_json::from_slice(line).ok()?
-        } else {
-            // Two members with one key: the full parse gives its error.
-            if [false, true]
-                .iter()
-                .any(|kind| lazy.iter().filter(|(key, _, _)| lazy_member(key) == Some(*kind)).count() > 1)
-            {
-                return None;
-            }
-            let mut rest = Vec::with_capacity(line.len());
-            rest.push(b'{');
-            for (key, member, _) in &members {
-                if lazy_member(key).is_none() {
-                    if rest.len() > 1 {
-                        rest.push(b',');
-                    }
-                    rest.extend_from_slice(&line[member.clone()]);
-                }
-            }
-            rest.push(b'}');
-            serde_json::from_slice(&rest).ok()?
-        };
-        for (key, _, value) in lazy {
-            let text = if &line[value.clone()] == b"null" {
-                lazy::LazyText::known(None)
-            } else {
-                // The value must be a text: else the full parse gives its error.
-                if line[value.start] != b'"' {
-                    return None;
-                }
-                lazy::LazyText::at(lazy::Place {
-                    file: handle.clone(),
-                    offset: (start + value.start) as u64,
-                    len: value.len(),
-                })
-            };
-            if lazy_member(key) == Some(false) {
-                record.q = text;
-            } else {
-                record.qx = text;
-            }
+        let (read, form) = lazy::parts(line)?;
+        let mut record: BodyRecord = serde_json::from_slice(&read).ok()?;
+        if let Some(value) = form {
+            record.q = lazy::LazyText::at(lazy::Place {
+                file: handle.clone(),
+                offset: (start + value.start) as u64,
+                len: value.len(),
+            });
         }
         records.push(record);
     }

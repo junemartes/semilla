@@ -2,8 +2,8 @@
 //!
 //! The driver writes one JSON line for each body and each level. The index of a record file has,
 //! for each line: the identity of the body (the name, the level, the target, and the unit
-//! settings of the file), the place of the line in the file, the places of the two forms of the
-//! equivalence check (`q`, `qx`), a digest of the text and of the shape, the paths that the text
+//! settings of the file), the place of the line in the file, the place of the form of the
+//! equivalence check (`q`), a digest of the text and of the shape, the paths that the text
 //! names, and the other members of the line as one JSON object (the small members that the
 //! passes over all bodies read). Semilla makes the index from the record file, so the driver does
 //! not change. A read of the index needs no scan of the record file.
@@ -19,7 +19,7 @@ use crate::BodyRecord;
 
 /// The format key of an index (R88.4-1). A change of the content or of the encoding of an
 /// index needs a new key: an entry with another key is built again.
-pub const FORMAT: &str = "semilla-index-1";
+pub const FORMAT: &str = "semilla-index-2";
 
 /// The facts of the text of a record that a compare reads before the text (R88.3-1).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,17 +140,6 @@ impl std::fmt::Debug for Known {
 /// The place of a value in the record file: the offset and the length.
 pub type Place = (u64, u64);
 
-/// The state of a form of the equivalence check in a line.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Form {
-    /// The line has no such member.
-    Missing,
-    /// The member is `null`.
-    Null,
-    /// The text is at this place.
-    At(Place),
-}
-
 /// The index entry of one line of a record file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -159,10 +148,10 @@ pub struct Entry {
     pub target: String,
     /// The place of the line in the file.
     pub line: Place,
-    pub q: Form,
-    pub qx: Form,
+    /// The place of the form `q` in the file, when the line has it.
+    pub q: Option<Place>,
     pub facts: Arc<TextFacts>,
-    /// The members of the line other than `q` and `qx`, as one JSON object.
+    /// The members of the line that the parse of a record reads, as one JSON object.
     pub rest: Vec<u8>,
 }
 
@@ -239,46 +228,10 @@ impl Builder {
         if line.trim_ascii().is_empty() {
             return Some(());
         }
-        let members = crate::lazy::members(line)?;
-        let forms: Vec<&(&str, std::ops::Range<usize>, std::ops::Range<usize>)> =
-            members.iter().filter(|(key, _, _)| crate::lazy_member(key).is_some()).collect();
-        // Two members with one key: the full parse gives its error.
-        if [false, true]
-            .iter()
-            .any(|kind| forms.iter().filter(|(key, _, _)| crate::lazy_member(key) == Some(*kind)).count() > 1)
-        {
-            return None;
-        }
-        let mut rest = Vec::with_capacity(line.len());
-        rest.push(b'{');
-        for (key, member, _) in &members {
-            if crate::lazy_member(key).is_none() {
-                if rest.len() > 1 {
-                    rest.push(b',');
-                }
-                rest.extend_from_slice(&line[member.clone()]);
-            }
-        }
-        rest.push(b'}');
+        let (rest, form) = crate::lazy::parts(line)?;
         let mut record: BodyRecord = serde_json::from_slice(&rest).ok()?;
-        let (mut q, mut qx) = (Form::Missing, Form::Missing);
-        for (key, _, value) in forms {
-            let form = if &line[value.clone()] == b"null" {
-                Form::Null
-            } else {
-                // The value must be a text: else the full parse gives its error.
-                if line[value.start] != b'"' {
-                    return None;
-                }
-                Form::At(((start + value.start) as u64, value.len() as u64))
-            };
-            if crate::lazy_member(key) == Some(false) {
-                q = form;
-            } else {
-                qx = form;
-            }
-        }
-        set_forms(&mut record, q, qx, file);
+        let q = form.map(|value| ((start + value.start) as u64, value.len() as u64));
+        set_form(&mut record, q, file);
         let facts = Arc::new(TextFacts::of(&record.text, &record.shape));
         record.known = Known::index(facts.clone());
         self.index.entries.push(Entry {
@@ -287,7 +240,6 @@ impl Builder {
             target: record.target.clone(),
             line: (start as u64, full as u64),
             q,
-            qx,
             facts,
             rest,
         });
@@ -303,22 +255,14 @@ impl Builder {
     }
 }
 
-/// Sets the two forms of a record from their states in the index.
-fn set_forms(record: &mut BodyRecord, q: Form, qx: Form, file: Option<&Arc<std::fs::File>>) {
-    let lazy = |form: Form| match (form, file) {
-        (Form::At((offset, len)), Some(file)) => Some(crate::lazy::LazyText::at(crate::lazy::Place {
+/// Sets the form `q` of a record from its place in the file.
+fn set_form(record: &mut BodyRecord, q: Option<Place>, file: Option<&Arc<std::fs::File>>) {
+    if let (Some((offset, len)), Some(file)) = (q, file) {
+        record.q = crate::lazy::LazyText::at(crate::lazy::Place {
             file: file.clone(),
             offset,
             len: usize::try_from(len).expect("a record text in memory is shorter than usize::MAX"),
-        })),
-        (Form::Null, _) => Some(crate::lazy::LazyText::known(None)),
-        _ => None,
-    };
-    if let Some(text) = lazy(q) {
-        record.q = text;
-    }
-    if let Some(text) = lazy(qx) {
-        record.qx = text;
+        });
     }
 }
 
@@ -330,10 +274,10 @@ pub fn records(index: &UnitIndex, file: Option<&Arc<std::fs::File>>) -> Option<V
     let mut out = Vec::with_capacity(index.entries.len());
     for entry in &index.entries {
         let mut record: BodyRecord = serde_json::from_slice(&entry.rest).ok()?;
-        if matches!(entry.q, Form::At(_)) || matches!(entry.qx, Form::At(_)) {
+        if entry.q.is_some() {
             file?;
         }
-        set_forms(&mut record, entry.q, entry.qx, file);
+        set_form(&mut record, entry.q, file);
         record.unit.clone_from(&index.settings);
         record.known = Known::index(entry.facts.clone());
         out.push(record);
@@ -353,14 +297,10 @@ fn put_place(out: &mut Vec<u8>, place: Place) {
     out.extend_from_slice(&place.1.to_le_bytes());
 }
 
-fn put_form(out: &mut Vec<u8>, form: Form) {
-    match form {
-        Form::Missing => out.push(0),
-        Form::Null => out.push(1),
-        Form::At(place) => {
-            out.push(2);
-            put_place(out, place);
-        }
+fn put_form(out: &mut Vec<u8>, form: Option<Place>) {
+    out.push(u8::from(form.is_some()));
+    if let Some(place) = form {
+        put_place(out, place);
     }
 }
 
@@ -376,7 +316,6 @@ pub fn encode(index: &UnitIndex) -> Vec<u8> {
         put_bytes(&mut out, entry.target.as_bytes());
         put_place(&mut out, entry.line);
         put_form(&mut out, entry.q);
-        put_form(&mut out, entry.qx);
         out.extend_from_slice(&entry.facts.text);
         out.extend_from_slice(&entry.facts.shape);
         out.extend_from_slice(&(entry.facts.paths.len() as u64).to_le_bytes());
@@ -414,11 +353,10 @@ impl<'a> Reader<'a> {
     fn place(&mut self) -> Option<Place> {
         Some((self.number()?, self.number()?))
     }
-    fn form(&mut self) -> Option<Form> {
+    fn form(&mut self) -> Option<Option<Place>> {
         match self.take(1)?[0] {
-            0 => Some(Form::Missing),
-            1 => Some(Form::Null),
-            2 => Some(Form::At(self.place()?)),
+            0 => Some(None),
+            1 => Some(Some(self.place()?)),
             _ => None,
         }
     }
@@ -437,7 +375,7 @@ pub fn decode(bytes: &[u8]) -> Option<UnitIndex> {
     for _ in 0..count {
         let (name, level, target) = (reader.text()?, reader.text()?, reader.text()?);
         let line = reader.place()?;
-        let (q, qx) = (reader.form()?, reader.form()?);
+        let q = reader.form()?;
         let (text, shape) = (reader.digest()?, reader.digest()?);
         let paths = (0..usize::try_from(reader.number()?).ok()?)
             .map(|_| reader.text())
@@ -449,7 +387,6 @@ pub fn decode(bytes: &[u8]) -> Option<UnitIndex> {
             target,
             line,
             q,
-            qx,
             facts: Arc::new(TextFacts { text, shape, paths }),
             rest,
         });
