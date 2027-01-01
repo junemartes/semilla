@@ -24,7 +24,7 @@ pub(crate) struct Used {
 
 /// The members of a record with no place: the walk does not read them. The other members can
 /// have the name of a closure type with its place (`{closure@FILE:LINE:COLUMN: …}`).
-const NO_PLACE: [&str; 9] = ["name", "level", "text", "shape", "term", "target", "config", "cv", "sv"];
+const NO_PLACE: [&str; 8] = ["name", "level", "text", "shape", "target", "config", "cv", "sv"];
 
 /// Calls `visit` for each place of a record, in one order for each text of the record: the
 /// kind of the place, the file, and the value (`visit` can change it). Gives true if a value
@@ -60,25 +60,9 @@ pub(crate) fn walk(record: &mut Value, visit: &mut impl FnMut(Kind, &str, &mut i
                     }
                 }
             }
-            "site" => {
-                let Value::Array(site) = value else { continue };
-                let file = site.first().and_then(Value::as_str).unwrap_or_default().to_string();
-                changed |= number(site.get_mut(1), Kind::Line, &file, visit);
-            }
-            "names" => {
-                let Value::Array(names) = value else { continue };
-                for name in names.iter_mut() {
-                    let Value::Object(name) = name else { continue };
-                    changed |= number(name.get_mut("line"), Kind::Line, &span_file, visit);
-                    if let Some(rival) = name.get_mut("rival") {
-                        changed |= texts(rival, visit);
-                    }
-                }
-            }
             "el" => changed |= elements(value, visit),
             "g" => changed |= graph(value, visit),
-            "q" => changed |= inner(value, false, visit),
-            "qx" => changed |= inner(value, true, visit),
+            "q" => changed |= inner(value, visit),
             name if NO_PLACE.contains(&name) => {}
             _ => changed |= texts(value, visit),
         }
@@ -191,23 +175,13 @@ fn graph(value: &mut Value, visit: &mut impl FnMut(Kind, &str, &mut i64)) -> boo
     changed
 }
 
-/// A form of the equivalence check as a JSON text (`q`; `qx` is a map of forms).
-fn inner(value: &mut Value, map: bool, visit: &mut impl FnMut(Kind, &str, &mut i64)) -> bool {
+/// The form of the equivalence check as a JSON text (`q`).
+fn inner(value: &mut Value, visit: &mut impl FnMut(Kind, &str, &mut i64)) -> bool {
     let Value::String(text) = value else { return false };
     let Ok(mut parsed) = serde_json::from_str::<Value>(text) else {
         return false;
     };
-    let changed = if map {
-        let mut changed = false;
-        if let Value::Object(forms) = &mut parsed {
-            for form in forms.values_mut() {
-                changed |= self::form(form, visit);
-            }
-        }
-        changed
-    } else {
-        form(&mut parsed, visit)
-    };
+    let changed = form(&mut parsed, visit);
     if changed {
         *text = serde_json::to_string(&parsed).unwrap_or_default();
     }
@@ -413,7 +387,6 @@ mod tests {
             "name": "k::f",
             "text": "fn _() {closure@src/lib.rs:12:5: 12:9}",
             "span": {"file": "src/lib.rs", "line_start": line(10), "line_end": line(20), "range": [at(100), at(200)], "call": ["src/lib.rs", line(10), line(11)], "cb": ["src/lib.rs", at(101), at(110)], "dp": ["src/lib.rs", at(102), at(108)], "ip": ["src/lib.rs", at(104), at(105)]},
-            "names": [{"word": "T", "line": 3, "count": 1}, {"word": "a", "line": line(11), "count": 1}],
             "el": {"n": 2, "f": ["src/lib.rs"], "r": [[0, 1, 0, at(120), at(125)], [1, 1, -1, 7, 8, 0, at(130), at(140)]], "s": [["k::f", 0, at(100), at(200)], ["k::T", 0, 0, 50]], "l": [[0], [1, 0, at(103), at(104), 0, at(106), at(109)]]},
             "g": {"p": [{"k": "entry", "r": [0, at(100), at(200)], "x": [format!("{{closure@src/lib.rs:{}:5: {}:9}}", line(12), line(12))]}], "f": ["src/lib.rs"]},
             "q": serde_json::to_string(&q).unwrap(),

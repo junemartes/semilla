@@ -105,12 +105,8 @@ impl<'de> Deserialize<'de> for LazyText {
     }
 }
 
-/// The members of a record line that the parse of a record skips: the form `q` loads on its first
-/// read, and no check reads the forms of the small callees of the standard library (`qx`).
-const SKIPPED: [&str; 2] = ["q", "qx"];
-
-/// The parts of a record line: a JSON object with each member but the members of [`SKIPPED`], and
-/// the range of the text `q` in the line (`None` for a line with no such text). The result is
+/// The parts of a record line: a JSON object with each member but the form `q`, which loads on its
+/// first read, and the range of the text `q` in the line (`None` for a line with no such text). The result is
 /// `None` if the line does not have the plain form, if it has two members `q`, or if `q` is not a
 /// text: then the full parse reads the line, with its errors.
 #[must_use]
@@ -129,7 +125,7 @@ pub fn parts(line: &[u8]) -> Option<(Vec<u8>, Option<std::ops::Range<usize>>)> {
     };
     let read: Vec<&[u8]> = members
         .iter()
-        .filter(|(key, _, _)| !SKIPPED.contains(key))
+        .filter(|(key, _, _)| *key != "q")
         .map(|(_, member, _)| &line[member.clone()])
         .collect();
     Some(([&b"{"[..], &read.join(&b','), &b"}"[..]].concat(), form))

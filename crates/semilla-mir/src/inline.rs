@@ -47,7 +47,6 @@ use rustc_public::mir::{
 use rustc_public::ty::{RigidTy, TyKind};
 
 use crate::normalize::remap_targets;
-use crate::term::address_taken_locals;
 
 /// The inlining depth: a call in inlined code can be inlined once more.
 pub(crate) const MAX_DEPTH: usize = 2;
@@ -57,33 +56,6 @@ pub(crate) const MAX_CALLEE_BLOCKS: usize = 64;
 pub(crate) const MAX_CALLEE_STATEMENTS: usize = 256;
 /// The inliner stops when the body has this number of blocks.
 const MAX_BODY_BLOCKS: usize = 2000;
-
-/// The callees that the inliner can inline, by def path. The bodies are the N2 bodies.
-pub(crate) struct Callees {
-    pub bodies: HashMap<String, Body>,
-    /// The callees whose N2 body has no cycle in its control flow graph.
-    pub loop_free: std::collections::HashSet<String>,
-}
-
-/// Which callees an inlining run inlines.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Scope {
-    /// All callees (the N3 text).
-    All,
-    /// Only the loop-free callees, so a loop-free caller stays loop-free (the N3 term).
-    LoopFree,
-    /// Only the loop-free callees with at most `MAX_SMALL_CALLEE_BLOCKS` blocks (the second
-    /// try for the N3 term, when the paths of a large callee are too many).
-    SmallLoopFree,
-    /// Only the loop-free callees with at most `MAX_TINY_CALLEE_BLOCKS` blocks (the third try).
-    TinyLoopFree,
-}
-
-/// The largest callee (blocks) of `Scope::SmallLoopFree`.
-pub(crate) const MAX_SMALL_CALLEE_BLOCKS: usize = 16;
-/// The largest callee (blocks) of `Scope::TinyLoopFree`. A helper that returns a bool from a
-/// short circuit (`a && b`) has about 5 blocks.
-pub(crate) const MAX_TINY_CALLEE_BLOCKS: usize = 6;
 
 /// Returns the def path of the local function that a call calls directly, if the call is a
 /// direct call of a local function item without generic arguments.
@@ -101,14 +73,10 @@ pub(crate) fn direct_local_callee(kind: &TerminatorKind) -> Option<String> {
     (def.krate().is_local && args.0.is_empty()).then(|| def.name())
 }
 
-/// Inlines the calls of a body. Returns the new body, or `None` if no call qualifies (then the
-/// N3 body is the N2 body).
-pub(crate) fn inline_calls(body: &Body, callees: &Callees, scope: Scope) -> Option<Body> {
-    inline_calls_named(body, callees, scope, &mut Vec::new())
-}
-
-/// `inline_calls`, and the name of each callee that it inlined goes into `names`.
-pub(crate) fn inline_calls_named(body: &Body, callees: &Callees, scope: Scope, names: &mut Vec<String>) -> Option<Body> {
+/// Inlines the calls of a body. `callees` has the N2 body of each callee that the inliner can
+/// inline, by def path. Returns the new body, or `None` if no call qualifies (then the N3 body is
+/// the N2 body).
+pub(crate) fn inline_calls(body: &Body, callees: &HashMap<String, Body>) -> Option<Body> {
     let mut blocks = body.blocks.clone();
     let mut locals = body.locals().to_vec();
     let arg_count = body.arg_locals().len();
@@ -128,24 +96,14 @@ pub(crate) fn inline_calls_named(body: &Body, callees: &Callees, scope: Scope, n
     let mut index = 0;
     while index < blocks.len() {
         if depth[index] < MAX_DEPTH && blocks.len() < MAX_BODY_BLOCKS {
-            let callee = direct_local_callee(&blocks[index].terminator.kind)
-                .filter(|name| scope == Scope::All || callees.loop_free.contains(name))
-                .and_then(|name| callees.bodies.get_key_value(&name))
-                .filter(|(_, callee)| match scope {
-                    Scope::SmallLoopFree => callee.blocks.len() <= MAX_SMALL_CALLEE_BLOCKS,
-                    Scope::TinyLoopFree => callee.blocks.len() <= MAX_TINY_CALLEE_BLOCKS,
-                    Scope::All | Scope::LoopFree => true,
-                });
-            if let Some((name, callee)) = callee {
+            let callee = direct_local_callee(&blocks[index].terminator.kind).and_then(|name| callees.get(&name));
+            if let Some(callee) = callee {
                 let before = blocks.len();
                 let mut borrows = Borrows {
                     taken: &mut taken,
                     mut_taken: &mut mut_taken,
                 };
                 if inline_one(&mut blocks, &mut locals, &mut borrows, index, callee) {
-                    if !names.contains(name) {
-                        names.push(name.clone());
-                    }
                     let added = blocks.len() - before;
                     depth.extend(std::iter::repeat_n(depth[index] + 1, added));
                     inlined = true;
@@ -529,4 +487,23 @@ impl MutMirVisitor for Remap {
     fn visit_local(&mut self, local: &mut Local, _ptx: PlaceContext, _location: Location) {
         *local = self.map[*local];
     }
+}
+
+/// Returns the locals whose storage the body borrows (a reference or a raw pointer to the local
+/// or to a part of it, without a deref in the place).
+fn address_taken_locals(body: &Body) -> Vec<Local> {
+    let mut taken = vec![false; body.locals().len()];
+    for block in &body.blocks {
+        for statement in &block.statements {
+            if let StatementKind::Assign(_, rvalue) = &statement.kind {
+                let (Rvalue::Ref(_, _, place) | Rvalue::AddressOf(_, place) | Rvalue::Reborrow(_, _, place)) = rvalue else {
+                    continue;
+                };
+                if !place.projection.iter().any(|elem| matches!(elem, ProjectionElem::Deref)) {
+                    taken[place.local] = true;
+                }
+            }
+        }
+    }
+    taken.iter().enumerate().filter(|(_, taken)| **taken).map(|(local, _)| local).collect()
 }

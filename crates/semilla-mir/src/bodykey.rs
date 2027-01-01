@@ -14,12 +14,12 @@
 //!   each local definition, and the stable hash of each local type, field type, signature,
 //!   impl header, and clause (with no span), and of the bodies of the local `Drop` impls;
 //! - the body: the stable hash of its MIR (`StableHash`, as rustc incremental uses it), the
-//!   stable hash of the HIR of its owner (the names of the expanded code), its generic
+//!   stable hash of the HIR of its owner (the source of a configuration value), its generic
 //!   parameters, and the MIR of each local item that it can reach (callees, closures, the
 //!   local impls of each trait method that it names, the constants and the statics that it
 //!   reads);
 //! - the places: the source ranges of its elements and of the symbols that they name (`el`),
-//!   its span, its macro call, the lines of its names, and the place (the span of the
+//!   its span, its macro call, and the place (the span of the
 //!   definition) of each local item that it can reach. The stable hash of a span is relative
 //!   to its item, so a line above the item does not change the MIR hash. [R99.8-1] Each place
 //!   is relative to the innermost item of the unit that holds it (`anchors.rs`, design 99.8):
