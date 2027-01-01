@@ -201,8 +201,7 @@ pub fn display_syntax(node: &SyntaxNode) -> String {
     crate::tree::one_line(&text[range.start - start..range.end - start])
 }
 
-/// The editions for a text with no package (a text of a fact): the edition of
-/// most code first.
+/// The editions for a text with no package: the edition of most code first.
 pub(crate) const EDITIONS: [Edition; 3] = [Edition::Edition2021, Edition::Edition2024, Edition::Edition2015];
 
 /// A parsed fragment: the head, the text, and the tail.

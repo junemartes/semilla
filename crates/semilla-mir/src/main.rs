@@ -1191,7 +1191,7 @@ fn failed_record(name: String, level: Level, target: &str) -> BodyRecord {
         span: None,
         target: target.to_string(),
         externals: Vec::new(),
-        // A property claim must not read a body with no record as examined.
+        // A reader must not take a body with no record as examined.
         indirect: if level == Level::N0 {
             vec!["the driver failed to read a body".into()]
         } else {

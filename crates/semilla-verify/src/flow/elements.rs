@@ -1,9 +1,9 @@
 //! The elements of a diff of two flow graphs (`elements`): each changed point and each arrow
-//! that is not shared, for the lines of a fact and of `status --verbose`.
+//! that is not shared, for the lines of `status --verbose`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Element, FlowGraph, FlowPoint, GraphDiff, Lines, arrow_line, point_element, point_tokens, short_path};
+use super::{Element, FlowGraph, FlowPoint, GraphDiff, Lines, arrow_line, point_element, point_tokens};
 use crate::MirPlace;
 
 /// The elements of a diff: each changed point and each arrow that is not shared.
@@ -62,12 +62,10 @@ impl DiffSides<'_> {
         for &(a, b) in &self.diff.changed {
             let (x, y) = (&old.points[a], &new.points[b]);
             let places = format!("({}, {})", lines.text(0, x), lines.text(1, y));
-            let text = x.changed_line(y, &places, true);
-            let detail = x.changed_line(y, &places, false);
+            let detail = x.changed_line(y, &places);
             out.push(Element {
                 places: self.pair_places(a, b),
                 details: vec![detail],
-                text,
                 arrows: Vec::new(),
                 point: None,
                 macro_tokens: self.pair_tokens(a, b),
@@ -82,12 +80,10 @@ impl DiffSides<'_> {
         for &(a, b) in &self.diff.moved {
             let (x, y) = (&old.points[a], &new.points[b]);
             let places = format!("({}, {})", lines.text(0, x), lines.text(1, y));
-            let text = format!("~ moved {} `{}` {places}", y.kind, y.short_text());
             let detail = format!("~ moved {} `{}` {places}", y.kind, y.text);
             out.push(Element {
                 places: self.pair_places(a, b),
                 details: vec![detail],
-                text,
                 arrows: Vec::new(),
                 point: None,
                 macro_tokens: self.pair_tokens(a, b),
@@ -142,8 +138,7 @@ impl DiffSides<'_> {
                 if shown.contains(&(side, index)) {
                     continue;
                 }
-                let text = arrow_line(sign, graph, side, index, lines, true);
-                let detail = arrow_line(sign, graph, side, index, lines, false);
+                let detail = arrow_line(sign, graph, side, index, lines);
                 // An arrow with an end that has no pair has the place of that end, else of the two.
                 let (from, to, _) = &graph.arrows[index];
                 let single = if side == 1 { &diff.added } else { &diff.removed };
@@ -155,7 +150,6 @@ impl DiffSides<'_> {
                 out.push(Element {
                     places: ends.into_iter().filter_map(|end| self.place(side, end)).collect(),
                     details: vec![detail],
-                    text,
                     arrows: vec![(side, index)],
                     point: None,
                     macro_tokens: point_tokens(self.graphs[anchor_side], anchor_side, anchor_point),
@@ -166,35 +160,20 @@ impl DiffSides<'_> {
 }
 
 impl FlowPoint {
-    /// The line of a changed point (`self` is the old point, `to` the new point). `short`: the
-    /// line of a fact. It shows the short forms only if they differ, else the full texts. The
-    /// callees of a construct or of the panic of a macro that only one side has: in a fact line
-    /// only if the texts are equal, in `status --verbose` always.
-    fn changed_line(&self, to: &FlowPoint, places: &str, short: bool) -> String {
+    /// The line of a changed point (`self` is the old point, `to` the new point), with the
+    /// callees of a construct or of the panic of a macro that only one side has.
+    fn changed_line(&self, to: &FlowPoint, places: &str) -> String {
         let (x, y) = (self, to);
         let mark = |point: &FlowPoint| point.mark.as_ref().map_or_default(|mark| format!(" [{mark}]"));
-        let (from, to) = if short && x.short_text() != y.short_text() {
-            (x.short_text(), y.short_text())
-        } else {
-            (x.text.clone(), y.text.clone())
-        };
-        let form = |text: &String| if short { short_path(text) } else { text.clone() };
-        let gone = x
-            .calls
-            .iter()
-            .filter(|text| !y.calls.contains(text))
-            .map(|text| format!("−`{}`", form(text)));
-        let added = y
-            .calls
-            .iter()
-            .filter(|text| !x.calls.contains(text))
-            .map(|text| format!("+`{}`", form(text)));
+        let (from, to) = (&x.text, &y.text);
+        let gone = x.calls.iter().filter(|text| !y.calls.contains(text)).map(|text| format!("−`{text}`"));
+        let added = y.calls.iter().filter(|text| !x.calls.contains(text)).map(|text| format!("+`{text}`"));
         let callees = gone.chain(added).collect::<Vec<_>>().join(" ");
         let same = x.text == y.text && x.mark == y.mark;
         match (same, callees.is_empty()) {
             (true, _) => format!("~ {} `{from}`{} {places}: callees {callees}", y.kind, mark(y)),
-            (false, false) if !short => format!("~ {} `{from}`{} → `{to}`{} {places}; callees {callees}", y.kind, mark(x), mark(y)),
-            _ => format!("~ {} `{from}`{} → `{to}`{} {places}", y.kind, mark(x), mark(y)),
+            (false, false) => format!("~ {} `{from}`{} → `{to}`{} {places}; callees {callees}", y.kind, mark(x), mark(y)),
+            (false, true) => format!("~ {} `{from}`{} → `{to}`{} {places}", y.kind, mark(x), mark(y)),
         }
     }
 }

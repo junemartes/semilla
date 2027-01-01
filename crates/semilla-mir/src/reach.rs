@@ -1,6 +1,6 @@
 //! The code that a body can run with no direct call (batch 5f, A1).
 //!
-//! A property claim (`no-io`, `no-panic`, …) must examine each body that can run. The call list
+//! A reader of the call list must see each body that can run. The call list
 //! of a body does not show these routes:
 //!
 //! - **A trait impl.** `Label(1).to_string()` is a call to `alloc`. The code of `alloc` calls the

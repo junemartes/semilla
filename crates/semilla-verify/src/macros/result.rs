@@ -134,7 +134,7 @@ impl Side<'_> {
         marks
             .iter()
             .filter_map(|mark| codes.get(mark))
-            .map(|code| semilla_syntax::marked::Marked::new(&code.t).plain + "\n")
+            .map(|code| semilla_syntax::marked::plain(&code.t) + "\n")
             .collect()
     }
 

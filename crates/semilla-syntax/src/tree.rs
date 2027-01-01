@@ -207,8 +207,7 @@ pub fn one_line(text: &str) -> String {
     line
 }
 
-/// Shortens a label of a view to `max` characters on one line. A fact text does not use this
-/// function (design 54.7).
+/// Shortens a label of a view to `max` characters on one line.
 #[must_use]
 pub fn short(text: &str, max: usize) -> String {
     let line = one_line(text);

@@ -1,6 +1,6 @@
 //! The graph compare of the bodies of a step (`apply_graphs`): the outcome of each graph pair,
 //! the result of each body over its configurations, the lines of the step section, the graph
-//! changes for the map of design 98, and the equivalence checks.
+//! changes for the causes of the compiled differences, and the equivalence checks.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -152,13 +152,13 @@ impl BodyPass<'_, '_> {
     /// Adds an outcome of one configuration: an equal outcome of an other configuration gets the
     /// configuration in its list.
     fn add_outcome(&mut self, found: Outcome, config: &String) {
-        // The full texts too: two short texts can be equal.
-        let texts: Vec<(&String, &Vec<String>)> = found.elements.iter().map(|element| (&element.text, &element.details)).collect();
-        match self.outcomes.iter_mut().find(|known| {
-            known.word == found.word
-                && known.summary == found.summary
-                && known.elements.iter().map(|element| (&element.text, &element.details)).collect::<Vec<_>>() == texts
-        }) {
+        let details = |outcome: &Outcome| outcome.elements.iter().map(|element| element.details.clone()).collect::<Vec<_>>();
+        let texts = details(&found);
+        match self
+            .outcomes
+            .iter_mut()
+            .find(|known| known.word == found.word && known.summary == found.summary && details(known) == texts)
+        {
             // A configuration with two targets (a library and its test build) names the
             // configuration one time.
             Some(known) if known.configs.contains(config) => {}
@@ -272,7 +272,7 @@ fn distinct(graphs: &[GraphPair], list: impl Fn(&GraphPair) -> &Vec<(String, Str
     out
 }
 
-/// The facts of the step that the line of each body reads.
+/// The data of the step that the line of each body reads.
 struct StepLines<'r> {
     /// R76.1-1: a count of lines or of results names the command of the step: the control flow
     /// section of its full text has each line.
@@ -447,7 +447,7 @@ fn const_words(result: &BodyResult, line: &mut String) {
     }
 }
 
-/// The graph changes of each body for the map of design 98.
+/// The graph changes of each body for the causes of the compiled differences.
 fn flow_changes(results: &[BodyResult]) -> Vec<BodyChanges> {
     results
         .iter()
@@ -492,7 +492,6 @@ mod tests {
     fn element(details: &[&str], places: Vec<(usize, MirPlace)>) -> super::super::Element {
         super::super::Element {
             places,
-            text: String::new(),
             arrows: Vec::new(),
             details: details.iter().map(|line| (*line).to_string()).collect(),
             point: None,

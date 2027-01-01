@@ -18574,3 +18574,17 @@ Date: 2027-01-01. The user asked to remove each part of the code with no use.
 4. [R171-4] **Data that no check reads is gone**: the definitions of the unit records with the symbols that they name (design 44), the `cfg` conditions in the input of a macro call, the cause that an item of the driver stops a proof (batch 7b, part 4.1), the item that a false `cfg` removes, and the rules for the fact of a manifest key and of a file mode. No code makes such a fact since section 169. The driver keeps its format.
 
 **The output that changes.** The line of `semilla status` about a build that runs has only the count of the units with their name record. It had the count of the units with their front end record too.
+
+## 172. The short texts of the review of the facts are gone
+
+Date: 2027-01-01. The user asked to remove each part of the code with no use. The review of the facts (section 166) showed short forms of some texts. The lines of `status --verbose` and the judgment of a statement do not read them.
+
+1. [R172-1] **An element of a control flow diff has only its full lines.** The one-line text with the short form of each callee (R60.4-7) is gone. Two elements of two configurations are equal if their full lines are equal (R60.4-3).
+2. [R172-2] **The size rule of a changed text (R71.1-1) has one form**: the changed elements of two arrays, or else the changed tokens, with the sizes. A pair that is not two arrays and has more than one line shows in full, as before. The block of changed lines, the command in the note, and the option that shows each part of a text over the limit are gone: only the lines of a fact used them. The limits stay.
+3. [R172-3] **No text has the line mark `⏎`** (section 54.7). Only a text of a fact had it.
+4. [R172-4] **Semilla removes the node marks of a region of expanded code (R118-3) and does not keep their ranges.** No check read the ranges.
+
+**The outputs that change.** Two rare lines are correct now:
+
+- A point that moves between two bodies of one item has the name of the other body at the end of its line. Before, the line of a point whose text has `): ` (a branch in a macro of the workspace, ``branch `guard!(v): v == 5` ``) had the name inside the text.
+- An expansion that changes a number and also a character literal `'⏎'` does not count as a change of numbers only. Before, Semilla took this character as white space.
