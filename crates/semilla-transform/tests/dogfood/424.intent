@@ -455,4 +455,10 @@ step "The design document has the new section 177 with the four rules. The name 
     }
 }
 
+step "Register the reviewed intent of pull request 423, which merged as `30ba31dd6267fc90c7e34f535cb5dd20abd382c5`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "423\t.\t1103e19d3a8c02bf1c931c066605f9f1e90a68ca\t30ba31dd6267fc90c7e34f535cb5dd20abd382c5\t423.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 424 to the pull request." { add file "crates/semilla-transform/tests/dogfood/424.intent" }
