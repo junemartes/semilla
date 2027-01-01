@@ -1,0 +1,416 @@
+step "An element of a control flow diff has only its full lines (design section 172, R172-1). An element also had a one-line text with the short form of each callee (R60.4-7), for the lines of a fact. No output shows a fact since section 166. `status --verbose` and the judgment of a statement read the full lines only, and these lines stay." {
+    step "The short forms go. `short_path` removed the module part of each path, and `callee`, `short_text`, and `short_label` selected the points that got this form. `target` and `arrow_text` made the arrows of the one-line text. Only the one-line text used these functions. `label` takes the body of `label_with`, with the text of the point, so the label of a point stays the same, also for a point with no text." {
+        file "crates/semilla-verify/src/flow.rs" {
+            inline fn label_with in impl { FlowPoint } into { self.label_with(&self.text) } {
+                replace { text.is_empty() } => { self.text.is_empty() }
+                replace { format!("{} `{text}`{mark}", self.kind) } => { format!("{} `{}`{mark}", self.kind, self.text) }
+            }
+            remove fn short_label in impl { FlowPoint }
+            remove fn callee in impl { FlowPoint }
+            remove fn short_text in impl { FlowPoint }
+            remove fn short_path
+            remove fn target
+            remove fn arrow_text
+        }
+        file "crates/semilla-verify/src/flow/elements.rs" { in use super { remove { short_path } } }
+    }
+    step "`Element` loses the field `text`, and each function that makes an element makes only the full lines in `details`. The parameter `short` selected the form of a label in `named`, `arrow_line`, and `changed_line`. Each remaining call gave `false`, so the parameter goes, and the code for `false` stays. The line of a changed point still names the callees that only one side has, when the two texts are equal and when they differ." {
+        file "crates/semilla-verify/src/flow.rs" {
+            in struct Element { remove field text }
+            in fn named {
+                remove { short: bool }
+                replace { if short { point.short_label() } else { point.label() } } => { point.label() }
+            }
+            in fn arrow_line {
+                remove { short: bool }
+                rewrite { named($..args, short) } => { named($..args) }
+            }
+            in fn point_element {
+                remove { let shown: Vec<String> = …; }
+                remove { let head = …; }
+                remove { let text = …; }
+                replace { Element { $..a, text, $..b } } => { Element { $..a, $..b } }
+                replace { named($..args, false) } => { named($..args) }
+                replace { arrow_line($..args, false) } => { arrow_line($..args) }
+            }
+        }
+        file "crates/semilla-verify/src/flow/elements.rs" {
+            rewrite { Element { $..a, text, $..b } } => { Element { $..a, $..b } }
+            in fn changed_points {
+                remove { let text = …; }
+                replace { x.changed_line(y, &places, false) } => { x.changed_line(y, &places) }
+            }
+            in fn moved_points {
+                remove { let text = …; }
+            }
+            in fn unshared_arrows {
+                remove { let text = …; }
+                replace { arrow_line($..args, false) } => { arrow_line($..args) }
+            }
+            in fn changed_line {
+                remove { short: bool }
+                replace {
+                    if short && x.short_text() != y.short_text() { (x.short_text(), y.short_text()) } else { (x.text.clone(), y.text.clone()) }
+                } => { (&x.text, &y.text) }
+                remove { let form = …; }
+                replace { format!("−`{}`", form(text)) } => { format!("−`{text}`") }
+                replace { format!("+`{}`", form(text)) } => { format!("+`{text}`") }
+                replace { (false, false) if !short } => { (false, false) }
+                replace { _ => format!("~ {} `{from}`{} → `{to}`{} {places}", $..a) } => { (false, true) => format!("~ {} `{from}`{} → `{to}`{} {places}", $..a) }
+            }
+        }
+        file "crates/semilla-verify/src/flow/graphs.rs" { in mod tests { remove { text: String::new() } } }
+    }
+    step "Two configurations have one result when their words, their summaries, and their full lines are equal (R60.4-3). `add_outcome` also compared the one-line texts. The full lines have the kind, the text, and the mark of each point that the one-line text had, and the label of each arrow, so the same configurations join." {
+        file "crates/semilla-verify/src/flow/graphs.rs" {
+            in fn add_outcome {
+                comment "The full texts too: two short texts can be equal." => ""
+                replace { let texts: Vec<(&String, &Vec<String>)> = found.elements.iter().map(|element| (&element.text, &element.details)).collect(); } => {
+                    let details = |outcome: &Outcome| outcome.elements.iter().map(|element| element.details.clone()).collect::<Vec<_>>();
+                    let texts = details(&found);
+                }
+                replace { { $word && $summary && known.elements.iter().map(|element| (&element.text, &element.details)).collect::<Vec<_>>() == texts } } => { $word && $summary && details(known) == texts }
+            }
+        }
+    }
+    step "The line of a point that moves to a different body of its item (R71.2-1) gets its words in the first full line only. The word `moved` takes the place of the sign `+` or `−`, and the name of the other body comes at the end of the line. A line with no sign does not change, so no line gets the words two times. Before, the check of the one-line text for the word `moved` did this. One line changes in a rare case. The old code put the name after the first `)` with a `: ` after it, because the arrows of the one-line text started there. A full line has no arrows after its place, but the text of a point from a macro of the workspace can have these characters, as in `guard!(v): v > 9`. The old code put the name inside such a text. Now the name comes at the end of this line too. `moved_line` makes the line, and a new test has such a text, a check, and a changed point, which does not move." {
+        file "crates/semilla-verify/src/flow.rs" {
+            in fn mark_points {
+                remove { let mark = …; }
+                remove { let move_text = …; }
+                replace {
+                    for element in $points {
+                        if element.text.starts_with("moved ") { continue; }
+                        element.text = move_text(&element.text);
+                        if let Some(detail) = element.details.first_mut() { *detail = move_text(detail); }
+                    }
+                } => {
+                    let details = $points.filter_map(|element| element.details.first_mut());
+                    for detail in details {
+                        if let Some(moved) = Self::moved_line(detail, word, &names[there.0]) { *detail = moved; }
+                    }
+                }
+            }
+            add fn moved_line
+            add fn the_line_of_a_moved_point_ends_with_the_other_body
+        }
+    }
+    step "The tests of the elements assert the full lines. The test of an added branch has one line for the branch and one line for each of its arrows, and the callees have their full paths. The test of the short forms goes with its code." {
+        file "crates/semilla-verify/src/flow.rs" {
+            in mod tests {
+                remove fn a_fact_line_shows_the_short_form_of_a_callee_only_if_the_short_forms_differ
+                rewrite { .map(|element| element.text) } => { .flat_map(|element| element.details) }
+                replace { "+ branch `qty == 0` (no place): true → return, false → call `price`" } => {
+                    "+ branch `qty == 0` (no place)",
+                    "+ arrow branch `qty == 0` (no place) → return (no place) (true)",
+                    "+ arrow branch `qty == 0` (no place) → call `demo::price` (no place) (false)"
+                }
+                text "→ call `price` (no place)" => "→ call `demo::price` (no place)"
+                text "−`<Food as Iterator>::next` +`<Fuel as Iterator>::next`" => "−`<shop::Food as std::iter::Iterator>::next` +`<shop::Fuel as std::iter::Iterator>::next`"
+            }
+        }
+    }
+    step "The comments of the control flow diff name what reads its data now: the lines of `status --verbose` and the causes of the compiled differences. They do not speak of the lines of a fact or of the map of design 98, which are gone. The doc of `same_text` loses its first line, which said the same as the next line." {
+        file "crates/semilla-verify/src/flow.rs" {
+            doc fn same_text
+            doc fn named
+            doc struct Element
+            doc field arrows in struct Element
+            doc field details in struct Element
+            doc fn point_element
+            comment "The line of `status --verbose` has the callees of a construct" => "// The callees of a construct or of the panic of a macro."
+            text "an independent fact of the result" => "an independent property of the result"
+            doc fn apply
+            doc fn unit_moves
+        }
+        file "crates/semilla-verify/src/flow/elements.rs" {
+            doc file "crates/semilla-verify/src/flow/elements.rs"
+            doc fn changed_line
+        }
+        file "crates/semilla-verify/src/flow/graphs.rs" {
+            doc file "crates/semilla-verify/src/flow/graphs.rs"
+            doc struct StepLines
+            doc fn flow_changes
+        }
+    }
+}
+step "The size rule of a changed text (R71.1-1) has one form (R172-2): the changed elements of two arrays, or else the changed tokens, with the sizes. The lines of a fact used the other forms, and they are gone. Two callers stay: `value_pair` for a changed constant or static, and `changed_text` for the changed part of an expansion." {
+    step "`large_pair` replaces `pair` and `inline_pair`. The two callers gave no command and did not ask for each part over the limit, so the parameters `command` and `keep` go, with the command in the note. `Form` goes: a text that is not an array and has more than one line gave a block of changed lines, and the two callers showed the full text in place of a block. Now `large_pair` gives `None` for such a text, so the callers still show it in full. `array_change` takes the two texts as they are, because it leaves out the white space outside the strings of an array itself. The sizes, the count of the parts, and the limit of the changed text have the same words and the same values. The first part still shows at each length." {
+        file "crates/semilla-core/src/budget.rs" {
+            rename fn pair => large_pair
+            doc fn pair
+            in fn pair {
+                remove { command: Option<&str> }
+                remove { keep: bool }
+                replace { Option<Form> } => { Option<String> }
+                replace { array_change(&one_row(old), &one_row(new)) } => { array_change(old, new) }
+                replace { Some(Form::Line(format!("{elements} {}", note(&sizes, "", command)))) } => { Some(format!("{elements} (a large text: {sizes})")) }
+                remove { let (mut rows, changed) = …; }
+                remove { let words = …; }
+                remove { let mut cut = …; }
+                remove { if !keep { … } }
+                replace { Some(Form::Block(note(&sizes, &format!("{words}{cut}"), command), rows)) } => { None }
+                replace { Some(Form::Line(inline_pair(old, new, command, keep))) } => {
+                    let parts: Vec<String> = $each.map(|(from, to)| format!("`{from}` → `{to}`")).collect();
+                    $length
+                    // The first part shows at each length.
+                    let shown = parts.iter().enumerate().take_while(|(index, part)| {
+                        length += part.len();
+                        *index == 0 || length <= CHANGED_MOST
+                    });
+                    let (shown, count) = (shown.count(), parts.len());
+                    $words
+                    Some(format!("{} (a large text: {sizes}; {words})", parts[..shown].join(", ")))
+                } {
+                    file "crates/semilla-core/src/budget.rs" { in fn inline_pair {
+                        move { token_parts(old, new).into_iter() } to $each
+                        move { let mut length = 0; } to $length
+                        move { let words = if texts.len() < count { … } else { … }; } to $words {
+                            replace { texts.len() < count } => { shown < count }
+                            text "the first {} shown" => "the first {shown} shown"
+                            remove { texts.len(), }
+                        }
+                    } }
+                }
+            }
+            remove fn inline_pair
+            remove enum Form
+            remove fn note
+            in fn value_pair {
+                replace { match pair(old, new, None, false) { Some(Form::Line(text)) => text, _ => $full, } } => { large_pair(old, new).unwrap_or_else(|| $full) }
+            }
+        }
+        file "crates/semilla-verify/src/expand.rs" {
+            in fn changed_text {
+                replace {
+                    match semilla_core::budget::pair(&old_part, &new_part, None, false) {
+                        Some(semilla_core::budget::Form::Line(text)) => $large,
+                        _ => $full,
+                    }
+                } => { semilla_core::budget::large_pair(&old_part, &new_part).map_or_else(|| $full, |text| $large) }
+            }
+        }
+    }
+    step "The code of the block of changed lines goes: `line_parts` with its context of two lines, `size` for one text, and the constants `CONTEXT_LINES` and `HEAD_CHARS`. Only `pair` and `inline_pair` needed this code, and they needed it only for a block or for a text with more than one line." {
+        file "crates/semilla-core/src/budget.rs" {
+            remove fn line_parts
+            remove fn size
+            remove const CONTEXT_LINES
+            remove const HEAD_CHARS
+        }
+    }
+    step "The constants of the rule and the functions that only this module calls are private. No other crate used them, except for the tests of `array_change`, which the last substep moves. The commands, `value_pair`, `large_pair`, and `token_texts` stay public, because other modules call them." {
+        file "crates/semilla-core/src/budget.rs" {
+            in const BUDGET_CHARS { remove { pub } }
+            in const BUDGET_LINES { remove { pub } }
+            in const CONTEXT_TOKENS { remove { pub } }
+            in const CHANGED_MOST { remove { pub } }
+            in const HEAD_TOKENS { remove { pub } }
+            in fn line_count { remove { #[must_use] } remove { pub } }
+            in fn over { remove { #[must_use] } remove { pub } }
+            in fn sizes { remove { #[must_use] } remove { pub } }
+            in fn array_change { remove { #[must_use] } remove { pub } }
+            in fn array_elements { remove { pub } }
+            in fn token_parts { remove { pub } }
+        }
+    }
+    step "The comments of the module, of the limit, and of `changed_text` describe the one form. They say that a large pair with more than one line shows in full, and that the line over the limit has no command." {
+        file "crates/semilla-core/src/budget.rs" {
+            doc file "crates/semilla-core/src/budget.rs"
+            doc const CHANGED_MOST
+        }
+        file "crates/semilla-verify/src/expand.rs" {
+            doc fn changed_text
+            comment "R71.1-1: the changed part shows in full under the budget" => "// R71.1-1: the changed part shows in full under the budget; over the budget, its changed tokens."
+        }
+    }
+    step "The tests of the rule call `large_pair` and `value_pair`. The checks of the block of changed lines and of the command go with their code. The two tests of the array form come from `tests68.rs`, so that `array_change` can be private. A check of `value_pair` for two short values is new. Two new tests cover the stop at 50 kB with the first part that always shows, and a large text with more than one line." {
+        file "crates/semilla-core/src/budget.rs" {
+            in mod tests {
+                rename fn a_text_over_the_budget_shows_the_changed_part_the_sizes_and_the_command => a_text_over_the_budget_shows_the_changed_part_and_the_sizes
+                in fn a_text_over_the_budget_shows_the_changed_part_the_sizes_and_the_command {
+                    replace {
+                        // A macro input of 9000 numbers with one changed number: the changed tokens with their
+                        // context, not the full input.
+                        let command = Some("semilla expand f1 --step 0");
+                        let Some(Form::Line(text)) = pair(&table(&[]), &table(&[(4321, "77777")]), command, false) else { panic!() };
+                    } => {
+                        // A value of 9000 numbers with one changed number: the changed tokens with their
+                        // context, not the full value.
+                        let text = large_pair(&table(&[]), &table(&[(4321, "77777")])).expect("a large text");
+                    }
+                    text " kB; 1 changed part; the full text: semilla expand f1 --step 0)" => " kB; 1 changed part)"
+                    replace {
+                        let (a, b) = (
+                            format!("[{}]", (0..3000).map(|n| n.to_string()).collect::<Vec<_>>().join(", ")),
+                            format!("[{}]", (0..3000).map(|n| if n == 7 { "9".to_string() } else { n.to_string() }).collect::<Vec<_>>().join(", ")),
+                        );
+                    } => {
+                        let array = |change: &str| {
+                            let numbers = (0..3000).map(|n| if n == 7 { change.to_string() } else { n.to_string() });
+                            format!("[{}]", numbers.collect::<Vec<_>>().join(", "))
+                        };
+                    } unlike { { change.to_string() … } }: "the removed helper made lines of text; this helper makes an array with one other number"
+                    replace { let Some(Form::Line(text)) = pair(&a, &b, None, false) else { panic!() }; } => { let text = large_pair(&array("7"), &array("9")).expect("a large text"); }
+                    remove { let lines = …; }
+                    remove { let Some(Form::Block(note, rows)) = … else { … }; }
+                    remove { assert_eq!(note, …); }
+                    remove { assert_eq!(rows, …); }
+                }
+                add {
+                    // rule+ R71.1-1
+                    #[test]
+                    fn the_parts_of_a_large_text_stop_past_the_limit_and_the_first_part_always_shows() {
+                        // 30 changed words of 3 kB, far apart. Each part has the changed word and the first word of
+                        // the text on the two sides, 12 kB: the parts after 50 kB do not show.
+                        let words = |fill: &str| {
+                            (0..30)
+                                .map(|n| format!("{}{n} a b c d e f g h i j", fill.repeat(3000)))
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        };
+                        let text = large_pair(&words("x"), &words("y")).expect("a large text");
+                        assert!(
+                            text.ends_with("30 changed parts, the first 4 shown (over 50 kB of changed text))"),
+                            "{}",
+                            &text[text.len() - 120..]
+                        );
+                        let text = large_pair(&"x".repeat(60_000), &"y".repeat(60_000)).expect("a large text");
+                        assert!(text.ends_with("; 1 changed part)"), "{}", &text[text.len() - 120..]);
+                    }
+
+                    // rule- R71.1-1
+                    #[test]
+                    fn a_large_text_with_more_than_one_line_shows_in_full() {
+                        let lines = |change: &str| (0..100).map(|n| if n == 50 { change } else { "line" }).collect::<Vec<_>>().join("\n");
+                        assert_eq!(large_pair(&lines("line"), &lines("changed")), None);
+                    }
+                } before { fn each_changed_element_of_two_large_arrays_shows() { … } }
+                in fn a_pair_under_the_budget_has_no_form_and_each_changed_part_of_a_pair_shows {
+                    replace { pair("[1, 2, 3]", "[1, 5, 3]", None, false) } => { large_pair("[1, 2, 3]", "[1, 5, 3]") }
+                    add { assert_eq!(value_pair("7", "6"), "7 → 6"); }
+                    remove { let lines = …; }
+                    remove { for keep in [true, false] { … } }
+                }
+            }
+        }
+        file "crates/semilla-verify/src/tests68.rs" {
+            move fn two_arrays_of_one_length_show_their_changed_elements to mod tests in file "crates/semilla-core/src/budget.rs" {
+                remove { use semilla_core::budget::array_change; }
+            }
+            move fn other_values_keep_their_full_text to mod tests in file "crates/semilla-core/src/budget.rs" {
+                remove { use semilla_core::budget::array_change; }
+            }
+        }
+    }
+}
+step "No text has the line mark `⏎` (R172-3). A text of a fact had the mark in place of each line end (section 54.7), and no code writes such a text any more." {
+    step "The constant `LINE_MARK` goes. The size rule counts the line ends of a text, and the tokens of a text leave out its white space only. A source can have the character `⏎` as its own text. Before, the rule took it as a line end, and a compare of two expansions by their tokens did not see it in a character literal. Now it is a character as each other one." {
+        file "crates/semilla-core/src/text.rs" { remove const LINE_MARK }
+        file "crates/semilla-core/src/budget.rs" {
+            remove { use crate::text::LINE_MARK; }
+            remove fn split_lines
+            in fn line_count { replace { ['\n', LINE_MARK] } => { '\n' } }
+            in fn tokens { replace { c.is_whitespace() || c == LINE_MARK } => { c.is_whitespace() } }
+        }
+    }
+    step "`one_row` put the lines of a text on one row. `large_pair` takes the changed tokens of texts with one line only, so `token_parts` takes each part of the text as it is. The end of the first tokens of a text loses its space, as before, because one space follows it." {
+        file "crates/semilla-core/src/budget.rs" {
+            remove fn one_row
+            in fn token_parts {
+                replace { one_row(&source[$head]) + " " } => { format!("{} ", source[$head].trim_end()) }
+                replace { format!("{} … ", one_row($part)) } => { format!("{} … ", $part) }
+                replace { format!("{before}{}{after}", one_row($part)) } => { format!("{before}{}{after}", $part) }
+            }
+        }
+    }
+    step "`one_line` of the expansions becomes `single_spaces`. It removed the marks of the line ends, and then it put one space in place of each run of spaces. The driver writes a line end of an expansion as a line end and not as this mark, so only the second part had work, and it stays." {
+        file "crates/semilla-verify/src/expand.rs" {
+            rename fn one_line => single_spaces
+            doc fn one_line
+            in fn one_line { 
+                replace {
+                    let mut out = text.replace("(⏎", "(").replace("⏎)", ")").replace("`⏎", "`").replace("⏎`", "`").replace("[⏎", "[")
+                        .replace("⏎]", "]").replace("{⏎", "{ ").replace("⏎}", " }").replace('⏎', " ");
+                } => { let mut out = text.to_string(); }
+            }
+        }
+    }
+}
+step "Semilla removes the node marks of a region of expanded code and does not keep their ranges (R172-4, R118-3). The one caller, the check for a change of numbers only (R147-3), reads only the plain text." {
+    step "The type `Marked` had the plain text and the range of each mark, and a walk over the tokens filled the two. The function `plain` replaces it: it parses the text and joins each token that is not a mark. A mark is a comment token as before, so a mark in a string literal stays, and each other comment stays too. `is_mark` accepts the same texts as `mark` did: `/*<N*/` and `/*N>*/` with a number `N`." {
+        file "crates/semilla-syntax/src/marked.rs" {
+            doc file "crates/semilla-syntax/src/marked.rs"
+            remove { use std::collections::BTreeMap; }
+            remove struct Marked
+            remove struct Token
+            remove struct Walk
+            remove impl { Walk }
+            rewrite { impl Marked { … } } => { }
+            move { pub fn new(text: &str) -> Marked { … } } to file "crates/semilla-syntax/src/marked.rs" {
+                rename fn new => plain
+                doc fn new
+                replace { -> Marked } => { -> String }
+                replace {
+                    let file = $file;
+                    let tokens: Vec<(String, SyntaxKind)> = file.descendants_with_tokens().filter_map($token).map(|token| (token.text().to_string(), token.kind())).collect();
+                    let parsed: Vec<Token<'_>> = tokens.iter().map(|(text, kind)| Token {
+                        text,
+                        mark: (*kind == SyntaxKind::COMMENT).then(|| Self::mark(text)).flatten(),
+                        trivia: kind.is_trivia(),
+                    }).collect();
+                    let mut walk = Walk::default();
+                    for token in &parsed { walk.take(token); }
+                    walk.marked
+                } => {
+                    $file.descendants_with_tokens().filter_map($token)
+                        .filter(|token| token.kind() != SyntaxKind::COMMENT || !is_mark(token.text()))
+                        .map(|token| token.text().to_string()).collect()
+                }
+            }
+            move { fn mark(text: &str) -> Option<(usize, bool)> { … } } to file "crates/semilla-syntax/src/marked.rs" {
+                rename fn mark => is_mark
+                doc fn mark
+                replace { (text: &str) -> Option<(usize, bool)> } => { (comment: &str) -> bool }
+                replace {
+                    let inner = text.strip_prefix("/*")?.strip_suffix("*/")?;
+                    match $open {
+                        Some(number) => number.parse().ok().map(|mark| (mark, true)),
+                        None => inner.strip_suffix('>')?.parse().ok().map(|mark| (mark, false)),
+                    }
+                } => {
+                    comment.strip_prefix("/*").and_then(|rest| rest.strip_suffix("*/"))
+                        .and_then(|inner| $open.or_else(|| inner.strip_suffix('>')))
+                        .is_some_and(|number| number.parse::<usize>().is_ok())
+                }
+            }
+            in mod tests {
+                replace { use super::Marked; } => { use super::plain; }
+                remove { let marked = …; }
+                replace { assert_eq!(marked.plain, "fn r() {  f(x) + \"/*<9*/\" }"); } => {
+                    assert_eq!(plain("fn r() { /*<0*/ /*<1*/f(x/*2>*/)/*1>*/ + \"/*<9*/\" /* 3 */ /*0>*/ }"), "fn r() {  f(x) + \"/*<9*/\" /* 3 */  }");
+                }
+                remove { assert!(!marked.ranges.contains_key(&9)); }
+            }
+        }
+        file "crates/semilla-verify/src/macros/result.rs" {
+            replace { semilla_syntax::marked::Marked::new($text).plain } => { semilla_syntax::marked::plain($text) }
+        }
+    }
+}
+step "Two comments of the driver do not speak of a property claim, because the claims are gone since section 168. They say what a reader of the record needs." {
+    file "crates/semilla-mir/src/main.rs" { comment "A property claim must not read a body" => "// A reader must not take a body with no record as examined." }
+    file "crates/semilla-mir/src/reach.rs" { doc file "crates/semilla-mir/src/reach.rs" }
+}
+step "Comments and a register that name removed code follow the code. Two comments of the syntax crate spoke of a text of a fact. Two rows of the register of the hand-made rules named the case rule of `short_path` in `flow.rs`; the other places of these rows stay." {
+    file "crates/semilla-syntax/src/tree.rs" { doc fn short }
+    file "crates/semilla-syntax/src/rs.rs" { doc const EDITIONS }
+    file "docs/hand-made.md" changed {
+        replace "`semilla-verify/src/agent.rs` (line 343), `flow.rs` (line 134), `opaque/root_kinds.rs`" => "`semilla-verify/src/agent.rs` (line 343), `opaque/root_kinds.rs`"
+        replace "The case rule of a name (`flow.rs`, `opaque/root_kinds.rs`: the graph compare and the opaque inputs of `verify_core`)" => "The case rule of a name (`opaque/root_kinds.rs`: the opaque inputs of `verify_core`)"
+    }
+}
+step "The design document gets section 172 at its end, with the rules of this change." {
+    file "docs/design.md" changed { insert "\n## 172. The short texts of the review of the facts are gone\n\nDate: 2027-01-01. The user asked to remove each part of the code with no use. The review of the facts (section 166) showed short forms of some texts. The lines of `status --verbose` and the judgment of a statement do not read them.\n\n1. [R172-1] **An element of a control flow diff has only its full lines.** The one-line text with the short form of each callee (R60.4-7) is gone. Two elements of two configurations are equal if their full lines are equal (R60.4-3).\n2. [R172-2] **The size rule of a changed text (R71.1-1) has one form**: the changed elements of two arrays, or else the changed tokens, with the sizes. A pair that is not two arrays and has more than one line shows in full, as before. The block of changed lines, the command in the note, and the option that shows each part of a text over the limit are gone: only the lines of a fact used them. The limits stay.\n3. [R172-3] **No text has the line mark `⏎`** (section 54.7). Only a text of a fact had it.\n4. [R172-4] **Semilla removes the node marks of a region of expanded code (R118-3) and does not keep their ranges.** No check read the ranges.\n\n**The outputs that change.** Two rare lines are correct now:\n\n- A point that moves between two bodies of one item has the name of the other body at the end of its line. Before, the line of a point whose text has `): ` (a branch in a macro of the workspace, ``branch `guard!(v): v == 5` ``) had the name inside the text.\n- An expansion that changes a number and also a character literal `'⏎'` does not count as a change of numbers only. Before, Semilla took this character as white space.\n" at end }
+}
+step "Add the reviewed intent of pull request 418 to the pull request." { add file "crates/semilla-transform/tests/dogfood/418.intent" }
