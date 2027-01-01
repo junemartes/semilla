@@ -79,7 +79,7 @@ step "A step has no claim, no reason, and no tag any more. Since pull request 39
             remove { for (key, reason) in &step.reasons { … } }
         }
     }
-    step "The error about commits between the steps does not speak of a claim any more: the changes between the two trees `are in no step`. This is the only text of the output that changes. The condition of the error stays, in the review of the parent of HEAD, in the check of the base tree, and in `semilla tag`." {
+    step "The error about commits between the steps does not speak of a claim any more: the changes between the two trees `are in no step`. No other message changes its words. The condition of the error stays, in the review of the parent of HEAD, in the check of the base tree, and in `semilla tag`." {
         file "crates/semilla/src/app.rs", "crates/semilla/src/app_tag.rs" { text "have no claim" => "are in no step" }
     }
     step "A subgroup was a slice of the claims of a group. `organize.rs` loses the suggestion of the roles and the subgroups, the rules of a group kind for the operations of its claims, the rules of the subgroups, and `place_new_claims`. Each of them started from the claims of a step, or returned at once with no subgroup. The rules that read the steps stay: the chain of the trees, the groups that must be present, and one group for each step. `group_set` of the program does not load the workspaces of all trees for the list of the test items any more: only `place_new_claims` used the list." {
@@ -114,6 +114,20 @@ step "A step has no claim, no reason, and no tag any more. Since pull request 39
             remove fn test_items
             comment "----- pair warnings -----" => ""
             comment "----- groups and subgroups -----" => "// ----- groups -----"
+        }
+    }
+    step "A step with a tree that does not load is an error, and nothing is stored (R168-6). `test_items` loaded the trees of each step, so it also refused a step with a Rust file that is not UTF-8. It ran after the step was in the session, so each later command failed too. `accept` loads the two trees of the step before it stores the step. The error has the same text. The case `latin1_rust_file` expects that `semilla verify` shows a change set with no step after the error." {
+        file "crates/semilla/src/onestep_tree.rs" {
+            doc fn accept
+            in fn accept {
+                add {
+                    app.shared_workspace(&self.before)?;
+                    app.shared_workspace(&self.trees.tree)?;
+                } before { let mut session = self.trees.session.clone(); }
+            }
+        }
+        file "crates/semilla/tests/cases/adverse/latin1_rust_file.case" changed {
+            replace "=== command semilla verify\nexit: 2\n=== stderr\nerror: load the workspace of tree <TREE>: stream did not contain valid UTF-8\n" => "=== command semilla verify\nexit: 0\nverify: no base commit, 0 steps, the session of this folder (not a commit)\nresult: accepted · 0 steps · 0 statements\n\n~ change set\n\n"
         }
     }
     step "The fixtures and the tests of the other crates make a step and a change set with the new fields. Their expected values stay. The comment of the test of the step memory names the inputs of the key that exist now." {
@@ -1198,7 +1212,7 @@ step "The documents and the comments describe the program with no claim." {
         }
     }
     step "The design document gets section 168 at its end, with the rules of this change, the outputs that change, and the data that stays." {
-        file "docs/design.md" changed { insert "\n## 168. The claims are gone\n\nDate: 2027-01-01. The decision of the user of 2026-12-31 (section 166) removed the review of the facts. The claims were a part of it: a step with a tree intent file has no claim, and each step has such a file (R144-1).\n\n1. [R168-1] **A step has no claim, no reason, and no tag.** A new step writes the key `claims` with an empty list, so that a Semilla binary of an earlier version can read the step from a git note. A step of an earlier version can have these keys: Semilla does not read them.\n2. [R168-2] **The checks of the claims are gone**: the operation table, the renames and the moves that an agent stated, the shape checks of a statement, the property claims (`no-panic`, `no-unsafe`, `no-io`, `calls-only`, `tested-by`), and the scope walk of `no-io`. The change set has no subgroup, because a subgroup listed claims.\n3. [R168-3] **The derived identity is gone.** Semilla searched a rename or a move in a step with no claim, and it checked the public API of each pair. The pairs of the tree intent file give the renames of a step now (R140-1).\n4. [R168-4] **Each changed body has a fact as its owner** (invariant I1). A claim was the other owner.\n5. [R168-5] **The facts of a body are its callees and the change of its signature.** The verifier reads only these two. The records of the driver keep their format, so they still hold the data of the property claims.\n\n**The outputs that change.** The error about a commit between the steps says `the changes between them are in no step`, in place of `have no claim`. No other output changes.\n" at end }
+        file "docs/design.md" changed { insert "\n## 168. The claims are gone\n\nDate: 2027-01-01. The decision of the user of 2026-12-31 (section 166) removed the review of the facts. The claims were a part of it: a step with a tree intent file has no claim, and each step has such a file (R144-1).\n\n1. [R168-1] **A step has no claim, no reason, and no tag.** A new step writes the key `claims` with an empty list, so that a Semilla binary of an earlier version can read the step from a git note. A step of an earlier version can have these keys: Semilla does not read them.\n2. [R168-2] **The checks of the claims are gone**: the operation table, the renames and the moves that an agent stated, the shape checks of a statement, the property claims (`no-panic`, `no-unsafe`, `no-io`, `calls-only`, `tested-by`), and the scope walk of `no-io`. The change set has no subgroup, because a subgroup listed claims.\n3. [R168-3] **The derived identity is gone.** Semilla searched a rename or a move in a step with no claim, and it checked the public API of each pair. The pairs of the tree intent file give the renames of a step now (R140-1).\n4. [R168-4] **Each changed body has a fact as its owner** (invariant I1). A claim was the other owner.\n5. [R168-5] **The facts of a body are its callees and the change of its signature.** The verifier reads only these two. The records of the driver keep their format, so they still hold the data of the property claims.\n6. [R168-6] **A step with a tree that does not load is an error, and nothing is stored.** A reader of a stored step loads the syntax data of its two trees. The step command loaded them for the list of the test items of the claims, after it stored the step. So a Rust file that is not UTF-8 gave an error, but the session kept the step, and each later command failed too. Now the command loads the two trees before it stores the step. Test: the case `adverse/latin1_rust_file`.\n\n**The outputs that change.** The error about a commit between the steps says `the changes between them are in no step`, in place of `have no claim`. After a step with a Rust file that is not UTF-8, `semilla verify` shows the steps that are stored (R168-6). No other output changes.\n" at end }
     }
 }
 step "Add the reviewed intent of pull request 414 to the pull request." { add file "crates/semilla-transform/tests/dogfood/414.intent" }
