@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use semilla_core::Fact;
 use semilla_core::report::{EntryGraph, FlowCover, FlowReport, NoEntryGraph};
 
-use super::{Placed, RULE_NO_ENTRY, anchor_places, check_words, head_whole, hidden_summary, no_edit, number, rank, summary, units};
+use super::{Placed, RULE_NO_ENTRY, anchor_places, check_words, head_whole, no_edit, number, rank, summary, units};
 use crate::MirPlace;
 use crate::flow::{BodyChanges, Element, FACT_LINES, Part};
 
@@ -293,24 +293,13 @@ impl Tally {
         let changes = own.map_or(0, Vec::len);
         if changes > 0 {
             let only_changed = own.is_some_and(|list| list.iter().all(|(part, _)| part.group == 2));
-            // [R102.3-1] The shape of the control flow of the entry: the points that come, go, or
-            // move, and the arrow changes.
-            let (added, removed) = (parts_where(own, |part| part.group == 0), parts_where(own, |part| part.group == 1));
-            let moved = parts_where(own, |part| part.group == 2 && part.label.contains("moved"));
-            let arrows = parts_where(own, |part| matches!(part.group, 3 | 4));
             Some(EntryGraph {
                 word: if only_changed { "same structure".into() } else { "graph changes".into() },
                 summary: summary(own.expect("parts")),
-                hidden: own.map_or_default(|list| hidden_summary(list, true)),
-                shown: own.map_or_default(|list| hidden_summary(list, false)),
                 changes,
                 implicit,
                 explained: count,
                 by,
-                added,
-                removed,
-                moved,
-                arrows,
             })
         } else if count > 0 {
             Some(EntryGraph {
@@ -354,11 +343,6 @@ fn entry_words(facts: &[Fact], found: &Placed) -> String {
             None => format!("no entry ({RULE_NO_ENTRY}), in the section of R92.4-1"),
         },
     }
-}
-
-/// The count of the parts of an entry that pass a test.
-fn parts_where(own: Option<&Vec<(Part, bool)>>, test: impl Fn(&Part) -> bool) -> usize {
-    own.map_or(0, |list| list.iter().filter(|(part, _)| test(part)).count())
 }
 
 /// The graph part of an entry with no graph change of its own in a body with graph data. A

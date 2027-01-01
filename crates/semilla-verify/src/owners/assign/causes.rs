@@ -229,7 +229,6 @@ impl<'m> Assign<'m> {
         Fact {
             expanded: Vec::new(),
             kind: None,
-            state: None,
             template: None,
             source: Vec::new(),
             check: String::new(),

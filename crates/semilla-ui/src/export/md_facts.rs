@@ -207,16 +207,7 @@ impl MdFacts<'_, '_> {
     fn coverage_lines(&mut self) {
         for step in self.reports.iter().filter(|step| sectioned(&[**step]) && step.tags.is_empty()) {
             if let Some(map) = &step.ast {
-                // [R102.8-1] The one count of design 102, then the counts of the map.
-                let line = if step.has_states() {
-                    format!(
-                        "{}; {}",
-                        semilla_core::explain::coverage_line(step, &semilla_core::explain::explain(step)),
-                        semilla_core::report::map_node_line(map, &step.facts, step.flow.as_ref())
-                    )
-                } else {
-                    semilla_core::report::map_coverage_line(map, &step.facts, step.flow.as_ref())
-                };
+                let line = semilla_core::report::map_coverage_line(map, &step.facts, step.flow.as_ref());
                 let _ = writeln!(self.out, "Step {}: {}\n", step.step, md(&line));
             }
         }

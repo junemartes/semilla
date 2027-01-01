@@ -6,7 +6,7 @@ use semilla_core::report::{Fact, TagGroup};
 use semilla_core::{StepReport, text};
 
 use super::{
-    Block, SAME_LINE_AS, SHARE_MIN, Shared, command_key, entry_item, fact_lines, fit_line, id_list, in_order, is_spotlight_line, is_state_line, rank,
+    Block, SAME_LINE_AS, SHARE_MIN, Shared, command_key, entry_item, fact_lines, fit_line, id_list, in_order, is_spotlight_line, rank,
     spotlight_runs, step_text_command,
 };
 
@@ -221,7 +221,6 @@ impl<'s> FactList<'s> {
                 && line.chars().count() >= SHARE_MIN
                 && !is_spotlight_line(line)
                 && !line.contains(SAME_LINE_AS)
-                && !is_state_line(line)
         };
         let shown = &mut self.shown;
         // The key of a line: the line before its cut, with the command of its fact as a mark

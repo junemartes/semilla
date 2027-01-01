@@ -359,8 +359,6 @@ fn verify_empty() -> StepOutcome {
         not_mapped: BTreeSet::default(),
         transforms: crate::transforms::Plan::default(),
         flow_changes: Vec::new(),
-        sentence_templates: BTreeMap::default(),
-        pair_gates: Vec::new(),
     }
 }
 

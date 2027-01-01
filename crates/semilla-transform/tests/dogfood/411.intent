@@ -1,0 +1,241 @@
+step "Design 165 removes the states of the entries and the module `explain`. An entry is one fact of the map of a step, for example a changed function body. Its state said who explained it: Semilla, a statement of the agent, a different entry, or nobody. The typed statements of the agent and the code that gave the states went in earlier pull requests (section 144). After that, no code outside the tests gave an entry a state. This step removes the module that read the states, the values that it read, and the lines that it printed." {
+    step "The module `explain` of `semilla-core` goes whole, with its line in `lib.rs`. The function `explain` put each changed line of a step into one group, for example `derived`, `form`, or `remaining`. Other functions of the module made the count line, the line of the remaining diff, and the line of each sentence of the agent. The file `proves.rs` made the block `what each statement proves`. The unit tests of the module go with it, because they check only these groups and lines." {
+        remove file "crates/semilla-core/src/explain.rs"
+        remove file "crates/semilla-core/src/explain/proves.rs"
+        file "crates/semilla-core/src/lib.rs" { remove mod explain }
+    }
+    step "The types of the report in `report.rs` of `semilla-core` lose the values that only the typed path wrote. `StepReport` loses four fields: the sentences of the agent, the hunks of the remaining diff, the statements of the method form, and the messages of the compiler about a typed intent file. The struct `MethodStatement` goes with its field. `Fact` loses the field `state`. No code outside the tests gave one of these fields a value, and an empty field was not in the JSON form. So the JSON form of a report does not change here." {
+        file "crates/semilla-core/src/report.rs" {
+            remove field sentences in struct StepReport
+            remove field remaining in struct StepReport
+            remove field method_calls in struct StepReport
+            remove field intent_messages in struct StepReport
+            remove struct MethodStatement
+            remove field state in struct Fact
+        }
+    }
+    step "The functions of `StepReport` and `Report` in `report.rs` have no branch for a step with states. `has_states` was false for each step, so each branch was dead. `not_stated_line` always gives the line `not stated` or nothing. The two functions `gap_line` always give the count of the items that are not stated. `gap_lines` keeps the coverage line of the map and the line of an older record. `gap_command` always gives the command for the gaps. `gap_line` of `Report` also gets the attribute `#[must_use]`, as `gap_line` of `StepReport` has it." {
+        file "crates/semilla-core/src/report.rs" {
+            in fn not_stated_line { remove { if let Some(state) = &fact.state { … } } }
+            remove fn has_states
+            in impl { StepReport } {
+                in fn gap_line { remove { if self.has_states() { … } } }
+                in fn gap_lines { remove { Some(map) if self.has_states() => { … } } }
+                in fn gap_command { remove { if self.has_states() { … } } }
+            }
+            in impl { Report } {
+                in fn gap_line {
+                    add { #[must_use] }
+                    remove { if !self.steps.is_empty() && self.steps.iter().all(StepReport::has_states) { … } }
+                }
+            }
+        }
+    }
+    step "The helpers in `report.rs` that only the module `explain` and the removed branches called go too. `mismatch_count` gave the count of the mismatches for the last line of a step with states. `map_node_line` gave the second part of its coverage line. `moved_code`, `site_items`, and `sentence_explains` decided if a sentence of the agent explains a line of moved code, and `RULE_CONTROL_MOVE` was the rule name that `moved_code` read. `map_coverage_line`, the coverage line of a step with no states, stays." {
+        file "crates/semilla-core/src/report.rs" {
+            remove { impl StepReport { … pub fn mismatch_count … } }
+            remove fn map_node_line
+            remove fn moved_code
+            remove fn site_items
+            remove fn sentence_explains
+            remove const RULE_CONTROL_MOVE
+        }
+    }
+    step "`Position::contains` in `report.rs` of `semilla-core` goes. It gave true when each line of a position is in a different position, and only the module `explain` called it. The other methods of `Position` stay." {
+        file "crates/semilla-core/src/report.rs" { remove fn contains in impl { Position } }
+    }
+    step "The text report of `semilla-report` has no special case for the line of a state. In `factlines.rs`, `state_lines` put a long statement on a line of its own. It goes, and the line `not stated` is pushed directly, with the same indent. In `views.rs`, `is_state_line` kept the line of a state out of the search for equal lines of two facts. It goes with its condition in `share_lines` of `factlist.rs`. No other line below a fact starts with the words that it looked for." {
+        file "crates/semilla-report/src/views/factlines.rs" {
+            in fn new {
+                replace { lines.extend(Self::state_lines(fact, &line, names)); } => { lines.push(format!("      {line}")); }
+            }
+            remove fn state_lines
+        }
+        file "crates/semilla-report/src/views/factlist.rs" {
+            in use super { remove { is_state_line } }
+            in fn share_lines { remove { && !is_state_line(line) } }
+        }
+        file "crates/semilla-report/src/views.rs" { remove fn is_state_line }
+    }
+    step "The text report prints the mismatches of the map check directly (rule R165-3). The map check compares the compiled differences of a step with the map, and a mismatch is an alarm that rejects nothing. `remaining_lines` of the module `explain` printed the mismatches first and then the remaining diff, which was always empty. Now `checks` in `report.rs` of `semilla-report` calls `mismatch_lines` itself, at the same place and with the same indent, so the printed lines are equal. The limit of the remaining diff and the text of its command go from `views.rs`." {
+        file "crates/semilla-report/src/views/report.rs" {
+            in use super {
+                remove { REMAINING_LIMIT }
+                remove { remaining_command }
+            }
+            in fn checks {
+                comment "// [R102.7-1] The remaining diff of the step (design 102): the full text has each hunk." => "// [R106.23-1] Each mismatch of the map check, with its cause."
+                replace { semilla_core::explain::remaining_lines(step, (!names).then_some(REMAINING_LIMIT), &remaining_command(step.step)) } => { step.compiled.iter().flat_map(semilla_core::causes::CompiledCauses::mismatch_lines) }
+            }
+        }
+        file "crates/semilla-report/src/views.rs" {
+            remove const REMAINING_LIMIT
+            remove fn remaining_command
+        }
+    }
+    step "The Markdown review of `semilla-ui` has no part for a step with states. In `export.rs`, `md_remaining` wrote the section `Remaining diff`, and it wrote nothing for a review with no such step. The function goes with its call. In `md_facts.rs`, `coverage_lines` always takes the coverage line of the map." {
+        file "crates/semilla-ui/src/export.rs" {
+            in fn render_markdown {
+                remove { md_remaining(&mut out, &model); }
+            }
+            remove fn md_remaining
+        }
+        file "crates/semilla-ui/src/export/md_facts.rs" {
+            in fn coverage_lines {
+                comment "[R102.8-1] The one count of design 102, then the counts of the map." => ""
+                replace {
+                    if step.has_states() {
+                        format!(
+                            "{}; {}",
+                            semilla_core::explain::coverage_line(step, &semilla_core::explain::explain(step)),
+                            semilla_core::report::map_node_line(map, &step.facts, step.flow.as_ref())
+                        )
+                    } else {
+                        $line
+                    }
+                } => { $line }
+            }
+        }
+    }
+    step "The places in `semilla-verify` that make a `Fact` with all its fields do not name the field `state`. Each of the two places gave it `None`." {
+        file "crates/semilla-verify/src/owners/assign/causes.rs" { remove { state: None } }
+        file "crates/semilla-verify/src/owners.rs" { remove { state: None } }
+    }
+}
+
+step "This step removes the part `what it causes` of a statement (rule R165-2) and the data that was made only for it or for the states. The part named the control flow changes and the indirect differences of a statement of the method form. The list of these statements was always empty, so no statement got the part. The class of the cause of each compiled difference stays (R106.22-1)." {
+    step "In `causes.rs` of `semilla-verify`, `apply` does not write the part into the statements. The function `statement_parts` and the struct `Statement`, with its two methods, made the text, and they go. The docs of the file and of `apply` do not name the part. The classes, the placed entries, and the caused type changes that `apply` makes stay as they are." {
+        file "crates/semilla-verify/src/causes.rs" {
+            doc file "crates/semilla-verify/src/causes.rs"
+            doc fn apply
+            in fn apply {
+                remove { let parts = statement_parts(outcome, flow, &compiled); }
+                remove { for (statement, part) in outcome.report.method_calls.iter_mut().zip(parts) { … } }
+            }
+            remove fn statement_parts
+            remove struct Statement
+            remove impl { Statement<'_> }
+        }
+    }
+    step "`CompiledCauses` in `causes.rs` of `semilla-core` loses the method `naming` and the field `false_statements`. `naming` counted the indirect differences that name an entry, only for the removed part. `false_statements` listed the typed statements that the compiled check found false, and only a unit test filled it. `lines` does not print a line for each of them, and its doc says so. The unit test loses the checks of the two items, and it expects one line in place of two lines." {
+        file "crates/semilla-core/src/causes.rs" {
+            remove field false_statements in struct CompiledCauses
+            remove fn naming
+            doc fn lines in impl { CompiledCauses }
+            doc fn mismatch_lines
+            in fn lines in impl { CompiledCauses } {
+                remove { out.extend(self.false_statements.iter().map($..a)); }
+            }
+            in fn each_compiled_difference_shows_its_class_and_an_indirect_one_names_its_possible_causes {
+                remove { assert_eq!(compiled.naming(&["f1"]), 1); }
+                remove { assert_eq!(compiled.naming(&["f2"]), 0); }
+                remove { false_statements: vec!["a1".into()] }
+                remove { assert_eq!(lines[1], $..a); }
+                in stmt { assert_eq!(lines.len(), 2, "{lines:?}"); } { replace { 2 } => { 1 } }
+            }
+        }
+    }
+    step "The graph part of an entry loses six values. `EntryGraph` in `report.rs` of `semilla-core` had the counts of the points that come, go, or move, the count of the arrow changes, and two short texts: the graph changes that the source does not show, and the other ones. Only the removed part read the two texts, and no code read the four counts. `entry_graph` in `entries.rs` of `semilla-verify` does not make them, and its helper `parts_where` goes. The functions `hidden` and `hidden_summary` in `flowmap.rs` go too. The word, the summary, and the other counts of an entry stay. The stored result of a step had the six values. No output shows them, because the report of a step with a tree intent file has no graph part." {
+        file "crates/semilla-core/src/report.rs" {
+            in struct EntryGraph {
+                remove field added
+                remove field removed
+                remove field moved
+                remove field arrows
+                remove field hidden
+                remove field shown
+            }
+        }
+        file "crates/semilla-verify/src/flowmap/entries.rs" {
+            in use super { remove { hidden_summary } }
+            in fn entry_graph {
+                remove { let (added, removed) = …; }
+                remove { let moved = …; }
+                remove { let arrows = …; }
+                remove { hidden: own.map_or_default(|list| hidden_summary(list, true)) }
+                remove { shown: own.map_or_default(|list| hidden_summary(list, false)) }
+                remove { added }
+                remove { removed }
+                remove { moved }
+                remove { arrows }
+            }
+            remove fn parts_where
+        }
+        file "crates/semilla-verify/src/flowmap.rs" {
+            remove fn hidden
+            remove fn hidden_summary
+        }
+    }
+    step "`FlowReport` in `report.rs` of `semilla-core` loses the field `pairing`. For each body with a graph on the two sides, it had the count of the points with no pair and the count of all points. It was for the rule of a pair with low confidence (R102.4-5), which is gone, and no code reads it. The loop at the end of `apply` in `flowmap.rs` of `semilla-verify`, which filled the field, goes." {
+        file "crates/semilla-core/src/report.rs" { remove field pairing in struct FlowReport }
+        file "crates/semilla-verify/src/flowmap.rs" {
+            in fn apply { remove { for body in bodies.iter().filter(|body| body.points[0] > 0 && body.points[1] > 0) { … } } }
+        }
+    }
+    step "The counts of the graph points of a body go, because only the removed loop of `pairing` read them. They are the field `points` of `BodyChanges` and of `Outcome` in `flow.rs` of `semilla-verify`, and the values that `graphs.rs` gave to the two fields. The graph changes of a body do not depend on them." {
+        file "crates/semilla-verify/src/flow.rs" {
+            remove field points in struct BodyChanges
+            remove field points in struct Outcome
+        }
+        file "crates/semilla-verify/src/flow/graphs.rs" {
+            remove { points: [old.points.len(), new.points.len()] }
+            remove { points: result.outcomes[0].points }
+            rewrite { points: [0, 0] } => { }
+            doc fn plain
+        }
+    }
+    step "`StepOutcome` in `lib.rs` of `semilla-verify` loses two fields that no code read. `sentence_templates` was for the statement that explains an item of the remaining diff, and `pair_gates` was for the changed `cfg` conditions of a pair of items. Each place that made a `StepOutcome` gave them an empty value. The two fields were not in the stored form of an outcome. The two places in the code and a value in `tests98.rs` lose them." {
+        file "crates/semilla-verify/src/lib.rs" {
+            remove field sentence_templates in struct StepOutcome
+            remove field pair_gates in struct StepOutcome
+        }
+        file "crates/semilla-verify/src/lib.rs", "crates/semilla-verify/src/corecheck.rs" {
+            rewrite { sentence_templates: BTreeMap::new() } => { }
+        }
+        file "crates/semilla-verify/src/tests98.rs" { remove { sentence_templates: BTreeMap::default() } }
+        file "crates/semilla-verify/src/lib.rs", "crates/semilla-verify/src/corecheck.rs", "crates/semilla-verify/src/tests98.rs" {
+            rewrite { pair_gates: Vec::new() } => { }
+        }
+    }
+}
+
+step "This step removes the entry kind `Waits` (rule R165-4). It was the kind of a changed constant or static whose type was not known before the record of the compiler. No code makes an entry of this kind, so no entry changes its kind or its section. The state `Waits` of a front end record is a variant of a different type, and it stays." {
+    step "The variant goes from `EntryKind` in `report.rs` of `semilla-core`, with its name in the match of `EntryKind`. `is_real`, which says if a kind is a real edit, does not list it, and its doc does not name it. `not_stated_line` does not list it with the kinds that can have an open item. The other kinds keep their names and their results." {
+        file "crates/semilla-core/src/report.rs" {
+            remove variant Waits in enum EntryKind
+            in impl { EntryKind } {
+                remove { EntryKind::Waits => crate::front::WAITS }
+                doc fn is_real
+                in fn is_real { remove { | EntryKind::Waits } }
+            }
+            in fn not_stated_line { remove { | EntryKind::Waits } }
+        }
+    }
+    step "The constant `WAITS` goes from `front.rs` of `semilla-core`. It was the text `waits for the front end`, and only the name of the removed kind read it." {
+        file "crates/semilla-core/src/front.rs" { remove const WAITS }
+    }
+}
+
+step "Three descriptions named the remaining diff or the statements of an entry. They do not name them now, and no rule changes." {
+    file "crates/semilla-report/src/views/report.rs" { doc fn checks }
+    file "crates/semilla-verify/src/mapcheck.rs" { doc file "crates/semilla-verify/src/mapcheck.rs" }
+    file "crates/semilla-verify/src/lib.rs" {
+        comment "// [R106.22-1] The cause of each compiled difference, after the map and the statements." => "// [R106.22-1] The cause of each compiled difference, after the map."
+    }
+}
+
+step "The design document states the removal. The new section 165, `The states of the entries are removed`, goes to the end of `docs/design.md`. It has the date, the reason why no entry has a state, the four rules R165-1 to R165-4, and the statement that no output changes." {
+    file "docs/design.md" changed {
+        insert "\n## 165. The states of the entries are removed\n\nDate: 2026-12-31. The decision of the user is the decision of section 163.\n\nSection 102 gave each entry of the map a state: derived by Semilla, follows another entry, stated, or remaining. The typed statements of the agent, and the rules that read them, set these states. The typed statements are gone (section 144), and no rule sets a state now.\n\n1. [R165-1] **The module `explain` is gone**, with the state of an entry, the sentences, the remaining hunks, the statements of the method form, and the messages of the typed intent files. Each of these values was always empty. So the coverage line, the block \"what it proves\", and the section \"Remaining diff\" of the Markdown review go too. The line `remaining diff: 0 hunk(s)` of a tree step does not use this module, and it stays (R138-3).\n2. [R165-2] **The part \"what it causes\" of a statement is gone** (R106.22-2), with the hidden and the shown graph changes of an entry, which only this part read, and the shape of an entry, which no code read. The list of the false statements of the map check (R106.23-2) is gone too: only a test filled it. The class of each compiled difference stays (R106.22-1).\n3. [R165-3] **The mismatches of the map check stay in the text report.** The function that printed the remaining diff printed them too. The report prints them directly now, at the same place.\n4. [R165-4] **The entry kind `waits` is gone.** No rule gives it.\n\n**No output changes.** Data of a step result that no code read goes too: the pairing of the graph points (R102.4-3), the gates of the pairs, and the templates of the sentences. The key of a stored step result has the identity of the Semilla binary, so no command reads a stored result of an earlier version.\n" at end
+    }
+}
+
+step "Register the reviewed intent of pull request 410, which merged as `e17414d271c983f267e107e15c5ce6d8cf4f64be`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "410\t.\t7f5e61e786d08cd9269a911eed5aa248bb4331d1\te17414d271c983f267e107e15c5ce6d8cf4f64be\t410.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 411 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/411.intent"
+}

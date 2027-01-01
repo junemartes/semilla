@@ -190,35 +190,8 @@ pub(crate) fn apply(outcome: &mut crate::StepOutcome) {
         entries::explained_line(facts, body, list, flow);
     }
     tally.finish(flow);
-    // [R102.4-3] The points with no pair of each body pair with a graph on the two sides.
-    for body in bodies.iter().filter(|body| body.points[0] > 0 && body.points[1] > 0) {
-        let alone = body
-            .elements
-            .iter()
-            .flat_map(|element| &element.parts)
-            .filter(|part| matches!(part.group, 0 | 1))
-            .count();
-        flow.pairing.insert(body.name.clone(), [alone, body.points[0] + body.points[1]]);
-    }
     // [R106.22-1] The causes of the compiled differences read the bodies after the map.
     outcome.flow_changes = bodies;
-}
-
-/// [R106.22-2] True for a graph change that the source does not show: an implicit change (no
-/// source node), a drop, an unwind path, or a new target of the same call.
-fn hidden(part: &Part, implicit: bool) -> bool {
-    implicit || part.label == "changed call target" || part.label.contains("drop") || part.label.contains("unwind")
-}
-
-/// [R106.22-2] The short form of the hidden graph changes (`true`) or of the other graph
-/// changes (`false`) of an entry.
-fn hidden_summary(parts: &[(Part, bool)], which: bool) -> String {
-    let chosen: Vec<(Part, bool)> = parts
-        .iter()
-        .filter(|(part, implicit)| hidden(part, *implicit) == which)
-        .cloned()
-        .collect();
-    summary(&chosen)
 }
 
 /// True for the line of a body that one tree has (`graph added: 6 points, 5 arrows`).

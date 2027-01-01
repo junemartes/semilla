@@ -158,8 +158,6 @@ impl StepOutcome {
             not_mapped: BTreeSet::new(),
             transforms: crate::transforms::Plan::default(),
             flow_changes: Vec::new(),
-            sentence_templates: BTreeMap::new(),
-            pair_gates: Vec::new(),
         }
     }
 }

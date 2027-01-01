@@ -191,45 +191,7 @@ pub fn render_markdown(data: &UiData, full: bool) -> String {
     } else {
         out.push_str("The change tree and all sources: `semilla review --md FILE --full`.\n");
     }
-    // [R102.7-1] The last part: the remaining diff of each step (design 102).
-    md_remaining(&mut out, &model);
     out
-}
-
-/// [R102.7-1] The remaining diff of each step: the changed lines that nothing explains, as a
-/// normal diff with the cause of each hunk and a statement that explains it (design 102).
-fn md_remaining(out: &mut String, model: &Model) {
-    let steps: Vec<&semilla_core::report::StepReport> = model.report().steps.iter().filter(|step| step.has_states()).collect();
-    if steps.is_empty() {
-        return;
-    }
-    let _ = writeln!(out, "## Remaining diff\n");
-    let _ = writeln!(
-        out,
-        "Nothing explains these lines: no entry that Semilla derives, no statement whose form holds, no entry that they follow, and no sentence of the agent.\n"
-    );
-    for step in steps {
-        let explained = semilla_core::explain::explain(step);
-        let _ = writeln!(
-            out,
-            "Step {}: {}\n",
-            step.step,
-            md(&semilla_core::explain::coverage_line(step, &explained))
-        );
-        for line in semilla_core::explain::sentence_lines(step, &explained) {
-            let _ = writeln!(out, "- {}", md_with_code(&line));
-        }
-        if !step.sentences.is_empty() {
-            out.push('\n');
-        }
-        if step.remaining.is_empty() {
-            let _ = writeln!(out, "{}\n", md(&semilla_core::explain::remaining_line(step, &explained)));
-            continue;
-        }
-        let lines = semilla_core::explain::remaining_lines(step, None, "");
-        out.push_str(&fence("diff", &lines[1..].join("\n"), ""));
-        let _ = writeln!(out, "\n{}\n", md(&semilla_core::explain::remaining_line(step, &explained)));
-    }
 }
 
 // ---------------------------------------------------------------------------------------------
