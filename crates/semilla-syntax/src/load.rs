@@ -173,11 +173,6 @@ pub struct Workspace {
     /// 56.3). An inline module is not in the map: its place is its item.
     #[serde(default)]
     pub module_files: BTreeMap<String, String>,
-    /// The modules of a `mod NAME;` line in the input of a macro call (design 59, A-a), by
-    /// module path. Semilla does not expand the macro: it does not know if the build has the
-    /// module.
-    #[serde(default)]
-    pub macro_modules: BTreeMap<String, MacroModule>,
     /// The files of the parsed targets that the loader cannot parse, with the reason (design
     /// 37.5). The file is not in `parsed_files`.
     pub parse_errors: BTreeMap<String, String>,
@@ -238,19 +233,6 @@ impl<T> std::fmt::Debug for RecordCell<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "RecordCell({})", if self.get().is_some() { "a record" } else { "no record" })
     }
-}
-
-/// The source of a module whose `mod NAME;` line is in the input of a macro call (design 59).
-#[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
-pub struct MacroModule {
-    /// The path of the macro call item.
-    pub call: String,
-    /// The file of the module.
-    pub file: String,
-    /// The file and the line of the `mod` token of the declaration.
-    pub at: (String, usize),
-    /// The text of the declaration (`mod unix;`).
-    pub text: String,
 }
 
 /// One function, constant, or static of a file, for [`Workspace::body_items`].
@@ -397,14 +379,9 @@ pub(crate) struct FileParts {
 pub(crate) enum FileEvent {
     /// Items of the file.
     Items(Vec<Item>),
-    /// The load of a child file: its path from the root, its module path, the
-    /// answer "an attribute names the file", and the macro call of its `mod` line (design 59).
-    Child {
-        file: String,
-        module: String,
-        by_attr: bool,
-        made_by: Option<MacroModule>,
-    },
+    /// The load of a child file: its path from the root, its module path, and the
+    /// answer "an attribute names the file".
+    Child { file: String, module: String, by_attr: bool },
 }
 
 /// The open part of a file that the loader records (one for each file in the load).
@@ -586,7 +563,6 @@ impl Workspace {
                     inner_attrs: &mut workspace.inner_attrs,
                     inner_attrs_display: &mut workspace.inner_attrs_display,
                     module_files: &mut workspace.module_files,
-                    macro_modules: &mut workspace.macro_modules,
                     parse_errors: &mut workspace.parse_errors,
                     editions: &mut workspace.editions,
                     crate_name: &package.name,
@@ -1419,8 +1395,8 @@ impl Source {
     }
 }
 
-/// A file of a module path: the file, by attribute, the declaration, and the call.
-type ModuleFile = (PathBuf, bool, Declaration, String);
+/// A file of a module path, and true when an attribute names the file.
+type ModuleFile = (PathBuf, bool);
 
 /// The parts of one item record that the loader adds: the path, the kind, the visibility, the
 /// attributes, the body, the member list, and the file.
@@ -1465,7 +1441,6 @@ struct Loader<'a, S: ?Sized> {
     inner_attrs: &'a mut BTreeMap<String, (String, Vec<String>)>,
     inner_attrs_display: &'a mut BTreeMap<String, Vec<String>>,
     module_files: &'a mut BTreeMap<String, String>,
-    macro_modules: &'a mut BTreeMap<String, MacroModule>,
     parse_errors: &'a mut BTreeMap<String, String>,
     editions: &'a mut BTreeMap<String, Edition>,
     crate_name: &'a str,
@@ -1482,7 +1457,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
         let text = std::fs::read_to_string(file).with_context(|| format!("read {}", file.display()))?;
         // The child modules of a root file are in the folder of the root file, whatever its name.
         let child_dir = file.parent().map_or_default(Path::to_path_buf);
-        self.load_one(file, &text, module, &child_dir, None)
+        self.load_one(file, &text, module, &child_dir)
     }
 
     /// [R91.2-1] The context of the load of a file: each input of its part but its text (the
@@ -1500,16 +1475,15 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
 
     /// Loads one file (the first part of the loader): from the store when it has the part of
     /// the file and each answer of its probes holds now, else with a parse. A parsed file
-    /// gives its part to the store. `made_by`: the macro call of the `mod` line (design 59),
-    /// for the map of the modules of a file that parses.
-    fn load_one(&mut self, file: &Path, text: &str, module: &str, child_dir: &Path, made_by: Option<MacroModule>) -> Result<()> {
+    /// gives its part to the store.
+    fn load_one(&mut self, file: &Path, text: &str, module: &str, child_dir: &Path) -> Result<()> {
         let rel = relative(self.root, file);
         let context = self.store.map(|_| self.context(&rel, module, child_dir));
         if let (Some(store), Some(context)) = (self.store, context.as_deref()) {
             let stored = store.get(context, text).and_then(|bytes| crate::stored::decode_file(&bytes));
             if let Some(load) = stored.filter(|load| self.probes_hold(load)) {
                 store.count(true);
-                return self.replay(&rel, module, load, made_by);
+                return self.replay(&rel, module, load);
             }
             store.count(false);
         }
@@ -1522,9 +1496,6 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
         };
         self.parsed.insert(rel.clone());
         let inner = self.record_inner_attrs(module, &rel, parsed.syntax());
-        if let Some(made_by) = made_by {
-            self.macro_modules.insert(module.to_string(), made_by);
-        }
         let source = Source::new(&rel, text, &parsed, self.edition);
         let items: Vec<ast::Item> = parsed.items().collect();
         self.frames.push(Frame {
@@ -1559,7 +1530,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
 
     /// Loads a child file of a `mod` line of the open file (the link part). The part of the
     /// open file gets the load as an event, not the items of the child.
-    fn child(&mut self, found: &Path, module: &str, by_attr: bool, made_by: Option<MacroModule>) -> Result<()> {
+    fn child(&mut self, found: &Path, module: &str, by_attr: bool) -> Result<()> {
         self.flush();
         let file = relative(self.root, found);
         if let Some(frame) = self.frames.last_mut() {
@@ -1567,7 +1538,6 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
                 file,
                 module: module.to_string(),
                 by_attr,
-                made_by: made_by.clone(),
             }));
         }
         let text = std::fs::read_to_string(found)?;
@@ -1577,7 +1547,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
         } else {
             module_dir(found)
         };
-        let result = self.load_one(found, &text, module, &child_dir, made_by);
+        let result = self.load_one(found, &text, module, &child_dir);
         if let Some(frame) = self.frames.last_mut() {
             frame.flushed = self.items.len();
         }
@@ -1593,7 +1563,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
     }
 
     /// The effects of a stored part, in the order of a load with a parse.
-    fn replay(&mut self, rel: &str, module: &str, load: FileLoad, made_by: Option<MacroModule>) -> Result<()> {
+    fn replay(&mut self, rel: &str, module: &str, load: FileLoad) -> Result<()> {
         self.editions.insert(rel.to_string(), self.edition);
         let parts = match load.parsed {
             Ok(parts) => parts,
@@ -1608,9 +1578,6 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
             self.inner_attrs.insert(module.to_string(), (rel.to_string(), texts));
             self.inner_attrs_display.insert(module.to_string(), shown);
         }
-        if let Some(made_by) = made_by {
-            self.macro_modules.insert(module.to_string(), made_by);
-        }
         // The child loads of a stored part record nothing in the part of the parent file: the
         // parent records the load of this file as one event.
         self.frames.push(Frame {
@@ -1622,14 +1589,9 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
         for event in parts.events {
             match event {
                 FileEvent::Items(items) => self.items.extend(items),
-                FileEvent::Child {
-                    file,
-                    module,
-                    by_attr,
-                    made_by,
-                } => {
+                FileEvent::Child { file, module, by_attr } => {
                     let found = self.root.join(&file);
-                    if let Err(error) = self.child(&found, &module, by_attr, made_by) {
+                    if let Err(error) = self.child(&found, &module, by_attr) {
                         result = Err(error);
                         break;
                     }
@@ -1675,7 +1637,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
     /// path are twin modules (`NAME#0`, `NAME#1`), as for `cfg_attr(…, path = …)`. A name of a
     /// plain `mod` line of the same list gives no module here: the plain line has the module,
     /// and a different file keeps its `file` fact.
-    fn load_declared(&mut self, items: &[ast::Item], module: &str, source: &Source, dir: &Path, declared: Vec<(Declaration, String)>) -> Result<()> {
+    fn load_declared(&mut self, items: &[ast::Item], module: &str, source: &Source, dir: &Path, declared: Vec<Declaration>) -> Result<()> {
         if declared.is_empty() {
             return Ok(());
         }
@@ -1692,10 +1654,10 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
         } else {
             dir.to_path_buf()
         };
-        // The files of each path, in source order: (file, by attribute, declaration, call).
+        // The files of each path, in source order.
         let mut by_path: BTreeMap<Vec<String>, Vec<ModuleFile>> = BTreeMap::new();
         let mut order: Vec<Vec<String>> = Vec::new();
-        for (declaration, call) in declared {
+        for declaration in declared {
             if declaration.names.len() == 1 && plain.contains(&declaration.names[0]) {
                 continue;
             }
@@ -1715,22 +1677,16 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
             });
             for (found, by_attr) in self.mod_files(&declaration.attrs, &base, &inner_dir, &name) {
                 if !list.iter().any(|entry| entry.0 == found) {
-                    list.push((found, by_attr, declaration.clone(), call.clone()));
+                    list.push((found, by_attr));
                 }
             }
         }
         for names in order {
             let files = &by_path[&names];
             let path = format!("{module}::{}", names.join("::"));
-            for (index, (found, by_attr, declaration, call)) in files.iter().enumerate() {
+            for (index, (found, by_attr)) in files.iter().enumerate() {
                 let path = if files.len() > 1 { format!("{path}#{index}") } else { path.clone() };
-                let made_by = MacroModule {
-                    call: call.clone(),
-                    file: relative(self.root, found),
-                    at: (source.rel.clone(), declaration.line),
-                    text: declaration.text.clone(),
-                };
-                self.child(found, &path, *by_attr, Some(made_by))?;
+                self.child(found, &path, *by_attr)?;
             }
         }
         Ok(())
@@ -1921,16 +1877,11 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
 }
 
 /// A `mod NAME;` line in the tokens of a macro input (design 59, A-a).
-#[derive(Clone)]
 struct Declaration {
     /// The names of the `mod NAME { … }` blocks of the input around the line, then the name.
     names: Vec<String>,
     /// The attributes of the line.
     attrs: Vec<Attr>,
-    /// The line of the `mod` token.
-    line: usize,
-    /// The text of the line: `#[path = "a.rs"] pub mod a;`.
-    text: String,
 }
 
 /// The `mod NAME;` lines of a token tree, at each depth (design 59, A-a). A line is this token
@@ -2003,14 +1954,11 @@ fn declarations(tree: &SyntaxNode, text: &str, edition: Edition, outer: &[String
                 if item_mod.item_list().is_some() || name_of(&item_mod).trim_start_matches("r#") != name {
                     continue;
                 }
-                let line = text[..usize::from(token.text_range().start())].matches('\n').count() + 1;
                 let mut names = outer.to_vec();
                 names.push(name);
                 out.push(Declaration {
                     names,
                     attrs: attributes(item_mod.syntax()),
-                    line,
-                    text: tree::one_line(line_text),
                 });
             }
             _ => {}
@@ -2362,7 +2310,7 @@ mod tests {
         let full = Workspace::load_for_tests(root).unwrap();
         assert!(
             full.parse_errors.contains_key("src/bad.rs")
-                && full.macro_modules.contains_key("depot::d")
+                && full.items.contains_key("depot::d::D")
                 && full.items.contains_key("depot::inner::deep::E"),
             "{:?}",
             full.items.keys().collect::<Vec<_>>()

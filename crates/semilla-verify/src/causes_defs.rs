@@ -124,16 +124,15 @@ impl Causes<'_> {
     }
 
     /// [R143-2] The `macro_rules!` definitions of the workspace that hold the tokens of a changed
-    /// graph point of a body (the expansion of a call of the macro makes the point), and the
-    /// macros of the changed calls in the body. Each one is a definition with the name
-    /// `macro PATH` and the lines of the definition on its side.
+    /// graph point of a body (the expansion of a call of the macro makes the point). Each one is a
+    /// definition with the name `macro PATH` and the lines of the definition on its side.
     fn macro_holders(&self, body: &str) -> Vec<(String, Definition)> {
         let by_tokens = self
             .bodies
             .iter()
             .filter(|changes| changes.name == body)
             .flat_map(|changes| &changes.elements)
-            .flat_map(|element| &element.anchor.macro_tokens)
+            .flat_map(|element| &element.macro_tokens)
             .filter_map(|(side, (file, start, end))| {
                 let ws = self.sides[*side];
                 let item = ws.items.values().find(|item| {
@@ -144,7 +143,6 @@ impl Causes<'_> {
                 Some((*side, item))
             });
         let holders: BTreeMap<String, Definition> = by_tokens
-            .chain(self.expanded_macros(body))
             .map(|(side, item)| {
                 let place = Lines {
                     old: side == 0,
@@ -162,37 +160,6 @@ impl Causes<'_> {
                 out
             });
         holders.into_iter().collect()
-    }
-
-    /// The `macro_rules!` definitions of the workspace, on each side, of each changed call whose
-    /// expansion is in a body with a changed MIR text: the macro of the call, by its file and its
-    /// name (the line of the expansion record `macro_rules! NAME (FILE:LINE)`).
-    fn expanded_macros<'s>(&'s self, body: &str) -> impl Iterator<Item = (usize, &'s semilla_syntax::Item)> + 's {
-        let prefix = format!("{body} (");
-        let differs = self.texts_differ.contains(body);
-        let macros: BTreeSet<(String, String)> = self
-            .flow
-            .expansions
-            .iter()
-            .filter(|site| differs && site.result == "expansion changed" && site.bodies.iter().any(|line| line.starts_with(&prefix)))
-            .filter_map(|site| {
-                let (name, rest) = site.definition.strip_prefix("`macro_rules! ")?.split_once("` (")?;
-                let (file, _) = rest.strip_suffix(')')?.rsplit_once(':')?;
-                Some((name.to_string(), file.to_string()))
-            })
-            .collect();
-        self.sides.iter().enumerate().flat_map(move |(side, ws)| {
-            let macros = macros.clone();
-            ws.items
-                .values()
-                .filter(move |item| {
-                    item.macro_definition
-                        && macros
-                            .iter()
-                            .any(|(name, file)| item.file == *file && item.path.rsplit("::").next() == Some(name))
-                })
-                .map(move |item| (side, item))
-        })
     }
 
     /// [R142-7] The `cfg` attributes of the items that hold the places of a body (the declarations

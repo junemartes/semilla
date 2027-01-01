@@ -48,7 +48,7 @@ pub(super) fn apply_graphs(input: &crate::StepInput, outcome: &mut crate::StepOu
                 pass.add_outcome(found, &pair.config);
             }
         }
-        if let Some(result) = pass.into_result(item, old_item, edit) {
+        if let Some(result) = pass.into_result(item, edit) {
             results.push(result);
         }
     }
@@ -56,10 +56,9 @@ pub(super) fn apply_graphs(input: &crate::StepInput, outcome: &mut crate::StepOu
     let mut report = FlowReport::default();
     let step = StepLines::new(&results, semilla_core::budget::step_text_command(outcome.report.shown.step));
     for result in &results {
-        report.bodies.push(step.flow_body(result, &mut lines));
+        report.bodies.push(step.flow_body(result));
     }
-    // [R98.2-1] The graph changes of each body go to the entries of the map of design 98 after
-    // the map is complete (`flowmap::apply`): the step keeps them here.
+    // [R98.2-1] The causes of the compiled differences read the graph changes of each body.
     outcome.flow_changes = flow_changes(&results);
     outcome.report.flow = Some(report);
     body_checks(&results)
@@ -107,14 +106,14 @@ impl BodyPass<'_, '_> {
     fn graph_outcome(&mut self, pair: &GraphPair, old: &FlowGraph, new: &FlowGraph) -> Outcome {
         // [R98.1-1] The pairs of the points come from the MIR alignment.
         let reasons = &mut super::reasons::Reasons { map: &mut *self.map };
-        let (found, graph_links, cause) = graph_diff(old, new, &self.body.tables, &self.body.status, Some(reasons));
+        let (found, cause) = graph_diff(old, new, &self.body.tables, &self.body.status, Some(reasons));
         let rank = found.result();
         let word = match rank {
             FlowResult::Same => "same graph",
             FlowResult::SameStructure => "same structure",
             FlowResult::Changes => "graph changes",
         };
-        let elements = elements(old, new, &found, self.lines, &graph_links);
+        let elements = elements(old, new, &found, self.lines);
         self.firsts
             .entry(pair.config.clone())
             .or_insert_with(|| FirstGraphs::Diff(old.clone(), new.clone(), Box::new(found.clone())));
@@ -172,7 +171,7 @@ impl BodyPass<'_, '_> {
     }
 
     /// The result of the body, or none for a body that needs no line.
-    fn into_result(self, item: Option<String>, old_item: Option<String>, edit: bool) -> Option<BodyResult> {
+    fn into_result(self, item: Option<String>, edit: bool) -> Option<BodyResult> {
         let BodyPass {
             body, mut outcomes, firsts, ..
         } = self;
@@ -222,10 +221,6 @@ impl BodyPass<'_, '_> {
             }
         }
         let first = outcomes[0].configs.first().and_then(|config| firsts.get(config)).cloned();
-        let level = match &body.status {
-            crate::BodyStatus::Equal { level, .. } => Some(level.clone()),
-            _ => None,
-        };
         // A body with no edit that has its line only for its changed MIR (no changed constant, no
         // changed static, the same graph).
         let kept = !edit
@@ -236,11 +231,8 @@ impl BodyPass<'_, '_> {
             && glue.is_empty()
             && outcomes.iter().all(|known| known.rank == FlowResult::Same);
         Some(BodyResult {
-            level,
-            aligned: !body.tables.is_empty(),
             kept,
             item,
-            old_item,
             pairs,
             name: body.name.clone(),
             shown: body.shown.clone(),
@@ -310,18 +302,15 @@ impl<'r> StepLines<'r> {
     }
 
     /// The step section entry of one body.
-    fn flow_body(&self, result: &BodyResult, lines: &mut Lines) -> FlowBody {
-        let first = &result.outcomes[0];
+    fn flow_body(&self, result: &BodyResult) -> FlowBody {
         let line = self.line(result);
         let (details, at) = self.rows(&result.outcomes).into_iter().unzip();
-        let list = places(first, lines);
         FlowBody {
             name: result.shown.clone(),
             place: result.place.clone(),
             line,
             details,
             at,
-            list,
         }
     }
 
@@ -458,26 +447,6 @@ fn const_words(result: &BodyResult, line: &mut String) {
     }
 }
 
-/// The place and the text of each element of the first result of a body.
-fn places(first: &Outcome, lines: &mut Lines) -> Vec<(String, String)> {
-    first
-        .elements
-        .iter()
-        .map(|element| {
-            let place = element
-                .places
-                .first()
-                .and_then(|(side, place)| {
-                    lines
-                        .span(*side, place)
-                        .map(|(file, start, _)| format!("{file}:{}{start}", if *side == 0 { "-" } else { "" }))
-                })
-                .unwrap_or_else(|| "no place".to_string());
-            (place, element.text.clone())
-        })
-        .collect()
-}
-
 /// The graph changes of each body for the map of design 98.
 fn flow_changes(results: &[BodyResult]) -> Vec<BodyChanges> {
     results
@@ -485,13 +454,7 @@ fn flow_changes(results: &[BodyResult]) -> Vec<BodyChanges> {
         .map(|result| BodyChanges {
             name: result.name.clone(),
             shown: result.shown.clone(),
-            place: result.place.clone(),
-            item: result.item.clone(),
-            old_item: result.old_item.clone(),
             edit: result.edit,
-            level: result.level.clone(),
-            aligned: result.aligned,
-            word: result.outcomes[0].word.clone(),
             elements: result.outcomes[0].elements.clone(),
         })
         .collect()
@@ -532,10 +495,8 @@ mod tests {
             text: String::new(),
             arrows: Vec::new(),
             details: details.iter().map(|line| (*line).to_string()).collect(),
-            all: false,
             point: None,
-            anchor: super::super::Anchor::default(),
-            parts: Vec::new(),
+            macro_tokens: Vec::new(),
         }
     }
 

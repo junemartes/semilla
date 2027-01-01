@@ -1,4 +1,4 @@
-use super::{BTreeMap, BodyOracle, CORE_MIR_FACTS, Category, ItemFacts, StepFacts, StepInput, Workspace, checks, item_facts};
+use super::{BTreeMap, BodyOracle, CORE_MIR_FACTS, ItemFacts, StepFacts, StepInput, Workspace, checks, item_facts};
 
 /// The MIR facts of a step and the facts of its build code.
 pub(super) struct Calls<'s, 'w, B: BodyOracle> {
@@ -29,11 +29,10 @@ impl<B: BodyOracle> Calls<'_, '_, B> {
         let Self { input, oracle, .. } = *self;
         let step = input.step;
         // A changed file of a host package. The compiler runs this code during
-        // each build, as it runs a build script. The file gets a fact with the spotlight "build
-        // code". A file fact with a spotlight has the role already.
-        oracle.build_code_files(step).into_iter().for_each(|(file, why)| {
+        // each build, as it runs a build script. The file gets one fact.
+        oracle.build_code_files(step).into_iter().for_each(|(file, _)| {
             let place = format!("{file}:");
-            if report.facts.iter().any(|fact| fact.spotlight && fact.part.starts_with(&place)) {
+            if report.facts.iter().any(|fact| fact.part == place) {
                 return;
             }
             let text = |ws: &Workspace| ws.other_files.get(&file).or_else(|| ws.rust_files.get(&file)).cloned();
@@ -50,17 +49,12 @@ impl<B: BodyOracle> Calls<'_, '_, B> {
                 _ => "changed",
             };
             report.facts.push(semilla_core::report::Fact {
-            id: format!("f{}", report.facts.len() + 1),
-            file: Some(file.clone()),
-            part: place.clone(),
-            description: format!("{file}: {what}"),
-            status: "derived".into(),
-            category: Category::BuildCode,
-            spotlight: true,
-            spotlight_why: Some(format!("build code: this file is {why}. The compiler runs this code during each build, and it can change the code and the result of the build")),
-            content: Some(semilla_syntax::datafiles::content_change(old.as_deref(), new.as_deref(), None, None)),
-            ..Default::default()
-        });
+                id: format!("f{}", report.facts.len() + 1),
+                file: Some(file.clone()),
+                part: place.clone(),
+                description: format!("{file}: {what}"),
+                ..Default::default()
+            });
         });
     }
 }

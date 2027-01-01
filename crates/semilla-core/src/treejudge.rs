@@ -748,7 +748,6 @@ impl TreeDifference {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Compare;
     use crate::causes::CompiledCauses;
     use crate::report::Position;
 
@@ -773,10 +772,9 @@ mod tests {
         }
     }
 
-    fn fact(id: &str, compare: Compare, start: usize, end: usize) -> Fact {
+    fn fact(id: &str, start: usize, end: usize) -> Fact {
         Fact {
             id: id.into(),
-            compare,
             positions: vec![Position {
                 file: "src/lib.rs".into(),
                 old: false,
@@ -850,7 +848,7 @@ mod tests {
     #[test]
     fn each_compiled_difference_goes_to_the_statement_with_a_pair_in_its_body() {
         let report = StepFacts {
-            facts: vec![fact("f1", Compare::CodeDifferent, 4, 4), fact("f2", Compare::CodeEqual, 9, 11)],
+            facts: vec![fact("f1", 4, 4), fact("f2", 9, 11)],
             compiled: Some(CompiledCauses {
                 differences: vec![
                     difference("shop::price", lines(false, 3, 5), CauseClass::Direct, &["f1"]),
@@ -1086,7 +1084,7 @@ mod tests {
             ..difference("shop::reader", lines(false, 60, 62), CauseClass::Indirect, &[])
         };
         let report = StepFacts {
-            facts: vec![fact("f1", Compare::CodeDifferent, 2, 2)],
+            facts: vec![fact("f1", 2, 2)],
             compiled: Some(CompiledCauses {
                 differences: vec![make, user, count, top, lost, reader],
                 ..CompiledCauses::default()

@@ -116,13 +116,6 @@ pub fn reads_file(name: &str) -> bool {
     std_macro(name).is_some_and(|entry| entry.reads_file)
 }
 
-/// True for a macro of the standard prelude whose result depends on the path of the file of the
-/// call (design 56.3): a read file (by a relative path) and `file!()`.
-#[must_use]
-pub fn depends_on_file_path(name: &str) -> bool {
-    std_macro(name).is_some_and(|entry| entry.reads_file || entry.name == "file")
-}
-
 /// True for a macro of the standard prelude whose expansion has no `cfg` attribute: each macro
 /// of the list but `include!`, which reads code.
 #[must_use]
@@ -268,11 +261,8 @@ mod tests {
         }
     }
 
-    /// The macros that read a file or depend on its path.
+    /// The macros that read a file.
     fn assert_file_views() {
-        for name in ["include", "include_str", "include_bytes", "file"] {
-            assert!(depends_on_file_path(name), "{name}");
-        }
         for name in ["include", "include_str", "include_bytes"] {
             assert!(reads_file(name), "{name}");
         }

@@ -6,11 +6,7 @@ use super::{
 pub(super) struct Compilation {
     pub(super) renames: semilla_syntax::Renames,
     pub(super) bodies: Vec<BodyComparison>,
-    pub(super) followers: followers::Followers,
-    pub(super) unit_files: [Vec<(String, BTreeSet<String>)>; 2],
     pub(super) selections: Vec<Selection>,
-    pub(super) full_list: bool,
-    pub(super) build_failed: bool,
     pub(super) scope: Option<cfgcond::Scope>,
     pub(super) facts_span: Option<semilla_core::tasks::Span>,
 }
@@ -66,20 +62,6 @@ impl<B: BodyOracle> CompileInputs<'_, '_, B> {
             own = joint::OpaqueBases::new(input.before, input.after).with_store(bodies.phase_store(input.step));
             &own
         };
-        // The units of each side with the files that they read (the compiler).
-        let unit_files: [Vec<(String, BTreeSet<String>)>; 2] = {
-            let truths = bodies.truths(step).unwrap_or_default();
-            let units = |side: usize| -> Vec<(String, BTreeSet<String>)> {
-                truths
-                    .get(side)
-                    .into_iter()
-                    .flatten()
-                    .filter(|config| config.known)
-                    .flat_map(|config| config.units.iter().map(|unit| (unit.target.clone(), unit.files.clone())))
-                    .collect()
-            };
-            [units(0), units(1)]
-        };
         let read_files: Vec<BTreeSet<String>> = bodies
             .truths(step)
             .unwrap_or_default()
@@ -117,12 +99,10 @@ impl<B: BodyOracle> CompileInputs<'_, '_, B> {
             let _compare_span = compare_span;
         }
         let facts_span = semilla_core::tasks::span("the facts of the core check");
-        let mut build_failed = false;
         let mut bodies = match settled {
             Ok(bodies) => bodies,
             Err(error) => {
                 report.shown.errors.push(format!("the body check failed: {error:#}"));
-                build_failed = true;
                 Vec::new()
             }
         };
@@ -134,15 +114,11 @@ impl<B: BodyOracle> CompileInputs<'_, '_, B> {
             trees: [input.before, input.after],
             map: tree_map.as_ref(),
         };
-        let (bodies, followers) = followers::Followers::split(bodies, &attributes);
+        let bodies = followers::Followers::split(bodies, &attributes);
         Compilation {
             renames,
             bodies,
-            followers,
-            unit_files,
             selections,
-            full_list,
-            build_failed,
             scope,
             facts_span,
         }

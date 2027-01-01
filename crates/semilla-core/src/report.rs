@@ -3,15 +3,6 @@
 use serde::{Deserialize, Serialize};
 
 use crate::anchor::Anchor;
-use crate::ops::{Category, Compare};
-
-/// The cause of a group of changed lines with no fact (design 56.4).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NoFactCause {
-    /// The smallest item of the tree with the lines, and the state of its tokens.
-    pub cause: String,
-    pub positions: Vec<Position>,
-}
 
 /// The result of one step, as each output shows it: the errors, the line diff, and the form of the
 /// tree intent file of the step.
@@ -22,8 +13,7 @@ pub struct StepReport {
     /// Errors that stop the check of the step, for example a build failure.
     pub errors: Vec<String>,
     /// The count of the changed lines of the line diff of the step (design 55.4): each removed
-    /// line of the old tree and each added line of the new tree. A record of an earlier version
-    /// has no cover check: the count is 0.
+    /// line of the old tree and each added line of the new tree.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub changed_lines: usize,
     /// The hunks of the line diff of the step (design 55.8): the hunks that the command
@@ -37,7 +27,7 @@ pub struct StepReport {
     /// Empty: the step has no tree identifier.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diff_trees: Vec<String>,
-    /// Why the facts and the spotlights of a step take the names from the text (R70.1-1): the
+    /// Why the spotlights of a step take the names from the text (R70.1-1): the
     /// step has no name record of the compiler. One line of the step section, `names from the
     /// text: CAUSE`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -55,33 +45,10 @@ pub struct StepReport {
 pub struct StepFacts {
     /// The shown result of the step.
     pub shown: StepReport,
-    /// The facts: the type-level changes that the diff determines (design 22.5). The verifier
-    /// derives them.
+    /// The facts: the changes that can cause a compiled difference with no statement of its own
+    /// (the build code, a file that is not Rust code). The verifier derives them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub facts: Vec<Fact>,
-    /// The notes for the agent. A note does not reject the step.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub notes: Vec<String>,
-    /// The counts of the map from the MIR elements to the lossless tree (design 40.2 and
-    /// 40.3).
-    #[serde(default, skip_serializing_if = "MirMapCounts::is_empty")]
-    pub mir_map: MirMapCounts,
-    /// [R79.1-1] The AST pass (design 79): one map entry for each changed node of the syntax
-    /// diff, also for a step with no intent file. `None`: a record of an earlier version.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ast: Option<AstMap>,
-    /// The changed lines that are in the position of no fact (design 55.4). Each one is a
-    /// defect of Semilla. The list never rejects a step.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub no_fact: Vec<Position>,
-    /// The cause of each changed line with no fact (design 56.4), for the verbose output.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub no_fact_causes: Vec<NoFactCause>,
-    /// The changed lines that only the rule of the equal tokens (design 59, B-b) puts in a
-    /// fact, by item pair, for the verbose output. The cause has the item and the lines of the
-    /// two items of the pair.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub equal_token_lines: Vec<NoFactCause>,
     /// The control flow graph diff of the step (design 60): only with the compiled check and a
     /// driver that writes the graphs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -106,150 +73,10 @@ pub struct FlowReport {
     /// Each body with a result: a body with an edit, and a body whose graph changes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bodies: Vec<FlowBody>,
-    /// The `control flow:` lines of each fact, by the id of the fact (at most three lines and
-    /// a line `… N more`).
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub facts: std::collections::BTreeMap<String, Vec<String>>,
     /// The bodies that a change of the step reaches through the reverse call graph (design
     /// 61.10, part A): each caller with its result.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reached: Vec<ReachedBody>,
-    /// The limits that stopped the walk (`the walk stopped at depth 4: 31 more callers not
-    /// checked`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub reach_stops: Vec<String>,
-    /// The line of the budget of the equivalence check (design 61.14, R61.14-6): `the
-    /// equivalence check stopped after 60 s: 41 bodies not checked; semilla status --verbose`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub equivalence_stop: Option<String>,
-    /// The `reaches:` line of each fact whose body is in the start set of the walk, by the id
-    /// of the fact, and the reached public functions of the fact (name and place) for the
-    /// Markdown review.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub reaches: std::collections::BTreeMap<String, (String, Vec<(String, String)>)>,
-    /// The `expansion:` lines of each fact, by the id of the fact (design 63, R63.3-3): the
-    /// changed expansions that the fact owns, folded, at most three lines and a line `… N more`.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub expansion_lines: std::collections::BTreeMap<String, Vec<String>>,
-    /// Each macro call whose expansion the step changes, adds, or removes (design 63).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub expansions: Vec<ExpansionSite>,
-    /// The count of the macro calls with an equal expansion (design 63).
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub expansions_equal: usize,
-    /// [R98.2-2] The graph part of each entry of the map (design 98), by the id of the fact.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub entries: std::collections::BTreeMap<String, EntryGraph>,
-    /// [R98.4-1] The graph changes of each body that no entry has (design 98): a line of the
-    /// section "compiled code that changes with no edit".
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub no_entry: Vec<NoEntryGraph>,
-    /// [R98.5-1] The counts of the coverage line and the entry of each graph change (design 98).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cover: Option<FlowCover>,
-}
-
-/// [R98.2-2] The graph part of one entry of the map (design 98): the words of design 60 for the
-/// graph changes of the entry.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EntryGraph {
-    /// `graph changes`, `same structure`, `same graph`, or `no change after the check`.
-    pub word: String,
-    /// The short form of the graph changes: `+1 branch (`x > 0`), +1 bounds check (implicit), +2
-    /// arrows`. Empty: no graph change.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub summary: String,
-    /// The count of the graph changes of the entry (each point and each arrow).
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub changes: usize,
-    /// [R98.3-1] The count of the implicit graph changes of the entry.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub implicit: usize,
-    /// [R98.6-1] The count of the graph changes that the check of the transformation of the
-    /// entry explains (the entry lists none of them).
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub explained: usize,
-    /// The words of the check that explains them: `the extract of `F``, `the equal MIR at `n2``.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub by: String,
-}
-
-/// [R98.4-1] The graph changes of one body that no entry has (design 98): a body with no changed
-/// node and no entry of the section "compiled code that changes with no edit" (R92.4-1).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NoEntryGraph {
-    /// The body in the output and its place.
-    pub body: String,
-    pub place: String,
-    /// The short form of the graph changes, and their count.
-    pub summary: String,
-    pub changes: usize,
-    /// The entries whose list of affected bodies has the body (the compiled code of the body).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub owners: Vec<String>,
-    /// The lines of the graph changes (the short form), at most [`FLOW_NO_ENTRY_LINES`].
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub lines: Vec<String>,
-}
-
-/// The most lines of the graph changes of a body with no entry in a short output.
-pub const FLOW_NO_ENTRY_LINES: usize = 3;
-
-/// [R98.5-1] The counts of the control-flow part of the coverage line (design 98), and the entry
-/// of each graph change for the full text.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FlowCover {
-    /// The count of the graph changes of the step.
-    pub total: usize,
-    /// The graph changes in the entries that are not in the section "compiled code that changes
-    /// with no edit", and the implicit and the explained changes among them.
-    pub entries: usize,
-    pub implicit: usize,
-    pub explained: usize,
-    /// The graph changes in the section "compiled code that changes with no edit" (R92.4-1): its
-    /// entries and the bodies with no entry (R98.4-1).
-    pub no_edit: usize,
-    /// One line for each graph change: ``+ branch `x > 3` (src/lib.rs:4) in `shop::f`: in f1``.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub list: Vec<String>,
-}
-
-/// One macro call whose expansion the step changes (design 63, part B).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ExpansionSite {
-    /// The source text of the call: `fee!(v)`, or the name of a derive.
-    pub call: String,
-    /// The place of the call in the syntax tree: `shop::price/tail`.
-    pub at: String,
-    /// `FILE:LINE` of the call (a line `-N` is in the old tree).
-    pub place: String,
-    /// The definition: `macro_rules! fee` (src/lib.rs:2), or `derive PartialEq` (crate core).
-    pub definition: String,
-    /// `expansion changed`, `expansion added`, or `expansion removed`.
-    pub result: String,
-    /// The checked configurations with this result.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub configs: Vec<String>,
-    /// The facts of the normal compare of the two expansions, each with its category.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub facts: Vec<String>,
-    /// The cause: the changed definitions of the chain, or the changed input.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub cause: String,
-    /// The ids of the facts that own the change.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub owners: Vec<String>,
-    /// The line diff of the expanded code (`- `, `+ `, and `  ` lines), with a limit.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub diff: Vec<String>,
-    /// The key of the fold: equal keys are one line in the short views.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub key: String,
-    /// The line of the control flow section of each body at the call (the body that holds the
-    /// call, and each body that the expansion makes): its graph result and its equivalence
-    /// (design 61). The compiled check of the expanded code is the check of these bodies.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub bodies: Vec<String>,
 }
 
 /// One body that the walk of the reverse call graph reached (design 61.10, part A).
@@ -288,10 +115,6 @@ pub struct FlowBody {
     /// expansion. A result line and a change with no place have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub at: Vec<Vec<ChangePlace>>,
-    /// The diff list of the Markdown review: each changed point and each arrow that is not
-    /// shared, with the place of its first point (`FILE:LINE`, `FILE:-LINE` on the old side).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub list: Vec<(String, String)>,
 }
 
 /// [R154-1] The place of a graph change: the side, the file, and the byte range in the text of
@@ -321,23 +144,6 @@ pub struct DiffHunk {
 }
 
 impl DiffHunk {
-    /// The start and the count of one side.
-    #[must_use]
-    pub fn side(&self, old: bool) -> (usize, usize) {
-        if old {
-            (self.old_start, self.old_count)
-        } else {
-            (self.new_start, self.new_count)
-        }
-    }
-
-    /// The lines of one side: the first line and the line after the last line.
-    #[must_use]
-    pub fn range(&self, old: bool) -> (usize, usize) {
-        let (start, count) = self.side(old);
-        if count == 0 { (start + 1, start + 1) } else { (start, start + count) }
-    }
-
     /// The header as git prints it. Git does not print a count of 1.
     #[must_use]
     pub fn header(&self) -> String {
@@ -381,117 +187,8 @@ impl Position {
     }
 }
 
-/// [R79.1-1] The state of one changed node in the map of the AST pass (design 79).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AstState {
-    /// An anchor of a claim maps the node (R79.2-3).
-    Claim,
-    /// The matcher of G2 or a rule of Semilla maps the node (R79.3-1 to R79.3-5).
-    Semilla,
-    /// No anchor and no rule maps the node: a request to the agent (R79.5-1).
-    NotMapped,
-}
-
-/// [R79.1-1] One changed node of the AST diff and its one map entry.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AstEntry {
-    /// The change of the node: `added`, `removed`, `changed`, `moved`.
-    pub change: String,
-    /// The kind of the node: `item`, `statement`, `docs`, `attributes`, …
-    pub node: String,
-    /// The anchor of the node (`shop::f/S2`, `shop::Cart.items`), the new side first.
-    pub at: String,
-    /// The place of the node: `FILE:LINE`.
-    pub place: String,
-    pub state: AstState,
-    /// What maps the node: the ids of the claims, or the key of Semilla.
-    pub by: String,
-    /// The identity of the rule that decides the entry (`R79.3-1`).
-    pub rule: String,
-    /// The text of the node before and after the step (empty on the side with no node).
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub before: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub after: String,
-    /// [R79.5-1] The claim template for a node that is not mapped, or the cause why it has none.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub template: String,
-    /// [R90.2-1] The kind of the node from the MIR alignment (design 90). `None`: a record of
-    /// an earlier version.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<EntryKind>,
-    /// [R90.2-6] True if the node has no MIR element.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub syntax_only: bool,
-    /// [R90.3-1] The entry that holds the node (`f3`), or a claim of `--claim` (its id).
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub entry: String,
-}
-
-/// [R79.1-1] The map of the AST pass of a step (design 79).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AstMap {
-    /// [R79.1-1] The count of the changed nodes of the syntax diff (each edit of a node of a
-    /// tree), counted apart from the entries: the case runner checks that each node has exactly
-    /// one entry.
-    #[serde(default)]
-    pub nodes: usize,
-    /// One entry for each changed node, in the order of the syntax diff (the node `nI` is the
-    /// entry `I`).
-    pub entries: Vec<AstEntry>,
-    /// [R79.2-2] The errors of the check of the anchors: `ID FILE:LINE:COLUMN: message`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub errors: Vec<String>,
-    /// [R102.9-2] The notes of the AST pass for the step output: a statement `#[new]` or
-    /// `#[removed]` that maps no node (D6).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub notes: Vec<String>,
-    /// [R79.2-1] The anchors of the claims: `ID: KIND OLD → NEW`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub anchors: Vec<String>,
-    /// Why the claims give no anchor (the step has intent files, and no compiled claims).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub gap: Option<String>,
-}
-
-/// The counts of the map from the MIR elements that differ to the nodes and the edits of a
-/// step (design 40.2 and 40.3).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MirMapCounts {
-    /// The ranges that do not start and end at a token boundary of the tree.
-    #[serde(default)]
-    pub errors: usize,
-    /// The first map errors: `FILE:LINE:COLUMN (bytes START..END)`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub examples: Vec<String>,
-    /// The changed MIR elements of the bodies, by their cause (design 45): the names of
-    /// [`CAUSES`].
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub causes: std::collections::BTreeMap<String, usize>,
-}
-
-/// The causes of a changed MIR element (design 45), in the order of the status line: the kept
-/// rules (a jump with no value, glue at the end of a block), and no cause.
-pub const CAUSES: &[&str] = &["jump", "glue", "none"];
-
-impl MirMapCounts {
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        *self == MirMapCounts::default()
-    }
-}
-
 pub(crate) fn is_zero<T: Default + PartialEq>(count: &T) -> bool {
     *count == T::default()
-}
-
-/// The bodies of a pair entry under the name map: the count compared and the count whose
-/// compiled code differs (R120.3-1).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PairBodies {
-    pub differ: usize,
-    pub compared: usize,
 }
 
 /// One derived fact: the difference in one part of a paired entity (design 22.5).
@@ -514,290 +211,18 @@ pub struct Fact {
     /// The part: `type`, `visibility`, `member added`, `parameter`, `return type`, …
     pub part: String,
     pub description: String,
-    /// The origin of the fact (design 54.5). `derived`: Semilla filled the fact in from the
-    /// diff. `stated`: Semilla computed the fact from the diff, and a checked fact of the agent
-    /// covers each place of it.
-    pub status: String,
-    /// The category (design 35): the kind of change that the text shows. A record with no
-    /// category is a record of an older Semilla: it gives an error.
-    pub category: Category,
-    /// The compare result (design 35): an observation of the compiled code. It is no verdict.
-    /// A fact of a step with no compiled check has no such field (design 50).
-    #[serde(default = "Compare::off", skip_serializing_if = "Compare::is_off")]
-    pub compare: Compare,
-    /// The bodies of a pair entry that the compare checks under the name map (R120.3-1). The
-    /// tag of the entry reads this count, and the mismatch mark reads only `compare`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pair_bodies: Option<PairBodies>,
     /// The bodies whose MIR changed (design 22.6, F5).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub affected: Vec<String>,
-    /// Why the fact needs the reviewer's attention (empty: no spotlight).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub spotlight_why: Option<String>,
-    /// True if the fact is in the spotlight. Then it needs a reason from the agent.
-    #[serde(default)]
-    pub spotlight: bool,
-    /// [R130-18] The spotlight is on Rust code. A reason (a text) confirms
-    /// nothing here: the fact keeps no reason.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub rust_code: bool,
-    /// [R130-18] Each cause of the spotlight is not about the text of the file: a mode, a
-    /// symbolic link, a submodule. No form states such a cause, so a fact with this mark and no
-    /// changed line of Rust text is off Rust code, and its reason stays valid (R130-2).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub file_cause: bool,
-    /// The forced edits at other sites, grouped by the inserted or removed text (design 22.6).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub sites: Vec<SiteGroup>,
-    /// The content change of a file fact: a line diff with a size limit, or "binary, N bytes".
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub content: Option<String>,
-    /// The bodies with a site of the fact whose MIR is equal. They are not in
-    /// `affected`. So each body of a site is in one of the two lists (trial 4, D14).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub equal_sites: Vec<String>,
-    /// A note for the reader: the cause of the result `no compare`, the checked configurations
-    /// with equal and with different compiled code, a build condition that Semilla did not
-    /// check (design 35.5). The note asks for no reason.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
-    /// The count of the other facts of the step with an edit in the body of this fact, when
-    /// the compiled code of that body changed (design 36.5). The compare result is a result of
-    /// the edits together. Each output shows [`Fact::other_edits_text`] after the bodies.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub other_edits: usize,
-    /// True if a changed body of the fact has an `unsafe` block or is an `unsafe fn` (design
-    /// 36.5). Each output shows [`UNSAFE_LINE`] with the fact. The line asks for no reason.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub unsafe_code: bool,
-    /// The mark of design 28 (invariant I6): the check of this fact ran the build code that
-    /// step N changes. Each output shows [`build_code_mark`] with a result `code equal`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub build_code: Option<usize>,
-    /// True if the fact is a change of build code (design 28). Each output shows such a fact
-    /// first in its step, with its diff.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub build_code_change: bool,
-    /// The full list of the causes of a "build input" spotlight (design 37.14). The spotlight
-    /// text shows at most [`CAUSE_LIMIT`] causes. `semilla status --verbose` shows each cause.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub causes: Vec<String>,
-    /// The branch mark (design 40.4): the MIR elements that the edits of the fact own change
-    /// the branch structure of the compiled code. Each output shows `branches: TEXT`. The mark
-    /// is not a mismatch mark, and it asks for no reason.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub branches: Option<String>,
-    /// True if each place of the fact is in a test or in a bench (design 54.5). The agent
-    /// writes no fact for such a place, and the gap list does not have it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub test: bool,
-    /// The comments of the nodes of the fact (design 58): the comments of each node from the
-    /// changed node up to its item. Empty for a fact that does not make its item a changed
-    /// item, and in a record of an earlier version.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub comments: Vec<RelatedComment>,
-    /// [R90.3-1] The kind of the entry of the map of the diff (design 90). `None`: a record of
-    /// an earlier version.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<EntryKind>,
-    /// [R90.3-1] The source of the entry: the statements that give it (`a1`: a fact of the
-    /// agent, `i2`: a claim of an intent file). Empty: Semilla gives the entry.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub source: Vec<String>,
-    /// [R90.3-1] The check of the entry: the rule that checked it, and what holds.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub check: String,
-    /// [R106.21-2] The length in bytes of the start of `check` that the kind of the nodes gives
-    /// (the rule and what holds). The rest of `check` is the labels of this entry. 0: the check
-    /// has no such start.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub check_head: usize,
-    /// [R90.3-1] The changed nodes of the entry: the numbers `nI` of the map (the order of the
-    /// syntax diff). Empty for an entry with no node (a file, the compiled code of a body with
-    /// no edit, a line of the public API).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub nodes: Vec<usize>,
-    /// [R90.2-6] True if no node of the entry has a MIR element: the matcher of today gives the
-    /// entry.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub syntax_only: bool,
-    /// [R90.5-2] True for a real edit that no statement of the agent names. The step passes.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub not_stated: bool,
-    /// [R94.3-2] [R94.4-3] The cause of the mark "the order can matter" (design 94): a
-    /// transformation (an extracted or an inlined variable, a new order of parts) whose parts
-    /// depend on each other. Such an entry is a real edit.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub order: Option<String>,
-    /// [R97.8-1] The template of the closure form of `#[rewrite]` for the entry (design 97):
-    /// ``template: `…` `` after the gate of R87.1-1, or `no template: CAUSE`. A "not mapped" entry
-    /// and a group of the repeated edits have one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub template: Option<String>,
-    /// [R119-10] Each difference of expanded code that an edit of the entry gives and that no
-    /// fact covers: a consequence (G2) or an open difference (G3), one line each.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub expanded: Vec<String>,
-}
-
-/// [R90.2-1] The kind of an entry of the map of the diff (design 90).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EntryKind {
-    /// The text changes and the MIR does not (a renamed local, a new layout, another sugar
-    /// form).
-    SameCode,
-    /// A definition gets a new name.
-    Rename,
-    /// A node goes to another place.
-    Move,
-    /// An old node becomes a different new node: its MIR changes.
-    Replace,
-    /// A new node with no old partner.
-    Add,
-    /// An old node with no new partner.
-    Delete,
-    /// A signature, a field, or a variant changes.
-    TypeChange,
-    /// The alignment has no unique answer for the node (R90.6-1).
-    NotMapped,
-    /// [R94.1-1] [R94.3-1] A region of a body becomes a new function or a new variable: the MIR
-    /// of the callee put in at the call is the MIR of the old region (design 94).
-    Extract,
-    /// [R94.2-1] [R94.3-1] The reverse of an extract: a call or a variable becomes its code.
-    Inline,
-    /// [R94.4-1] [R94.4-2] The same parts in another order: statements, arms, fields, variants,
-    /// items.
-    Reorder,
-}
-
-impl EntryKind {
-    /// True for a real edit: "replace", "add", "delete", and "type change". The other kinds are
-    /// transformations that the check explains fully.
-    #[must_use]
-    pub fn is_real(self) -> bool {
-        matches!(self, EntryKind::Replace | EntryKind::Add | EntryKind::Delete | EntryKind::TypeChange)
-    }
 }
 
 impl Fact {
-    /// [R90.5-1] The section of the entry in the list of the entries: 0 for a real edit, 1 for
-    /// compiled code that changes with no edit, 2 for a node that is not mapped, 3 for a
-    /// transformation, and 4 for an entry that is syntax only. `None`: a fact with no kind.
-    #[must_use]
-    pub fn section(&self) -> Option<usize> {
-        let kind = self.kind?;
-        Some(if self.no_edit() {
-            1
-        } else if kind == EntryKind::NotMapped {
-            2
-        } else if self.syntax_only {
-            4
-        } else if kind.is_real() || self.order.is_some() {
-            // [R94.3-2] [R94.4-3] A transformation whose parts depend on each other is a real
-            // edit.
-            0
-        } else {
-            3
-        })
-    }
-
-    /// [R92.4-1] True for an entry with no edit of its own (design 92): no changed node, no
-    /// changed line, and no file edit. Such an entry is the compiled code of a body with no edit
-    /// at its place, or a line of the public API of a pair. It is not a real edit. A new layout
-    /// (equal tokens) is a transformation, and the fact of a pair (the part `identity`) is the
-    /// entry of the pair (R90.2-5): the syntax diff under the name map has no node of the name.
+    /// [R92.4-1] True for a fact with no edit of its own (design 92): no changed line, and no file
+    /// edit. Such a fact is the compiled code of a body with no edit at its place.
     #[must_use]
     pub fn no_edit(&self) -> bool {
-        let file_edit = self.at.is_none() && self.file.is_some();
-        self.kind.is_some_and(|kind| kind != EntryKind::SameCode)
-            && self.nodes.is_empty()
-            && self.positions.is_empty()
-            && !file_edit
-            && self.part != "identity"
+        self.positions.is_empty() && !(self.at.is_none() && self.file.is_some())
     }
-
-    /// [R90.3-1] True for an entry that counts as a real edit in the coverage line: an entry of
-    /// the section "real edits" (a real kind, not syntax only, with a changed node, a changed
-    /// line, or a file edit of its own; R92.4-1).
-    #[must_use]
-    pub fn counts_as_real(&self) -> bool {
-        self.section() == Some(0)
-    }
-}
-
-/// The state of a comment of a changed item (design 58.4).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CommentState {
-    /// The text of the comment is equal in the old item and in the new item.
-    #[default]
-    NoEdit,
-    /// The step changed the text. A fact of the step has the lines of the comment.
-    Changed,
-    /// The comment is new in this step. A fact of the step has its lines.
-    Added,
-    /// The step removed the comment. A fact of the step has its lines.
-    Removed,
-    /// Semilla found no equal comment in the other tree and no fact with the lines.
-    NoPair,
-    /// The text of the comment is equal in the old item and in the new item, and a `docs`
-    /// fact of the step has a line of the comment: the comment is at a different place.
-    Moved,
-}
-
-/// One comment of a node of a fact (design 58).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RelatedComment {
-    /// The place of the comment at its node: ``docs of `shop::price` ``, `comment above line 4`.
-    pub place: String,
-    pub state: CommentState,
-    /// The full text of the comment, from the tokens of the syntax tree. Each line of the
-    /// comment is one line of the text.
-    pub text: String,
-    /// The lines of the comment: in the new tree, or in the old tree for a removed comment.
-    pub position: Position,
-    /// The facts of the step that have the lines of a comment with an edit.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub facts: Vec<String>,
-}
-
-impl Fact {
-    /// True if the description names each place of a site group (a fold of equal type changes:
-    /// "type `u32` → `u64` in 8 places: …"). A view does not show the sites of the group again.
-    /// True for a fact of a doc comment change with no doc test. A doc comment has no MIR.
-    #[must_use]
-    pub fn is_doc(&self) -> bool {
-        self.category == Category::Docs
-            && self.part == "edit"
-            && ["changed docs", "added docs", "removed docs"]
-                .iter()
-                .any(|start| self.description.starts_with(start))
-    }
-
-    #[must_use]
-    pub fn names_sites(&self, group: &SiteGroup) -> bool {
-        self.description.starts_with(&format!("{} in ", group.edit))
-    }
-
-    /// True if the fact is the fold of the sites of the group: its description has the count
-    /// and the text of the group ("3 site(s): changed path `a` → `b`"). A view shows the text
-    /// one time, then the anchors (batch 5x, part E).
-    #[must_use]
-    pub fn folds(&self, group: &SiteGroup) -> bool {
-        ["site(s)", "bodies"]
-            .iter()
-            .any(|what| self.description.starts_with(&format!("{} {what}: {}", group.sites.len(), group.edit)))
-    }
-}
-
-/// The sites of a fact that have the same forced edit.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct SiteGroup {
-    /// The forced edit, for example "add the argument `None`".
-    pub edit: String,
-    pub sites: Vec<Anchor>,
 }
 
 impl StepReport {
@@ -835,7 +260,7 @@ impl StepReport {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Report {
     pub steps: Vec<StepReport>,
-    /// Errors in the groups and subgroups.
+    /// Errors in the groups.
     pub organization: Vec<String>,
     /// Warnings that do not reject the change set.
     pub warnings: Vec<String>,
@@ -1327,9 +752,6 @@ impl Report {
 /// The line that each report shows one time (design 35.5).
 pub const CONFIG_SCOPE: &str = "Each compare result holds for the checked configurations.";
 
-/// The largest number of causes that the text of a "build input" spotlight shows (design 37.14).
-pub const CAUSE_LIMIT: usize = 5;
-
 /// The kind of a group after one more step: equal kinds stay; each mix gives `change`.
 #[must_use]
 pub fn merge_kinds(old: crate::GroupKind, new: crate::GroupKind) -> crate::GroupKind {
@@ -1339,56 +761,6 @@ pub fn merge_kinds(old: crate::GroupKind, new: crate::GroupKind) -> crate::Group
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn comment(place: &str, state: CommentState, text: &str, line: usize, facts: &[&str]) -> RelatedComment {
-        let lines = text.matches('\n').count();
-        RelatedComment {
-            place: place.into(),
-            state,
-            text: text.into(),
-            position: Position {
-                file: "src/lib.rs".into(),
-                old: state == CommentState::Removed,
-                start: line,
-                end: line + lines,
-            },
-            facts: facts.iter().map(std::string::ToString::to_string).collect(),
-        }
-    }
-
-    fn fact_with(id: &str, comments: Vec<RelatedComment>) -> Fact {
-        Fact {
-            id: id.into(),
-            part: "edit".into(),
-            description: format!("changed {id}"),
-            status: "derived".into(),
-            category: Category::Semantics,
-            comments,
-            ..Default::default()
-        }
-    }
-
-    /// Design 58.9: the record of a fact keeps its comments (the place, the state, the text,
-    /// the position, the facts). Negative test: a fact with no comment has no key `comments`,
-    /// thus the record of a step with no comment is the record of the version before.
-    // rule+ R58.9-1
-    // rule- R58.9-1
-    #[test]
-    fn the_record_of_a_fact_keeps_its_comments() {
-        let fact = fact_with(
-            "f1",
-            vec![
-                comment("docs of `shop::price`", CommentState::NoEdit, "/// One.\n/// Two.", 1, &[]),
-                comment("comment above line 5", CommentState::Removed, "// The fee.", 4, &["f2"]),
-            ],
-        );
-        let record = serde_json::to_string(&fact).unwrap();
-        assert!(record.contains("\"comments\"") && record.contains("/// One.\\n/// Two."), "{record}");
-        let read: Fact = serde_json::from_str(&record).unwrap();
-        assert_eq!(read, fact);
-        let record = serde_json::to_string(&fact_with("f1", Vec::new())).unwrap();
-        assert!(!record.contains("comments"), "{record}");
-    }
 
     fn change(step: usize, steps: &[usize], to_end: bool) -> BuildCodeChange {
         BuildCodeChange {
@@ -1440,14 +812,6 @@ mod tests {
                 .starts_with("steps 1–3 not checked: build code changed in step 1 (crates/core/build.rs).")
         );
         assert_eq!(note.tag_text(), "build code changed in steps 1–3");
-    }
-
-    #[test]
-    fn an_older_record_gives_an_error() {
-        // A fact of an older Semilla has `class` and no `category`.
-        let old = r#"{"id":"f1","part":"edit","description":"x","status":"derived","class":"neutral"}"#;
-        let error = serde_json::from_str::<Fact>(old).unwrap_err().to_string();
-        assert!(error.contains("missing field `category`"), "{error}");
     }
 
     #[test]

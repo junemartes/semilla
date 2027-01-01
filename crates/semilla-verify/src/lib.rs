@@ -5,44 +5,33 @@
 //! results, and possible causes of indirect differences. The check assigns compiled
 //! differences to the statements or reports a mismatch in the map.
 //!
-//! [`BodyOracle`] supplies the body comparisons. The change set check also checks the group rules. The result is accepted or rejected,
-//! with diagnostics; it has no score.
+//! [`BodyOracle`] supplies the body comparisons. The change set check also checks the group
+//! rules. The result is accepted or rejected, with diagnostics; it has no score.
 
 mod causes;
 pub mod cfgcond;
 pub mod checks;
-mod comments;
-mod comparefacts;
 mod corecalls;
 mod corecheck;
 mod corecompile;
 mod corefacts;
-mod corefinish;
-mod coreunicode;
-pub mod diffmap;
 pub mod equiv;
 pub mod expand;
 pub mod facts;
 pub mod files;
 pub mod flow;
 pub mod flowalign;
-pub mod flowmap;
 mod followers;
 pub mod hints;
 pub mod identity;
 pub mod inputs;
-pub mod itempairs;
 mod joint;
-pub mod links;
 pub mod macros;
-mod mapcheck;
 pub mod mirmap;
 mod moves;
 mod num;
 mod opaque;
 pub mod owners;
-mod records;
-pub mod transforms;
 pub use opaque::{KNOWN_TRAITS, KnownTrait};
 mod srcconfig;
 mod uncompiled;
@@ -52,7 +41,7 @@ mod treespot;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_core::{Category, ChangeSet, Compare, Report, Step, StepFacts, StepReport};
+use semilla_core::{ChangeSet, Report, Step, StepFacts, StepReport};
 use semilla_report::{Options, organize};
 
 use semilla_syntax::Workspace;
@@ -84,17 +73,6 @@ pub struct BodyComparison {
     /// The uses of the build configuration in the body, on the two sides: the text of each
     /// macro call that reads it (`cfg!(debug_assertions)`).
     pub config: Vec<String>,
-    /// The checked configurations in which the body is not equal, if the body is equal in a
-    /// different checked configuration (batch 5s, A5). The list is empty in each other case.
-    pub differs_in: Vec<String>,
-    /// The checked configurations in which the body is equal, if `differs_in` is not empty
-    /// (batch 5u, part A).
-    pub equal_in: Vec<String>,
-    /// The causes of a proof that Semilla removed (batch 5u): the body is equal in the MIR of
-    /// each checked configuration, its text has an edit, and the body depends on a build
-    /// condition that Semilla did not check. An entry has the form of an entry of `config`.
-    /// The list is the data of a note. It has no part in a decision.
-    pub stopped: Vec<String>,
     /// The byte range of the body in the file of `span`, in the file as written (design 40.2).
     /// `None` for a body from a macro expansion and for an old record.
     pub range: Option<(usize, usize)>,
@@ -400,25 +378,12 @@ pub struct ConfigTruth {
 /// is never a part of a result: it only names an option in a line.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OtherConfig {
-    pub name: String,
     pub option: String,
     pub truths: [ConfigTruth; 2],
-    /// The root files of the targets that the configuration builds and the checked list does
-    /// not build (the `required-features` of the manifest), of the two trees.
-    pub roots: [BTreeSet<String>; 2],
     /// [R85.4-4] The feature state of each package of the configuration, by the folder of the
     /// package (the features of the selection and each entry that they name in the feature
     /// tables: `dep:x`, `x/y`), in the two trees.
     pub states: [BTreeMap<String, BTreeSet<String>>; 2],
-}
-
-/// [R85.4-4] The data of the manifests for the parts of a change that only a configuration can
-/// show (design 85): the dependencies of each package folder (the name, true if it is optional),
-/// and the feature state of the checked configurations, in the two trees.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct FeatureTable {
-    pub dependencies: [BTreeMap<String, BTreeMap<String, bool>>; 2],
-    pub checked: [BTreeMap<String, BTreeSet<String>>; 2],
 }
 
 /// The MIR facts of one body after a step: the calls that can carry a change to the body.
@@ -446,7 +411,6 @@ pub struct ItemFacts {
 const CORE_LINKS: &str = "the facts of the core check: the links of the changed expansions";
 const CORE_OWNERS: &str = "the facts of the core check: the owners of the bodies";
 const CORE_MIR_FACTS: &str = "the facts of the core check: the MIR facts of the bodies";
-const CORE_OTHERS: &str = "the facts of the core check: the other configurations";
 
 /// [R89.1-1] The kind of an entry of a [`PhaseStore`] (design 89).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -603,12 +567,6 @@ pub trait BodyOracle {
     /// option and its predicted units. Empty with the full list.
     fn other_configs(&self, _step: &Step) -> Vec<OtherConfig> {
         Vec::new()
-    }
-
-    /// [R85.4-4] The dependencies and the feature state of the checked configurations, from the
-    /// manifests. `None`: no data (the full list, or no manifest that cargo can read).
-    fn feature_table(&self, _step: &Step) -> Option<FeatureTable> {
-        None
     }
 
     /// The equivalence check of two versions of each body (design 61, part C): one answer for
@@ -822,19 +780,12 @@ pub struct StepOutcome {
     /// [R77.1-2] The results of the equivalence check of each body of the section "control
     /// flow", by the name of the body: each configuration with its verdict.
     pub verdicts: BTreeMap<String, Vec<(String, equiv::Verdict)>>,
-    /// [R77.1-3] The items whose changed bodies proved claims explain: no line of the gap list.
-    pub explained: BTreeSet<String>,
-    /// [R79.7-1] The items (in the names of the two trees) with a node of the AST diff that is
-    /// not mapped: the coverage shows the fact next to the proof result (it changes no result).
-    pub not_mapped: BTreeSet<String>,
-    /// [R94.1-1] The transformations of the map of the step (design 94).
-    pub transforms: transforms::Plan,
     /// [R119-10] The compare of the expanded code of the step (design 118), for the lines of G2
     /// and G3. Data of the check only: the report has the lines.
     #[serde(skip)]
     pub macros: Option<std::sync::Arc<macros::Outcome>>,
-    /// [R98.2-1] The graph changes of each body, from the graph compare to the map of design 98
-    /// (`flowmap::apply`). Data of the check only: the report has the result.
+    /// [R98.2-1] The graph changes of each body, for the causes of the compiled differences. Data
+    /// of the check only: the report has the result.
     #[serde(skip)]
     pub flow_changes: Vec<flow::BodyChanges>,
 }
@@ -903,8 +854,7 @@ fn verify_step_records<'a, B: BodyOracle>(input: &StepInput<'_, 'a>, bodies: &B,
     // [R140-1] The pairs of a tree intent file pair the items of its step: no search for an
     // identity runs.
     let mut plain = semilla_core::timing::phase(CORE_PHASE, || verify_core(input, bodies, &bases));
-    no_compare_result(input.step, &mut plain.report);
-    semilla_core::timing::phase("the positions of the facts", || positions::assign(input, &mut plain));
+    semilla_core::timing::phase("the line diff of the step", || positions::assign(input, &mut plain));
     semilla_core::timing::phase("the flow graphs and the equal-MIR checks", || flow::apply(input, bodies, &mut plain));
     if let Some(pairs) = &plain.report.tree_pairs {
         plain.report.tree_spotlights = treespot::TreeSpots {
@@ -914,19 +864,8 @@ fn verify_step_records<'a, B: BodyOracle>(input: &StepInput<'_, 'a>, bodies: &B,
         .spotlights();
     }
     macro_compare(input, bodies, &mut plain);
-    diffmap::entries(&mut plain);
-    diffmap::inner::OwnCompare {
-        trees: [input.before, input.after],
-    }
-    .apply(&mut plain);
-    // [R98.2-1] Each graph change goes to one entry of the complete map (design 98).
-    semilla_core::timing::phase(flowmap::PHASE, || flowmap::apply(&mut plain));
-    semilla_core::timing::phase("the comments of the facts", || comments::apply(input, &mut plain));
-    semilla_core::timing::phase(itempairs::PHASE, || itempairs::impl_moves(input, &mut plain));
-    // [R106.22-1] The cause of each compiled difference, after the map.
+    // [R106.22-1] The cause of each compiled difference.
     semilla_core::timing::phase(causes::PHASE, || causes::apply(input, &mut plain));
-    // [R106.23-1] The map check, after the classes of the compiled differences.
-    semilla_core::timing::phase(mapcheck::PHASE, || mapcheck::apply(input, &mut plain));
     // [R147-4] [R147-5] The changed pairs of macro calls and the call of each made body.
     if let (Some(macros), Some(compiled)) = (plain.macros.as_deref(), plain.report.compiled.as_mut()) {
         macros.judge(&plain.bodies, compiled);
@@ -951,23 +890,6 @@ fn macro_compare<B: BodyOracle>(input: &StepInput, bodies: &B, outcome: &mut Ste
         macros::Outcome::of_store(&versions, bodies.macro_store(input.step).as_deref())
     });
     outcome.macros = macros.map(std::sync::Arc::new);
-    // The map of the entries of the step: `diffmap::entries` gives each fact its kind from it.
-    outcome.report.ast.get_or_insert_with(semilla_core::AstMap::default);
-}
-
-/// A syntax-only check (the virtual crate of an expansion compare, R83.1-3): no fact has a
-/// compare result. This is the last pass, so a fact that a later rule made (a derived rename, a
-/// folded fact) has none too.
-fn no_compare_result(step: &Step, report: &mut StepFacts) {
-    if step.syntax_only {
-        for fact in &mut report.facts {
-            fact.compare = Compare::Off;
-            // No note gives a cause for a compare that Semilla did not make.
-            if fact.note.as_deref().is_some_and(|note| note.starts_with(uncompiled::NO_COMPARE)) {
-                fact.note = None;
-            }
-        }
-    }
 }
 
 /// The phase name of a core check in the timing lines (R86.5-1).
@@ -976,28 +898,6 @@ pub const CORE_PHASE: &str = "the core check of a step";
 pub const CORE_RUNS: &str = "the core checks of all searches";
 
 pub(crate) use corecheck::verify_core;
-
-/// True if `function` is a twin that a step adds or removes (design 38.3), and a checked
-/// configuration compiles it. The compiled body has the name of the plain path, so the body
-/// index has no body for the twin key. The twin is compiled if a checked unit that reads its
-/// file makes each own `cfg` condition of the twin true.
-fn twin_compiled(before: &Workspace, after: &Workspace, truths: &[Vec<ConfigTruth>; 2], function: &str) -> bool {
-    let Some(base) = identity::twin_base(function) else { return false };
-    [(before, &truths[0]), (after, &truths[1])].iter().any(|(ws, side)| {
-        let Some(item) = ws.items.get(function).filter(|_| ws.items.contains_key(base)) else {
-            return false;
-        };
-        let preds: Vec<cfgcond::Pred> = item.attrs.iter().flat_map(|attr| cfgcond::own_conditions(attr)).collect();
-        !preds.is_empty()
-            && side.iter().any(|config| {
-                config.known
-                    && config
-                        .units
-                        .iter()
-                        .any(|unit| unit.files.contains(&item.file) && preds.iter().all(|pred| cfgcond::eval(pred, &unit.cfg) == Some(true)))
-            })
-    })
-}
 
 /// Maps the MIR facts of the bodies to the items (a closure belongs to its function).
 fn item_facts(found: &[BodyFacts], after: &Workspace) -> BTreeMap<String, ItemFacts> {
@@ -1157,9 +1057,6 @@ pub fn verify_changeset_shared(
                     bodies: Vec::new(),
                     selections: Vec::new(),
                     verdicts: BTreeMap::new(),
-                    explained: BTreeSet::new(),
-                    not_mapped: BTreeSet::new(),
-                    transforms: crate::transforms::Plan::default(),
                     flow_changes: Vec::new(),
                 });
             }
@@ -1178,11 +1075,5 @@ pub fn verify_changeset_shared(
 mod tests;
 #[cfg(test)]
 mod tests68;
-#[cfg(test)]
-mod tests70;
-#[cfg(test)]
-mod tests92;
-#[cfg(test)]
-mod tests94;
 #[cfg(test)]
 mod tests98;

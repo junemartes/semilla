@@ -2,7 +2,7 @@
 //!
 //! The pass reads only the data that the step has after the map: the compared bodies, the
 //! graph changes of each body, the entries, and the dependence data (the bodies of each entry,
-//! the symbol links, the expansions of the macro calls, the reverse call graph). It searches
+//! the reverse call graph). It searches
 //! for no new cause, and it changes no entry and no owner.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,11 +28,6 @@ struct Causes<'a> {
     flow: &'a FlowReport,
     bodies: &'a [BodyChanges],
     index: crate::checks::BodyIndex,
-    /// [R120.2-1] The edits of each entry and the items that they change, by the index of the
-    /// entry.
-    changed: Vec<Changed>,
-    /// [R120.2-1] The items of the two sides by their places, for the symbols of a body.
-    places: crate::links::Places<'a>,
     /// The two sides of the step.
     sides: [&'a semilla_syntax::Workspace; 2],
     /// [R124-3] The verdicts of the equal-MIR check of each body, by the name of the body.
@@ -55,37 +50,6 @@ const POSITION: &str =
 /// [R128-16] The reason of a body whose compiled code changes only by the place of a macro call.
 const ONLY_PLACE: &str = "only the position changes: each changed element comes from a macro call that moves, and the compiler makes the place of the call in its code (R128-16)";
 
-/// [R120.2-1] The items that one entry changes on each side: the old and the new path of a pair
-/// of the step (a rename, a move). The check of a step has no edit list, so an entry changes no
-/// other item for its users.
-#[derive(Clone, Debug, Default)]
-struct Changed {
-    items: [BTreeSet<String>; 2],
-}
-
-impl Changed {
-    /// The items of the entry at `at`.
-    fn of(at: usize, outcome: &crate::StepOutcome) -> Changed {
-        // A pair of the step (a rename, a move): the old path is the item of the entry, and the
-        // rename map gives the new path. A pair changes no parent: a renamed field is the same
-        // field of the same type for each use that does not name it.
-        let old = outcome.report.facts[at]
-            .at
-            .as_ref()
-            .filter(|_| outcome.report.facts[at].part == "identity")
-            .map(|at| &at.item);
-        let pair = [old.cloned(), old.and_then(|old| outcome.renames.items.get(old).cloned())];
-        Changed {
-            items: pair.map(|item| item.into_iter().collect()),
-        }
-    }
-
-    /// True if the entry changes an item that a body uses on one of the two sides.
-    fn used_by(&self, key: &Key) -> bool {
-        self.items.iter().zip(&key.uses).any(|(items, uses)| !items.is_disjoint(uses))
-    }
-}
-
 /// True when `name` is `body` or a nested body of it (`f::{closure#0}` is a part of `f`).
 pub(crate) fn within(name: &str, body: &str) -> bool {
     name == body || name.strip_prefix(body).is_some_and(|rest| rest.starts_with("::{"))
@@ -96,10 +60,6 @@ pub(crate) fn within(name: &str, body: &str) -> bool {
 struct Key<'a> {
     name: &'a str,
     item: Option<String>,
-    /// True for a body of one side (an added or a removed body).
-    one_side: bool,
-    /// [R120.2-1] The items that the changed MIR elements of the body name on each side.
-    uses: [BTreeSet<String>; 2],
     /// [R128-11] True for a body whose MIR texts are equal: its difference comes only from the
     /// definitions that the text names, never from an edit or an expansion inside its text.
     equal_text: bool,
@@ -115,14 +75,7 @@ impl Key<'_> {
 /// True for an entry with a place in the source: not the entry of the section "compiled code
 /// that changes with no edit" (R92.4-1), and not a change of a build input.
 fn placed(fact: &Fact) -> bool {
-    fact.section() != Some(1) && !build_input(fact)
-}
-
-/// [R120.1-2] True for an entry that can cause a compiled difference: an entry with a place
-/// whose compare has compiled code. A doc text, a comment, or a file that no body reads (the
-/// compare "no code") changes no compiled code, so it is never a cause.
-fn cause(fact: &Fact) -> bool {
-    placed(fact) && fact.compare != semilla_core::Compare::NoCode
+    !fact.no_edit() && !build_input(fact)
 }
 
 /// True for the entry of a manifest, a lock file, or a tool chain file.
@@ -189,111 +142,54 @@ impl Causes<'_> {
     fn own_entries(&self, key: &Key) -> Vec<String> {
         self.facts
             .iter()
-            .filter(|fact| cause(fact) && key.listed(fact.affected.iter()))
+            .filter(|fact| placed(fact) && key.listed(fact.affected.iter()))
             .map(|fact| fact.id.clone())
             .collect()
     }
 
     /// [R120.1-1] The entries that the dependence data names for a body with no edit, and the
-    /// words of each dependence. Each dependence is a fact of the compiler about an item that the
-    /// body calls or uses: a symbol that a MIR element names (the callees, the constants, the
-    /// types), a changed macro definition or expansion at the body, the item that defines the
-    /// body, the test harness, and the edits of a callee in the call graph. The entries that list
-    /// the body among their affected bodies (the widest dependence) count only when no other
-    /// dependence names an entry. Each entry shows one time.
+    /// words of each dependence: an entry of the item that defines the body, and an edit of a
+    /// callee in the call graph. The entries that list the body among their affected bodies (the
+    /// widest dependence) count only when no other dependence names an entry. Each entry shows
+    /// one time.
     fn indirect(&self, key: &Key) -> (Vec<String>, Vec<&'static str>) {
         let mut found = Found {
             causes: Vec::new(),
             by: Vec::new(),
         };
         self.used(key, &mut found);
-        // A body of one side that only entries "syntax only" list (R124-2): the macro call adds
-        // or removes it.
-        if key.one_side {
-            found.add(self.own_entries(key), "the entry adds or removes the body");
-        }
         if found.causes.is_empty() {
-            found.add(
-                self.facts
-                    .iter()
-                    .filter(|fact| cause(fact) && key.listed(fact.affected.iter()))
-                    .map(|fact| fact.id.clone())
-                    .collect(),
-                chain::FALLBACK,
-            );
+            found.add(self.own_entries(key), chain::FALLBACK);
         }
         (found.causes, found.by)
     }
 
-    /// [R120.1-1] The entries of the items that the body calls or uses, by the records of the
-    /// compiler. [R120.2-1] A changed symbol is a symbol link of the entry, or a symbol whose
-    /// item the entry changes on the same side: the old and the new definition of a pair are
-    /// the two sides of one entry.
+    /// [R120.1-1] The entries of the item that defines the body, and the entries with an edit in
+    /// a callee, by the call graph of the compiler.
     fn used(&self, key: &Key, found: &mut Found) {
         let name = key.name;
-        let real = || self.facts.iter().filter(|fact| cause(fact));
+        // [R128-11] An edit inside the text of a body with an equal MIR text changes none of its
+        // compiled code: only the definitions that the text names can.
+        let own_text = !key.equal_text;
+        let parents: Vec<String> = parents(name).into_iter().filter(|_| own_text).collect();
         found.add(
             self.facts
                 .iter()
-                .zip(&self.changed)
-                .filter(|(fact, changed)| cause(fact) && changed.used_by(key))
-                .map(|(fact, _)| fact.id.clone())
-                .collect(),
-            "the body names a changed symbol",
-        );
-        let mut add = |ids: Vec<String>, words: &'static str| found.add(ids, words);
-        let ids = |list: Vec<String>| -> Vec<String> {
-            list.into_iter()
-                .filter(|id| self.facts.iter().any(|fact| fact.id == *id && cause(fact)))
-                .collect()
-        };
-        // [R128-11] An expansion or an edit inside the text of a body with an equal MIR text
-        // changes none of its compiled code: only the definitions that the text names can.
-        let own_text = !key.equal_text;
-        add(
-            self.flow
-                .expansions
-                .iter()
-                .filter(|site| own_text && site.bodies.iter().any(|line| line.starts_with(&format!("{name} ("))))
-                .flat_map(|site| site.owners.iter().cloned())
-                .collect(),
-            "the expansion of a macro call",
-        );
-        let parents: Vec<String> = parents(name).into_iter().filter(|_| own_text).collect();
-        add(
-            ids(self
-                .flow
-                .expansions
-                .iter()
-                .filter(|site| parents.iter().any(|parent| site.at.split('/').next() == Some(parent.as_str())))
-                .flat_map(|site| site.owners.iter().cloned())
-                .collect()),
-            "a macro call of the item that defines it",
-        );
-        add(
-            real()
+                .filter(|fact| placed(fact))
                 .filter(|fact| fact.affected.iter().any(|body| parents.contains(body)))
                 .map(|fact| fact.id.clone())
                 .collect(),
             "an edit of the item that defines it",
         );
-        // The `main` that rustc generates for a test target lists each test of the target.
-        let harness = crate::is_test_harness_main(name);
-        add(
-            real().filter(|fact| harness && fact.test).map(|fact| fact.id.clone()).collect(),
-            "the test harness lists each test of the target",
-        );
         // The call graph of the compiler gives the changed callee; the entries with an edit in the
         // callee are the causes, not each entry that lists the callee.
         let callees = self.callees(name);
-        add(
+        found.add(
             callees
                 .iter()
                 .map(|callee| Key {
                     name: callee,
                     item: self.index.item_of_name(callee),
-                    one_side: false,
-                    uses: Default::default(),
                     equal_text: false,
                 })
                 .filter(|callee| self.edit(callee))
@@ -301,28 +197,6 @@ impl Causes<'_> {
                 .collect(),
             "it calls a changed body",
         );
-        // [R128-3] The drop glue of a type changes with the entries that change the type: a
-        // field or a variant (a member changes its parent, rule 3 of design 44), on the side of
-        // either record. The drop function of a `Drop` impl is a callee above. The glue is a body
-        // that the compiler makes and that no compare of an entry sees, so an entry with the
-        // compare "no code" counts here, as on the dependences that read a MIR place (R120.1-2).
-        let glue = self.verdict_names(name, crate::equiv::CHANGED_GLUE);
-        add(self.changing(&glue), "the drop glue of a type that it drops changes");
-        // [R128-9] The layout of a type that the body reads through code from outside the
-        // workspace changes with the entries that change the type, as the glue above.
-        let layouts = self.verdict_names(name, crate::equiv::CHANGED_LAYOUT);
-        add(self.changing(&layouts), "the layout of a type that it reads changes");
-    }
-
-    /// [R128-3] [R128-9] The entries with a place that change one of the types: a field or a
-    /// variant changes its parent (rule 3 of design 44), on the side of either record.
-    fn changing(&self, types: &[String]) -> Vec<String> {
-        self.facts
-            .iter()
-            .zip(&self.changed)
-            .filter(|(fact, changed)| placed(fact) && changed.items.iter().any(|items| types.iter().any(|ty| items.contains(ty))))
-            .map(|(fact, _)| fact.id.clone())
-            .collect()
     }
 
     /// The changed callees of a body: the end of each chain of the closure of the changed bodies
@@ -354,27 +228,6 @@ impl Causes<'_> {
         named.chain(ways).collect()
     }
 
-    /// [R120.2-1] The items that the changed MIR elements of a body name on each side: the item of
-    /// each symbol by the place of its definition (the callees, the self type and its `impl`, the
-    /// types of the locals, the fields, and the function of the body itself), and the `impl` or
-    /// the trait that holds the function of the body (its self type and its generics).
-    fn uses(&self, body: &crate::BodyComparison) -> [BTreeSet<String>; 2] {
-        let Some(diff) = &body.elements else { return Default::default() };
-        let symbols = (diff.old.iter().map(|element| (0, element)))
-            .chain(diff.new.iter().map(|element| (1, element)))
-            .flat_map(|(side, element)| element.symbols.iter().map(move |symbol| (side, symbol)))
-            .filter_map(|(side, symbol)| Some((side, self.places.item_of(side, symbol)?)));
-        let own = diff.own.iter().flat_map(|(side, symbol)| {
-            let item = self.places.item_of(*side, symbol);
-            item.into_iter().chain(self.places.containers(*side, symbol)).map(|item| (*side, item))
-        });
-        let mut uses: [BTreeSet<String>; 2] = Default::default();
-        symbols.chain(own).for_each(|(side, item)| {
-            uses[side].insert(item);
-        });
-        uses
-    }
-
     /// [R124-3] The names that the equal-MIR check of a body finds in one configuration or more:
     /// the changed callees that it inlines, or the constants with a new value.
     fn verdict_names(&self, body: &str, words: &str) -> Vec<String> {
@@ -391,27 +244,10 @@ impl Causes<'_> {
     /// The class of one compared body that is not equal.
     fn difference(&self, body: &crate::BodyComparison) -> CompiledDifference {
         let item = self.index.item_of(body);
-        let mut uses = self.uses(body);
-        // [R124-8] A nested body (a closure) is a part of the function of its source item: it
-        // uses the `impl` or the trait that holds that function, as the function does.
-        for (side, uses) in uses.iter_mut().enumerate() {
-            let held = item.as_ref().and_then(|item| self.sides[side].items.get(item));
-            let container = held
-                .and_then(|held| crate::links::enclosing(self.sides[side], held, &[semilla_syntax::ItemKind::Impl, semilla_syntax::ItemKind::Trait]));
-            uses.extend(container.map(|container| container.path.clone()));
-        }
-        // [R124-3] A body with an equal MIR text uses each constant whose new value its
-        // equal-MIR check finds, on each side.
         let equal_text = matches!(body.status, crate::BodyStatus::Equal { .. });
-        let constants = self.verdict_names(&body.name, crate::equiv::CHANGED_CONSTANT);
-        for uses in &mut uses {
-            uses.extend(constants.iter().cloned());
-        }
         let key = Key {
             name: &body.name,
             item,
-            one_side: matches!(body.status, crate::BodyStatus::BeforeOnly | crate::BodyStatus::AfterOnly),
-            uses,
             equal_text,
         };
         let place = body
@@ -438,30 +274,15 @@ impl Causes<'_> {
                 .iter()
                 .all(|callee| within(callee, &body.name) && self.texts_differ.contains(callee.as_str()));
         if (!equal_text || nested) && self.edit(&key) {
-            // The entries of a direct difference are the entries of its edits; the map check
-            // reads them (each one "syntax only" is a mismatch of part 2).
-            found.causes = self
-                .facts
-                .iter()
-                .filter(|fact| placed(fact) && key.listed(fact.affected.iter()))
-                .map(|fact| fact.id.clone())
-                .collect();
-            found.indirect_parts = self
-                .facts
-                .iter()
-                .filter(|fact| fact.section() == Some(1) && key.listed(fact.affected.iter()))
-                .map(|fact| fact.id.clone())
-                .collect();
+            // The entries of a direct difference are the entries of its edits.
+            found.causes = self.own_entries(&key);
             return found;
         }
         // [R124-2] A body of one side is added or removed with its item: it is a direct part of
-        // each entry that lists it (the entry that adds or removes the item). An entry "syntax
-        // only" (a macro call, R92.3-1) has no code of its own: a body that only such entries
-        // list comes from the expansion, and the dependences below give its causes (the code of
-        // a changed macro definition, the macro call).
+        // each entry that lists it.
         let own = self.own_entries(&key);
-        let code = self.facts.iter().any(|fact| own.contains(&fact.id) && !fact.syntax_only);
-        if key.one_side && code {
+        let one_side = matches!(body.status, crate::BodyStatus::BeforeOnly | crate::BodyStatus::AfterOnly);
+        if one_side && !own.is_empty() {
             found.causes = own;
             return found;
         }
@@ -567,14 +388,11 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         return;
     }
     let facts = &outcome.report.facts;
-    let changed: Vec<Changed> = (0..facts.len()).map(|at| Changed::of(at, outcome)).collect();
     let causes = Causes {
         facts,
         flow,
         bodies: &outcome.flow_changes,
         index: crate::checks::BodyIndex::new(&outcome.bodies, input.after, input.before),
-        changed,
-        places: crate::links::Places::new([input.before, input.after]),
         sides: [input.before, input.after],
         verdicts: &outcome.verdicts,
         texts_differ: outcome
@@ -616,8 +434,7 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         differences,
         ..CompiledCauses::default()
     };
-    let compiled = placed_entries(&mut outcome.report.facts, compiled);
-    outcome.report.compiled = Some(caused_type_changes(&mut outcome.report.facts, compiled));
+    outcome.report.compiled = Some(compiled);
 }
 
 /// [R151-1] The crate names of the bodies of each build (0: old, 1: new): the first part of each
@@ -630,57 +447,6 @@ fn crate_names(bodies: &[crate::BodyComparison]) -> [BTreeSet<&str>; 2] {
             .filter_map(|body| body.name.split("::").next())
             .collect()
     })
-}
-
-/// [R128-16] An entry of the compiled code of bodies with no edit, whose bodies each change only
-/// by the place of a macro call, has its cause: the spotlight goes, and the note names the cause.
-fn placed_entries(facts: &mut [Fact], compiled: CompiledCauses) -> CompiledCauses {
-    let placed: BTreeSet<&str> = compiled
-        .differences
-        .iter()
-        .filter(|found| found.by == ONLY_PLACE || found.by == POSITION)
-        .map(|found| found.body.as_str())
-        .collect();
-    let explained = |fact: &&mut Fact| {
-        fact.spotlight
-            && fact.category == semilla_core::Category::Indirect
-            && !fact.affected.is_empty()
-            && fact.affected.iter().all(|body| placed.contains(body.as_str()))
-    };
-    for fact in facts.iter_mut().filter(explained) {
-        fact.spotlight = false;
-        fact.spotlight_why = None;
-        let text = format!("the cause: {ONLY_PLACE}");
-        fact.note = Some(match fact.note.take() {
-            Some(note) => format!("{note}; {text}"),
-            None => text,
-        });
-    }
-    compiled
-}
-
-/// [R128-14] An entry "type change" is a change of a declaration, and its compare reads the
-/// bodies that use the declaration (R90.2-4). A body whose indirect difference names the entry
-/// as a possible cause uses it by a fact of the compiler (a symbol, a drop glue, a layout), and
-/// its compiled code differs. So the compare of such an entry is never "code equal" and never
-/// "no code" (an added field changes the layout and the drop glue of its type). Returns the
-/// classes that it reads.
-fn caused_type_changes(facts: &mut [Fact], compiled: CompiledCauses) -> CompiledCauses {
-    let named: BTreeSet<&str> = compiled
-        .differences
-        .iter()
-        .filter(|found| found.class == CauseClass::Indirect)
-        .flat_map(|found| found.causes.iter().map(String::as_str))
-        .collect();
-    facts
-        .iter_mut()
-        .filter(|fact| {
-            fact.kind == Some(semilla_core::report::EntryKind::TypeChange)
-                && matches!(fact.compare, semilla_core::Compare::CodeEqual | semilla_core::Compare::NoCode)
-        })
-        .filter(|fact| named.contains(fact.id.as_str()))
-        .for_each(|fact| fact.compare = semilla_core::Compare::CodeDifferent);
-    compiled
 }
 
 /// [R124-3] True if the compiled code of a body differs: its MIR is not equal, or its MIR text is

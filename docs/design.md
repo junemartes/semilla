@@ -18502,7 +18502,6 @@ Since section 144, a step has a tree intent file, and the review of a step is th
 3. [R166-3] **No review state.** A reviewer marked claims as reviewed, and a change set has no claim. The marks, the file `review.json`, and the routes `/api/review` are gone (section 11.8). Semilla does not read or delete a file `review.json` of an earlier version.
 4. [R166-4] **The route `/api/group/:id` is gone.** No page read it. The groups are in `/api/changeset`.
 5. [R166-5] **The search has no key `category`, `compare`, `step`, or `group`.** Each key found nodes only through the facts and the claims. A term with such a key is a search for a symbol now, as with each unknown key. The key `changed` stays.
-
 6. [R166-6] **The form of the reports.** The first column of the summary table has the head `Part` in the Markdown report. The answer of `/api/node` and a hit of `/api/search` have no key of the facts and the claims, and each step of a group in `/api/changeset` is an object with its number, its intent, and its errors.
 
 The change tree, the sources, the callers and the callees of a function, the notices, the warnings, and the review by statement are as before. Sections 11.2, 11.3, 11.7, 11.8, 11.10, 27.2, and 27.3 describe the removed parts as history.
@@ -18532,3 +18531,15 @@ Date: 2027-01-01. The decision of the user of 2026-12-31 (section 166) removed t
 5. [R168-5] **The facts of a body are its callees and the change of its signature.** The verifier reads only these two. The records of the driver keep their format, so they still hold the data of the property claims.
 
 **The outputs that change.** The error about a commit between the steps says `the changes between them are in no step`, in place of `have no claim`. No other output changes.
+
+## 169. The facts keep only what a judgment reads
+
+Date: 2027-01-01. The decision of the user of 2026-12-31 (section 166) removed the review of the facts. The compiled check still made each fact of that review, with its notes, its lines, and its category, and no output showed them.
+
+1. [R169-1] **A fact has an identity, a place, a file, its changed lines, a part, a description, and the bodies that it affects.** The category and the compare result are gone. The judgment of a statement reads the identity, the file, the lines, and the bodies.
+2. [R169-2] **Only a changed file with no parsed Rust code gives a fact with lines**: the build code, a manifest, a file that `include!` reads. Its lines are the changed lines of the file in the line diff of the step. The facts of the layout, the line endings, the comments, and the item order are gone, with the check that each changed line has a fact (section 55).
+3. [R169-3] **The notes of the facts are gone**: a name or a literal with characters outside ASCII, a use of the build configuration, `unsafe` code, code that no checked configuration compiles, and the option that adds such a configuration. Only the review of the facts had these notes. The spotlights of the pairs of a tree intent file (R142-3) stay: they name `unsafe` code, the public API, and inactive code at a statement.
+4. [R169-4] **The map from a compiled change to a fact is gone** (sections 92, 98, and 106). The pairs of the tree intent file are the map of a step now (R140-1). The causes of a compiled difference (R106.22-1) stay. A cause is the item that defines the body, a changed callee, a fact that affects the body, or a build input.
+5. [R169-5] **The stored syntax data has no module of a macro input.** The key of the stored form is new, so each file is parsed one time more after the update.
+
+**No output changes.**

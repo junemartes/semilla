@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use semilla_core::{Category, Compare, Step};
+use semilla_core::Step;
 use semilla_syntax::Workspace;
 
 use super::*;
@@ -65,7 +65,7 @@ fn load_files(files: &[(&str, &str)]) -> (tempfile::TempDir, Workspace) {
 }
 
 #[test]
-fn each_twin_under_cfg_has_its_own_item_and_its_own_status() {
+fn each_twin_under_cfg_has_its_own_item() {
     // Batch 7b, part 4.4: two definitions of one name under `cfg` have one MIR name at two
     // places. The body at each place belongs to the item at that place.
     let (_d, ws) = load("#[cfg(unix)]\npub fn cut(a: u64) -> u64 {\n    a + 1\n}\n#[cfg(not(unix))]\npub fn cut(a: u64) -> u64 {\n    a\n}\n");
@@ -76,12 +76,6 @@ fn each_twin_under_cfg_has_its_own_item_and_its_own_status() {
     let index = checks::BodyIndex::new(&bodies, &ws, &ws);
     assert_eq!(index.item_of(&bodies[0]).as_deref(), Some("demo::cut#0"));
     assert_eq!(index.item_of(&bodies[1]).as_deref(), Some("demo::cut#1"));
-    assert!(index.changed("demo::cut#0") && !index.changed("demo::cut#1"));
-    // The MIR name is the name of the two twins: a twin that is not equal wins.
-    assert!(index.changed("demo::cut"));
-    let swapped = vec![bodies[1].clone(), bodies[0].clone()];
-    let index = checks::BodyIndex::new(&swapped, &ws, &ws);
-    assert!(index.changed("demo::cut") && index.changed("demo::cut#0") && !index.changed("demo::cut#1"));
 }
 
 #[test]
@@ -96,9 +90,6 @@ fn the_final_assertion_finds_a_changed_body_with_no_owner() {
         span: None,
         status: different(false),
         config: Vec::new(),
-        differs_in: Vec::new(),
-        equal_in: Vec::new(),
-        stopped: Vec::new(),
         range: None,
         places: Vec::new(),
         names: Vec::new(),
@@ -122,8 +113,6 @@ fn the_final_assertion_finds_a_changed_body_with_no_owner() {
     report.facts.push(semilla_core::Fact {
         id: "f1".into(),
         part: "visibility".into(),
-        category: Category::Visibility,
-        compare: Compare::CodeEqual,
         ..Default::default()
     });
     assert_eq!(owners::check(&input, &report), ["demo::g"]);
@@ -143,9 +132,6 @@ fn body(name: &str, file: &str, line: usize, status: BodyStatus) -> BodyComparis
         span: Some((file.into(), line)),
         status,
         config: Vec::new(),
-        differs_in: Vec::new(),
-        equal_in: Vec::new(),
-        stopped: Vec::new(),
         range: None,
         places: Vec::new(),
         names: Vec::new(),
@@ -202,9 +188,6 @@ fn an_impl_under_cfg_of_a_trait_of_another_crate_makes_its_type_opaque() {
         span: None,
         status,
         config: Vec::new(),
-        differs_in: Vec::new(),
-        equal_in: Vec::new(),
-        stopped: Vec::new(),
         range: None,
         places: Vec::new(),
         names: Vec::new(),
@@ -258,9 +241,6 @@ fn the_items_of_the_build_configuration_are_opaque_inputs() {
         span: None,
         status,
         config: Vec::new(),
-        differs_in: Vec::new(),
-        equal_in: Vec::new(),
-        stopped: Vec::new(),
         range: None,
         places: Vec::new(),
         names: Vec::new(),
@@ -464,9 +444,6 @@ fn the_exact_rule_uses_the_kind_and_the_scope_of_a_name() {
         span: None,
         status,
         config: Vec::new(),
-        differs_in: Vec::new(),
-        equal_in: Vec::new(),
-        stopped: Vec::new(),
         range: None,
         places: Vec::new(),
         names: Vec::new(),
@@ -518,9 +495,6 @@ fn an_inner_cfg_attr_puts_no_item_under_cfg_and_a_note_has_a_name() {
         span: None,
         status,
         config: Vec::new(),
-        differs_in: Vec::new(),
-        equal_in: Vec::new(),
-        stopped: Vec::new(),
         range: None,
         places: Vec::new(),
         names: Vec::new(),
@@ -541,27 +515,20 @@ fn an_inner_cfg_attr_puts_no_item_under_cfg_and_a_note_has_a_name() {
         (stop, bodies.remove(0))
     };
     let (stop, found) = run(src, &["demo::Held"]);
-    assert!(!stop && found.status == equal("n0") && found.stopped.is_empty(), "{found:?}");
+    assert!(!stop && found.status == equal("n0"), "{found:?}");
     assert!(crate::opaque::inner_keeps_items("#![cfg_attr(not(feature = \"std\"), no_std)]"));
     // An inner `cfg`, and a `cfg_attr` with a content `cfg`, can remove the module.
     assert!(!crate::opaque::inner_keeps_items("#![cfg(unix)]") && !crate::opaque::inner_keeps_items("#![cfg_attr(a, cfg(unix))]"));
     // An outer attribute of an item keeps its rule.
     assert!(!crate::opaque::inner_keeps_items("#[cfg_attr(unix, repr(C))]"));
-    // Part 4.1: a stop with no hard name gets the name of the type from the driver. The text
-    // "code that a `cfg` attribute can change" is gone.
     let with_drop = format!("{src}#[cfg(unix)]\nimpl Drop for Held {{\n    fn drop(&mut self) {{}}\n}}\n");
     let (stop, found) = run(&with_drop, &["demo::Held"]);
-    assert!(stop, "{found:?}");
-    assert_eq!(found.stopped, ["`demo::Held` (a type with an `impl` under `#[cfg(unix)]`)"], "{found:?}");
-    let (_, found) = run(src, &["foreign dep::Loud"]);
-    assert_eq!(
-        found.stopped,
-        ["`dep::Loud` (a type of a different crate, and a feature of that crate can change its parts)"],
-        "{found:?}"
-    );
-    // An entry with no name gives no cause, and thus no note.
-    let (_, found) = run(src, &["?"]);
-    assert!(found.stopped.is_empty() && found.status == different(true), "{found:?}");
+    assert!(stop && found.status == different(true), "{found:?}");
+    // A type of a different crate, and an entry with no name, stop the proof too.
+    for ty in ["foreign dep::Loud", "?"] {
+        let (_, found) = run(src, &[ty]);
+        assert!(found.status == different(true), "{found:?}");
+    }
 }
 
 const SCOPE_SRC: &str = "mod block {
@@ -784,9 +751,6 @@ fn a_name_from_an_expansion_belongs_to_its_macro_call() {
         span: None,
         status,
         config: Vec::new(),
-        differs_in: Vec::new(),
-        equal_in: Vec::new(),
-        stopped: Vec::new(),
         range: None,
         places: Vec::new(),
         names: Vec::new(),
@@ -902,9 +866,6 @@ fn the_spotlight_rule_uses_the_token_diff() {
         span: None,
         status: equal("n2"),
         config: Vec::new(),
-        differs_in: Vec::new(),
-        equal_in: Vec::new(),
-        stopped: Vec::new(),
         range: None,
         places: Vec::new(),
         names: Vec::new(),
@@ -1535,12 +1496,11 @@ fn a_second_look_up_of_a_place_in_the_mir_map_gives_the_first_result() {
     let first = map.node(1, &place);
     assert_eq!(first.as_ref().map(|node| node.text.as_str()), Some("a + 5"));
     assert_eq!(map.node(1, &place), first);
-    assert_eq!(map.errors, 0);
 }
 
 // rule- R86.1-6
 #[test]
-fn a_second_look_up_of_a_bad_place_counts_a_second_map_error() {
+fn a_second_look_up_of_a_bad_place_gives_no_node_too() {
     let text = "pub fn g(abc: u32) -> u32 {\n    abc + 5\n}\n";
     let mut ws = Workspace::default();
     ws.rust_files.insert("src/lib.rs".into(), text.into());
@@ -1550,8 +1510,6 @@ fn a_second_look_up_of_a_bad_place_counts_a_second_map_error() {
     let place = ("src/lib.rs".to_string(), start, start + 2);
     assert_eq!(map.node(1, &place), None);
     assert_eq!(map.node(1, &place), None);
-    assert_eq!(map.errors, 2);
-    assert_eq!(map.examples.len(), 2);
     // Another place is a new look-up.
     let good = text.find("abc + 5").unwrap();
     assert!(map.node(1, &("src/lib.rs".to_string(), good, good + 3)).is_some());

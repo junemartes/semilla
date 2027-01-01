@@ -4,23 +4,21 @@ use std::collections::BTreeMap;
 
 use super::*;
 
-/// An entry that lists `depot::use_a` among its affected bodies, with a compare.
-fn entry(id: &str, compare: semilla_core::Compare) -> Fact {
+/// The entry of a file that is not Rust code, with `depot::use_a` among its affected bodies.
+fn entry(id: &str) -> Fact {
     Fact {
         id: id.into(),
-        compare,
+        file: Some("depot/data.txt".into()),
         affected: vec!["depot::use_a".into()],
         ..Fact::default()
     }
 }
 
-/// The data of one check of the causes of `depot::use_a`: the entries, the edits and the
-/// items of each entry, and the items that the body uses.
+/// The data of one check of the causes of `depot::use_a`: the entries and the
+/// verdicts.
 #[derive(Default)]
 struct Check {
     facts: Vec<Fact>,
-    changed: Vec<Changed>,
-    uses: [BTreeSet<String>; 2],
     /// [R124-3] The verdicts of the equal-MIR check.
     verdicts: std::collections::BTreeMap<String, Vec<(String, crate::equiv::Verdict)>>,
 }
@@ -30,15 +28,11 @@ impl Check {
     fn run(&self) -> (Vec<String>, Vec<&'static str>) {
         let workspace = semilla_syntax::Workspace::default();
         let flow = FlowReport::default();
-        let mut changed = self.changed.clone();
-        changed.resize(self.facts.len(), Changed::default());
         Causes {
             facts: &self.facts,
             flow: &flow,
             bodies: &[],
             index: crate::checks::BodyIndex::new(&[], &workspace, &workspace),
-            changed,
-            places: crate::links::Places::new([&workspace, &workspace]),
             sides: [&workspace, &workspace],
             verdicts: &self.verdicts,
             texts_differ: BTreeSet::new(),
@@ -48,81 +42,32 @@ impl Check {
         .indirect(&Key {
             name: "depot::use_a",
             item: None,
-            one_side: false,
-            uses: self.uses.clone(),
             equal_text: false,
         })
     }
 }
 
-/// The items that an entry changes on the old side and on the new side.
-fn changed(old: Option<&str>, new: Option<&str>) -> Changed {
-    Changed {
-        items: [old, new].map(|item| item.map(str::to_string).into_iter().collect()),
-    }
-}
-
 #[test]
-fn an_indirect_difference_names_the_entries_of_the_items_that_it_uses_and_never_an_entry_with_no_code() {
-    use semilla_core::Compare;
-    // The body calls `a`: only the entry of `a` is a cause, not the entries of `b` and `c`
-    // that list the body too, and not the comment.
+fn an_indirect_difference_names_the_entries_that_list_the_body_and_never_an_entry_with_no_edit() {
+    // `f3` is the entry of compiled code that changes with no edit at its place.
+    let no_edit = Fact {
+        at: Some(semilla_core::Anchor::item("depot::use_a")),
+        ..entry("f3")
+    };
     let mut check = Check {
-        facts: vec![
-            entry("f1", Compare::CodeDifferent),
-            entry("f2", Compare::CodeDifferent),
-            entry("f3", Compare::CodeDifferent),
-            entry("f4", Compare::NoCode),
-        ],
-        changed: vec![changed(Some("depot::Tool::a"), Some("depot::Tool::a"))],
-        uses: [["depot::Tool::a".to_string()].into(), ["depot::Tool::a".to_string()].into()],
+        facts: vec![entry("f1"), entry("f2"), no_edit],
         ..Check::default()
     };
-    assert_eq!(check.run(), (vec!["f1".to_string()], vec!["the body names a changed symbol"]));
-    // Negative: with no dependence of the compiler, the entries that list the body are the
-    // possible causes, each one time, and still not the entry with no compiled code.
-    check.facts.remove(0);
-    check.changed.clear();
-    assert_eq!(
-        check.run(),
-        (vec!["f2".to_string(), "f3".to_string()], vec!["an affected body of the entry"])
-    );
-    // An entry with no compiled code is no cause, also when it is the only one.
-    check.facts.drain(..2);
-    assert_eq!(check.run(), (Vec::new(), Vec::new()));
-}
-
-#[test]
-fn a_symbol_of_a_changed_element_names_the_entry_that_changes_its_item_on_the_same_side() {
-    use semilla_core::Compare;
-    // The old body calls `Old::a`; the entry of the move `Old::a` → `New::a` has the old item
-    // on the old side. The entry of `Other` changes an item that the body does not use.
-    let mut check = Check {
-        facts: vec![
-            entry("f1", Compare::CodeEqual),
-            entry("f2", Compare::CodeDifferent),
-            entry("f3", Compare::NoCode),
-        ],
-        changed: vec![
-            changed(Some("depot::Old::a"), Some("depot::New::a")),
-            changed(None, Some("depot::Other")),
-            changed(Some("depot::Old::a"), None),
-        ],
-        uses: [["depot::Old::a".to_string()].into(), BTreeSet::new()],
-        ..Check::default()
-    };
-    assert_eq!(check.run(), (vec!["f1".to_string()], vec!["the body names a changed symbol"]));
-    // The new body calls the new definition of the pair: the same entry.
-    check.uses.reverse();
-    check.uses[1] = ["depot::New::a".to_string()].into();
-    assert_eq!(check.run(), (vec!["f1".to_string()], vec!["the body names a changed symbol"]));
-    // Negative: an item of the other side is a different item (the new body names a new
-    // `depot::Old::a`): no link, so the entries that list the body are the possible causes.
-    check.uses[1] = ["depot::Old::a".to_string()].into();
     assert_eq!(
         check.run(),
         (vec!["f1".to_string(), "f2".to_string()], vec!["an affected body of the entry"])
     );
+    // An entry of the item that defines the body is a nearer dependence: only it is a cause.
+    check.facts[1].affected = vec!["depot".into()];
+    assert_eq!(check.run(), (vec!["f2".to_string()], vec!["an edit of the item that defines it"]));
+    // Negative: an entry with no edit is no cause, also when it is the only one.
+    check.facts.drain(..2);
+    assert_eq!(check.run(), (Vec::new(), Vec::new()));
 }
 
 #[test]
@@ -144,9 +89,6 @@ fn a_body_with_equal_mir_text_and_a_changed_verdict_is_a_compiled_difference() {
         span: None,
         status,
         config: Vec::new(),
-        differs_in: Vec::new(),
-        equal_in: Vec::new(),
-        stopped: Vec::new(),
         range: None,
         places: Vec::new(),
         names: Vec::new(),
@@ -187,42 +129,4 @@ fn the_names_of_an_equal_mir_verdict_are_the_changed_callees_or_the_changed_cons
         verdict_names(&Verdict::Equivalent("equal MIR".into()), CHANGED_CALLEE),
         Vec::<String>::new()
     );
-}
-
-/// [R128-14] An entry "type change" that an indirect difference names as a cause gets the compare
-/// "code different" from "code equal" or "no code"; an entry of a different kind, an entry that
-/// no indirect difference names, and a direct cause keep their compare.
-#[test]
-fn a_type_change_that_an_indirect_difference_names_is_never_code_equal() {
-    use semilla_core::Compare::{CodeDifferent, CodeEqual, NoCode};
-    use semilla_core::report::EntryKind;
-    let fact = |id: &str, kind: EntryKind, compare| Fact {
-        id: id.into(),
-        kind: Some(kind),
-        compare,
-        ..Fact::default()
-    };
-    let mut facts = vec![
-        fact("f1", EntryKind::TypeChange, CodeEqual),
-        fact("f2", EntryKind::TypeChange, NoCode),
-        fact("f3", EntryKind::Replace, CodeEqual),
-        fact("f4", EntryKind::TypeChange, CodeEqual),
-        fact("f5", EntryKind::TypeChange, CodeEqual),
-    ];
-    let difference = |class, causes: &[&str]| CompiledDifference {
-        body: "depot::use_a".into(),
-        class,
-        causes: causes.iter().map(|cause| (*cause).to_string()).collect(),
-        ..CompiledDifference::default()
-    };
-    let compiled = CompiledCauses {
-        differences: vec![
-            difference(CauseClass::Indirect, &["f1", "f2", "f3"]),
-            difference(CauseClass::Direct, &["f5"]),
-        ],
-        ..CompiledCauses::default()
-    };
-    caused_type_changes(&mut facts, compiled);
-    let compares: Vec<semilla_core::Compare> = facts.iter().map(|fact| fact.compare).collect();
-    assert_eq!(compares, vec![CodeDifferent, CodeDifferent, CodeEqual, CodeEqual, CodeEqual]);
 }

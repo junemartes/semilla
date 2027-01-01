@@ -4,51 +4,9 @@ use std::collections::BTreeSet;
 
 use semilla_syntax::Item;
 
-use super::{Hard, Opaque, Tok, idents, last_name, leaves, plain_path, short, token_diff};
+use super::{Hard, Opaque, Tok, idents, last_name, leaves, short, token_diff};
 
 impl Opaque<'_> {
-    /// The causes of a stopped proof, for the note of a fact with no spotlight.
-    pub(super) fn stop_causes(&self, new: &Item, old: Option<&Item>, [old_names, new_names]: [&Hard; 2]) -> Vec<String> {
-        // The cause, for the note of a fact with no spotlight (batch 5u): each hard
-        // name of the two texts. A stop with no hard name has a general cause.
-        let mut causes: Vec<String> = Vec::new();
-        for (side, item, names) in [(1, Some(new), &new_names), (0, old, &old_names)] {
-            let Some(item) = item else { continue };
-            for name in names.text.keys().chain(names.expanded.keys()) {
-                let text = self.cause_text(side, item, name).map(|text| format!("`{name}` ({text})"));
-                causes.extend(text.filter(|text| !causes.contains(text)));
-            }
-        }
-        // A stop with no hard name: the entries of the driver name the type or the
-        // item (batch 7b, part 4.1). A cause with no name gives no note: the text
-        // "code that a `cfg` attribute can change" said nothing that a reader can check.
-        if causes.is_empty() {
-            let stop_uses = self.stop_uses.borrow();
-            for (side, item) in [(1, Some(new)), (0, old)] {
-                let Some(item) = item else { continue };
-                for text in stop_uses[side].get(&item.path).into_iter().flatten() {
-                    if !causes.contains(text) {
-                        causes.push(text.clone());
-                    }
-                }
-            }
-        }
-        if causes.is_empty() {
-            let module = self.module(&new.path);
-            let path = plain_path(&new.path);
-            if let Some(glob) = self
-                .globs
-                .iter()
-                .find(|glob| path.starts_with(&format!("{glob}::")) || self.sees(&module, glob))
-            {
-                causes.push(format!(
-                    "`{glob}` (a module with names that the build configuration selects, and Semilla cannot list them)"
-                ));
-            }
-        }
-        causes
-    }
-
     /// The uses that the new text of the body `path` adds: the hard names, the soft names, the
     /// items under `cfg`, the opaque types, and the type aliases of a different crate.
     pub(super) fn new_uses(&self, path: &str, new: &Item, old: Option<&Item>, [old_names, new_names]: [&Hard; 2]) -> Vec<String> {

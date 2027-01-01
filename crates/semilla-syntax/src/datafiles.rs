@@ -63,43 +63,6 @@ fn parse_table(file: &str, text: &str) -> Option<toml::Table> {
     })
 }
 
-/// The change of a file content as text for the reviewer: a line diff with a size limit, or
-/// "binary, N bytes".
-#[must_use]
-pub fn content_change(old: Option<&str>, new: Option<&str>, old_size: Option<u64>, new_size: Option<u64>) -> String {
-    const MAX_LINES: usize = 40;
-    let side = |text: Option<&str>, size: Option<u64>| match (text, size) {
-        (None, Some(size)) => Some(format!("binary, {size} bytes")),
-        (None, None) => None,
-        (Some(text), _) => Some(format!("text, {} bytes", text.len())),
-    };
-    if (old.is_none() && old_size.is_some()) || (new.is_none() && new_size.is_some()) {
-        return match (side(old, old_size), side(new, new_size)) {
-            (Some(a), Some(b)) => format!("{a} → {b}"),
-            (a, b) => a.or(b).unwrap_or_default(),
-        };
-    }
-    let a: Vec<&str> = old.map_or_default(|t| t.lines().collect());
-    let b: Vec<&str> = new.map_or_default(|t| t.lines().collect());
-    let prefix = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-    let suffix = a[prefix..].iter().rev().zip(b[prefix..].iter().rev()).take_while(|(x, y)| x == y).count();
-    let mut lines: Vec<String> = Vec::new();
-    if prefix > 0 {
-        lines.push(format!("@@ line {} @@", prefix + 1));
-    }
-    lines.extend(a[prefix..a.len() - suffix].iter().map(|l| format!("- {l}")));
-    lines.extend(b[prefix..b.len() - suffix].iter().map(|l| format!("+ {l}")));
-    if lines.len() > MAX_LINES {
-        let more = lines.len() - MAX_LINES;
-        lines.truncate(MAX_LINES);
-        lines.push(format!("({more} more changed line(s) of the file: `git diff` shows them)"));
-    }
-    if lines.iter().all(|l| l.starts_with("@@")) {
-        return "only the line ends or the final line break changed".into();
-    }
-    lines.join("\n")
-}
-
 /// The arrays whose order has no meaning: their elements are compared as a set.
 fn is_set_array(key: &str) -> bool {
     matches!(key, "workspace.members" | "workspace.exclude" | "workspace.default-members")

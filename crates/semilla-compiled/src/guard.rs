@@ -98,10 +98,6 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         self.on(step).map_or_else(Vec::new, |inner| inner.other_configs(step))
     }
 
-    fn feature_table(&self, step: &Step) -> Option<semilla_verify::FeatureTable> {
-        self.on(step).and_then(|inner| inner.feature_table(step))
-    }
-
     fn equivalence(
         &self,
         step: &Step,

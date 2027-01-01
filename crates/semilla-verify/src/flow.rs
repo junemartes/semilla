@@ -13,8 +13,7 @@
 //! changes` with the diff. "Same graph" is a proof: Semilla says it only when the pair exists.
 //!
 //! [R98.2-1] Each changed point and each arrow that is not shared is a graph change. The step keeps
-//! the graph changes of each body (`BodyChanges`) for the map of design 98 (`flowmap.rs`): each
-//! graph change goes to one entry of the map.
+//! the graph changes of each body (`BodyChanges`) for the causes of the compiled differences.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -530,90 +529,21 @@ fn arrow_text(graph: &FlowGraph, label: &str, to: usize, short: bool) -> String 
 /// One element of a diff, for the lines of a fact and of `status --verbose`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Element {
-    /// The side of the place (0: old, 1: new) and the places of the element on its sides.
-    places: Vec<(usize, MirPlace)>,
     /// The text of the line.
     pub(crate) text: String,
     /// The arrows that the line shows (to skip them as arrow lines): side and index.
     arrows: Vec<(usize, usize)>,
     /// The lines of `status --verbose`: one line for the point, and one line for each arrow.
     pub(crate) details: Vec<String>,
-    /// True if a fact holds the element only when it holds each place (an arrow between two
-    /// points that pair): else one place is enough.
-    all: bool,
+    /// The side of the place (0: old, 1: new) and the places of the element on its sides.
+    places: Vec<(usize, MirPlace)>,
     /// The side and the index of the point of a point element (R71.2-1: a point that moves to a
     /// different body of its item).
     point: Option<(usize, usize)>,
-    /// [R98.2-1] The anchor of the element for its entry (design 98).
-    pub(crate) anchor: Anchor,
-    /// [R98.2-2] One part of the summary of an entry for each line of `details`: the point, then
-    /// each arrow. Empty: no graph change (a line of a renamed text).
-    pub(crate) parts: Vec<Part>,
-}
-
-/// [R98.2-1] The anchor of a graph change for its entry (design 98): the places of the MIR
-/// elements of its point (the projection of design 90 reads them), the places of the point
-/// itself (for an implicit change, R98.3-1), and the mark "implicit".
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Anchor {
-    /// The side (0: old, 1: new) and the place (the tokens, or the macro call) of each MIR element
-    /// of the point.
-    pub elements: Vec<(usize, MirPlace)>,
-    /// The side and the place of each point of the change.
-    pub points: Vec<(usize, MirPlace)>,
-    /// [R98.3-1] True for a point that the source has no node for: a check, the panic of a check,
-    /// a point of the expansion of a macro of another crate (no tokens in the workspace).
-    pub implicit: bool,
-    /// [R100.7-1] The side and the token place of each point from the expansion of a macro whose
-    /// definition is in the workspace: the tokens are in the definition, outside the macro call.
-    pub macro_tokens: Vec<(usize, MirPlace)>,
-}
-
-/// [R98.2-2] One graph change in the summary of an entry: the group (0: an added point, 1: a
-/// removed point, 2: a changed point, 3: an added arrow, 4: a removed arrow), the word of the
-/// kind (`branch`, `bounds check`, `changed condition`), and the short text of the point.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Part {
-    pub group: u8,
-    pub label: String,
-    pub text: String,
-}
-
-/// A graph change for a unit test: its line, its anchor, and its parts (one line of `status
-/// --verbose` for each part).
-#[cfg(test)]
-pub(crate) fn test_element(text: &str, anchor: Anchor, parts: Vec<Part>) -> Element {
-    Element {
-        places: Vec::new(),
-        text: text.into(),
-        arrows: Vec::new(),
-        details: parts.iter().map(|_| text.to_string()).collect(),
-        all: false,
-        point: None,
-        anchor,
-        parts,
-    }
-}
-
-/// [R98.1-1] The places of the MIR elements of each point of each side (design 98): empty for a
-/// point with no element in the table, and for a body with no table.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Links {
-    places: [Vec<Vec<MirPlace>>; 2],
-}
-
-impl Links {
-    fn of(&self, side: usize, point: usize) -> &[MirPlace] {
-        self.places[side].get(point).map_or(&[][..], Vec::as_slice)
-    }
-}
-
-/// [R98.3-1] True for a point that the source has no node for (design 98): a check (the compiler
-/// adds it for an operation), the panic point of a check, and a point with no tokens in the
-/// workspace in a macro call (the expansion of a macro of another crate).
-fn implicit_point(graph: &FlowGraph, roles: &[crate::flowalign::Role], point: usize) -> bool {
-    let found = &graph.points[point];
-    found.kind == "check" || roles.get(point) == Some(&crate::flowalign::Role::CheckPanic) || (found.tokens.is_none() && found.call.is_some())
+    /// [R100.7-1] The side and the token place of each point of the change from the expansion of a
+    /// macro whose definition is in the workspace: the tokens are in the definition, outside the
+    /// macro call.
+    pub(crate) macro_tokens: Vec<(usize, MirPlace)>,
 }
 
 /// [R100.7-1] The token place of a point from the expansion of a macro of the workspace: the
@@ -626,53 +556,12 @@ fn macro_tokens(point: &FlowPoint) -> Option<&MirPlace> {
     }
 }
 
-/// The anchor of one point of one side.
-fn point_anchor(graph: &FlowGraph, roles: &[crate::flowalign::Role], links: &Links, side: usize, point: usize) -> Anchor {
-    Anchor {
-        elements: links.of(side, point).iter().map(|place| (side, place.clone())).collect(),
-        points: graph.points[point].place().map(|place| (side, place.clone())).into_iter().collect(),
-        implicit: implicit_point(graph, roles, point),
-        macro_tokens: macro_tokens(&graph.points[point])
-            .map(|place| (side, place.clone()))
-            .into_iter()
-            .collect(),
-    }
-}
-
-/// The word of the kind of a point in the summary of an entry: `bounds check` for a check,
-/// `panic` for the panic of a check, else the kind.
-fn point_word(graph: &FlowGraph, point: usize) -> String {
-    let found = &graph.points[point];
-    match found.kind.as_str() {
-        "check" => format!("{} check", found.text.split(':').next().unwrap_or("").trim()),
-        // The entry of a body pairs with the entry of the other body (R98.1-1): only a body that
-        // one tree has adds or removes an entry, and the summary names it as a body.
-        "entry" => "body".to_string(),
-        other => other.to_string(),
-    }
-}
-
-/// [R98.2-2] The text of a point in the summary of an entry: the source text of a branch, a loop, a
-/// construct, and the panic of a macro, and the short callee of a call. A check, the panic of a
-/// check, the entry, and a return have their kind only.
-fn summary_text(point: &FlowPoint) -> String {
-    match point.kind.as_str() {
-        "check" | "entry" | "return" => String::new(),
-        "panic" if point.calls.is_empty() => String::new(),
-        _ => point.short_text(),
-    }
-}
-
-/// The noun of a changed point of one kind (design 60, R60.4-2).
-fn changed_noun(kind: &str) -> String {
-    match kind {
-        "branch" => "condition".to_string(),
-        "call" => "call target".to_string(),
-        "panic" => "panic call".to_string(),
-        "check" => "check".to_string(),
-        "loop" => "loop".to_string(),
-        other => format!("`{other}` point"),
-    }
+/// The [`Element::macro_tokens`] of one point of one side.
+fn point_tokens(graph: &FlowGraph, side: usize, point: usize) -> Vec<(usize, MirPlace)> {
+    macro_tokens(&graph.points[point])
+        .map(|place| (side, place.clone()))
+        .into_iter()
+        .collect()
 }
 
 /// The line of one arrow: `+ arrow branch `x > 3` (src/lib.rs:6) → return (src/lib.rs:9) (true)`.
@@ -688,7 +577,7 @@ fn arrow_line(sign: &str, graph: &FlowGraph, side: usize, index: usize, lines: &
 
 /// The element of one point with its arrows that are not shared. The text of the fact line has
 /// the short labels; the lines of `status --verbose` have the full texts.
-fn point_element(sign: &str, graph: &FlowGraph, side: usize, point: usize, arrows: Vec<usize>, lines: &mut Lines, anchor: Anchor) -> Element {
+fn point_element(sign: &str, graph: &FlowGraph, side: usize, point: usize, arrows: Vec<usize>, lines: &mut Lines) -> Element {
     let shown: Vec<String> = arrows
         .iter()
         .map(|index| arrow_text(graph, &graph.arrows[*index].2, graph.arrows[*index].1, true))
@@ -711,39 +600,23 @@ fn point_element(sign: &str, graph: &FlowGraph, side: usize, point: usize, arrow
     };
     let mut details = vec![format!("{sign} {}{callees}", named(lines, side, graph, point, false))];
     details.extend(arrows.iter().map(|index| arrow_line(sign, graph, side, *index, lines, false)));
-    let (group, arrow_group) = if side == 1 { (0, 3) } else { (1, 4) };
-    let mut parts = vec![Part {
-        group,
-        label: point_word(graph, point),
-        text: summary_text(&graph.points[point]),
-    }];
-    parts.extend(arrows.iter().map(|_| Part {
-        group: arrow_group,
-        label: "arrow".into(),
-        text: String::new(),
-    }));
     Element {
         places: graph.points[point].place().cloned().map(|at| (side, at)).into_iter().collect(),
         text,
         arrows: arrows.into_iter().map(|index| (side, index)).collect(),
         details,
-        all: false,
         point: Some((side, point)),
-        anchor,
-        parts,
+        macro_tokens: point_tokens(graph, side, point),
     }
 }
 
 /// The lines of a full graph on one side (a body that only one tree has).
 fn whole(graph: &FlowGraph, side: usize, lines: &mut Lines) -> Vec<Element> {
     let sign = if side == 1 { "+" } else { "−" };
-    let roles = crate::flowalign::roles(graph);
-    let no_links = Links::default();
     (0..graph.points.len())
         .map(|point| {
             let arrows: Vec<usize> = (0..graph.arrows.len()).filter(|index| graph.arrows[*index].0 == point).collect();
-            let anchor = point_anchor(graph, &roles, &no_links, side, point);
-            point_element(sign, graph, side, point, arrows, lines, anchor)
+            point_element(sign, graph, side, point, arrows, lines)
         })
         .collect()
 }
@@ -751,26 +624,15 @@ fn whole(graph: &FlowGraph, side: usize, lines: &mut Lines) -> Vec<Element> {
 /// The most `control flow:` lines under one fact (design 60, C1).
 pub const FACT_LINES: usize = 3;
 
-/// [R98.2-1] The graph changes of one body (the first result, the worst configuration) for the
-/// map of design 98: the step keeps them until the map is complete (`flowmap::apply`).
+/// [R98.2-1] The graph changes of one body (the first result, the worst configuration), for the
+/// causes of the compiled differences.
 #[derive(Clone, Debug, Default)]
 pub struct BodyChanges {
     /// The MIR name (the new name of a pair of nested bodies), and the name in the output.
     pub name: String,
     pub shown: String,
-    pub place: String,
-    pub item: Option<String>,
-    pub old_item: Option<String>,
     /// True if an edit of the step is in the body.
     pub edit: bool,
-    /// [R98.6-1] The level of the normal form where the MIR is equal: the equal MIR explains each
-    /// graph change of the body.
-    pub level: Option<String>,
-    /// [R98.3-1] True if the body pair has an element table: a point with MIR elements and no
-    /// owner is implicit.
-    pub aligned: bool,
-    /// The result word of the body: `graph changes`, `graph added`, …
-    pub word: String,
     pub(crate) elements: Vec<Element>,
 }
 
@@ -791,16 +653,11 @@ type TypePairs = Vec<(String, (String, String), (String, String))>;
 // Each bool is an independent fact of the result of the body.
 #[allow(clippy::struct_excessive_bools)]
 struct BodyResult {
-    /// [R98.6-1] The level of the normal form where the MIR of the body pair is equal.
-    level: Option<String>,
-    /// [R98.3-1] True if the body pair has an element table (the projection can find an owner).
-    aligned: bool,
     /// [R98.1-1] True if the body has a line for its changed MIR (a body with no edit and the same
     /// graph): the line says "no edit in the body".
     kept: bool,
-    /// The new item and the old item (for the facts of the body, design 61).
+    /// The new item.
     item: Option<String>,
-    old_item: Option<String>,
     /// The record keys of each configuration and pair of targets with a graph on each side.
     pairs: TypePairs,
     name: String,
@@ -998,8 +855,7 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &(impl crate::BodyOracle +
     crate::equiv::instance_lines(outcome, &lines);
 }
 
-/// [R98.1-1] The diff of the two graphs of a body (design 98), the places of the MIR elements of
-/// each point, and the cause when the pairs do not come from the element table:
+/// [R98.1-1] The diff of the two graphs of a body (design 98), and the cause when the pairs do not come from the element table:
 /// - with the element table of the body pair: the pairs of the alignment (`flowalign::align`),
 ///   with a reason for each pair of two texts when `reasons` is given (R125-6);
 /// - [R98.1-2] with no table (a body whose MIR is equal, a body pair with no element data): the
@@ -1011,7 +867,7 @@ pub(crate) fn graph_diff(
     tables: &[std::sync::Arc<crate::MirTable>],
     status: &crate::BodyStatus,
     mut reasons: Option<&mut reasons::Reasons>,
-) -> (GraphDiff, Links, Option<String>) {
+) -> (GraphDiff, Option<String>) {
     use crate::flowalign::{Role, TableSide, align_with, entries_only, identity, link, roles};
     let role = [roles(old), roles(new)];
     // [R98.1-2] Of two tables (two targets or two configurations with two texts), the table that
@@ -1055,24 +911,13 @@ pub(crate) fn graph_diff(
         // [R125-5] A panic call whose only difference is its source text is no changed point.
         found.changed.retain(|(a, b)| !anchors.place_only(*a, *b));
         found.moved = moved_points(old, new, &found, [&linked[0], &linked[1]], &table.moved);
-        let places = [0usize, 1].map(|side| {
-            linked[side]
-                .elements
-                .iter()
-                .map(|list| {
-                    list.iter()
-                        .filter_map(|at| crate::flowalign::place(&sides[side].ranges[*at]).cloned())
-                        .collect()
-                })
-                .collect()
-        });
-        return (found, Links { places }, None);
+        return (found, None);
     }
     // With no table (an equal MIR, or a body pair with no element data): two graphs of one
     // structure (the same kinds in the same order, the arrows with the same ends) pair by the
     // index; the alignment of an equal text is the identity.
     if let Some(pairs) = identity(old, new) {
-        return (diff_pairs(old, new, &pairs), Links::default(), None);
+        return (diff_pairs(old, new, &pairs), None);
     }
     let cause = match status {
         crate::BodyStatus::Equal { level, .. } => {
@@ -1080,7 +925,7 @@ pub(crate) fn graph_diff(
         }
         _ => "no element alignment: the body pair has no element table, and the two graphs have two structures (R98.1-2)".to_string(),
     };
-    (diff_pairs(old, new, &entries_only(old, new)), Links::default(), Some(cause))
+    (diff_pairs(old, new, &entries_only(old, new)), Some(cause))
 }
 
 /// The words of the line of a body that reads a static with interior mutability whose initial
@@ -1237,11 +1082,6 @@ impl UnitMoves {
                     if let Some(detail) = element.details.first_mut() {
                         *detail = move_text(detail);
                     }
-                    // [R100.4-1] The mark of the move in the graph part of the entry: `+1 call
-                    // moved in (`helper`)`.
-                    if let Some(part) = element.parts.first_mut().filter(|part| part.group < 2) {
-                        part.label = format!("{} moved {}", part.label, if word == "from" { "in" } else { "out" });
-                    }
                 }
             }
         }
@@ -1343,10 +1183,7 @@ mod tests {
             &[(0, 1, ""), (1, 3, "true"), (1, 2, "false"), (2, 3, "return")],
         );
         let found = diff(&old, &new, &[(0, 0), (1, 2), (2, 3)]);
-        let texts: Vec<String> = elements(&old, &new, &found, &mut lines, &Links::default())
-            .into_iter()
-            .map(|element| element.text)
-            .collect();
+        let texts: Vec<String> = elements(&old, &new, &found, &mut lines).into_iter().map(|element| element.text).collect();
         assert_eq!(
             texts,
             [
@@ -1357,10 +1194,7 @@ mod tests {
         );
         // The negative case: a shared arrow and a pair with an equal text have no line.
         let found = diff(&old, &old.clone(), &same(3));
-        assert_eq!(
-            elements(&old, &old.clone(), &found, &mut lines, &Links::default()),
-            [] as [crate::flow::Element; 0]
-        );
+        assert_eq!(elements(&old, &old.clone(), &found, &mut lines), [] as [crate::flow::Element; 0]);
     }
 
     // rule+ R60.4-7
@@ -1386,7 +1220,7 @@ mod tests {
                 &[(0, 1, ""), (1, 2, "return")],
             );
             let found = diff(&old, &new, &same(3));
-            elements(&old, &new, &found, lines, &Links::default())
+            elements(&old, &new, &found, lines)
                 .into_iter()
                 .map(|element| (element.text, element.details))
                 .next()
@@ -1418,7 +1252,7 @@ mod tests {
         assert_eq!(found.result(), FlowResult::SameStructure);
         assert!(!same_shape(&old, &new));
         let ws = semilla_syntax::Workspace::default();
-        let texts: Vec<String> = elements(&old, &new, &found, &mut Lines::new(&ws, &ws), &Links::default())
+        let texts: Vec<String> = elements(&old, &new, &found, &mut Lines::new(&ws, &ws))
             .into_iter()
             .map(|element| element.text)
             .collect();

@@ -5,7 +5,6 @@
 use std::collections::BTreeSet;
 
 use semilla_host::cargo::{Configuration, Features};
-use semilla_syntax::metadata::CargoMetadata;
 
 use semilla_repo::metadata::Selected;
 
@@ -66,28 +65,4 @@ pub(super) fn predicted_truth(config: &Configuration, selected: &Selected, truth
             })
             .collect(),
     }
-}
-
-/// The root file of each target of a member whose `required-features` the selection `selected`
-/// turns on and no checked selection turns on, relative to the workspace root of `data`. The
-/// features come from the dependency graph of cargo for each selection (design 115).
-pub(super) fn new_target_roots(data: &CargoMetadata, selected: &Selected, checked: &[Selected]) -> BTreeSet<String> {
-    let has = |selected: &Selected, package: &str, required: &[String]| {
-        let Selected::Graph(graph) = selected else { return false };
-        let on = graph.member_features(package);
-        !required.is_empty() && required.iter().all(|feature| on.contains(feature))
-    };
-    let root = std::path::Path::new(&data.workspace_root);
-    let mut roots = BTreeSet::new();
-    for package in data.members() {
-        for target in &package.targets {
-            if has(selected, &package.name, &target.required_features)
-                && !checked.iter().any(|known| has(known, &package.name, &target.required_features))
-                && let Ok(path) = std::path::Path::new(&target.src_path).strip_prefix(root)
-            {
-                roots.insert(path.to_string_lossy().to_string());
-            }
-        }
-    }
-    roots
 }

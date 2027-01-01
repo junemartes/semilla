@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use semilla_core::report::FlowReport;
 
-use super::{Answer, BUDGET_CAUSE, BodyCheck, Query, SAFETY_CAUSE, Verdict, cause_text, joined, reach_lines};
+use super::{Answer, BodyCheck, Query, Verdict, cause_text, joined, reach_lines};
 
 /// Asks the oracle for the checks of the bodies with a line, and adds the lines of the output.
 pub(crate) fn apply(input: &crate::StepInput, oracle: &(impl crate::BodyOracle + ?Sized), outcome: &mut crate::StepOutcome, checks: &[BodyCheck]) {
@@ -30,7 +30,6 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &(impl crate::BodyOracle +
     run.take_answers(&queries, &owner, answers);
     run.body_lines(outcome, &mut flow);
     run.nested_lines(&mut flow);
-    run.stop_lines(input, oracle, outcome.report.shown.step, &mut flow);
     outcome.report.flow = Some(flow);
     reach_lines(input, oracle, outcome);
 }
@@ -132,41 +131,6 @@ impl<'c> EquivRun<'c> {
                 .collect();
             let word = nested.iter().find(|(rank, _, _)| *rank == best).map_or_default(|(_, _, word)| *word);
             let _ = write!(flow.bodies[check.index].line, "; with its nested bodies: {word} in {}", names.join(", "));
-        }
-    }
-
-    /// One line for the step when the budget stopped a check (R61.14-6). [R77.2-3] The safety
-    /// time limit has its own line.
-    fn stop_lines(&self, input: &crate::StepInput, oracle: &(impl crate::BodyOracle + ?Sized), step: usize, flow: &mut FlowReport) {
-        let body_results = &self.body_results;
-        let safety = |verdict: &Verdict| matches!(verdict, Verdict::NotChecked(cause) if cause == SAFETY_CAUSE);
-        let by_safety = body_results
-            .iter()
-            .filter(|results| results.iter().any(|(_, verdict, _)| safety(verdict)))
-            .count();
-        let stopped = |verdict: &Verdict| matches!(verdict, Verdict::NotChecked(cause) if cause == BUDGET_CAUSE);
-        let bodies = body_results
-            .iter()
-            .filter(|results| results.iter().any(|(_, verdict, _)| stopped(verdict)))
-            .count();
-        if bodies > 0 {
-            let seconds = oracle
-                .equivalence_budget(input.step)
-                .map_or_default(|parts| format!(" at its budget ({parts})"));
-            flow.equivalence_stop = Some(format!(
-                "the equivalence check stopped{seconds}: {bodies} bod{} not checked; {}",
-                if bodies == 1 { "y" } else { "ies" },
-                semilla_core::budget::step_text_command(step)
-            ));
-        }
-        if by_safety > 0 {
-            let line = format!(
-                "the safety time limit stopped the equivalence check: {by_safety} result(s) not checked (the safety time limit); semilla status --verbose"
-            );
-            flow.equivalence_stop = Some(match flow.equivalence_stop.take() {
-                Some(found) => format!("{found}; {line}"),
-                None => line,
-            });
         }
     }
 }

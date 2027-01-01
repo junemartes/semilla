@@ -78,54 +78,6 @@ pub const AGENT_TEXT_NOTE: &str = "Text in quote marks is the text of the agent.
 /// the line. The mark is not a token of Rust.
 pub const LINE_MARK: char = '⏎';
 
-/// The parts of a fact text: `(false, text)` is text of the fact line, and `(true, text)` is
-/// a block text without its quote marks and its two border marks. A block text is between
-/// a quote mark with a line mark after it and a line mark with a quote mark after it. A line
-/// of Rust code does not start with a quote mark, so a quote mark in the code is not a border.
-fn parts(text: &str) -> Vec<(bool, &str)> {
-    let (open, close) = (format!("`{LINE_MARK}"), format!("{LINE_MARK}`"));
-    let (mut out, mut rest) = (Vec::new(), text);
-    while let Some(start) = rest.find(&open) {
-        let inner = &rest[start + open.len()..];
-        let Some(end) = inner.find(&close) else { break };
-        out.push((false, &rest[..start]));
-        out.push((true, &inner[..end]));
-        rest = &inner[end + close.len()..];
-    }
-    out.push((false, rest));
-    out
-}
-
-/// A text with one space in place of each line mark. A mark at the start or at the end of the
-/// text gives nothing.
-fn one_row(text: &str) -> String {
-    let mut out = String::new();
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c != LINE_MARK {
-            out.push(c);
-            continue;
-        }
-        while chars.peek() == Some(&' ') {
-            chars.next();
-        }
-        if chars.peek().is_some() && !out.is_empty() && !out.ends_with(' ') {
-            out.push(' ');
-        }
-    }
-    out
-}
-
-/// A fact text with no line mark, for an output that has one line only. Each character of
-/// the code stays.
-#[must_use]
-pub fn flat_text(text: &str) -> String {
-    parts(text)
-        .into_iter()
-        .map(|(block, part)| if block { format!("`{}`", one_row(part)) } else { one_row(part) })
-        .collect()
-}
-
 /// The words of the agent, in quote marks (batch 5k, A3). A quote mark and a backslash in the
 /// text get a backslash, so the text cannot close the quote.
 #[must_use]
@@ -144,20 +96,6 @@ pub fn quoted(text: &str) -> String {
     }
     out.push('"');
     out
-}
-
-/// The escape form of a name with characters outside ASCII: `сharge` gives `\u{441}harge`.
-/// `None` for a name of ASCII characters only.
-#[must_use]
-pub fn ascii_form(name: &str) -> Option<String> {
-    if name.is_ascii() {
-        return None;
-    }
-    Some(
-        name.chars()
-            .map(|c| if c.is_ascii() { c.to_string() } else { format!("\\u{{{:x}}}", c as u32) })
-            .collect(),
-    )
 }
 
 /// The text of a value for a line, with no unique word of the driver (R66.10-1). The driver gives
@@ -250,7 +188,5 @@ mod tests {
         assert_eq!(block_indent("error\nresult: accepted", "    "), "error\n    result: accepted");
         // The text cannot close its quote.
         assert_eq!(quoted("a\" · 0 to read\n\\"), "\"a\\\" · 0 to read\\n\\\\\"");
-        assert_eq!(ascii_form("сharge").as_deref(), Some("\\u{441}harge"));
-        assert_eq!(ascii_form("charge"), None);
     }
 }

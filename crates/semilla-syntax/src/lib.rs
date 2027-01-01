@@ -9,9 +9,7 @@
 //! - [`datafiles`]: what Semilla knows about a file that is not source code.
 //! - [`graph`]: the workspace graph.
 
-pub mod comments;
 mod compiled;
-pub mod cover;
 pub mod datafiles;
 pub mod diff;
 pub mod graph;
@@ -27,54 +25,18 @@ pub mod tt;
 
 pub use compiled::own_name;
 pub use diff::Renames;
-pub use load::{BodyItem, BodyItems, CodeFile, CrateInfo, Item, ItemKind, MacroModule, Target, Workspace};
+pub use load::{BodyItem, BodyItems, CodeFile, CrateInfo, Item, ItemKind, Target, Workspace};
 pub use tree::Node;
 
 use semilla_core::{Anchor, Segment};
 
-/// The role name of an anchor segment.
-#[must_use]
-pub fn segment_role(segment: &Segment) -> String {
-    segment.to_string()
-}
-
-/// What an anchor points to.
-pub enum Resolved<'a> {
-    Item(&'a Item),
-    Node(&'a Item, &'a Node),
-}
-
-/// Finds the item or the node of an anchor.
-pub fn resolve<'a>(workspace: &'a Workspace, anchor: &Anchor) -> Option<Resolved<'a>> {
-    let item = workspace.items.get(&anchor.item)?;
-    if anchor.path.is_empty() {
-        return Some(Resolved::Item(item));
-    }
-    // A signature part: `item/sig/param[a]`.
-    let (mut node, path) = match &anchor.path[0] {
-        Segment::Role(role) if role == "sig" => (item.sig.as_ref()?, &anchor.path[1..]),
-        _ => (item.body.as_ref()?, &anchor.path[..]),
-    };
-    for segment in path {
-        node = node.child(&segment_role(segment))?;
-    }
-    Some(Resolved::Node(item, node))
-}
-
-/// Returns the anchor of the lowest node at a file position.
-///
-/// `column` is optional. Without a column, the anchor is the lowest statement on the line.
-pub fn anchor_at(workspace: &Workspace, file: &str, line: usize, column: Option<usize>) -> Option<Anchor> {
-    anchor_in(workspace.items.values(), file, line, column)
-}
-
 /// A query of the item index: the file, the line, and the column.
 type AnchorQuery = (String, usize, Option<usize>);
 
-/// [R86.1-5] An index of the items of a workspace by their file, for many calls of
-/// [`anchor_at`]: a look-up reads only the items of its file, and a second look-up of one place
-/// gives the anchor of the first one. The items of a file keep the order of the workspace, so
-/// the result is the result of [`anchor_at`].
+/// [R86.1-5] An index of the items of a workspace by their file, for many look-ups of the
+/// anchor at a place: a look-up reads only the items of its file, and a second look-up of one
+/// place gives the anchor of the first one. The items of a file keep the order of the
+/// workspace.
 pub struct ItemIndex<'a> {
     by_file: std::collections::HashMap<&'a str, Vec<&'a Item>>,
     memo: std::cell::RefCell<std::collections::HashMap<AnchorQuery, Option<Anchor>>>,
@@ -92,7 +54,9 @@ impl<'a> ItemIndex<'a> {
         }
     }
 
-    /// [`anchor_at`] with the index.
+    /// The anchor of the lowest node at a place of a file.
+    ///
+    /// `column` is optional. Without a column, the anchor is the lowest statement on the line.
     pub fn anchor_at(&self, file: &str, line: usize, column: Option<usize>) -> Option<Anchor> {
         let key = (file.to_string(), line, column);
         if let Some(known) = self.memo.borrow().get(&key) {
@@ -105,7 +69,7 @@ impl<'a> ItemIndex<'a> {
     }
 }
 
-/// [`anchor_at`] over a list of items.
+/// The anchor of the lowest node at a place of a file, from a list of items.
 fn anchor_in<'i>(items: impl Iterator<Item = &'i Item> + Clone, file: &str, line: usize, column: Option<usize>) -> Option<Anchor> {
     let at_line = |item: &&Item| item.file == file && item.line_start <= line && line <= item.line_end;
     // A function or a type first; a module or an impl only when no smaller item has the line.
@@ -213,33 +177,6 @@ mod tests {
 
     const MANIFEST: &str = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
 
-    // rule+ R86.1-5
-    #[test]
-    fn the_item_index_gives_the_anchor_of_anchor_at() {
-        let (_dir, ws) = workspace(&[
-            ("Cargo.toml", MANIFEST),
-            (
-                "src/lib.rs",
-                "pub fn f() {}\nmod m {\n    pub fn g(a: u32) -> u32 {\n        let b = a;\n        b\n    }\n}\n",
-            ),
-        ]);
-        let index = ItemIndex::new(&ws);
-        for line in 0..10 {
-            for column in [None, Some(0), Some(8), Some(12)] {
-                assert_eq!(
-                    index.anchor_at("src/lib.rs", line, column),
-                    anchor_at(&ws, "src/lib.rs", line, column),
-                    "{line} {column:?}"
-                );
-                assert_eq!(
-                    index.anchor_at("src/lib.rs", line, column),
-                    anchor_at(&ws, "src/lib.rs", line, column),
-                    "the second look-up"
-                );
-            }
-        }
-    }
-
     // rule- R86.1-5
     #[test]
     fn the_item_index_has_no_anchor_in_another_file() {
@@ -247,26 +184,20 @@ mod tests {
         let index = ItemIndex::new(&ws);
         assert!(index.anchor_at("src/lib.rs", 1, None).is_some());
         assert_eq!(index.anchor_at("src/other.rs", 1, None), None);
-        assert_eq!(anchor_at(&ws, "src/other.rs", 1, None), None);
     }
 
     #[test]
-    fn resolve_and_anchor_at() {
+    fn the_anchor_at_a_place_is_the_lowest_node() {
         let src = "pub fn total(v: &[u32], max: u32) -> u32 {\n    let mut s = 0;\n    for x in v {\n        if *x < max {\n            s += x;\n        }\n    }\n    s\n}\n";
         let (_dir, ws) = workspace(&[("Cargo.toml", MANIFEST), ("src/lib.rs", src)]);
-        let anchor: Anchor = "demo::total/S1/body/S0/cond".parse().unwrap();
-        let Some(Resolved::Node(_, node)) = resolve(&ws, &anchor) else {
-            panic!("no node at {anchor}")
-        };
-        assert_eq!(node.text, "* x < max");
-
-        let at_line = anchor_at(&ws, "src/lib.rs", 5, None).unwrap();
+        let index = ItemIndex::new(&ws);
+        let at_line = index.anchor_at("src/lib.rs", 5, None).unwrap();
         assert_eq!(at_line.to_string(), "demo::total/S1/body/S0/then/S0");
-        let at_column = anchor_at(&ws, "src/lib.rs", 4, Some(19)).unwrap();
+        let at_column = index.anchor_at("src/lib.rs", 4, Some(19)).unwrap();
         assert_eq!(at_column.to_string(), "demo::total/S1/body/S0/cond/rhs");
-        let header = anchor_at(&ws, "src/lib.rs", 4, None).unwrap();
+        let header = index.anchor_at("src/lib.rs", 4, None).unwrap();
         assert_eq!(header.to_string(), "demo::total/S1/body/S0", "a header line gives the statement");
-        let tail = anchor_at(&ws, "src/lib.rs", 8, None).unwrap();
+        let tail = index.anchor_at("src/lib.rs", 8, None).unwrap();
         assert_eq!(tail.to_string(), "demo::total/tail");
     }
 
@@ -274,8 +205,9 @@ mod tests {
     fn anchor_on_a_module_line() {
         let src = "pub fn f() {}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {}\n}\n";
         let (_dir, ws) = workspace(&[("Cargo.toml", MANIFEST), ("src/lib.rs", src)]);
-        assert_eq!(anchor_at(&ws, "src/lib.rs", 4, None).unwrap().to_string(), "demo::tests");
-        assert_eq!(anchor_at(&ws, "src/lib.rs", 6, None).unwrap().to_string(), "demo::tests::t");
+        let index = ItemIndex::new(&ws);
+        assert_eq!(index.anchor_at("src/lib.rs", 4, None).unwrap().to_string(), "demo::tests");
+        assert_eq!(index.anchor_at("src/lib.rs", 6, None).unwrap().to_string(), "demo::tests::t");
     }
 
     #[test]

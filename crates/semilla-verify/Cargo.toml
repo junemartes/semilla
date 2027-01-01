@@ -1,6 +1,6 @@
 [package]
 name = "semilla-verify"
-description = "The semilla verifier: checks the claims of each step and the coverage of the change set."
+description = "The semilla verifier: checks each step against its compiled code and its tree intent file."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

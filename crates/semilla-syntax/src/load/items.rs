@@ -25,8 +25,8 @@ struct ListState<'a> {
     use_index: usize,
     other_index: usize,
     /// Design 59, A-a: the `mod NAME;` lines in the inputs of the macro calls of the list,
-    /// with the path of the call, in source order.
-    declared: Vec<(Declaration, String)>,
+    /// in source order.
+    declared: Vec<Declaration>,
 }
 
 impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
@@ -141,7 +141,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
             let files = self.mod_files(attrs, &base, dir, &name);
             for (index, (found, by_attr)) in files.iter().enumerate() {
                 let path = if files.len() > 1 { format!("{path}#{index}") } else { path.clone() };
-                self.child(found, &path, *by_attr, None)?;
+                self.child(found, &path, *by_attr)?;
             }
         }
         self.add(item, ItemParts::new(&path, ItemKind::Mod, &vis_text(item_mod), attrs, source));
@@ -288,9 +288,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
                 *index += 1;
                 let path = format!("{module}::{name}#{}", *index - 1);
                 if let Some(tree) = call.token_tree() {
-                    let mut found = Vec::new();
-                    declarations(tree.syntax(), &list.source.text, self.edition, &[], &mut found);
-                    list.declared.extend(found.into_iter().map(|declaration| (declaration, path.clone())));
+                    declarations(tree.syntax(), &list.source.text, self.edition, &[], &mut list.declared);
                 }
                 path
             }

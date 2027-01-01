@@ -1,6 +1,6 @@
 [package]
 name = "semilla-core"
-description = "The semilla data model: anchors, claims, steps, groups, reports, and view types."
+description = "The semilla data model: anchors, steps, groups, reports, and view types."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

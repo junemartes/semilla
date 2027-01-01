@@ -28,10 +28,6 @@ pub struct Record {
     /// compiler), when the crate has one.
     #[serde(default)]
     pub e: Option<usize>,
-    /// [R123-7] The place of each lint level attribute (`AttributeKind::LintCheck` of the
-    /// compiler).
-    #[serde(default)]
-    pub l: Vec<[i64; 3]>,
     /// [R123-8] Each name that a `use` item gives: the file, the place of the item, the place
     /// of the name, and the index of its definition in `d`.
     #[serde(default)]
@@ -56,21 +52,10 @@ pub struct RecordDef {
     #[serde(default)]
     pub u: bool,
     #[serde(default)]
-    pub c: bool,
-    #[serde(default)]
     pub t: Option<String>,
-    #[serde(default)]
-    pub r: Option<usize>,
-    #[serde(default)]
-    pub o: bool,
-    #[serde(default)]
-    pub h: Vec<String>,
     /// [R120.7-1] The type of a `const` or a `static`, by the compiler.
     #[serde(default)]
     pub y: Option<String>,
-    /// [R122-1] An impl: the bounds of its head, by the compiler.
-    #[serde(default)]
-    pub b: Option<String>,
 }
 
 /// One `cfg` or `cfg_attr` attribute of a record.
@@ -108,27 +93,15 @@ pub struct Def {
     /// with `--test`, so only a test unit has the true `cfg` atom `test`.
     pub outside_test: bool,
     pub unsafe_def: bool,
-    pub under_cfg: bool,
     /// An impl of a trait: the trait reference with the self type. An inherent impl: its self
     /// type in the form `<shop::W<u8>>` (R72.1-1 (b)).
     pub trait_ref: Option<String>,
-    /// An impl of a trait: the path of the trait. An item of a trait impl: the path of the item
-    /// of the trait.
-    pub of: Option<String>,
-    /// An item of a trait impl: the item of the trait has a default.
-    pub of_default: bool,
     /// [R114-9] True if a unit has the definition as the entry function of its crate (the
     /// `main` of a binary, by the compiler).
     pub entry: bool,
-    /// The last names of the attributes that the compiler keeps on the definition with no
-    /// meaning of its own: a derive helper attribute, a tool attribute (R70.2-1 (f)).
-    pub inert: BTreeSet<String>,
     /// [R120.7-1] [R123-9] The type of a declaration by the compiler: a `const`, a `static`, a
     /// field, a type alias (`type_of`), a function (`fn_sig` and `clauses_of`).
     pub value_type: Option<String>,
-    /// [R122-1] An impl: the bounds of its head (`clauses_of` of the compiler), in the order of
-    /// their text.
-    pub bounds: Option<String>,
 }
 
 /// What a name of the source means, by the compiler.
@@ -177,8 +150,6 @@ pub struct NameIndex {
     /// [R123-8] The names that the `use` items give, by file.
     given: BTreeMap<String, Vec<Given>>,
     cfgs: BTreeMap<String, Vec<Cfg>>,
-    /// The names of the items that a false `cfg` removes.
-    removed: BTreeSet<String>,
     /// The files of the file table of each unit, and of each unit of each kind.
     files: UnitFiles,
 }
@@ -297,7 +268,6 @@ impl NameIndex {
         if let Some(found) = record.e.and_then(|at| local.get(at)) {
             self.defs[*found].entry = true;
         }
-        self.link_of(record, &local);
         self.add_paths(&unit, &local);
         self.add_given(&unit, &local);
         unit.add_places(&record.u, &mut self.unsafe_blocks);
@@ -329,32 +299,18 @@ impl NameIndex {
                 ident: unit.place(def.i).map(|(_, r)| r),
                 trait_ref: def.t.clone(),
                 value_type: def.y.clone(),
-                bounds: def.b.clone(),
                 ..Def::default()
             });
             self.defs.len() - 1
         });
         let entry = &mut self.defs[found];
         entry.unsafe_def |= def.u;
-        entry.under_cfg |= def.c;
-        entry.of_default |= def.o;
-        entry.inert.extend(def.h.iter().cloned());
         if kind.library && def.s.is_some() {
             entry.in_library = true;
             entry.public |= !def.v.is_empty();
         }
         entry.outside_test |= !kind.test && def.s.is_some();
         found
-    }
-
-    /// Sets the path of the parent definition of each definition of a record that names one.
-    fn link_of(&mut self, record: &Record, local: &[usize]) {
-        for (at, def) in record.d.iter().enumerate() {
-            if let Some(of) = def.r.and_then(|r| record.d.get(r)) {
-                let found = local[at];
-                self.defs[found].of.get_or_insert_with(|| of.p.clone());
-            }
-        }
     }
 
     /// Adds the resolved paths of a record. A path to a definition that the record does not
@@ -396,9 +352,6 @@ impl NameIndex {
     fn add_cfgs(&mut self, unit: &UnitRecord<'_>) {
         for cfg in &unit.record.c {
             let Some(name) = unit.file(cfg.r[0]) else { continue };
-            if !cfg.s.is_empty() {
-                self.removed.insert(cfg.s.clone());
-            }
             self.cfgs.entry(name).or_default().push(Cfg {
                 start: record_offset(cfg.r[1]),
                 end: record_offset(cfg.r[2]),

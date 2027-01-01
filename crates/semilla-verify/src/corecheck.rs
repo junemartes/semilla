@@ -1,6 +1,6 @@
 use super::{
-    BTreeMap, BTreeSet, BodyOracle, CORE_LINKS, CORE_OWNERS, CORE_RUNS, StepFacts, StepInput, StepOutcome, checks, corecalls, corecompile,
-    corefinish, coreunicode, expand, files, joint, owners,
+    BTreeMap, BodyOracle, CORE_LINKS, CORE_OWNERS, CORE_RUNS, StepFacts, StepInput, StepOutcome, checks, corecalls, corecompile, expand, joint,
+    owners,
 };
 
 pub(crate) fn verify_core<'a, B: BodyOracle>(input: &StepInput<'_, 'a>, oracle: &B, shared: &joint::OpaqueBases<'a, B::Store>) -> StepOutcome {
@@ -19,11 +19,7 @@ pub(crate) fn verify_core<'a, B: BodyOracle>(input: &StepInput<'_, 'a>, oracle: 
     let corecompile::Compilation {
         renames,
         bodies,
-        followers,
-        unit_files,
         selections,
-        full_list,
-        build_failed,
         scope: _scope,
         facts_span: _facts_span,
     } = corecompile::CompileInputs {
@@ -41,8 +37,6 @@ pub(crate) fn verify_core<'a, B: BodyOracle>(input: &StepInput<'_, 'a>, oracle: 
     };
     let call_facts = calls.call_facts(&mut report);
     calls.build_code(&mut report);
-    // The owner of each changed body: the evidence gives a fact. Else a new fact with the
-    // spotlight owns the body: "indirect change, cause not known".
     // The definitions of the two sides, for the symbol links.
     let defs = if body_index.available {
         oracle.defs(step).unwrap_or_default()
@@ -64,22 +58,8 @@ pub(crate) fn verify_core<'a, B: BodyOracle>(input: &StepInput<'_, 'a>, oracle: 
     };
     semilla_core::timing::phase(CORE_OWNERS, || owners::assign(&owner_input, &mut report));
     owners::source_files(&owner_input, &mut report);
-    files::compiled_files(&mut report.facts, input.before, input.after, &unit_files);
-    owner_input.build_inputs(&mut report);
-    let carried = owner_input.carried(&mut report);
-    owner_input.file_notes(&mut report, &carried);
-    owner_input.config_notes(&mut report, &carried);
-    coreunicode::UnicodeFacts::apply(&mut report);
-    corefinish::Finish {
-        input,
-        oracle,
-        renames: &renames,
-        owner_input: &owner_input,
-        full_list,
-        build_failed,
-        followers: &followers,
-    }
-    .apply(&mut report);
+    owner_input.carried(&mut report);
+    owner_input.finish(&mut report);
     StepOutcome::from_core(report, renames, bodies, selections)
 }
 
@@ -92,9 +72,6 @@ impl StepOutcome {
             bodies,
             selections,
             verdicts: BTreeMap::new(),
-            explained: BTreeSet::new(),
-            not_mapped: BTreeSet::new(),
-            transforms: crate::transforms::Plan::default(),
             flow_changes: Vec::new(),
         }
     }
