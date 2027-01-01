@@ -1213,4 +1213,10 @@ step "The documents describe the review without facts, claims, and a review stat
         }
     }
 }
+step "Register the reviewed intent of pull request 411, which merged as `cf325fa3c2245bbef919a0ad151c4fa15abee3e9`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "411\t.\te17414d271c983f267e107e15c5ce6d8cf4f64be\tcf325fa3c2245bbef919a0ad151c4fa15abee3e9\t411.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 412 to the pull request." { add file "crates/semilla-transform/tests/dogfood/412.intent" }
