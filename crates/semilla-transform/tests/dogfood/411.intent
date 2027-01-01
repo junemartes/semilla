@@ -230,6 +230,12 @@ step "The design document states the removal. The new section 165, `The states o
     }
 }
 
+step "Register the reviewed intent of pull request 410, which merged as `e17414d271c983f267e107e15c5ce6d8cf4f64be`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "410\t.\t7f5e61e786d08cd9269a911eed5aa248bb4331d1\te17414d271c983f267e107e15c5ce6d8cf4f64be\t410.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 411 to the pull request." {
     add file "crates/semilla-transform/tests/dogfood/411.intent"
 }
