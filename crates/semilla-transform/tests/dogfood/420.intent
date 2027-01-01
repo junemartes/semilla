@@ -27,4 +27,10 @@ step "Three comments of the compiled level do not speak of a solver, because the
     }
     file "crates/semilla-compiled/src/reach.rs" { doc fn closure_config }
 }
+step "Register the reviewed intent of pull request 419, which merged as `2deb0d236aa799554aa6908db7b014a66fd5e06c`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "419\t.\te7fa490109957375b5b7197fbd094d45fca5f091\t2deb0d236aa799554aa6908db7b014a66fd5e06c\t419.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 420 to the pull request." { add file "crates/semilla-transform/tests/dogfood/420.intent" }

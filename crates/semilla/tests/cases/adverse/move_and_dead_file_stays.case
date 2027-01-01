@@ -100,7 +100,7 @@ not stored: the build check fails: the code after the step does not build; corre
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 0 steps, the session of this folder (not a commit)
-result: accepted · 0 steps · 0 facts · 0 claims
+result: accepted · 0 steps · 0 statements
 
 ~ change set
 
